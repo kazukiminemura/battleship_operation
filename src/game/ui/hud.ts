@@ -168,6 +168,7 @@ export class HUD {
       const isSelected = weaponMode === i
       const isAuto = weapon?.autoFire ?? false
       const wType = weapon?.type
+      const ready = weapon && weapon.ammo > 0 && weapon.cooldownTick <= 0 && player.hp > 0
 
       // slot bg
       ctx.fillStyle = isSelected ? '#42463b' : '#20282a'
@@ -178,11 +179,11 @@ export class HUD {
 
       // label
       ctx.font = 'bold 12px monospace'
-      ctx.fillStyle = weapon ? (isSelected ? '#fbbf24' : '#94a3b8') : '#475569'
+      ctx.fillStyle = ready ? '#ffda42' : weapon ? '#94a3b8' : '#475569'
       ctx.fillText(`[${i + 1}] ${wType ? WEAPON_LABELS[wType] : '空'}`, x + 6, slotY + 17)
 
       ctx.font = '10px monospace'
-      ctx.fillStyle = weapon ? '#cbd5e1' : '#475569'
+      ctx.fillStyle = ready ? '#ffda42' : weapon ? '#cbd5e1' : '#475569'
       ctx.fillText(fitText(ctx, weapon?.name ?? '未装備', slotW - 12), x + 6, slotY + 31)
 
       // ammo

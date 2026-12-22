@@ -1,3 +1,4 @@
+import { PartOutline } from './PartOutline'
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { sideDragCell, type ComponentMovePreview } from './design-preview'
 import { PartElevation } from './PartDrawing'
@@ -78,8 +79,8 @@ export function ShipBlueprint({ hull, design, selectedId, onSelect, onMovePrevie
           <title>{`${part.name} / ${part.weight}t / 砲台高 ${mountHeight}m`}</title>
           {internal ? <g transform={`translate(${x - width / 2} ${y}) scale(${width / 100} ${height / 100})`} className="sd-part-elevation" data-category={part.category}>
             <PartElevation part={part} />
-          </g> : <path d={partDrawing(frame, component, part).side} transform={`translate(${x} ${deck})`}
-            fill="none" stroke={selected ? '#fff6b2' : part.type ? '#f3d672' : '#afd3d7'} strokeWidth={selected ? 1.25 : .7} />}
+          </g> : <PartOutline lines={partDrawing(frame, component, part)} view="side"
+            transform={`translate(${x} ${deck})`} weapon={!!part.type} selected={selected} />}
           {mountHeight > 0 && <text x={x} y={y - 14} textAnchor="middle" stroke="none" fill="#f4dfa1" fontSize="10">+{mountHeight}m</text>}
         </g>
       })}

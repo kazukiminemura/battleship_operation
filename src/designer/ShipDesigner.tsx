@@ -1053,8 +1053,9 @@ function HLGGrid({
           })() : null
           const ghost = (item: HLGComponentInstance, legal: boolean) => {
             const { x, y } = frame.origin(item)
+            const lines = partDrawing(frame, item, selectedPart)
             return <svg className="sd-hull-plan-outline" viewBox={`${frame.left} ${-frame.height / 2} ${frame.width} ${frame.height}`} aria-hidden="true">
-              <path d={partDrawing(frame, item, selectedPart).plan} transform={`translate(${x} ${y})`}
+              <path d={lines.plan + (lines.battery?.plan ?? '')} transform={`translate(${x} ${y})`}
                 fill="none" stroke={legal ? '#9cffb0' : '#ff7272'} strokeWidth="1" />
             </svg>
           }

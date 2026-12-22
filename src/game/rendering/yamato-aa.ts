@@ -39,6 +39,7 @@ const mounts = { twin: mount('twin'), triple: mount('triple') }
 function battery(section: Section) {
   const root = new THREE.Group()
   root.name = 'yamato-aa-' + section
+  root.userData.batterySection = section
   const batches = new Map<THREE.Material, THREE.BufferGeometry[]>()
   const bounds: THREE.Box3[] = []
   for (const [type, x, offset, y] of stations[section]) {

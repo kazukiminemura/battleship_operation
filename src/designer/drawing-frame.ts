@@ -1,3 +1,4 @@
+import { gallerySection } from '../game/data/yamato-aa'
 import { hasAircraftStations, signalRigging } from '../game/rendering/yamato-deck'
 import { yamatoStern } from '../game/rendering/yamato-stern'
 import { EdgesGeometry, Group, Mesh, Vector3, type Object3D } from 'three'
@@ -37,20 +38,24 @@ export function drawingFrame(hull: HullCatalogEntry) {
   return { hull, model, spec, scale, metre, beam, pitch, across, width, height, left, waterline, origin }
 }
 type Frame = ReturnType<typeof drawingFrame>
-interface Lines { plan: string; side: string }
+interface Lines { plan: string; side: string; battery?: { plan: string; side: string } }
 const drawings = new Map<string, Lines>()
 
 // Orthographic feature edges from the dock geometry. Cache the two outlines per
 // pose, never per cell. Pointer movement only translates the existing linework.
-function outlines(key: string, scale: number, build: () => Object3D): Lines {
+function outlines(key: string, scale: number, build: () => Object3D, section?: string): Lines {
   const cached = drawings.get(key)
   if (cached) return cached
   const root = build()
   root.updateMatrixWorld(true)
   const plan = new Set<string>(), side = new Set<string>()
+  const battery = { plan: new Set<string>(), side: new Set<string>() }
   const round = (n: number) => Math.round(n * scale * 4) / 4
   root.traverseVisible(node => {
     if (!(node instanceof Mesh)) return
+    let parent = node.parent
+    while (section && parent && parent.userData.batterySection !== section) parent = parent.parent
+    const active = section && parent
     const project = (geometry: typeof node.geometry) => {
       const position = geometry.getAttribute('position')
       return Array.from({ length: position.count }, (_, index) => {
@@ -65,7 +70,7 @@ function outlines(key: string, scale: number, build: () => Object3D): Lines {
     const index = node.geometry.getIndex()
     const at = (i: number) => vertices[index ? index.getX(i) : i]
     for (const axis of ['plan', 'side'] as const) {
-      const output = axis === 'plan' ? plan : side
+      const output = active ? battery[axis] : axis === 'plan' ? plan : side
       const contour = new Set<string>()
       const edge = (a: typeof vertices[number], b: typeof vertices[number]) => {
         const p = `${a.x} ${a[axis]}`, q = `${b.x} ${b[axis]}`
@@ -87,7 +92,8 @@ function outlines(key: string, scale: number, build: () => Object3D): Lines {
       }
     }
   })
-  const result = { plan: [...plan].join(''), side: [...side].join('') }
+  const result: Lines = { plan: [...plan].join(''), side: [...side].join('') }
+  if (battery.plan.size) result.battery = { plan: [...battery.plan].join(''), side: [...battery.side].join('') }
   drawings.set(key, result)
   return result
 }
@@ -112,7 +118,7 @@ export function partDrawing({ model, hull, spec, scale }: Frame, component: HLGC
     }
     group.position.y = -model.h * .44
     return group
-  })
+  }, gallerySection(part.partId))
 }
 
 const detailCache = new WeakMap<HLGDesign, Lines & { aviation: boolean }>()

@@ -4,6 +4,7 @@ import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { HLG_PART_BY_ID, componentRect, type HLGDesign } from './hlg-system'
 import { designerLayerForPart } from './design-placement'
 import { PartPlanDrawing } from './PartDrawing'
+import { PartOutline } from './PartOutline'
 import { DRAWING_LENGTH, drawingFrame, deckDrawing, timberLines, hullDrawing, partDrawing } from './drawing-frame'
 
 /** The SVG extends beyond the editable grid to include the bow, stern and deck edges. */
@@ -35,8 +36,8 @@ export function HullPlanOutline({ hull, design, selectedId, showMachinery }: { h
       const { x, y } = frame.origin(component)
       if (designerLayerForPart(part) !== 'internal') {
         const selected = component.instanceId === selectedId
-        return <path key={component.instanceId} d={partDrawing(frame, component, part).plan} transform={`translate(${x} ${y})`}
-          fill="none" stroke={selected ? '#fff6b2' : part.type ? '#f3d672' : '#afd3d7'} strokeWidth={selected ? 1.25 : .7} />
+        return <PartOutline key={component.instanceId} lines={partDrawing(frame, component, part)} view="plan"
+          transform={`translate(${x} ${y})`} weapon={!!part.type} selected={selected} />
       }
       const rect = componentRect(component, part)
       return <svg aria-hidden="true" className="sd-machinery-underlay" key={component.instanceId} x={x - rect.h * pitch / 2} y={y - rect.w * across / 2} width={rect.h * pitch} height={rect.w * across}>

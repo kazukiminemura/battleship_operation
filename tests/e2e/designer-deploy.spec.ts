@@ -37,6 +37,19 @@ test('title button on the ship select step stays clickable', async ({ page }) =>
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
 
+test('automatic AA uses the weapon colour in both battleship drawings', async ({ page }) => {
+  await openDesigner(page)
+  await page.locator('.sd-ship-card').filter({ hasText: '戦艦 I型' }).click()
+  for (const view of ['.sd-blueprint', '.sd-hull-plan-outline']) {
+    const batteries = page.locator(view + ' path[data-battery="auto-aa"]')
+    await expect(batteries).toHaveCount(2)
+    for (const battery of await batteries.all()) {
+      await expect(battery).toHaveCSS('stroke', 'rgb(255, 218, 66)')
+      await expect(battery.locator('..').locator('path').first()).toHaveCSS('stroke', 'rgb(175, 211, 215)')
+    }
+  }
+})
+
 test('battleship rejects a new turret between the two forward guns', async ({ page }) => {
   await openDesigner(page)
   await page.locator('.sd-ship-card').filter({ hasText: '戦艦 I型' }).click()
