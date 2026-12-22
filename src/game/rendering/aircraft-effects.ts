@@ -1,3 +1,4 @@
+import { drawBlast } from './blast-art'
 import type { AircraftEntity, Vec3 } from '../simulation/types'
 import type { WorldToScreen } from './ship-projection'
 import { damageSmokeLevel } from './damage-smoke'
@@ -61,6 +62,7 @@ export class AircraftEffectsRenderer {
 
 function renderAircraftImpact(ctx: CanvasRenderingContext2D, plane: AircraftEntity, x: number, y: number, scale: number, tick: number): void {
   const t = Math.min(1, Math.max(0, (tick - (plane.impactTick ?? tick)) / 60))
+  drawBlast(ctx, x, y - 20 * scale, 180 * scale, t, plane.bornTick)
   const radius = Math.max(1, scale * (14 + 85 * t))
   ctx.save()
   ctx.translate(x, y)

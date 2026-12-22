@@ -1,0 +1,5 @@
+{
+  "destroyer": { "length": 118.4, "beam": 10.4, "draft": 3.2, "freeboard": 0.032 },
+  "cruiser": { "length": 203.8, "beam": 19.0, "draft": 6.11, "freeboard": 0.035 },
+  "battleship": { "length": 263.0, "beam": 36.9, "draft": 10.4, "freeboard": 0.028 }
+}

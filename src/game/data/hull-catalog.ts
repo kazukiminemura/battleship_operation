@@ -83,7 +83,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
     shipType: 'cruiser',
     name: '巡洋艦 I型',
     className: '軽巡洋艦',
-    minStage: 3,
+    minStage: 1,
     hp: 760, armor: 35, maxSpeed: 4.4, turnRate: 0.03,
     slots: [
       { id: 's0', label: '前主砲',   x:  0.0, y: -0.70, compatibleTypes: GUN_ONLY },
@@ -136,7 +136,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
     shipType: 'battleship',
     name: '戦艦 I型',
     className: '標準型戦艦',
-    minStage: 5,
+    minStage: 1,
     hp: 1400, armor: 65, maxSpeed: 2.6, turnRate: 0.02,
     slots: [
       { id: 's0', label: '前主砲',   x:  0.0, y: -0.75, compatibleTypes: GUN_ONLY },
@@ -190,7 +190,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
     shipType: 'battleship',
     name: '雪村',
     className: '雪帽特別戦艦',
-    minStage: 1,
+    minStage: 2,
     hp: 1800, armor: 72, maxSpeed: 4.2, turnRate: 0.024,
     slots: [
       { id: 's0', label: '雪玉主砲(前)', x:  0.00, y: -0.76, compatibleTypes: GUN_ONLY },
@@ -205,8 +205,8 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   },
 ]
 
-export function getHullsByClass(shipType: PlayerShipType): HullCatalogEntry[] {
-  return HULL_CATALOG.filter(h => h.shipType === shipType)
+export function getHullsByClass(shipType: PlayerShipType, stage = Infinity): HullCatalogEntry[] {
+  return getUnlockedHulls(stage).filter(h => h.shipType === shipType)
 }
 
 export function getUnlockedHulls(stage: number): HullCatalogEntry[] {

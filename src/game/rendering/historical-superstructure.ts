@@ -1,6 +1,7 @@
+import { yamatoFittings } from './yamato-fittings'
 import * as THREE from 'three'
 import type { HistoricalShipProfile } from './historical-ship-profiles'
-import { blenderBattleshipPart, BLENDER_REFERENCE_LENGTH } from './blender-battleship'
+import { blenderShipPart, BLENDER_REFERENCE_LENGTH } from './blender-battleship'
 
 type Palette = Record<'hull' | 'metal' | 'dark' | 'armor' | 'glass', THREE.Material>
 interface MountFootprint { x: number; z: number; radius: number }
@@ -9,7 +10,7 @@ interface MountFootprint { x: number; z: number; radius: number }
 export function addHistoricalSuperstructure(
   parent: THREE.Group, profile: HistoricalShipProfile, l: number, w: number, deckY: number,
   tower: { x: number; y: number }, materials: Palette, occupied: readonly MountFootprint[],
-  bridgeOnly = false,
+  mode: 'standard' | 'bridgeOnly' | 'yamato' = 'standard',
 ): void {
   const root = new THREE.Group()
   root.name = `historical-${profile.kind}`
@@ -37,81 +38,34 @@ export function addHistoricalSuperstructure(
   bridge.position.set(bx, deckY, bz)
   root.add(bridge)
 
-  if (bb) bridge.add(blenderBattleshipPart('bridge', l / BLENDER_REFERENCE_LENGTH))
-  else {
-  // Rounded/chamfered houses, with projecting observation decks, rather than a stepped pyramid.
-  const house = (x: number, y: number, length: number, height: number, beam: number, group = bridge) => {
-    const s = new THREE.Shape()
-    const a = length / 2, b = beam / 2, bevel = Math.min(a, b) * 0.3
-    s.moveTo(-a, -b); s.lineTo(a - bevel, -b); s.lineTo(a, -b + bevel)
-    s.lineTo(a, b - bevel); s.lineTo(a - bevel, b); s.lineTo(-a, b); s.closePath()
-    const geometry = new THREE.ExtrudeGeometry(s, { depth: height, bevelEnabled: false })
-    geometry.rotateX(-Math.PI / 2)
-    return add(geometry, materials.hull, x, y, 0, group)
-  }
-  house(0, 0, bw * 1.05, bh * 0.24, bw)
-  if (dd) {
-    house(bw * 0.10, bh * 0.24, bw * 0.75, bh * 0.25, bw * 0.88)
-    house(bw * 0.10, bh * 0.49, bw * 0.85, bh * 0.04, bw * 1.08)
-  } else if (bb) {
-    const towerBody = add(new THREE.CylinderGeometry(bw * 0.23, bw * 0.31, bh * 0.64, 10), materials.hull, 0, bh * 0.49, 0, bridge)
-    towerBody.scale.x = 0.92
-    for (const level of [0.28, 0.43, 0.63, 0.79]) {
-      house(bw * 0.05, bh * level, bw * 0.80, bh * 0.026, bw * (level === 0.63 ? 1.08 : 0.85))
-    }
-    house(bw * 0.08, bh * 0.66, bw * 0.61, bh * 0.12, bw * 0.72)
-  } else {
-    house(-bw * 0.08, bh * 0.24, bw * 0.85, bh * 0.27, bw * 0.77)
-    house(bw * 0.04, bh * 0.51, bw * 0.74, bh * 0.16, bw * 0.84)
-    house(bw * 0.07, bh * 0.67, bw * 0.82, bh * 0.03, bw * 1.10)
-    house(-bw * 0.12, bh * 0.70, bw * 0.48, bh * 0.13, bw * 0.48)
-  }
-  const windowY = bh * (dd ? 0.40 : bb ? 0.73 : 0.59)
-  for (let i = -2; i <= 2; i++) {
-    box(bw * (dd ? 0.48 : bb ? 0.385 : 0.41), windowY, i * bw * 0.115,
-      0.008, bh * 0.047, bw * 0.078, materials.glass, bridge)
-  }
-  // Optical rangefinder, bridge wings, and exposed tripod/yard rigging.
-  const directorY = bh * (dd ? 0.57 : 0.87)
-  add(new THREE.CylinderGeometry(bw * 0.14, bw * 0.17, bh * 0.10, 12), materials.metal, 0, directorY, 0, bridge)
-  box(0, directorY + bh * 0.025, 0, bw * 0.18, bh * 0.048, bw * (bb ? 1.50 : 0.90), materials.metal, bridge)
-  for (const side of [-1, 1]) {
-    box(0, bh * 0.27, side * bw * 0.6, bw * 0.55, 0.025, bw * 0.24, materials.metal, bridge)
-    pole(new THREE.Vector3(-bw * 0.38, bh * 0.15, side * bw * 0.25), new THREE.Vector3(-bw * 0.28, bh * 1.20, 0), l * 0.0015, bridge)
-  }
-  pole(new THREE.Vector3(-bw * 0.28, bh * 0.4, 0), new THREE.Vector3(-bw * 0.28, bh * 1.35, 0), l * 0.0014, bridge)
-  box(-bw * 0.28, bh * 1.13, 0, l * 0.0016, l * 0.0016, w * 0.80, materials.dark, bridge)
-
-  }
-  if (bridgeOnly) return
+  bridge.add(blenderShipPart(profile.kind, 'bridge', l / BLENDER_REFERENCE_LENGTH))
+  if (mode === 'bridgeOnly') return
+  const yamato = mode === 'yamato'
+  const scale = l / BLENDER_REFERENCE_LENGTH
+  if (yamato) bridge.add(yamatoFittings('bridge', materials, scale))
   const placedFunnels: { x: number; radius: number }[] = []
   for (const [index, fraction] of profile.funnelPositions.entries()) {
     const fh = l * profile.funnelHeight
     const radius = w * (bb ? 0.16 : 0.13)
-    const x = [0, -0.03, 0.03, -0.06, 0.06].map(offset => l * (fraction + offset)).find(candidate =>
-      clear(candidate, 0, radius * 1.1) && Math.abs(candidate - bx) > bw * 0.55 + radius &&
+    const x = [0, -0.03, 0.03, -0.06, 0.06].map(offset => l * ((yamato ? -.1 : fraction) + offset)).find(candidate =>
+      clear(candidate, 0, radius * (bb ? 1.8 : 1.1)) && Math.abs(candidate - bx) > bw * 0.55 + radius &&
       placedFunnels.every(funnel => Math.abs(candidate - funnel.x) > funnel.radius + radius * 1.4))
     if (x === undefined) continue
     placedFunnels.push({ x, radius })
     const funnel = new THREE.Group()
     funnel.name = `funnel-${index}`
     funnel.position.set(x, deckY, 0); root.add(funnel)
-    if (bb) {
-      funnel.add(blenderBattleshipPart('funnel', l / BLENDER_REFERENCE_LENGTH))
-      continue
+    const stack = blenderShipPart(profile.kind, 'funnel')
+    stack.scale.set(radius * (bb ? 3.2 : 2.65) / .88, fh / .955, radius * 2 / .61)
+    if (yamato) {
+      stack.scale.setScalar(scale)
+      stack.position.y = .256 * scale
+      funnel.add(yamatoFittings('funnel', materials, scale))
     }
-    const stack = add(new THREE.CylinderGeometry(radius * 0.85, radius, fh, 24), materials.hull, 0, fh / 2, 0, funnel)
-    stack.scale.x = bb ? 1.65 : 1.25
-    stack.rotation.z = 0.14
-    const cap = add(new THREE.CylinderGeometry(radius * 0.88, radius * 0.90, fh * 0.14, 24), materials.dark, -fh * 0.07, fh, 0, funnel)
-    cap.scale.x = stack.scale.x
-    cap.rotation.z = 0.14
-    // Exhaust lip and ventilation piping.
-    for (const side of [-1, 1]) {
-      pole(new THREE.Vector3(x + radius * 0.9, deckY, side * radius * 0.8), new THREE.Vector3(x + radius * 0.9, deckY + fh * 0.72, side * radius * 0.8), l * 0.0018)
-    }
-    box(x, deckY + 0.055, 0, radius * 3.2, 0.11, radius * 2.3)
+    funnel.add(stack)
   }
+
+  if (yamato) return
 
   // Aft lattice mast and boat-handling cranes give the long middle deck a working-ship silhouette.
   const mx = -l * 0.22, mh = bh * 0.80

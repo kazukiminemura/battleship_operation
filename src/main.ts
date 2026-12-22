@@ -4,6 +4,7 @@ import { InputAdapter } from './game/input/adapter'
 import { FixedTicker } from './game/simulation/ticker'
 import { combatStep } from './game/simulation/combat'
 import { createRngStreams } from './game/simulation/random'
+import { withTurretGeometry } from './game/rendering/turret-geometry'
 import { createDebugState, createInitialState, STATIC_DATA, type PlayerShipType } from './game/data/masterdata'
 import { isShip, type CombatState } from './game/simulation/types'
 import { WORLD_SIZE } from './game/simulation/movement'
@@ -114,7 +115,7 @@ function main(): void {
   let paused           = false
   let pauseRegions: PauseRegion[] = []
   let state: CombatState = debugMode
-    ? createDebugState('battleship')
+    ? withTurretGeometry(createDebugState('battleship'))
     : createInitialState(selectedShip, currentStage)
 
   // ── Screen manager (owns mode state machine + screen lifecycle) ───────────
@@ -144,6 +145,7 @@ function main(): void {
         screens.toStageIntro(currentStage, bgmEnabled)
       },
       continueCurrentDesign ? currentPrepResult() : null,
+      currentStage,
     )
   }
 
@@ -158,7 +160,7 @@ function main(): void {
     debugMode = false
     const designedHull = HULL_CATALOG.find(hull => hull.templateId === selectedTemplateId)
     const layout = selectedFreeformDesign && designedHull ? designLayoutFromHLG(designedHull, selectedFreeformDesign) : undefined
-    state = createInitialState(selectedShip, currentStage, selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout)
+    state = withTurretGeometry(createInitialState(selectedShip, currentStage, selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout))
     rng = createRngStreams(BASE_SEED + currentStage * 1009)
     musicDirector.reset()
     screens.toCombat(bgmEnabled, false)
@@ -174,7 +176,7 @@ function main(): void {
     debugMode = true
     selectedShip = 'battleship'
     selectedLoadout = getDefaultLoadout('battleship')
-    state = createDebugState(selectedShip)
+    state = withTurretGeometry(createDebugState(selectedShip))
     currentStage = state.stage
     rng = createRngStreams(BASE_SEED + 99099)
     musicDirector.reset()
@@ -419,6 +421,7 @@ function main(): void {
       if (paused || document.hidden) return
       if (state.missionResult !== 'none') return
       state = combatStep(state, input.pollCommands(tick), rng, STATIC_DATA)
+      renderer.recordEffects(state)
       // Consume every tick, including the final mission event, before the next render.
       const listener = state.entities.get('ship.player')
       sound.processEvents(state.eventLog, state.tick, listener && isShip(listener) ? listener.pos : undefined)

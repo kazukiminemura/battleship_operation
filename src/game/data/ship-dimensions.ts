@@ -1,3 +1,5 @@
+import historicalDimensions from './historical-dimensions.json'
+
 export const SHIP_DIMS: Record<string, { l: number; w: number; h: number }> = {
   'hull.destroyer.basic':       { l: 145, w: 30, h: 16 },
   'hull.dd.improved':           { l: 155, w: 32, h: 18 },
@@ -39,14 +41,26 @@ export const SHIP_SHAPES: Record<string, ShipShapeClass> = {
   'hull.enemy.boss.dreadnought': 'boss',
 }
 
+/** Hull metres, with freeboard measured above the waterline. Fictional hulls retain their armor scaling. */
+export function modelDimensions(templateId: string, shape: ShipShapeClass, armorBonus = 0): { l: number; w: number; h: number } {
+  if (shape === 'boss' || shape === 'yukimura') return scaledShipDims(templateId, armorBonus)
+  const { length, beam, freeboard } = historicalDimensions[shape]
+  return { l: length, w: beam, h: length * freeboard }
+}
+
 /** Shared presentation scale and hull proportions used by rendering and contact envelopes. */
 export function visualScaleForShip(shape: ShipShapeClass): number {
-  if (shape === 'destroyer') return 2.78
-  if (shape === 'cruiser') return 2.66
   if (shape === 'boss') return 2.40
   return 2.72
 }
 
 export function shipLengthToBeam(shape: ShipShapeClass): number {
-  return shape === 'destroyer' ? 10.2 : shape === 'cruiser' ? 9 : 7.3
+  if (shape === 'boss' || shape === 'yukimura') return 7.3
+  const { length, beam } = historicalDimensions[shape]
+  return length / beam
+}
+
+/** Converts unscaled, ship-local kit positions to combat world distances. */
+export function combatModelScale(templateId: string): number {
+  return visualScaleForShip(SHIP_SHAPES[templateId] ?? 'destroyer') / .04725
 }

@@ -1,13 +1,16 @@
+import { TICKS_PER_SECOND } from '../simulation/ticker'
+import { battleOceanMaterial } from './battle-ocean'
 import * as THREE from 'three'
 import { projectShipWaterline } from './ship-waterline'
 import type { CombatEvent, CombatState, ShipEntity } from '../simulation/types'
-import { createShipVisual, shipDesignKey, type ShipVisual } from './combat-ship-visual'
+import { createShipVisual, rescaleShipVisual, useTacticalModel, shipDesignKey, type ShipVisual } from './combat-ship-visual'
 import { setShipScreenPose, type WorldToScreen } from './ship-projection'
 import { updateWeaponTraverse } from './ship-turret-traverse'
 import type { WeatherMode } from './canvas'
 
 interface ProjectionContext {
   scale: number
+  tiltFactor: number
 }
 
 export class ThreeBattlefieldRenderer {
@@ -72,150 +75,7 @@ export class ThreeBattlefieldRenderer {
     rimLight.position.set(-260, 90, -220)
     this.scene.add(rimLight)
 
-    this.oceanMaterial = new THREE.ShaderMaterial({
-      transparent: false,
-      depthWrite: false,
-      uniforms: {
-        uTime: { value: 0 },
-        uWeather: { value: 0 },
-        uResolution: { value: new THREE.Vector2(1, 1) },
-        uCameraPos: { value: new THREE.Vector2(0, 0) },
-      },
-      vertexShader: `
-        varying vec2 vUv;
-        varying vec3 vWorldPos;
-        void main() {
-          vUv = uv;
-          vec4 worldPos = modelMatrix * vec4(position, 1.0);
-          vWorldPos = worldPos.xyz;
-          gl_Position = projectionMatrix * viewMatrix * worldPos;
-        }
-      `,
-      fragmentShader: `
-        precision highp float;
-        varying vec2 vUv;
-        varying vec3 vWorldPos;
-        uniform float uTime;
-        uniform float uWeather;
-        uniform vec2 uResolution;
-        uniform vec2 uCameraPos;
-
-        float hash(vec2 p) {
-          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-        }
-
-        float noise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-            u.y
-          );
-        }
-
-        // Gerstner wave function for realistic ocean waves
-        vec3 gerstnerWave(vec2 pos, float steepness, float wavelength, vec2 direction, float time) {
-          float k = 2.0 * 3.14159 / wavelength;
-          float c = sqrt(9.8 / k);
-          vec2 d = normalize(direction);
-          float f = k * (dot(d, pos) - c * time);
-          float a = steepness / k;
-          return vec3(
-            d.x * (a * cos(f)),
-            a * sin(f),
-            d.y * (a * cos(f))
-          );
-        }
-
-        // FBM for more complex wave patterns
-        float fbm(vec2 p) {
-          float f = 0.0;
-          float w = 0.5;
-          for (int i = 0; i < 5; i++) {
-            f += w * noise(p);
-            p *= 2.0;
-            w *= 0.5;
-          }
-          return f;
-        }
-
-        void main() {
-          vec2 uv = vUv;
-          float storm = uWeather;
-          
-          // Calculate world position for wave displacement
-          vec2 worldUV = (uv - 0.5) * 2.0;
-          worldUV.x += uCameraPos.x * 0.0001;
-          worldUV.y += uCameraPos.y * 0.0001;
-          
-          // Base ocean colors
-          vec3 clearA = vec3(0.16, 0.31, 0.36);
-          vec3 clearB = vec3(0.07, 0.19, 0.25);
-          vec3 stormA = vec3(0.03, 0.16, 0.25);
-          vec3 stormB = vec3(0.01, 0.06, 0.11);
-          vec3 base = mix(mix(clearA, clearB, uv.y), mix(stormA, stormB, uv.y), storm);
-
-          // Multiple Gerstner waves for realistic ocean surface
-          vec3 wave1 = gerstnerWave(worldUV * 8.0, 0.25, 1.0, vec2(1.0, 0.3), uTime * 0.85);
-          vec3 wave2 = gerstnerWave(worldUV * 12.0, 0.15, 0.6, vec2(-0.7, 0.7), uTime * 1.25);
-          vec3 wave3 = gerstnerWave(worldUV * 18.0, 0.1, 0.35, vec2(0.3, -1.0), uTime * 1.65);
-          vec3 wave4 = gerstnerWave(worldUV * 25.0, 0.08, 0.2, vec2(-0.5, -0.5), uTime * 2.1);
-          
-          vec3 totalWave = wave1 + wave2 + wave3 + wave4;
-          
-          // Add noise-based choppy waves
-          float chopped = fbm(worldUV * vec2(42.0, 24.0) + vec2(uTime * 0.16, -uTime * 0.11));
-          
-          // Calculate wave height for shading
-          float waveHeight = totalWave.y * 0.5 + (chopped - 0.5) * 0.15;
-          
-          // Foam on wave crests
-          float foamThreshold = 0.7 + storm * 0.1;
-          float foam = smoothstep(foamThreshold - 0.15, foamThreshold + 0.05, waveHeight + chopped * 0.3);
-          foam *= smoothstep(0.0, 0.3, waveHeight + 0.2);
-          
-          // Secondary foam from wave peaks
-          float crestFoam = max(
-            smoothstep(0.982, 0.998, sin(uv.x * 128.0 + uv.y * 57.0 + uTime * 1.8)),
-            smoothstep(0.985, 0.999, sin(uv.x * -112.0 + uv.y * 91.0 + uTime * 1.35))
-          );
-          
-          // Combine foam effects
-          float totalFoam = max(foam * 0.6, crestFoam * mix(0.045, 0.030, storm));
-          totalFoam *= (0.65 + chopped * 0.35);
-          
-          // Foam colors
-          vec3 foamWhite = vec3(0.92, 0.96, 0.98);
-          vec3 foamBlue = vec3(0.72, 0.85, 0.92);
-          vec3 foamColor = mix(foamBlue, foamWhite, foam);
-          
-          // Apply wave displacement to color
-          vec3 waveColor = base + vec3(waveHeight * 0.15);
-          vec3 color = mix(waveColor, foamColor, totalFoam);
-          
-          // Specular highlights on wave peaks
-          float specular = pow(max(0.0, waveHeight + 0.3), 3.0) * 0.4;
-          color += vec3(specular) * vec3(1.0, 0.98, 0.95);
-          
-          // Subsurface scattering effect (light through waves)
-          float sss = smoothstep(-0.2, 0.3, waveHeight) * 0.15;
-          color += vec3(0.1, 0.3, 0.4) * sss;
-          
-          // Vignette effect
-          float vignette = distance(uv, vec2(0.5, 0.52));
-          color *= 1.0 - smoothstep(0.35, 0.78, vignette) * mix(0.22, 0.42, storm);
-          
-          // Add subtle caustic-like patterns
-          float caustic = noise(worldUV * 30.0 + vec2(uTime * 0.3, uTime * 0.2));
-          caustic = pow(caustic, 3.0) * 0.08;
-          color += vec3(caustic) * vec3(0.6, 0.8, 1.0);
-          
-          gl_FragColor = vec4(color, 1.0);
-        }
-      `,
-    })
+    this.oceanMaterial = battleOceanMaterial()
     this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1), this.oceanMaterial)
     this.ocean.position.z = -40
     this.scene.add(this.ocean)
@@ -240,11 +100,12 @@ export class ThreeBattlefieldRenderer {
     this.scene.add(this.splashParticles)
   }
 
-  resize(width: number, height: number): void {
-    if (width === this.width && height === this.height) return
+  resize(width: number, height: number, debugMap = false): void {
+    const ratio = Math.min(window.devicePixelRatio || 1, debugMap ? 1 : 2)
+    if (width === this.width && height === this.height && ratio === this.renderer.getPixelRatio()) return
     this.width = Math.max(1, width)
     this.height = Math.max(1, height)
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(this.width, this.height, false)
     this.camera.left = -this.width / 2
     this.camera.right = this.width / 2
@@ -264,28 +125,36 @@ export class ThreeBattlefieldRenderer {
     iso: ProjectionContext,
     w2s: WorldToScreen,
   ): void {
-    this.resize(this.canvas.clientWidth || window.innerWidth, this.canvas.clientHeight || window.innerHeight)
-    this.oceanMaterial.uniforms.uTime!.value = state.tick / 60
+    this.resize(this.canvas.clientWidth || window.innerWidth, this.canvas.clientHeight || window.innerHeight, state.stage >= 90)
+    this.oceanMaterial.uniforms.uDebugMap!.value = state.stage >= 90
+    this.oceanMaterial.uniforms.uTime!.value = state.tick / TICKS_PER_SECOND
     this.oceanMaterial.uniforms.uWeather!.value = weather === 'storm' ? 1 : 0
     
-    // Get camera position from world-to-screen transform context
-    // The camera position is stored in the iso object indirectly
-    const camX = (w2s(0, 0)[0] - iso.scale * 5000) || 0
-    const camY = (w2s(0, 0)[1] - iso.scale * 5000) || 0
-    ;(this.oceanMaterial.uniforms.uCameraPos!.value as THREE.Vector2).set(camX, camY)
+    const { uOrigin, uScale } = this.oceanMaterial.uniforms
+    uOrigin!.value.set(...w2s(0, 0))
+    uScale!.value.set(iso.scale, iso.scale * iso.tiltFactor)
 
     const visibleIds = new Set<string>()
     for (const ship of ships) {
       visibleIds.add(ship.id)
       let visual = this.shipVisuals.get(ship.id)
-      if (!visual || visual.templateId !== ship.templateId || visual.scale !== iso.scale || visual.team !== ship.team || visual.designKey !== shipDesignKey(ship)) {
+      const key = shipDesignKey(ship)
+      const compact = useTacticalModel(ship, iso.scale, state.stage >= 90)
+      if (!visual || visual.templateId !== ship.templateId || visual.compact !== compact || visual.team !== ship.team || visual.designKey !== key) {
         if (visual) this.scene.remove(visual.group)
-        visual = createShipVisual(ship, iso.scale)
+        visual = createShipVisual(ship, iso.scale, key, compact)
         this.shipVisuals.set(ship.id, visual)
         this.scene.add(visual.group)
       }
+      if (visual.scale !== iso.scale) rescaleShipVisual(visual, iso.scale)
       setShipScreenPose(visual.group, ship, w2s, iso.scale, this.width, this.height)
-      updateWeaponTraverse(visual.weaponMounts, ship, state)
+      updateWeaponTraverse(visual.weaponMounts, ship)
+      for (const [index, mount] of visual.gallery.entries()) {
+        const trained = ship.gallery?.[index]
+        if (!trained) continue
+        mount.axis.rotation.y = mount.home + trained.yaw
+        mount.pitch.rotation.x = trained.pitch
+      }
     }
 
     for (const [id, visual] of this.shipVisuals) {
@@ -311,7 +180,7 @@ export class ThreeBattlefieldRenderer {
     
     // Process combat events to spawn new splash particles
     for (const ev of eventLog) {
-      if (ev.type !== 'weapon.missed' || !ev.position) continue
+      if (ev.type !== 'weapon.missed' || !ev.position || ev.position.z > 0) continue
       
       const age = tick - ev.tick
       if (age < 0 || age > 30) continue
@@ -366,7 +235,7 @@ export class ThreeBattlefieldRenderer {
     }
     
     // Update geometry
-    this.splashGeometry.setAttribute('position', new THREE.BufferAttribute(this.splashPositions, 3))
+    if (activeCount) this.splashGeometry.getAttribute('position').needsUpdate = true
     this.splashGeometry.setDrawRange(0, activeCount)
   }
 

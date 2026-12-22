@@ -1,0 +1,162 @@
+import { hasAircraftStations, signalRigging } from '../game/rendering/yamato-deck'
+import { yamatoStern } from '../game/rendering/yamato-stern'
+import { EdgesGeometry, Group, Mesh, Vector3, type Object3D } from 'three'
+import type { HullCatalogEntry } from '../game/data/hull-catalog'
+import { BLENDER_REFERENCE_LENGTH, blenderShipPart } from '../game/rendering/blender-battleship'
+import { buildYukimuraSnowman } from '../game/rendering/yukimura-snowman'
+import { addDesignedStructures } from '../game/rendering/designed-structures'
+import { MODEL_UNITS_PER_METRE } from '../game/rendering/metric-armament'
+import { addWeapon, deckRise, MATERIALS, MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE, shipFrame } from '../game/rendering/weapon-model'
+import { cellToMount, previewWeapon } from './gun-clearance'
+import { designLayoutFromHLG, type HLGDesign, hlgGridSpec, type HLGComponentInstance, type HLGPartDefinition } from './hlg-system'
+
+// The editable grid covers only the mountable part of the ship. Its legacy cells
+// have different metre pitches along and across the deck. Preserve saved indices.
+export const DRAWING_LENGTH = 960
+export const DRAWING_HEIGHT = 296
+export function drawingFrame(hull: HullCatalogEntry) {
+  const model = shipFrame(hull)
+  const spec = hlgGridSpec(hull)
+  const scale = DRAWING_LENGTH / model.l
+  const metre = scale * MODEL_UNITS_PER_METRE
+  const beam = model.w * scale
+  const pitch = DRAWING_LENGTH * 2 * MOUNT_LENGTH_SCALE / (spec.lengthCells - 1)
+  const across = beam * 2 * MOUNT_BEAM_SCALE / spec.beamCells
+  const width = spec.rows * pitch
+  const height = spec.cols * across
+  const left = 500 + DRAWING_LENGTH * MOUNT_LENGTH_SCALE + spec.topR * pitch - width
+  const waterline = 228
+  const origin = (component: HLGComponentInstance) => {
+    const mount = cellToMount(component.cell.c, component.cell.r, spec)
+    return {
+      x: 500 - mount.y * DRAWING_LENGTH * MOUNT_LENGTH_SCALE,
+      y: mount.x * beam * MOUNT_BEAM_SCALE,
+      deck: waterline - (model.h * .44 + deckRise(mount.y, model.h)) * scale,
+    }
+  }
+  return { hull, model, spec, scale, metre, beam, pitch, across, width, height, left, waterline, origin }
+}
+type Frame = ReturnType<typeof drawingFrame>
+interface Lines { plan: string; side: string }
+const drawings = new Map<string, Lines>()
+
+// Orthographic feature edges from the dock geometry. Cache the two outlines per
+// pose, never per cell. Pointer movement only translates the existing linework.
+function outlines(key: string, scale: number, build: () => Object3D): Lines {
+  const cached = drawings.get(key)
+  if (cached) return cached
+  const root = build()
+  root.updateMatrixWorld(true)
+  const plan = new Set<string>(), side = new Set<string>()
+  const round = (n: number) => Math.round(n * scale * 4) / 4
+  root.traverseVisible(node => {
+    if (!(node instanceof Mesh)) return
+    const project = (geometry: typeof node.geometry) => {
+      const position = geometry.getAttribute('position')
+      return Array.from({ length: position.count }, (_, index) => {
+        const v = new Vector3().fromBufferAttribute(position, index).applyMatrix4(node.matrixWorld)
+        return { x: round(v.x), plan: round(v.z), side: round(-v.y) }
+      })
+    }
+    const edges = new EdgesGeometry(node.geometry, 40)
+    const detail = project(edges)
+    edges.dispose()
+    const vertices = project(node.geometry)
+    const index = node.geometry.getIndex()
+    const at = (i: number) => vertices[index ? index.getX(i) : i]
+    for (const axis of ['plan', 'side'] as const) {
+      const output = axis === 'plan' ? plan : side
+      const contour = new Set<string>()
+      const edge = (a: typeof vertices[number], b: typeof vertices[number]) => {
+        const p = `${a.x} ${a[axis]}`, q = `${b.x} ${b[axis]}`
+        if (!contour.delete(`M${q}L${p}`)) contour.add(`M${p}L${q}`)
+      }
+      // Smooth surfaces have no crease at the apparent contour. Cancel shared
+      // edges of the front-facing triangles to retain their projected silhouette.
+      for (let i = 0; i < (index?.count ?? vertices.length); i += 3) {
+        const a = at(i), b = at(i + 1), c = at(i + 2)
+        if (!a || !b || !c || (b.x - a.x) * (c[axis] - a[axis]) <= (c.x - a.x) * (b[axis] - a[axis])) continue
+        edge(a, b)
+        edge(b, c)
+        edge(c, a)
+      }
+      for (const line of contour) output.add(line)
+      for (let i = 0; i < detail.length; i += 2) {
+        const a = detail[i], b = detail[i + 1]
+        if (a && b && Math.abs(a.x - b.x) + Math.abs(a[axis] - b[axis]) >= 1) output.add(`M${a.x} ${a[axis]}L${b.x} ${b[axis]}`)
+      }
+    }
+  })
+  const result = { plan: [...plan].join(''), side: [...side].join('') }
+  drawings.set(key, result)
+  return result
+}
+
+export function hullDrawing({ model, scale }: Frame) {
+  return outlines(model.shape, scale, () => model.shape === 'yukimura' ? buildYukimuraSnowman(model.l) : blenderShipPart(model.profile.kind, 'hull', model.l / BLENDER_REFERENCE_LENGTH))
+}
+
+export function partDrawing({ model, hull, spec, scale }: Frame, component: HLGComponentInstance, part: HLGPartDefinition) {
+  const key = [hull.templateId, part.partId, component.rotation, component.barrels ?? part.barrels, component.mountHeight ?? 0].join('/')
+  return outlines(key, scale, () => {
+    const group = new Group()
+    const mount = { x: 0, y: 0 }
+    if (part.type) {
+      addWeapon(group, { ...previewWeapon(component, part, spec), mount }, model)
+    } else if (component.category !== 'weapon') {
+      addDesignedStructures(group, [{
+        instanceId: component.instanceId, partId: part.partId, name: part.name,
+        category: component.category, mount, rotation: component.rotation, internal: false,
+        footprint: { length: part.footprint.h / spec.lengthCells, beam: part.footprint.w / spec.beamCells },
+      }], model.profile, model.l, model.w, model.h, MATERIALS)
+    }
+    group.position.y = -model.h * .44
+    return group
+  })
+}
+
+const detailCache = new WeakMap<HLGDesign, Lines & { aviation: boolean }>()
+export function deckDrawing(frame: Frame, design: HLGDesign) {
+  if (frame.model.shape !== 'battleship') return { plan: '', side: '', aviation: false }
+  const cached = detailCache.get(design)
+  if (cached) return cached
+  const { weapons, structures } = designLayoutFromHLG(frame.hull, design)
+  const aircraft = hasAircraftStations(frame.model, weapons, structures)
+    ? outlines('aviation', frame.scale, () => yamatoStern(frame.model.l))
+    : { plan: '', side: '' }
+  const rigging = signalRigging(frame.model, structures)
+  const pos = rigging.geometry.getAttribute('position')
+  let side = ''
+  for (let i = 0; i < pos.count; i++) {
+    side += `${i % 2 ? 'L' : 'M'}${pos.getX(i) * frame.scale} ${-pos.getY(i) * frame.scale}`
+  }
+  rigging.geometry.dispose()
+  const result = { aviation: !!aircraft.plan, plan: aircraft.plan, side: aircraft.side + side }
+  detailCache.set(design, result)
+  return result
+}
+
+// Sample the actual outermost timber vertices so planking stops inside the rail.
+let planks: string | undefined
+export function timberLines() {
+  if (planks !== undefined) return planks
+  const deck = blenderShipPart('battleship', 'hull').getObjectByName('blender-surface-hull-timber')
+  if (!(deck instanceof Mesh)) return ''
+  const pos = deck.geometry.getAttribute('position')
+  const scale = DRAWING_LENGTH / BLENDER_REFERENCE_LENGTH
+  const sections = new Map<number, number>()
+  for (let i = 0; i < pos.count; i++) {
+    const x = Math.round(pos.getX(i) * scale)
+    sections.set(x, Math.max(sections.get(x) ?? 0, Math.abs(pos.getZ(i)) * scale))
+  }
+  planks = ''
+  for (let row = -15; row <= 15; row++) {
+    const z = row * 4
+    const available = [...sections].filter(([x, w]) => x > -270 && x < 332 && w > Math.abs(z) + 5).map(([x]) => x)
+    const start = Math.min(...available), end = Math.max(...available)
+    if (start >= end) continue
+    planks += `M${start} ${z}H${end}`
+    for (let x = start + 18 + (row % 3) * 8; x < end - 5; x += 66) planks += `M${x} ${z}v4`
+  }
+  return planks
+}

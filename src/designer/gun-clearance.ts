@@ -1,39 +1,133 @@
+import { yamatoBatteries } from '../game/rendering/yamato-aa'
+import { yamatoDeckhouses } from '../game/rendering/yamato-fittings'
+import { BLENDER_REFERENCE_LENGTH } from '../game/rendering/blender-battleship'
+import { Box3, Group, Mesh, type Object3D } from 'three'
+import type { HullCatalogEntry } from '../game/data/hull-catalog'
+import type { DesignedWeapon } from '../game/data/ship-design-layout'
+import { addWeapon, deckRise, MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE, shipFrame } from '../game/rendering/weapon-model'
+import { MODEL_UNITS_PER_METRE } from '../game/rendering/metric-armament'
 import { DESIGN_CELL_METERS, gunMountGeometry, isGunMount, normalizedMountHeight } from '../game/data/gun-mount-geometry'
-import type { HLGComponentInstance, HLGPartDefinition } from './hlg-system'
+import type { HLGComponentInstance, HLGPartDefinition, HLGGridSpec } from './hlg-system'
 
 interface Box { x: number; y: number; z: number; w: number; l: number; h: number }
-export interface GunClearance { body: Box | null; barrels: Box[] }
-const SAFETY_MARGIN = .12
+export interface GunClearance { body: Box | null; barrels: Box[]; decks?: Box[] }
+const measured = new Map<string, GunClearance>()
 
 export function componentGunGeometry(part: HLGPartDefinition) {
   return part.type && isGunMount(part.type) ? gunMountGeometry(part.partId.replace('part.weapon.', ''), part.type, part.footprint.h * DESIGN_CELL_METERS, part.footprint.w * DESIGN_CELL_METERS) : undefined
 }
 
-/** Rest orientation only: height-aware barrel volumes, not an entire traverse circle. */
-export function gunClearance(component: HLGComponentInstance, part: HLGPartDefinition): GunClearance {
-  if (part.category === 'boiler' || part.category === 'turbine' || part.category === 'armor' || part.allowedZones.includes('internal')) return { body: null, barrels: [] }
-  const geometry = componentGunGeometry(part)
-  const rotated = component.rotation === 90 || component.rotation === 270
-  const width = part.footprint.w * DESIGN_CELL_METERS, length = part.footprint.h * DESIGN_CELL_METERS
-  const height = geometry ? normalizedMountHeight(component.mountHeight) : 0
-  const bodyHeight = geometry?.bodyHeight ?? (part.category === 'bridge' ? 12 : part.category === 'funnel' ? 10 : 3)
-  const x = (component.cell.c + .5) * DESIGN_CELL_METERS, y = (component.cell.r + .5) * DESIGN_CELL_METERS
-  const body = { x: x - (rotated ? length : width) / 2, y: y - (rotated ? width : length) / 2,
-    z: 0, w: rotated ? length : width, l: rotated ? width : length, h: height + bodyHeight }
-  if (!geometry) return { body, barrels: [] }
-  const a = component.rotation * Math.PI / 180
-  const forward = { x: Math.sin(a), y: -Math.cos(a) }, side = { x: Math.cos(a), y: Math.sin(a) }
-  const count = Math.max(1, Math.min(4, component.barrels ?? part.barrels ?? 1))
-  const barrels = Array.from({ length: count }, (_, i) => {
-    const offset = (i - (count - 1) / 2) * geometry.barrelSpacing
-    const rootX = x + side.x * offset + forward.x * geometry.barrelRoot
-    const rootY = y + side.y * offset + forward.y * geometry.barrelRoot
-    const tipX = rootX + forward.x * geometry.barrelLength, tipY = rootY + forward.y * geometry.barrelLength
-    const r = geometry.barrelRadius + SAFETY_MARGIN
-    return { x: Math.min(rootX, tipX) - r, y: Math.min(rootY, tipY) - r,
-      z: height + geometry.barrelHeight - r, w: Math.abs(tipX - rootX) + r * 2, l: Math.abs(tipY - rootY) + r * 2, h: r * 2 }
+export function cellToMount(c: number, r: number, spec: HLGGridSpec): { x: number; y: number } {
+  const x = (cellCenter(c) - cellCenter(spec.centerC)) / (spec.beamCells / 2)
+  const y = ((cellCenter(r) - spec.topR) / Math.max(1, spec.lengthCells - 1)) * 2 - 1
+  return {
+    x: Math.max(-1, Math.min(1, x)),
+    y: Math.max(-1, Math.min(1, y)),
+  }
+}
+
+function cellCenter(index: number): number {
+  return index + 0.5
+}
+
+export function previewWeapon(component: HLGComponentInstance, part: HLGPartDefinition, spec: HLGGridSpec): DesignedWeapon {
+  if (!part.type) throw new Error('Missing weapon type')
+  return {
+    id: part.partId.replace('part.weapon.', ''),
+    name: part.name,
+    type: part.type,
+    mount: cellToMount(component.cell.c, component.cell.r, spec),
+    instanceId: component.instanceId,
+    rotation: component.rotation,
+    mountHeight: normalizedMountHeight(component.mountHeight),
+    gunGeometry: componentGunGeometry(part),
+    designDimensions: { length: spec.lengthM, beam: spec.beamM },
+    barrels: component.barrels ?? part.barrels,
+    selected: false,
+  }
+}
+
+// Measure each rest pose once. Keep the turret and each barrel separate so
+// a raised gun can overhang a lower one. The pedestal occupies the deck below it.
+function measure(weapon: DesignedWeapon, hull: HullCatalogEntry, spec: HLGGridSpec): GunClearance {
+  const frame = shipFrame(hull)
+  const root = new Group()
+  addWeapon(root, { ...weapon, mount: { x: 0, y: 0 } }, frame)
+  root.updateMatrixWorld(true)
+  const body = new Box3()
+  const tubes = new Map<string, Box3>()
+  root.traverse(node => {
+    if (!(node instanceof Mesh)) return
+    let target = body
+    for (let parent: Object3D = node; parent !== root && parent.parent; parent = parent.parent) {
+      if (!/^(gun-barrel|torpedo-tube)-/.test(parent.name)) continue
+      target = tubes.get(parent.name) ?? new Box3()
+      tubes.set(parent.name, target)
+      break
+    }
+    target.expandByObject(node, true)
   })
-  return { body, barrels }
+  // Model +X is forward, +Z starboard. Plan distances are in cells, heights in metres.
+  const beam = frame.w * MOUNT_BEAM_SCALE * 2 / spec.beamCells
+  const length = frame.l * MOUNT_LENGTH_SCALE * 2 / (spec.lengthCells - 1)
+  const project = ({ min, max }: Box3): Box => ({
+    x: min.z / beam, y: -max.x / length, z: (min.y - frame.h * .44) / MODEL_UNITS_PER_METRE,
+    w: (max.z - min.z) / beam, l: (max.x - min.x) / length, h: (max.y - min.y) / MODEL_UNITS_PER_METRE,
+  })
+  return { body: project(body), barrels: Array.from(tubes.values(), project) }
+}
+
+export function gunClearance(component: HLGComponentInstance, part: HLGPartDefinition, hull: HullCatalogEntry, spec: HLGGridSpec): GunClearance {
+  if (part.category === 'boiler' || part.category === 'turbine' || part.category === 'armor' || part.allowedZones.includes('internal')) return { body: null, barrels: [] }
+  const mount = cellToMount(component.cell.c, component.cell.r, spec)
+  const x = spec.centerC + .5 + mount.x * spec.beamCells / 2
+  const y = spec.topR + (mount.y + 1) * (spec.lengthCells - 1) / 2
+  const frame = shipFrame(hull)
+  const z = deckRise(mount.y, frame.h) / MODEL_UNITS_PER_METRE
+  if (!part.type) {
+    const rotated = component.rotation === 90 || component.rotation === 270
+    const w = rotated ? part.footprint.h : part.footprint.w
+    const l = rotated ? part.footprint.w : part.footprint.h
+    const h = part.category === 'bridge' ? 12 : part.category === 'funnel' ? 10 : 3
+    const clearance: GunClearance = { body: { x: x - w / 2, y: y - l / 2, z, w, l, h }, barrels: [] }
+    const section = part.category === 'bridge' && !part.partId.includes('.rear.') ? 'bridge' : part.partId === 'part.funnel.large' ? 'funnel' : null
+    if (frame.profile.kind === 'battleship' && section) {
+      const scale = frame.l / BLENDER_REFERENCE_LENGTH
+      const across = scale * spec.beamCells / (2 * frame.w * MOUNT_BEAM_SCALE)
+      const along = scale * (spec.lengthCells - 1) / (2 * frame.l * MOUNT_LENGTH_SCALE)
+      const angle = component.rotation * Math.PI / 180
+      const boxes = yamatoBatteries[section].bounds.map(({ min, max }) => [
+        (min.x + max.x) / 2, min.y, max.x - min.x, max.z - min.z, max.y - min.y, (min.z + max.z) / 2,
+      ] as const)
+      clearance.decks = [...yamatoDeckhouses[section], ...boxes].map(([center, bottom, length, beam, height, offset = 0]) => {
+        const width = (rotated ? length : beam) * across
+        const depth = (rotated ? beam : length) * along
+        return {
+          x: x + (Math.sin(angle) * center + Math.cos(angle) * offset) * across - width / 2,
+          y: y - (Math.cos(angle) * center - Math.sin(angle) * offset) * along - depth / 2,
+          z: z + bottom * scale / MODEL_UNITS_PER_METRE,
+          w: width, l: depth, h: height * scale / MODEL_UNITS_PER_METRE,
+        }
+      })
+    }
+    return clearance
+  }
+  const key = [hull.templateId, part.partId, part.footprint.w, part.footprint.h, component.rotation, normalizedMountHeight(component.mountHeight), component.barrels ?? part.barrels].join('/')
+  let local = measured.get(key)
+  if (!local) {
+    local = measure(previewWeapon(component, part, spec), hull, spec)
+    measured.set(key, local)
+  }
+  const translate = (box: Box) => ({ ...box, x: box.x + x, y: box.y + y, z: box.z + z })
+  return { body: local.body && translate(local.body), barrels: local.barrels.map(translate) }
+}
+
+export function bodiesInterfere(a: GunClearance, b: GunClearance): boolean {
+  return !!a.body && !!b.body && (hitsBody(a.body, b) || hitsBody(b.body, a))
+}
+
+function hitsBody(box: Box, other: GunClearance): boolean {
+  return !!other.body && (intersects(box, other.body) || !!other.decks?.some(deck => intersects(box, deck)))
 }
 
 function intersects(a: Box, b: Box): boolean {
@@ -41,6 +135,6 @@ function intersects(a: Box, b: Box): boolean {
 }
 
 export function barrelsInterfere(a: GunClearance, b: GunClearance): boolean {
-  return a.barrels.some(barrel => (b.body && intersects(barrel, b.body)) || b.barrels.some(other => intersects(barrel, other))) ||
-    b.barrels.some(barrel => a.body && intersects(barrel, a.body))
+  return a.barrels.some(barrel => hitsBody(barrel, b) || b.barrels.some(other => intersects(barrel, other))) ||
+    b.barrels.some(barrel => hitsBody(barrel, a))
 }

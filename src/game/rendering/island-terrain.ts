@@ -95,7 +95,11 @@ export class IslandTerrainRenderer {
     const [cx, cy] = w2s(obstacle.x, obstacle.y)
     const [ex, ey] = w2s(obstacle.x + 1, obstacle.y)
     const scale = Math.hypot(ex - cx, ey - cy)
-    ctx.strokeStyle = 'rgba(80,139,130,0.23)'
+    ctx.lineJoin = 'round'
+    ctx.strokeStyle = 'rgba(60,159,163,0.16)'
+    ctx.lineWidth = Math.max(6, scale * 60)
+    ctx.stroke()
+    ctx.strokeStyle = 'rgba(80,161,153,0.31)'
     ctx.lineWidth = Math.max(3, scale * 30)
     ctx.stroke()
     ctx.strokeStyle = 'rgba(152,177,151,0.22)'
@@ -110,11 +114,11 @@ export class IslandTerrainRenderer {
     ctx.drawImage(cached.canvas, 0, 0)
     ctx.restore()
     // Broken shore foam avoids a uniform white outline around the island.
-    ctx.lineWidth = Math.max(0.65, scale * 2)
+    ctx.lineWidth = Math.max(0.65, scale * 4.5)
     for (let i = 0; i < coast.length; i++) {
       const a = coast[i]!, b = coast[(i + 1) % coast.length]!
       const pulse = 0.5 + 0.5 * Math.sin(tick * 0.035 + i * 1.7)
-      ctx.strokeStyle = `rgba(218,232,217,${0.08 + pulse * 0.27})`
+      ctx.strokeStyle = `rgba(218,232,217,${0.16 + pulse * 0.48})`
       ctx.beginPath()
       ctx.moveTo(a[0] + (b[0] - a[0]) * 0.12, a[1] + (b[1] - a[1]) * 0.12)
       ctx.lineTo(a[0] + (b[0] - a[0]) * 0.65, a[1] + (b[1] - a[1]) * 0.65)

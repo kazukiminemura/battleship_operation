@@ -1,0 +1,46 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createDebugState } from '../../src/game/data/masterdata'
+import { CanvasRenderer } from '../../src/game/rendering/canvas'
+import { renderShipExplosions } from '../../src/game/rendering/effects-renderer'
+import { drawBlast } from '../../src/game/rendering/blast-art'
+import type { CombatEvent } from '../../src/game/simulation/types'
+
+vi.mock('../../src/game/rendering/blast-art', () => ({ drawBlast: vi.fn(() => true) }))
+
+const state = createDebugState()
+const hit: CombatEvent = { tick: 20, type: 'weapon.hit', targetId: 'building.debug.airfield',
+  weaponId: 'weapon.gun.460mm', position: { x: 300, y: 260, z: 0 } }
+
+function render(events: CombatEvent[], tick: number) {
+  const ctx = new Proxy({ canvas: { width: 800, height: 600 }, createRadialGradient: () => ({ addColorStop() {} }) },
+    { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) })
+  vi.mocked(drawBlast).mockClear()
+  renderShipExplosions(ctx as unknown as CanvasRenderingContext2D, { scale: .25 }, (x, y) => [x, y], events, tick, state.entities)
+  return vi.mocked(drawBlast).mock.calls
+}
+
+describe('battlefield effects', () => {
+  it('keeps impacts from intermediate simulation ticks and drops them on restart', () => {
+    const renderer = Object.create(CanvasRenderer.prototype)
+    renderer.effectLog = []
+    renderer.recordEffects({ ...state, tick: 20, eventLog: [hit] })
+    renderer.recordEffects({ ...state, tick: 20, eventLog: [hit] })
+    renderer.recordEffects({ ...state, tick: 21, eventLog: [] })
+    expect(renderer.effectLog).toEqual([hit])
+    renderer.recordEffects(state)
+    expect(renderer.effectLog).toEqual([])
+  })
+
+  it('plays a distinct hit, then expires it without altering the facility', () => {
+    expect(render([hit], 27)[0]?.[4]).toBeCloseTo(7 / 42)
+    expect(render([hit], 62)).toHaveLength(0)
+    expect(state.entities.get(hit.targetId!)).toMatchObject({ destroyed: false })
+  })
+
+  it.each(['building.debug.airfield', 'ship.player'])('staggers detonations on %s', targetId => {
+    const events: CombatEvent[] = [{ ...hit, targetId }, { ...hit, targetId, type: 'entity.destroyed' }]
+    expect(render(events, 24)).toHaveLength(1)
+    expect(render(events, 40)).toHaveLength(3)
+    expect(render(events, 125)).toHaveLength(0)
+  })
+})

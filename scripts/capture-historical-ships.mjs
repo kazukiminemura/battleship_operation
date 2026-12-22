@@ -13,7 +13,7 @@ try {
     const result = await page.evaluate(async ({type, variant}) => {
       const { ThreeShipDesignerRenderer } = await import('/src/game/rendering/three-ship-designer-renderer.ts')
       const { HULL_CATALOG } = await import('/src/game/data/hull-catalog.ts')
-      const { defaultHLGDesign, towerMountFromHLG, previewWeaponsFromHLG } = await import('/src/designer/hlg-system.ts')
+      const { defaultHLGDesign, towerMountFromHLG, designLayoutFromHLG } = await import('/src/designer/hlg-system.ts')
       const hull = HULL_CATALOG.find(h => h.shipType === type)
       const design = defaultHLGDesign(hull)
       const host = document.createElement('div')
@@ -21,11 +21,11 @@ try {
       document.body.append(host)
       const renderer = new ThreeShipDesignerRenderer()
       renderer.setViewportFromElement(host)
-      const weapons = previewWeaponsFromHLG(hull, design)
-      let config = { hull, towerMount: towerMountFromHLG(hull, design), armorBonus: 0, weapons }
+      const layout = designLayoutFromHLG(hull, design)
+      let config = { hull, towerMount: towerMountFromHLG(hull, design), armorBonus: 0, ...layout }
       if (variant === 'combat') {
         const { createInitialState } = await import('/src/game/data/masterdata.ts')
-        const { combatShipPreviewConfig } = await import('/src/game/rendering/three-battlefield-renderer.ts')
+        const { combatShipPreviewConfig } = await import('/src/game/rendering/combat-ship-config.ts')
         config = combatShipPreviewConfig(createInitialState(type).entities.get('ship.player'))
       }
       renderer.show(config)

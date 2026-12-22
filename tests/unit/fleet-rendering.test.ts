@@ -1,0 +1,60 @@
+import * as THREE from 'three'
+import { describe, expect, it } from 'vitest'
+import { createDebugState } from '../../src/game/data/masterdata'
+import { createShipVisual, rescaleShipVisual, useTacticalModel } from '../../src/game/rendering/combat-ship-visual'
+import { shipInViewport } from '../../src/game/rendering/ship-projection'
+import type { ShipEntity } from '../../src/game/simulation/types'
+
+const state = createDebugState()
+const player = state.entities.get('ship.player') as ShipEntity
+const enemy = [...state.entities.values()].find((e): e is ShipEntity => e.kind === 'ship' && e.team === 'enemy')!
+
+function triangles(model: THREE.Object3D) {
+  let count = 0
+  model.traverseVisible(node => {
+    if (node instanceof THREE.Mesh) count += (node.geometry.index?.count ?? node.geometry.attributes.position.count) / 3
+  })
+  return count
+}
+
+describe('fleet rendering', () => {
+  it('keeps partially visible ships and their labels at every edge', () => {
+    for (const xy of [[-30, 100], [1300, 360], [640, -24], [640, 744]] as const) {
+      expect(shipInViewport(enemy, [...xy], .2, 1280, 720)).toBe(true)
+    }
+    expect(shipInViewport(enemy, [1800, 100], .2, 1280, 720)).toBe(false)
+  })
+
+  it('keeps detail for normal play, custom designs and high zoom', () => {
+    expect(useTacticalModel(player, .2)).toBe(false)
+    expect(useTacticalModel(player, .2, true)).toBe(true)
+    expect(useTacticalModel(player, .6, true)).toBe(false)
+    expect(useTacticalModel({ ...player, designLayout: { weapons: [], structures: [] } }, .2, true)).toBe(false)
+  })
+
+  it('preserves pivots, angles and waterline through level and zoom changes', () => {
+    const compact = createShipVisual(player, .2, undefined, true)
+    const full = createShipVisual(player, .3)
+    rescaleShipVisual(compact, .3)
+    expect(triangles(compact.model)).toBeLessThan(triangles(full.model) / 2)
+    expect(compact.model.userData.waterlineLength).toBe(full.model.userData.waterlineLength)
+    expect(compact.weaponMounts).toHaveLength(full.weaponMounts.length)
+    expect(compact.gallery).toHaveLength(32)
+    for (const [i, g] of compact.gallery.entries()) {
+      const original = full.gallery[i]!
+      g.axis.rotation.y = original.axis.rotation.y = g.home + .42
+      g.pitch.rotation.x = original.pitch.rotation.x = .51
+      const point = new THREE.Vector3(0, 0, -.12)
+      expect(g.pitch.localToWorld(point.clone()).distanceTo(original.pitch.localToWorld(point))).toBeLessThan(1e-5)
+    }
+  })
+
+  it('shares stock buffers while keeping independent turret poses', () => {
+    const a = createShipVisual(enemy, .2, undefined, true)
+    const b = createShipVisual(enemy, .2, undefined, true)
+    const gunA = a.weaponMounts[0]!, gunB = b.weaponMounts[0]!
+    expect((gunA.children[0] as THREE.Mesh).geometry).toBe((gunB.children[0] as THREE.Mesh).geometry)
+    gunA.rotation.y += .5
+    expect(gunA.rotation.y).not.toBe(gunB.rotation.y)
+  })
+})

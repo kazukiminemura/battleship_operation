@@ -1,4 +1,5 @@
 import type { CombatState, Command } from '../../game/simulation/types'
+import { withTurretGeometry } from '../../game/rendering/turret-geometry'
 import { createInitialState } from '../../game/data/masterdata'
 
 export interface GunneryFixture {
@@ -13,7 +14,7 @@ export interface GunneryFixture {
 export const mvpGunneryBasic: GunneryFixture = {
   name: 'mvp-gunnery-basic',
   seed: 42,
-  initialState: createInitialState(),
+  initialState: withTurretGeometry(createInitialState()),
   commands: [],
   maxTicks: 300,
 }

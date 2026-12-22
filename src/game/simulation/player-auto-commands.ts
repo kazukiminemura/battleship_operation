@@ -96,7 +96,7 @@ function isIncomingThreat(
   return dx * dx + dy * dy <= detectionRange * detectionRange
 }
 
-function predictLeadPosition(
+export function predictLeadPosition(
   shooterPos: Vec3,
   target: { pos: Vec3; vel: Vec3 },
   projectileSpeed: number,

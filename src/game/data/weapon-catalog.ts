@@ -9,6 +9,7 @@ export interface WeaponOption extends WeaponTemplate {
 
 export interface SlotCatalog {
   label: string
+  standardId?: string
   options: WeaponOption[]
 }
 
@@ -23,6 +24,7 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
     },
     {
       label: '魚雷',
+      standardId: 'weapon.torpedo.610mm.dd',
       options: [
         { id: 'weapon.torpedo.533mm.basic', name: '53.3cm 魚雷',    type: 'torpedo', ammo: 24, desc: '標準魚雷・取り回し良好' },
         { id: 'weapon.torpedo.610mm.dd',    name: '61cm 重魚雷',    type: 'torpedo', ammo: 14, desc: '超高威力・弾数少なめ' },
@@ -47,6 +49,7 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
   cruiser: [
     {
       label: '前部主砲',
+      standardId: 'weapon.gun.203mm',
       options: [
         { id: 'weapon.gun.152mm.twin', name: '15.2cm 連装砲', type: 'gun', ammo: 160, desc: '均衡型・連射性能良好' },
         { id: 'weapon.gun.203mm',      name: '20.3cm 重砲',   type: 'gun', ammo:  90, desc: '重砲・高威力・長射程' },
@@ -54,6 +57,7 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
     },
     {
       label: '後部主砲',
+      standardId: 'weapon.gun.203mm',
       options: [
         { id: 'weapon.gun.152mm.twin', name: '15.2cm 連装砲', type: 'gun', ammo: 160, desc: '均衡型・連射性能良好' },
         { id: 'weapon.gun.203mm',      name: '20.3cm 重砲',   type: 'gun', ammo:  90, desc: '重砲・高威力・長射程' },
@@ -68,6 +72,7 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
     },
     {
       label: '魚雷',
+      standardId: 'weapon.torpedo.610mm.cl',
       options: [
         { id: 'weapon.torpedo.533mm.basic',     name: '53.3cm 魚雷',   type: 'torpedo', ammo: 42, desc: '標準魚雷・多数装填' },
         { id: 'weapon.torpedo.610mm.cl',        name: '61cm 重魚雷',   type: 'torpedo', ammo: 24, desc: '超高威力・弾数少なめ' },
@@ -92,6 +97,7 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
   battleship: [
     {
       label: '前部主砲',
+      standardId: 'weapon.gun.460mm',
       options: [
         { id: 'weapon.gun.406mm.twin', name: '40.6cm AP 連装砲', type: 'gun', ammo: 180, desc: '徹甲弾・重装甲貫通' },
         { id: 'weapon.gun.406mm.he',   name: '40.6cm HE 連装砲', type: 'gun', ammo: 220, desc: '榴弾・範囲威力・多装填' },
@@ -100,6 +106,7 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
     },
     {
       label: '中央主砲',
+      standardId: 'weapon.gun.460mm',
       options: [
         { id: 'weapon.gun.406mm.twin', name: '40.6cm AP 連装砲', type: 'gun', ammo: 180, desc: '徹甲弾・重装甲貫通' },
         { id: 'weapon.gun.406mm.he',   name: '40.6cm HE 連装砲', type: 'gun', ammo: 220, desc: '榴弾・範囲威力・多装填' },
@@ -108,6 +115,7 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
     },
     {
       label: '後部主砲',
+      standardId: 'weapon.gun.460mm',
       options: [
         { id: 'weapon.gun.406mm.twin', name: '40.6cm AP 連装砲', type: 'gun', ammo: 180, desc: '徹甲弾・重装甲貫通' },
         { id: 'weapon.gun.406mm.he',   name: '40.6cm HE 連装砲', type: 'gun', ammo: 220, desc: '榴弾・範囲威力・多装填' },
@@ -116,6 +124,7 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
     },
     {
       label: '左舷副砲',
+      standardId: 'weapon.secondary.127mm.bb',
       options: [
         { id: 'weapon.secondary.152mm.twin', name: '15.2cm 重副砲',  type: 'secondary', ammo: 260, desc: '重副砲・高威力' },
         { id: 'weapon.secondary.127mm.bb',   name: '12.7cm 速射砲',  type: 'secondary', ammo: 400, desc: '速射副砲・多装填' },
@@ -123,6 +132,7 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
     },
     {
       label: '右舷副砲',
+      standardId: 'weapon.secondary.127mm.bb',
       options: [
         { id: 'weapon.secondary.152mm.twin', name: '15.2cm 重副砲', type: 'secondary', ammo: 260, desc: '重副砲・高威力' },
         { id: 'weapon.secondary.127mm.bb',   name: '12.7cm 速射砲', type: 'secondary', ammo: 400, desc: '速射副砲・多装填' },
@@ -130,6 +140,7 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
     },
     {
       label: '魚雷',
+      standardId: 'weapon.torpedo.610mm.bb',
       options: [
         { id: 'weapon.torpedo.533mm.basic',     name: '53.3cm 魚雷',      type: 'torpedo', ammo: 56, desc: '多数装填・取り回し良好' },
         { id: 'weapon.torpedo.610mm.bb',        name: '61cm 重魚雷',      type: 'torpedo', ammo: 36, desc: '超高威力・広範囲着弾' },
@@ -154,14 +165,17 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
 
 export function getDefaultLoadout(shipType: PlayerShipType): WeaponTemplate[] {
   return WEAPON_CATALOG[shipType].map((slot, index) => {
-    const opt = slot.options[0]!
-    const mounts = DEFAULT_ARMAMENT[shipType][index]!.map((position, i) => ({
+    const opt = slot.standardId ? slot.options.find(option => option.id === slot.standardId) : slot.options[0]
+    const positions = DEFAULT_ARMAMENT[shipType][index]
+    if (!opt || !positions) throw new Error(`Invalid standard armament: ${shipType} / ${slot.label}`)
+    const mounts = positions.map((position, i) => ({
       instanceId: `standard.${index}.${i}`,
       mount: { x: position.x, y: position.y },
       barrels: position.barrels,
+      mountHeight: position.mountHeight,
       firingArc: firingArcForWeapon(opt.type, position),
     }))
-    return { id: opt.id, name: mounts[0]?.barrels === 3 && opt.type === 'gun' ? opt.name.replace('連装', '三連装') : opt.name,
+    return { id: opt.id, name: opt.name,
       type: opt.type, ammo: opt.ammo * mounts.length, barrels: mounts[0]?.barrels,
       mount: mounts[0]?.mount, firingArc: mounts[0]?.firingArc, mounts }
   })

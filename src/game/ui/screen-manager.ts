@@ -84,6 +84,7 @@ export class ScreenManager {
     onClose: () => void,
     onConfirm: (result: PrepResult) => void,
     initialResult?: PrepResult | null,
+    stage = 1,
   ): void {
     const el = document.getElementById('designer-root')!
     el.style.display = 'block'
@@ -94,7 +95,7 @@ export class ScreenManager {
     this.d.briefingVoice.stop()
     this.d.sound.setBgmEnabled(this.d.sound.isBgmEnabled(), 'prep')
     if (!this.designerRoot) this.designerRoot = createRoot(el)
-    this.designerRoot.render(createElement(ShipDesigner, { onClose, onConfirm, initialResult }))
+    this.designerRoot.render(createElement(ShipDesigner, { onClose, onConfirm, initialResult, stage }))
   }
 
   closeDesigner(restoreToStart = true): void {

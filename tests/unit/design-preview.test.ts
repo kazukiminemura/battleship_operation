@@ -32,11 +32,11 @@ describe('shared plan and elevation movement preview', () => {
 
   it('projects side drags through SVG letterboxing while preserving lateral position', () => {
     const origin = { c: 12, r: 40 }
-    expect(sideDragCell(origin, 100, 1000, 175, 200)).toEqual({ c: 12, r: 60 })
-    expect(sideDragCell(origin, 50, 1000, 87.5, 200)).toEqual({ c: 12, r: 60 })
-    expect(sideDragCell(origin, 100, 1000, 500, 200)).toEqual({ c: 12, r: 60 })
-    expect(sideDragCell(origin, -10000, 1000, 175, 200).r).toBe(0)
-    expect(sideDragCell(origin, 10000, 1000, 175, 200).r).toBe(199)
+    expect(sideDragCell(origin, 100, 1000, 175, 200)).toEqual({ c: 12, r: 20 })
+    expect(sideDragCell(origin, 50, 1000, 87.5, 200)).toEqual({ c: 12, r: 20 })
+    expect(sideDragCell(origin, 100, 1000, 500, 200)).toEqual({ c: 12, r: 20 })
+    expect(sideDragCell(origin, 9000, 1000, 175, 200).r).toBe(0)
+    expect(sideDragCell(origin, -10000, 1000, 175, 200).r).toBe(199)
     expect(sideDragCell(origin, 10, 0, 0, 200)).toEqual(origin)
   })
 

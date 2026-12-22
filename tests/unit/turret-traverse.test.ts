@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest'
+import { createDebugState, createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
+import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout } from '../../src/designer/hlg-system'
+import { measureTurrets, withTurretGeometry } from '../../src/game/rendering/turret-geometry'
+import { createShipVisual } from '../../src/game/rendering/combat-ship-visual'
+import { updateWeaponTraverse } from '../../src/game/rendering/ship-turret-traverse'
+import { safeYaw, type DeckBox, type Turret } from '../../src/game/simulation/turret-traverse'
+import { combatStep } from '../../src/game/simulation/combat'
+import { createRngStreams } from '../../src/game/simulation/random'
+import type { CombatState } from '../../src/game/simulation/types'
+
+const barrel: DeckBox = { x: 1, z: 0, halfX: 1, halfZ: .01, bottom: 1, top: 1.1 }
+const wall = { ...barrel, x: 1, z: -1, halfX: .01, halfZ: .01 }
+const turret: Turret = {
+  x: 0, z: 0, home: -Math.PI / 2, yaw: -Math.PI / 2, radius: 2.1, boxes: [barrel],
+  obstacles: [wall], slot: 0, index: 0, visual: 0,
+}
+
+function player(state: CombatState) {
+  const ship = state.entities.get('ship.player')
+  if (ship?.kind !== 'ship') throw new Error('Missing player')
+  return ship
+}
+
+describe('fixed tick turret traverse', () => {
+  it('stops before a thin obstruction even with clear endpoints and can back away', () => {
+    const stop = safeYaw(turret, 0, [])
+    expect(stop).toBeLessThan(-Math.PI / 4)
+    expect(stop).toBeGreaterThan(-.82)
+    expect(safeYaw({ ...turret, yaw: stop }, turret.home, [])).toBe(turret.home)
+    expect(safeYaw({ ...turret, obstacles: [{ ...wall, top: .9 }] }, 0, [])).toBe(0)
+  })
+
+  it('checks the other gun at its current yaw, including the space between mounts', () => {
+    const a = { ...turret, obstacles: [] }
+    const b = { ...a, x: 1, z: -3, visual: 1, boxes: [{ ...barrel, x: 2, z: -3 }] }
+    expect(safeYaw(a, 0, [a, b])).toBe(0)
+    expect(safeYaw(a, 0, [a, { ...b, yaw: b.home - Math.PI / 2 }])).toBeLessThan(-Math.PI / 4)
+  })
+
+  it.each(['destroyer', 'cruiser', 'battleship'] as const)('starts %s guns clear and maps simulation poses to the correct meshes', kind => {
+    const hull = HULL_CATALOG.find(h => h.shipType === kind)
+    if (!hull) throw new Error(kind)
+    const d = defaultHLGDesign(hull)
+    const custom = createInitialState(kind, 1, hlgDesignToLoadout(hull, d), hull.templateId, 0, undefined, designLayoutFromHLG(hull, d))
+    for (const initial of [custom, createInitialState(kind)]) {
+      const ship = player(withTurretGeometry(initial))
+      const visual = createShipVisual(ship, 1)
+      const mounts = ship.traverse?.mounts ?? []
+      expect(mounts.length).toBeGreaterThanOrEqual(3)
+      for (const t of mounts) {
+        const mesh = visual.weaponMounts[t.visual]
+        expect(mesh?.userData.weaponId).toBe(ship.weapons[t.slot]?.id)
+        expect(mesh?.rotation.y).toBeCloseTo(t.home)
+        expect(safeYaw(t, t.home + .001, mounts)).toBe(t.home + .001)
+      }
+      const moved = mounts.map(t => ({ ...t, yaw: t.home + .001 }))
+      updateWeaponTraverse(visual.weaponMounts, { ...ship, traverse: { mounts: moved, orders: [] } })
+      for (const t of moved) expect(visual.weaponMounts[t.visual]?.rotation.y).toBe(t.yaw)
+    }
+  })
+
+  it.each(['bridge', 'funnel'] as const)('stops the 46 cm barrels at the actual %s mesh', category => {
+    const ship = player(createInitialState('battleship'))
+    // Leave room for the housing itself to turn through 180 degrees.
+    ship.designLayout = {
+      weapons: [{ id: 'weapon.gun.460mm', type: 'gun', instanceId: 'standard.0.0', selected: false,
+        mount: { x: 0, y: 0 }, name: 'Main', rotation: 0, mountHeight: 0, barrels: 3 }],
+      structures: [{ category, name: category, partId: category === 'bridge' ? 'part.bridge.bb' : 'part.funnel.large',
+        instanceId: category, internal: false, rotation: 0, mount: { x: 0, y: .24 }, footprint: { length: .05, beam: .2 } }],
+    }
+    const [gun] = measureTurrets(ship)
+    if (!gun) throw new Error('Missing 46 cm mount')
+    expect(safeYaw({ ...gun, boxes: gun.boxes.slice(0, 1) }, gun.home + Math.PI, [])).toBeCloseTo(gun.home + Math.PI)
+    const blocked = safeYaw(gun, gun.home + Math.PI, [])
+    expect(blocked).toBeGreaterThan(gun.home + Math.PI / 2)
+    expect(blocked).toBeLessThan(gun.home + Math.PI)
+    ship.designLayout.structures = []
+    const [clear] = measureTurrets(ship)
+    if (!clear) throw new Error('Missing 46 cm mount')
+    expect(safeYaw(clear, clear.home + Math.PI, [])).toBeCloseTo(clear.home + Math.PI)
+  })
+
+  it('starts all six boss turrets clear of their neighbours', () => {
+    const state = withTurretGeometry(createDebugState())
+    const boss = state.entities.get('ship.debug.enemy.boss.dreadnought')
+    if (boss?.kind !== 'ship' || !boss.traverse) throw new Error('Missing boss traverse')
+    expect(boss.traverse.mounts).toHaveLength(6)
+    for (const t of boss.traverse.mounts) {
+      for (const d of [-.005, .005]) expect(safeYaw(t, t.home + d, boss.traverse.mounts)).toBe(t.home + d)
+    }
+  })
+
+  it('holds a single click while turning and spends no rounds while blocked', () => {
+    for (const blocked of [false, true]) {
+      let state = createInitialState('battleship')
+      const ship = player(state)
+      ship.angle = 0
+      ship.autoPilot = false
+      ship.weapons = ship.weapons.slice(0, 1).map(w => ({ ...w, autoFire: false }))
+      ship.traverse = { mounts: [{ ...turret, obstacles: blocked ? [wall] : [] }], orders: [] }
+      const target = { ...ship.pos, y: ship.pos.y + 1000 }
+      const rng = createRngStreams(53)
+      for (let i = 0; i < 36; i++) {
+        state = combatStep(state, i ? [] : [{ tick: 0, actorId: ship.id, type: 'fire.slot', value: 0, target }], rng, STATIC_DATA)
+        if (!i) expect(state.metrics.playerAmmoSpent).toBe(0)
+      }
+      expect(state.metrics.playerAmmoSpent).toBe(blocked ? 0 : 3)
+      if (blocked) expect(player(state).weapons[0]?.cooldownTick).toBe(0)
+    }
+  })
+})

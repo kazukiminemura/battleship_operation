@@ -1,6 +1,6 @@
 import type { CombatState, ShipEntity, Command, MapObstacle, SpeedLevel, CombatEvent } from './types'
 import { pointInCoast } from '../data/coastlines'
-import { shipContact, shipContactDimensions } from './ship-contact'
+import { contactEnvelope, shipContact, shipContactDimensions } from './ship-contact'
 import { applyDamage, checkDestroyed } from './damage'
 
 export const WORLD_SIZE = 16000
@@ -179,15 +179,16 @@ export function stepCollisions(state: CombatState): CombatState {
   ) as ShipEntity[]
 
   ships.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  // Position and speed change between passes, hull dimensions and order do not.
+  const envelopes = ships.map(contactEnvelope)
   const damagedPairs = new Set<string>()
   // Revisit contacts displaced by a third ship in a packed formation.
   for (let pass = 0; pass < 16; pass++) {
     let corrected = false
     for (let i = 0; i < ships.length; i++) for (let j = i + 1; j < ships.length; j++) {
-      const a = entities.get(ships[i]!.id) as ShipEntity
-      const b = entities.get(ships[j]!.id) as ShipEntity
+      const a = ships[i]!, b = ships[j]!
       if (a.destroyed || b.destroyed) continue
-      const contact = shipContact(a, b)
+      const contact = shipContact(a, b, envelopes[i]!, envelopes[j]!)
       if (!contact) continue
       corrected = true
       const { nx, ny, overlap } = contact
@@ -221,6 +222,7 @@ export function stepCollisions(state: CombatState): CombatState {
         updatedA = slow(updatedA, an, Math.max(0, bn))
         updatedB = slow(updatedB, -bn, Math.max(0, -an))
       }
+      ships[i] = updatedA; ships[j] = updatedB
       entities.set(a.id, updatedA); entities.set(b.id, updatedB)
       if (!damaging) continue
       damagedPairs.add(pair)

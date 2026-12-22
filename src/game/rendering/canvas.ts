@@ -1,3 +1,6 @@
+import { drawFacility } from './facility-art'
+import { drawBlast } from './blast-art'
+import { shipInViewport } from './ship-projection'
 import type { AircraftEntity, BuildingEntity, CombatEvent, CombatState, Entity, MapObstacle, ShipEntity, ProjectileEntity, Vec3, WeaponState, WeaponType } from '../simulation/types'
 import { isOnLand, WORLD_SIZE } from '../simulation/movement'
 import { effectiveDetectionRange } from '../simulation/detection'
@@ -36,7 +39,7 @@ export class CanvasRenderer {
   private tiltAngle = 0.6  // カメラ틸ト角度 (ラジアン) - 斜め上から見下ろす角度
   // イベントはシミュレーション毎ティック消去されるためレンダラー側で蓄積
   private effectLog: CombatEvent[] = []
-  private effectKeys = new Set<string>()
+  private lastEffectTick = -1
   private shipWakeRenderer = new ShipWakeRenderer()
   private fogRenderer = new FogOfWarRenderer()
   private terrainRenderer = new IslandTerrainRenderer()
@@ -121,22 +124,20 @@ export class CanvasRenderer {
     ]
   }
 
+  // A slow frame can contain multiple combat ticks. Preserve each hit once.
+  recordEffects(state: CombatState): void {
+    if (state.tick === this.lastEffectTick) return
+    if (state.tick < this.lastEffectTick) this.effectLog = []
+    this.lastEffectTick = state.tick
+    this.effectLog = this.effectLog.filter(ev => state.tick - ev.tick < 120)
+    this.effectLog.push(...state.eventLog)
+  }
+
   render(state: CombatState, selectedWeapon?: WeaponState, aimPoint?: Vec3 | null): void {
     this.recalcIso()
     const { ctx } = this
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
-
-    // 毎ティック消去されるeventLogをレンダラー側で蓄積し、エフェクトを複数フレーム描画できるようにする
-    for (const ev of state.eventLog) {
-      const key = combatEventEffectKey(ev)
-      if (!this.effectKeys.has(key)) {
-        this.effectKeys.add(key)
-        this.effectLog.push(ev)
-      }
-    }
-    const MAX_EFFECT_AGE = 120
-    this.effectLog = this.effectLog.filter(ev => state.tick - ev.tick < MAX_EFFECT_AGE)
-    this.effectKeys = new Set(this.effectLog.map(combatEventEffectKey))
+    this.recordEffects(state)
 
     const weather = battlefieldWeather(state)
     const player = state.entities.get('ship.player') as ShipEntity | undefined
@@ -160,7 +161,8 @@ export class CanvasRenderer {
 
     // Ships visible this tick (player always visible; enemies only if detected)
     const ships = allShips.filter(s =>
-      s.team === 'player' || state.detectedByPlayer.has(s.id)
+      s.team === 'player' || (state.detectedByPlayer.has(s.id) &&
+        shipInViewport(s, this.w2s(s.pos.x, s.pos.y), this.iso.scale, this.canvas.width, this.canvas.height))
     )
 
 
@@ -211,7 +213,8 @@ export class CanvasRenderer {
     this.renderShipStatusOverlays(ships)
     this.renderLandDust(visibleEffects, state.tick, state.entities, state.mapObstacles)
     renderShipExplosions(this.ctx, this.iso, this.w2s.bind(this), visibleEffects, state.tick, state.entities)
-    this.renderTacticalAtmosphere(weather)
+    // Avoid full-screen canvas copies and blend passes on the debug fleet map.
+    if (state.stage < 90) this.renderTacticalAtmosphere(weather)
 
     this.fogRenderer.render(state, {
       ctx: this.ctx,
@@ -242,7 +245,7 @@ export class CanvasRenderer {
     const D = CanvasRenderer.SPLASH_TICKS
 
     for (const ev of events) {
-      if (ev.type !== 'weapon.missed' || !ev.position) continue
+      if (ev.type !== 'weapon.missed' || !ev.position || ev.position.z > 0) continue
       if (isOnLand(ev.position.x, ev.position.y, obstacles)) continue
       const age = tick - ev.tick
       if (age < 0 || age >= D) continue
@@ -479,7 +482,7 @@ export class CanvasRenderer {
 
       const target = ev.targetId ? entities.get(ev.targetId) : undefined
       const isLandImpact =
-        (ev.type === 'weapon.missed' && isOnLand(ev.position.x, ev.position.y, obstacles)) ||
+        (ev.type === 'weapon.missed' && ev.position.z <= 0 && isOnLand(ev.position.x, ev.position.y, obstacles)) ||
         (ev.type === 'weapon.hit' && target?.kind === 'building')
       if (!isLandImpact) continue
 
@@ -590,7 +593,7 @@ export class CanvasRenderer {
       for (const pos of muzzlePositions) {
         const [cx, cy] = this.w2s(pos.x, pos.y)
         ctx.save()
-        ctx.translate(cx, cy)
+        ctx.translate(cx, cy - pos.z * this.iso.scale)
         ctx.scale(1.35, 0.55)
         const flash = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(3, r))
         flash.addColorStop(0, `rgba(255,244,160,${(1 - t) * 0.95})`)
@@ -809,77 +812,26 @@ export class CanvasRenderer {
     const { ctx, iso } = this
     const [cx, cy] = this.w2s(building.pos.x, building.pos.y)
     ctx.save()
-    if (building.destroyed) ctx.filter = 'grayscale(1) brightness(0.42)'
     const hpRatio = building.hp / building.maxHp
-    const spec = building.templateId.includes('radar')
-      ? { w: 48, d: 42, h: 130, top: '#94a3b8', side: '#475569' }
-      : building.templateId.includes('depot')
-        ? { w: 130, d: 92, h: 54, top: '#9a3412', side: '#5c1f0a' }
-        : { w: 112, d: 82, h: 72, top: '#78716c', side: '#44403c' }
-
-    if (building.templateId.includes('airfield')) {
+    const site = building.templateId.includes('radar') ? 'radar' : building.templateId.includes('depot') ? 'depot' : 'command'
+    const airfield = building.templateId.includes('airfield')
+    const width = site === 'radar' ? 116 : site === 'depot' ? 226 : 220
+    const height = airfield ? 112 : site === 'radar' ? 160 : site === 'depot' ? 105 : 130
+    if (airfield) {
       this.renderAirfield(building)
     } else {
-      this.drawIsoBox(building.pos.x, building.pos.y, spec.w, spec.d, spec.h, spec.top, spec.side)
-      const bx = building.pos.x, by = building.pos.y
-      if (building.templateId.includes('command')) {
-        this.drawIsoBox(bx, by, 145, 115, 12, '#6c705d', '#424a3c')
-        this.drawIsoBox(bx, by, 96, 70, 58, '#858775', '#555f54')
-        for (let i = -1; i <= 1; i++) {
-          const [x, y] = this.w2s(bx + i * 26, by + 36)
-          ctx.fillStyle = '#14211e'
-          ctx.fillRect(x - 2, y - 30 * iso.scale, 4, Math.max(2, 8 * iso.scale))
-        }
-        this.drawIsoBox(bx - 37, by - 12, 22, 28, 82, '#949786', '#535e52')
-      } else if (building.templateId.includes('depot')) {
-        // A pitched roof and adjacent cylindrical fuel tanks distinguish the supply depot.
-        const ridgeA = this.w2s(bx - 68, by), ridgeB = this.w2s(bx + 68, by)
-        const edgeA = this.w2s(bx - 68, by + 50), edgeB = this.w2s(bx + 68, by + 50)
-        drawClosedPath(ctx, [[ridgeA[0], ridgeA[1] - 82 * iso.scale], [ridgeB[0], ridgeB[1] - 82 * iso.scale], [edgeB[0], edgeB[1] - 54 * iso.scale], [edgeA[0], edgeA[1] - 54 * iso.scale]])
-        ctx.fillStyle = '#777b70'; ctx.fill()
-        for (let i = 0; i < 3; i++) {
-          const [x, y] = this.w2s(bx + i * 45 - 45, by + 90)
-          ctx.fillStyle = '#59665f'; ctx.fillRect(x - 9 * iso.scale, y - 38 * iso.scale, 18 * iso.scale, 38 * iso.scale)
-          ctx.beginPath(); ctx.ellipse(x, y - 38 * iso.scale, 9 * iso.scale, 5 * iso.scale, 0, 0, Math.PI * 2)
-          ctx.fillStyle = '#a0a595'; ctx.fill()
-        }
+      this.drawIsoBox(building.pos.x, building.pos.y, width * .56, width * .45, 3, building.destroyed ? '#494842' : '#777e7c', '#394348')
+      if (!drawFacility(ctx, site, cx, cy, width * iso.scale, building.destroyed)) {
+        this.drawIsoBox(building.pos.x, building.pos.y, width * .45, width * .32, height * .58, '#8a9494', '#535e61')
       }
     }
-
-    if (building.templateId.includes('radar')) {
-      const mastTop = cy - spec.h * iso.scale
-      ctx.strokeStyle = '#cbd5e1'
-      ctx.lineWidth = Math.max(1, 2 * iso.scale)
-      ctx.beginPath()
-      ctx.moveTo(cx, cy - 8 * iso.scale)
-      ctx.lineTo(cx, mastTop)
-      ctx.stroke()
-      for (const side of [-1, 1]) {
-        ctx.beginPath(); ctx.moveTo(cx + side * 16 * iso.scale, cy); ctx.lineTo(cx, mastTop); ctx.stroke()
-        for (let j = 1; j <= 4; j++) {
-          const y = cy - j * 24 * iso.scale
-          ctx.beginPath(); ctx.moveTo(cx - 12 * iso.scale, y); ctx.lineTo(cx + 10 * iso.scale, y - 20 * iso.scale); ctx.stroke()
-        }
-      }
-      ctx.save()
-      ctx.translate(cx, mastTop)
-      ctx.rotate(Math.sin((building.destroyed ? 0 : tick) * .015) * .45)
-      ctx.scale(1.7, 0.55)
-      ctx.beginPath()
-      ctx.arc(0, 0, 34 * iso.scale, 0, Math.PI * 2)
-      ctx.strokeStyle = '#e2e8f0'
-      ctx.lineWidth = Math.max(1, 2.4 * iso.scale)
-      ctx.stroke()
-      ctx.restore()
-    }
-
     ctx.restore()
     if (building.destroyed) {
       this.renderBuildingFire(building, tick)
       return
     }
     const barW = Math.max(18, building.radius * iso.scale * 1.4)
-    const barY = cy - spec.h * iso.scale - 13
+    const barY = cy - height * iso.scale - 10
     ctx.fillStyle = 'rgba(0,0,0,0.62)'
     ctx.fillRect(cx - barW / 2 - 1, barY - 1, barW + 2, 5)
     ctx.fillStyle = hpRatio > 0.5 ? '#22c55e' : hpRatio > 0.25 ? '#eab308' : '#ef4444'
@@ -890,6 +842,16 @@ export class CanvasRenderer {
     const { ctx, iso } = this
     const bx = building.pos.x, by = building.pos.y
     // The takeoff simulation uses the same runway axis and thresholds.
+    this.drawIsoBox(bx, by + 38, 426, 164, 2, '#808785', '#535e5e')
+    // Expansion joints and the taxiway connect the hangars to the runway.
+    for (let i = -192; i <= 192; i += 32) {
+      ctx.strokeStyle = 'rgba(39,46,43,.33)'
+      ctx.lineWidth = .65
+      ctx.beginPath()
+      ctx.moveTo(...this.w2s(bx + i, by - 40))
+      ctx.lineTo(...this.w2s(bx + i, by + 116))
+      ctx.stroke()
+    }
     this.drawIsoBox(bx, by, 380, 46, 1, '#4d5350', '#373d39')
     ctx.strokeStyle = '#d5d2b4'
     ctx.lineWidth = Math.max(1, 4 * iso.scale)
@@ -901,21 +863,20 @@ export class CanvasRenderer {
       const a = this.w2s(bx + end - 9, by + lane * 10), b = this.w2s(bx + end + 9, by + lane * 10)
       ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke()
     }
-    for (const x of [-90, 15]) {
-      this.drawIsoBox(bx + x, by + 65, 80, 55, 34, '#72796b', '#454e46')
-      const [doorX, doorY] = this.w2s(bx + x + 40, by + 65)
-      ctx.fillStyle = '#17211e'
-      ctx.fillRect(doorX - 2, doorY - 25 * iso.scale, 4, 23 * iso.scale)
-      const a = this.w2s(bx + x - 42, by + 65), b = this.w2s(bx + x + 42, by + 65)
-      ctx.beginPath(); ctx.moveTo(a[0], a[1] - 43 * iso.scale); ctx.lineTo(b[0], b[1] - 43 * iso.scale)
-      ctx.strokeStyle = '#a6aa98'; ctx.stroke()
+    for (const dx of [-90, 15, 110]) {
+      const [x, y] = this.w2s(bx + dx, by + 65)
+      const tower = dx === 110
+      if (!drawFacility(ctx, tower ? 'tower' : 'hangar', x, y, (tower ? 82 : 138) * iso.scale, building.destroyed)) {
+        this.drawIsoBox(bx + dx, by + 65, tower ? 36 : 80, tower ? 36 : 55, tower ? 76 : 34, '#929b8c', '#555f55')
+      }
     }
-    this.drawIsoBox(bx + 110, by + 65, 27, 27, 70, '#929b8c', '#555f55')
-    this.drawIsoBox(bx + 110, by + 65, 42, 38, 76, '#9da694', '#465e60')
-    const [x, y] = this.w2s(bx + 110, by + 65)
-    ctx.fillStyle = '#364e53'; ctx.fillRect(x - 3, y - 72 * iso.scale, 6, 6 * iso.scale)
     ctx.font = '10px sans-serif'; ctx.fillStyle = '#e6dba8'; ctx.textAlign = 'center'
-    ctx.fillText('敵航空基地', ...this.w2s(bx, by - 95))
+    if (!building.destroyed) {
+      ctx.strokeStyle = '#172126'
+      ctx.lineWidth = 3
+      ctx.strokeText('敵航空基地', ...this.w2s(bx, by - 95))
+      ctx.fillText('敵航空基地', ...this.w2s(bx, by - 95))
+    }
     ctx.textAlign = 'left'
   }
 
@@ -926,25 +887,13 @@ export class CanvasRenderer {
       : building.templateId.includes('depot') ? [[-38, 0, 50], [38, 0, 50], [0, 90, 30]]
       : [[-22, 0, 42], [22, 0, 42]]
     ctx.save()
-    ctx.globalCompositeOperation = 'screen'
     for (let i = 0; i < sites.length; i++) {
       const site = sites[i]!
       const [x, y0] = this.w2s(building.pos.x + site[0]!, building.pos.y + site[1]!)
       const y = y0 - site[2]! * iso.scale
-      const radius = Math.max(5, building.radius * iso.scale * .4)
-      const pulse = .8 + Math.sin(tick * .22 + i * 2) * .18
-      const height = radius * (2.8 + pulse)
-      const fire = ctx.createRadialGradient(x, y, 0, x, y - radius, height)
-      fire.addColorStop(0, 'rgba(255,233,150,0.96)')
-      fire.addColorStop(.3, 'rgba(255,140,27,0.87)')
-      fire.addColorStop(.7, 'rgba(204,47,12,0.48)')
-      fire.addColorStop(1, 'rgba(130,20,7,0)')
-      ctx.fillStyle = fire
-      ctx.beginPath()
-      ctx.moveTo(x - radius, y)
-      ctx.bezierCurveTo(x - radius * .7, y - height * .6, x + radius * .4, y - height * .6, x + Math.sin(tick * .13 + i) * radius * .45, y - height)
-      ctx.bezierCurveTo(x + radius, y - height * .7, x + radius * .6, y - height * .2, x + radius, y)
-      ctx.closePath(); ctx.fill()
+      const diameter = Math.max(16, 155 * iso.scale)
+      const phase = tick * .21 + i * 2
+      drawBlast(ctx, x, y - diameter * .11, diameter * (1 + .09 * Math.sin(phase)), .24 + .089 * Math.cos(phase), i * 13)
     }
     ctx.restore()
     const [x, y] = this.w2s(building.pos.x, building.pos.y)
@@ -2322,20 +2271,6 @@ function weaponTypeFromId(weaponId: string | undefined): WeaponType {
   if (weaponId.includes('secondary')) return 'secondary'
   if (weaponId.includes('aa')) return 'aa'
   return 'gun'
-}
-
-function combatEventEffectKey(ev: CombatEvent): string {
-  const p = ev.position
-  const tp = ev.targetPosition
-  return [
-    ev.tick,
-    ev.type,
-    ev.sourceId ?? '',
-    ev.targetId ?? '',
-    ev.weaponId ?? '',
-    p ? `${Math.round(p.x * 10)},${Math.round(p.y * 10)},${Math.round(p.z * 10)}` : '',
-    tp ? `${Math.round(tp.x * 10)},${Math.round(tp.y * 10)},${Math.round(tp.z * 10)}` : '',
-  ].join('|')
 }
 
 function shipHullPoints(shape: ShipShapeClass, l: number, w: number): [number, number][] {

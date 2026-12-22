@@ -6,6 +6,10 @@ import { getWeaponConfig, getWeaponStrategy } from './weapon-strategies'
 
 export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatState {
   const entities = new Map(state.entities)
+  // An aircraft attack can leave dozens of short-lived tracers each second.
+  for (const [id, e] of entities) {
+    if (e.kind === 'projectile' && e.aircraftOnly && e.destroyed) entities.delete(id)
+  }
   const events: CombatEvent[] = []
   let metrics = { ...state.metrics }
 
@@ -38,7 +42,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     const ownerTeam = owner && (owner.kind === 'ship' || owner.kind === 'aircraft') ? owner.team : undefined
     let hit = false
 
-    if (proj.weaponType === 'aa') {
+    if (proj.weaponType === 'aa' && !proj.aircraftOnly) {
       for (const targetProjectile of projectiles) {
         const currentProjectile = entities.get(targetProjectile.id)
         if (!currentProjectile || currentProjectile.kind !== 'projectile' || currentProjectile.destroyed) continue
@@ -69,14 +73,16 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     if (!hit && proj.weaponType === 'aa') {
       for (const plane of entities.values()) {
         if (plane.kind !== 'aircraft' || plane.destroyed || plane.team === ownerTeam) continue
+        if (proj.aircraftOnly && Math.abs(proj.pos.z - plane.pos.z) > 22) continue
         const impact = segmentCircleImpact(prevProj.pos, proj.pos, plane.pos, config.hitRadius + 22)
         if (!impact) continue
-        const hp = Math.max(0, plane.hp - proj.damage)
+        const damage = proj.aircraftOnly ? Math.min(plane.hp, proj.damage) : proj.damage
+        const hp = Math.max(0, plane.hp - damage)
         entities.set(plane.id, hp === 0
           ? { ...plane, hp, destroyed: true, phase: 'crashing', crashTick: state.tick, vel: { ...plane.vel, z: -.4 } }
           : { ...plane, hp })
-        events.push(makeHitEvent(state.tick, proj, plane.id))
-        metrics = recordWeaponHit(metrics, proj.weaponType, proj.damage)
+        events.push(makeHitEvent(state.tick, { ...proj, damage }, plane.id))
+        metrics = recordWeaponHit(metrics, proj.weaponType, damage)
         if (hp === 0) events.push({ tick: state.tick, type: 'entity.destroyed', targetId: plane.id, position: { ...plane.pos } })
         proj = { ...proj, destroyed: true }
         hit = true
@@ -86,6 +92,12 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
 
     if (hit) {
       entities.set(id, proj)
+      continue
+    }
+
+    if (proj.aircraftOnly) {
+      if (proj.lifetime <= 0) events.push(makeMissEvent(state.tick, proj))
+      entities.set(id, { ...proj, destroyed: proj.lifetime <= 0 })
       continue
     }
 
@@ -175,7 +187,7 @@ function projectilePriority(proj: ProjectileEntity): number {
 function advanceProjectile(proj: ProjectileEntity): ProjectileEntity {
   return {
     ...proj,
-    pos: { x: proj.pos.x + proj.vel.x, y: proj.pos.y + proj.vel.y, z: 0 },
+    pos: { x: proj.pos.x + proj.vel.x, y: proj.pos.y + proj.vel.y, z: proj.aircraftOnly ? proj.pos.z + proj.vel.z : 0 },
     lifetime: proj.lifetime - 1,
   }
 }

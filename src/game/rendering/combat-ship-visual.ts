@@ -1,15 +1,20 @@
+import { tacticalShip } from './tactical-ship'
 import * as THREE from 'three'
 import type { ShipEntity } from '../simulation/types'
-import { SHIP_DIMS, SHIP_SHAPES, visualScaleForShip } from '../data/ship-dimensions'
+import { combatModelScale } from '../data/ship-dimensions'
+import { shipContactDimensions } from '../simulation/ship-contact'
 import { buildShip } from './three-ship-designer-renderer'
 import { combatShipPreviewConfig } from './combat-ship-config'
 
 export interface ShipVisual {
   model: THREE.Object3D
   group: THREE.Group
+  gallery: Array<{ axis: THREE.Object3D; pitch: THREE.Object3D; home: number }>
   weaponMounts: THREE.Group[]
   templateId: string
   scale: number
+  compact: boolean
+  shadow: THREE.Mesh
   team: string
   designKey: string
 }
@@ -19,35 +24,60 @@ export function shipDesignKey(ship: ShipEntity): string {
     ship.weapons.map(weapon => [weapon.id, weapon.instanceId, weapon.mount, weapon.mounts, weapon.barrels])])
 }
 
-export function createShipVisual(ship: ShipEntity, scale: number): ShipVisual {
+// Only stock hulls share templates. Custom layouts stay fully detailed.
+const tacticalTemplates = new Map<string, THREE.Group>()
+const shadowGeometry = ellipseShapeGeometry(1, 1, 20)
+const shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .30, depthWrite: false })
+
+export function createShipVisual(ship: ShipEntity, scale: number, designKey = shipDesignKey(ship), compact = false): ShipVisual {
   const group = new THREE.Group()
-  const dim = SHIP_DIMS[ship.templateId] ?? { l: 100, w: 22, h: 12 }
-  const shape = SHIP_SHAPES[ship.templateId] ?? 'destroyer'
-  const modelScale = scale * visualScaleForShip(shape)
-  const l = dim.l * modelScale
-  const w = dim.w * modelScale
-  const designerShip = buildShip(combatShipPreviewConfig(ship))
-  const designerScale = modelScale / 0.04725
+  const { length, beam } = shipContactDimensions(ship)
+  let designerShip: THREE.Group
+  if (compact) {
+    const key = ship.templateId + designKey
+    let template = tacticalTemplates.get(key)
+    if (!template) {
+      template = tacticalShip(buildShip(combatShipPreviewConfig(ship)))
+      tacticalTemplates.set(key, template)
+    }
+    designerShip = template.clone()
+  } else designerShip = buildShip(combatShipPreviewConfig(ship))
+  const designerScale = scale * combatModelScale(ship.templateId)
   designerShip.rotation.x = Math.PI / 2
   designerShip.scale.setScalar(designerScale)
   designerShip.position.set(0, 0, 10)
   group.add(designerShip)
 
-  const shadow = new THREE.Mesh(
-    ellipseShapeGeometry(l * 0.58, w * 0.72, 36),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.30, depthWrite: false }),
-  )
-  shadow.position.set(-l * 0.02, 5, -5)
-  shadow.scale.y = 0.58
+  const shadow = new THREE.Mesh(shadowGeometry, shadowMaterial)
+  shadow.scale.set(length * scale * .58, beam * scale * .72, 1)
+  shadow.position.set(-length * scale * 0.02, 5, -5)
   group.add(shadow)
 
-  return { group, model: designerShip, weaponMounts: collectWeaponMounts(designerShip), templateId: ship.templateId, scale, team: ship.team, designKey: shipDesignKey(ship) }
+  const gallery = designerShip.getObjectsByProperty('name', 'aa-yaw').map(axis => ({
+    axis, pitch: axis.getObjectByName('aa-pitch')!, home: axis.rotation.y,
+  }))
+  return { group, shadow, compact, gallery, model: designerShip, weaponMounts: collectWeaponMounts(designerShip), templateId: ship.templateId, scale, team: ship.team, designKey }
+}
+
+export function useTacticalModel(ship: ShipEntity, scale: number, debugMap = false) {
+  if (!debugMap || ship.designLayout || ship.towerMount) return false
+  const pixels = shipContactDimensions(ship).length * scale
+  if (ship.team === 'player') return pixels < 285
+  return (ship.templateId === 'hull.enemy.destroyer.basic' || ship.templateId === 'hull.cruiser.basic') && pixels < 220
+}
+
+export function rescaleShipVisual(visual: ShipVisual, scale: number) {
+  const ratio = scale / visual.scale
+  visual.model.scale.multiplyScalar(ratio)
+  visual.shadow.scale.multiplyScalar(ratio)
+  visual.shadow.position.x *= ratio
+  visual.scale = scale
 }
 
 function collectWeaponMounts(root: THREE.Object3D): THREE.Group[] {
   const mounts: THREE.Group[] = []
   root.traverse(child => {
-    if (child instanceof THREE.Group && child.userData['weaponId']) mounts.push(child)
+    if (child instanceof THREE.Group && child.userData.weaponId) mounts.push(child)
   })
   return mounts
 }

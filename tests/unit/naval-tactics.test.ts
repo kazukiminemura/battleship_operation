@@ -35,16 +35,24 @@ describe('mobile gunnery tactics', () => {
     const state = { ...initial, entities, mapObstacles: [] }
     const before = JSON.stringify([...entities])
     const commands = generateAiCommands(state, createRngStreams(42).ai)
-    expect(commands.some(c => c.actorId === enemy.id && c.type === 'move' && c.value! > 0)).toBe(true)
+    expect(commands.some(c => c.actorId === enemy.id && c.type === 'move' && (c.value ?? 0) > 0)).toBe(true)
     expect(commands.some(c => c.actorId === enemy.id && c.type === 'fire.slot')).toBe(true)
     expect(commands).toEqual(generateAiCommands(state, createRngStreams(42).ai))
     expect(JSON.stringify([...entities])).toBe(before)
   })
 
-  it('fires repeated battleship salvos while respecting reload and finite ammunition', () => {
-    let state = createInitialState('battleship')
+  it.each([
+    ['weapon.gun.460mm', 7],
+    ['weapon.gun.406mm.twin', 9],
+  ] as const)('%s respects reload and ammunition over 30 seconds', (id, expectedVolleys) => {
+    const legacy = id === 'weapon.gun.406mm.twin'
+      ? [{ id, type: 'gun' as const, name: '40.6cm', ammo: 180, barrels: 3, mount: { x: 0, y: -.82 } }]
+      : undefined
+    let state = createInitialState('battleship', 1, legacy)
     const player = state.entities.get('ship.player') as ShipEntity
-    const weapon = player.weapons[0]!
+    const weapon = player.weapons[0]
+    if (!weapon) throw new Error('Missing fore turret')
+    expect(weapon.id).toBe(id)
     const target = { x: player.pos.x + 800 * Math.cos(player.angle + Math.PI / 2), y: player.pos.y + 800 * Math.sin(player.angle + Math.PI / 2), z: 0 }
     const rng = createRngStreams(42).combat
     let volleys = 0, shells = 0
@@ -57,8 +65,10 @@ describe('mobile gunnery tactics', () => {
         volleys++; shells += event.salvoCount ?? 0; firedAt.push(tick)
       }
     }
-    expect(volleys).toBe(9)
-    for (let i = 1; i < firedAt.length; i++) expect(firedAt[i]! - firedAt[i - 1]!).toBe(getWeaponConfig(weapon.id, weapon.type).cooldown)
-    expect((state.entities.get(player.id) as ShipEntity).weapons[0]!.ammo).toBe(weapon.ammo - shells)
+    expect(volleys).toBe(expectedVolleys)
+    expect(shells).toBe(3 * expectedVolleys)
+    const cooldown = getWeaponConfig(weapon.id, weapon.type).cooldown
+    expect(firedAt).toEqual(Array.from({ length: expectedVolleys }, (_, i) => i * cooldown))
+    expect((state.entities.get(player.id) as ShipEntity).weapons[0]?.ammo).toBe(weapon.ammo - shells)
   })
 })

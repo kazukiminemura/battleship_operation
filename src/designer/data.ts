@@ -1,6 +1,6 @@
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import { getHullsByClass } from '../game/data/hull-catalog'
-import type { PlayerShipType, WeaponTemplate } from '../game/data/masterdata'
+import { getHullsByClass, HULL_CATALOG } from '../game/data/hull-catalog'
+import type { WeaponTemplate } from '../game/data/masterdata'
 import {
   calculateHLGStats,
   cloneHLGDesign,
@@ -50,8 +50,20 @@ export function designTowerMount(hull: HullCatalogEntry, design: HLGDesign): { x
   return towerMountFromHLG(hull, design)
 }
 
-export function saveDesign(design: HLGDesign, slot: DesignSaveSlot = 1): void {
+export function saveDesign(design: HLGDesign, slot: DesignSaveSlot = 1, stage = Infinity): boolean {
+  // Deployment autosaves to the active slot, even when its old hull is now hidden.
+  const raw = readRawDesignSlot(slot)
+  if (raw) {
+    try {
+      const saved = JSON.parse(raw) as Partial<SavedDesignerState>
+      const hull = HULL_CATALOG.find(item => item.templateId === saved.design?.hullTemplateId)
+      if (hull && hull.minStage > stage) return false
+    } catch {
+      // A malformed slot can still be replaced.
+    }
+  }
   localStorage.setItem(storageKeyForSlot(slot), JSON.stringify({ design }))
+  return true
 }
 
 export function loadDesignerState(hull: HullCatalogEntry, slot: DesignSaveSlot = 1): SavedDesignerState {
@@ -78,9 +90,4 @@ function readRawDesignSlot(slot: DesignSaveSlot): string | null {
   const current = localStorage.getItem(storageKeyForSlot(slot))
   if (current || slot !== 1) return current
   return localStorage.getItem(PREVIOUS_STORAGE_KEY) ?? localStorage.getItem(OLD_LAYOUT_STORAGE_KEY)
-}
-
-export function hullIndexForTemplate(shipType: PlayerShipType, templateId: string): number {
-  const hulls = getHullsByClass(shipType)
-  return Math.max(0, hulls.findIndex(h => h.templateId === templateId))
 }

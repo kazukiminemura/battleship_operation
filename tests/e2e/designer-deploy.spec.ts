@@ -11,15 +11,19 @@ async function openDesigner(page: Page): Promise<void> {
   await expect(canvas).toBeVisible()
   // The start screen publishes its BATTLE START region on the first rendered frame.
   await page.waitForTimeout(500)
-  const box = (await canvas.boundingBox())!
+  const box = await canvas.boundingBox()
+  if (!box) throw new Error('Start canvas has no bounds')
   await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.67)
   await expect(page.locator('.sd-root')).toBeVisible()
 }
 
 test('deploy stays clickable while the audio panel is present', async ({ page }) => {
   await openDesigner(page)
+  await expect(page.locator('.sd-ship-card-class')).toHaveText(['駆逐艦 I型', '巡洋艦 I型', '戦艦 I型'])
   await page.locator('.sd-ship-card').first().click()
-  const deploy = page.getByRole('button', { name: '出撃' })
+  await expect(page.locator('.sd-hull-tab')).toHaveCount(0)
+  await expect(page.locator('.sd-design-status')).toContainText('駆逐艦 I型')
+  const deploy = page.getByRole('button', { name: '出撃', exact: true })
   await expect(deploy).toBeVisible()
   // Expanded panel is wider than the collapsed summary; neither may reach the button.
   await page.getByText('音設定', { exact: true }).click()
@@ -31,4 +35,28 @@ test('title button on the ship select step stays clickable', async ({ page }) =>
   await openDesigner(page)
   await page.getByRole('button', { name: 'タイトルへ' }).click()
   await expect(page.locator('.sd-root')).toHaveCount(0)
+})
+
+test('battleship rejects a new turret between the two forward guns', async ({ page }) => {
+  await openDesigner(page)
+  await page.locator('.sd-ship-card').filter({ hasText: '戦艦 I型' }).click()
+  await expect(page.locator('.sd-hull-tab')).toHaveCount(0)
+  const mounts = page.locator('button.sd-hlg-component--weapon')
+  await expect(mounts).toHaveCount(17)
+  // Empty plan cell between the two icons, within the 46 cm gun housings.
+  const forward = mounts.first()
+  const forwardBox = await forward.boundingBox()
+  const aftBox = await mounts.nth(2).boundingBox()
+  if (!forwardBox || !aftBox) throw new Error('Missing main battery')
+  expect(forwardBox.x).toBeGreaterThan(aftBox.x)
+  const gap = page.locator('.sd-hlg-cell[aria-label="15,58"]')
+  await gap.hover()
+  await expect(page.locator('.sd-hlg-placement-ghost--invalid')).toBeVisible()
+  await gap.click()
+  await expect(page.locator('#sd-toast')).toContainText('干渉')
+  await expect(mounts).toHaveCount(17)
+  await page.getByRole('button', { name: '配置を終了' }).click()
+  await forward.click()
+  await page.getByRole('button', { name: '艦首へ移動' }).click()
+  await expect.poll(async () => (await forward.boundingBox())?.x ?? 0).toBeGreaterThan(forwardBox.x)
 })

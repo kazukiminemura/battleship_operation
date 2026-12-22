@@ -4,6 +4,7 @@ Original modular, WWII-inspired artwork; not a replica of an individual ship.
 Blender is the authoring source. Export evaluated bevels and split normals to a
 small indexed runtime mesh kit, so synchronous designer/combat builds agree.
 """
+import sys
 import bpy
 import json
 import math
@@ -17,15 +18,28 @@ OUT.mkdir(parents=True, exist_ok=True)
 SOURCE.mkdir(parents=True, exist_ok=True)
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.object.delete(use_global=False)
-FREEBOARD = .028
-L, W, H = 12.825, 12.825 / 7.3, 12.825 * FREEBOARD / .44
-D = H * .44
+# Author the modular pieces in a common coordinate system. Blender displays
+# actual metres, and the game scales each assembled kit by its overall length.
+kind = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else 'battleship'
+spec = json.loads((ROOT / 'src/game/data/historical-dimensions.json').read_text())[kind]
+dd = kind == 'destroyer'
+bb = kind == 'battleship'
+FREEBOARD = spec['freeboard']
+L = 12.825
+unit = spec['length'] / L
+W = spec['beam'] / unit
+draft = spec['draft'] / unit
+D = L * FREEBOARD
+H = D / .44
+bpy.context.scene.unit_settings.system = 'METRIC'
+bpy.context.scene.unit_settings.scale_length = unit
 materials = {}
 for name, color, rough, metal in [
     ('paint', (.29, .34, .35, 1), .64, .35),
     ('edge', (.42, .46, .46, 1), .48, .55),
     ('dark', (.065, .08, .082, 1), .60, .35),
     ('red', (.25, .065, .05, 1), .82, .1),
+    ('deck', (.18, .20, .21, 1), .82, .14),
     ('timber', (.47, .36, .22, 1), .9, 0),
     ('glass', (.07, .16, .19, 1), .2, .6),
 ]:
@@ -47,12 +61,14 @@ active = 'hull'
 
 def register(obj, name, mat, bevel=0, smooth=False):
     obj.name = name
-    for col in list(obj.users_collection): col.objects.unlink(obj)
+    for col in list(obj.users_collection):
+        col.objects.unlink(obj)
     collections[active].objects.link(obj)
     obj.data.materials.clear()
     obj.data.materials.append(materials[mat])
     if smooth:
-        for poly in obj.data.polygons: poly.use_smooth = True
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
     if bevel:
         mod = obj.modifiers.new('Manufactured edge bevel', 'BEVEL')
         mod.width = bevel
@@ -94,8 +110,8 @@ def mesh(name, vertices, faces, mat, smooth=False, bevel=0):
     return obj
 
 def half(u):
-    stern = math.sqrt(max(0, 1-(1-min(1,u/.22))**2))
-    bow = math.sin(min(1,(1-u)/.36)*math.pi/2)**.85
+    stern = math.sqrt(max(0, 1-(1-min(1,u/(.30 if dd else .22)))**2))
+    bow = math.sin(min(1,(1-u)/(.42 if dd else .36))*math.pi/2)**.85
     return W*.5*stern*bow
 
 def sheer(u):
@@ -116,12 +132,14 @@ for i in range(stations+1):
             rake = max(0, (u-.78)/.22)**3 * max(0, .44-z) * .52
             # Continuous sheer avoids a kink between adjacent shell strakes.
             raised = sheer(u) * max(0, min(1, (z+.12)/.56))
-            vertices.append(((u-.5)*L-rake,side*half(u)*width,z*H+raised))
+            vertices.append(((u-.5)*L-rake,side*half(u)*width,(z*H if z >= 0 else z*draft/.48)+raised))
 faces=[]
 for i in range(stations):
     for j in range(ring):
-        if j == len(sections)-1: continue  # open weather deck, separate surface
-        a=i*ring+j; b=i*ring+(j+1)%ring
+        if j == len(sections)-1:
+            continue  # open weather deck, separate surface
+        a=i*ring+j
+        b=i*ring+(j+1)%ring
         faces.append((a,b,b+ring,a+ring))
 faces.extend([tuple(reversed(range(ring))),tuple(stations*ring+j for j in range(ring))])
 obj=mesh('Lofted shell plating',vertices,faces,'paint',True)
@@ -131,128 +149,295 @@ for p in obj.data.polygons:
     z=sum(obj.data.vertices[n].co.z for n in p.vertices)/len(p.vertices)
     p.material_index=1 if z < -.12*H else 2 if z < 0 else 0
 
-v=[];f=[]
+v=[]
+f=[]
 for i in range(stations+1):
     u=i/stations
-    for side in [-1,1]: v.append(((u-.5)*L,side*half(u)*.992,D+sheer(u)+.005))
+    for side in [-1,1]:
+        v.append(((u-.5)*L,side*half(u)*.992,D+sheer(u)+.005))
     if i<stations:
-        a=i*2;f.append((a,a+2,a+3,a+1))
-mesh('Laid teak weather deck',v,f,'timber')
+        a=i*2
+        f.append((a,a+2,a+3,a+1))
+mesh('Weather deck',v,f,'deck' if dd else 'timber')
 
 # Low submerged bow bulb, smoothly joined under the raked stem.
-bpy.ops.mesh.primitive_uv_sphere_add(segments=20,ring_count=10,location=(L*.459,0,-H*.34))
-bulb=bpy.context.object
-bulb.scale=(.48,.135,.16)
-bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
-register(bulb,'Submerged bow bulb','red',smooth=True)
+if bb:
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=20,ring_count=10,location=(L*.459,0,-H*.34))
+    bulb=bpy.context.object
+    bulb.scale=(.48,.135,.16)
+    bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
+    register(bulb,'Submerged bow bulb','red',smooth=True)
 for side in [-1,1]:
-    x=L*.422;u=x/L+.5;y=side*half(u)*.985;z=D+sheer(u)-.15
-    rod('Anchor shank',(x,y,z),(x-.11,y,z-.16),.019,'dark',8)
-    rod('Anchor stock',(x-.07,y-.07,z-.1),(x-.07,y+.07,z-.1),.015,'edge',8)
+    x=L*.422
+    u=x/L+.5
+    z=D+sheer(u)-.15
+    # The bow flares rapidly, so follow the skin aft to the anchor crown.
+    y = side * half(u)
+    cy = side * half(u-.009)
+    rod('Hawse collar', (x,y-side*.038,z), (x,y+side*.023,z), .072, 'edge', 16)
+    rod('Hawse throat', (x,y+side*.023,z), (x,y+side*.027,z), .052, 'dark', 16)
+    rod('Anchor shank', (x,y+side*.03,z), (x-.11,cy,z-.16), .022, 'dark', 8)
+    rod('Anchor crown', (x-.20,cy+side*.025,z-.145), (x-.02,cy-side*.025,z-.175), .021, 'dark', 8)
     for dx in [-1,1]:
-        mesh('Stockless anchor fluke',[(x-.11,y,z-.16),(x-.11+dx*.09,y-.025,z-.12),(x-.11+dx*.065,y+.025,z-.22)],[(0,1,2)],'dark')
+        fx = x-.11+dx*.075
+        fy = cy-side*dx*.023
+        mesh('Anchor fluke', [(fx-.035,fy,z-.186), (fx+.035,fy,z-.186),
+                              (fx,fy+side*.068,z-.164), (fx+dx*.02,fy+side*.045,z-.075)],
+             [(0,1,2),(0,3,1),(1,3,2),(2,3,0)], 'dark')
 
 for side in [-1,1]:
-    for tier in [.055,.105]:
+    for tier in [.055, .105] if bb else [.095]:
         for i in range(62):
-            u=.025+.95*i/62; t=.025+.95*(i+1)/62
+            u=.025+.95*i/62
+            t=.025+.95*(i+1)/62
             rod('Safety rail',((u-.5)*L,side*half(u)*.975,D+sheer(u)+tier),((t-.5)*L,side*half(t)*.975,D+sheer(t)+tier),.0045)
     for i in range(63):
-        u=.025+.95*i/62;x=(u-.5)*L;y=side*half(u)*.975;z=D+sheer(u)
+        u=.025+.95*i/62
+        x=(u-.5)*L
+        y=side*half(u)*.975
+        z=D+sheer(u)
         rod('Rail stanchion',(x,y,z),(x,y,z+.11),.005)
     # Thin longitudinal strake outlines and subtle scupper apertures.
     for i in range(34):
-        u=.12+i*.022;x=(u-.5)*L
+        u=.12+i*.022
+        x=(u-.5)*L
         box('Scupper',(x,side*half(u)*.986,H*.31+sheer(u)),(.042,.009,.012),'dark',.002)
     for u in [.12,.25,.76,.87]:
-        x=(u-.5)*L;y=side*half(u)*.77;z=D+sheer(u)
+        x=(u-.5)*L
+        y=side*half(u)*.77
+        z=D+sheer(u)
         box('Bollard foot',(x,y,z+.008),(.14,.09,.017),'dark',.005)
         for dx in [-.044,.044]:
             rod('Mooring bollard',(x+dx,y,z),(x+dx,y,z+.065),.021,'paint',12)
             rod('Bollard rim',(x+dx,y,z+.06),(x+dx,y,z+.074),.029,'edge',12)
+    chain_y = min(.17, half(.952)*.63)
     # Chain cable: a low-poly, alternating-link run, never extra weaponry.
-    for i in range(25):
-        u=.83+i*.0023;x=(u-.5)*L;y=side*.17;z=D+sheer(u)+.019
+    for i in range(25 if bb else 17):
+        u=.896+i*(.0023 if bb else .0030)
+        x=(u-.5)*L
+        y=side*chain_y
+        z=D+sheer(u)+.019
         bpy.ops.mesh.primitive_torus_add(major_segments=8,minor_segments=4,location=(x,y,z),major_radius=.018,minor_radius=.004)
         obj=bpy.context.object
         obj.scale.x=1.3
-        if i%2:obj.rotation_euler.x=math.pi/2
+        if i%2:
+            obj.rotation_euler.x=math.pi/2
         register(obj,'Anchor chain link','dark')
-    x=L*.325;z=D+sheer(.825)
-    rod('Windlass shaft',(x,side*.11,z+.065),(x,side*.28,z+.065),.04,'paint',12)
+    x=L*.388
+    z=D+sheer(.888)
+    box('Windlass bed', (x,side*.19,z+.024), (.17,.205,.044), 'paint', .006)
+    for y in [.122,.255]:
+        rod('Cable lifter', (x,side*y,z+.075), (x,side*(y+.022),z+.075), .067, 'edge', 12)
+    pipe_x = L*(.452 if bb else .444)
+    rod('Chain pipe lip', (pipe_x,side*chain_y,z+.004), (pipe_x,side*chain_y,z+.024), .055, 'edge', 12)
+    rod('Chain pipe', (pipe_x,side*chain_y,z+.024), (pipe_x,side*chain_y,z+.026), .043, 'dark', 12)
+    rod('Windlass shaft',(x,side*.11,z+.075),(x,side*.28,z+.075),.04,'paint',12)
     # Stern propeller shafts and rudders are visible when orbiting below deck.
-    rod('Propeller shaft',(-L*.32,side*.34,-H*.30),(-L*.45,side*.40,-H*.35),.028,'edge',12)
+    rod('Propeller shaft',(-L*.32,side*W*.18,-draft*.55),(-L*.45,side*W*.20,-draft*.59),.028,'edge',12)
     for angle in [0,math.pi/2,math.pi,3*math.pi/2]:
-        blade=box('Propeller blade',(-L*.44,side*.40+math.cos(angle)*.09,-H*.35+math.sin(angle)*.09),(.026,.17,.055),'edge',.013)
+        blade=box('Propeller blade',(-L*.44,side*W*.20+math.cos(angle)*draft*.21,-draft*.59+math.sin(angle)*draft*.21),(.026,draft*.39,.055),'edge',.013)
         blade.rotation_euler.x=angle
-    box('Rudder',(-L*.47,side*.15,-H*.34),(.18,.022,.27),'red',.016)
+    box('Rudder',(-L*.47,side*.15,-draft*.61),(.18,.022,draft*.56),'red',.016)
 
 # A modular pagoda bridge: all coordinates relative to its deck seat.
 active='bridge'
-box('Armored conning base',(0,0,.20),(.72,.65,.40),'paint',.045)
-box('Tower core',(-.07,0,.76),(.39,.39,.98),'paint',.055)
-box('Lower chart house',(.045,0,.51),(.67,.62,.23),'paint',.035)
-box('Signal and operations deck',(-.025,0,.79),(.57,.57,.28),'paint',.045)
-box('Aft communications room',(-.35,0,.20),(.48,.58,.38),'paint',.04)
-for side in [-1,1]:
-    # Enclosed wings, supporting brackets and ventilators replace empty terraces.
-    box('Bridge wing',(.04,side*.39,.46),(.39,.23,.12),'paint',.015)
-    for x in [-.10,.14]:
-        rod('Wing brace',(x,side*.21,.21),(x,side*.46,.40),.013,'paint',8)
-    for x in [-.22,-.09,.04,.17]:
-        box('Signal deck glazing',(x,side*.288,.84),(.077,.009,.056),'glass',.002)
-        box('Chart room glazing',(x,side*.314,.55),(.077,.009,.052),'glass',.002)
-    for z in [.13,.17,.21,.25]:
-        box('Conning ventilation',(-.36,side*.296,z),(.21,.009,.014),'dark',.001)
-    box('Watertight door',(.02,side*.328,.19),(.093,.016,.18),'edge',.014)
-    rod('Door handle',(.02,side*.344,.18),(.052,side*.344,.18),.005,'dark',6)
-for z,a,b in [(.39,.82,.76),(.66,.67,.72),(.96,.73,.85),(1.25,.61,.65)]:
-    box('Observation platform',(0,0,z),(a,b,.045),'edge',.022)
-    for side in [-1,1]:
-        for i in range(7):
-            x=-a*.46+i*a*.92/6
-            rod('Platform guard post',(x,side*b*.46,z),(x,side*b*.46,z+.075),.004)
-        rod('Platform guard rail',(-a*.46,side*b*.46,z+.075),(a*.46,side*b*.46,z+.075),.004)
-box('Navigation bridge',(.06,0,1.08),(.53,.58,.21),'paint',.03)
-for side in [-1,1]:
-    for i in range(5):
-        box('Bridge side glazing',(-.13+i*.085,side*.295,1.11),(.064,.009,.063),'glass',.002)
-for i in range(6):box('Forward glazing',(.329,-.235+i*.094,1.11),(.01,.069,.065),'glass',.002)
-rod('Director pedestal',(0,0,1.27),(0,0,1.43),.14,'paint',20)
-rod('Optical rangefinder',(0,-.57,1.46),(0,.57,1.46),.054,'edge',16)
-for side in [-1,1]:
-    box('Rangefinder hood',(0,side*.56,1.47),(.15,.13,.14),'paint',.02)
-    rod('Tripod mast foot',(-.3,side*.26,.50),(-.34,0,1.93),.016,'edge')
-rod('Mast',(-.34,0,.4),(-.34,0,2.11),.014,'edge')
-rod('Yardarm',(-.34,-.67,1.84),(-.34,.67,1.84),.01,'dark')
-for side in [-1,1]:
-    rod('Aerial rigging',(-.34,side*.66,1.84),(-.34,0,2.11),.002,'dark',4)
-for i in range(16):
-    z=.4+i*.052
-    rod('Ladder rung',(-.277,-.048,z),(-.277,.048,z),.004,'edge',6)
+def deckhouse(name, x, z, length, beam, height, cut, taper=1, mat="paint"):
+    """Chamfer the forward shoulders and rake the walls about the deck centre."""
+    a, b = length / 2, beam / 2
+    aft = cut * .55
+    outline = [
+        (-a, -b + aft), (-a + aft, -b), (a - cut, -b), (a, -b + cut),
+        (a, b - cut), (a - cut, b), (-a + aft, b), (-a, b - aft),
+    ]
+    vertices = [(x + u * scale, v * scale, z + dz)
+                for dz, scale in [(-height / 2, 1), (height / 2, taper)]
+                for u, v in outline]
+    faces = [tuple(reversed(range(8))), tuple(range(8, 16))]
+    faces.extend((i, (i+1)%8, (i+1)%8+8, i+8) for i in range(8))
+    return mesh(name, vertices, faces, mat, bevel=min(.007, height / 5))
 
-# Optical instruments, shielded lookout tubs and structural supports make the
-# bridge read as working naval architecture rather than a stack of boxes.
-for side in [-1,1]:
-    rod('Lookout pedestal',(.03,side*.40,.52),(.03,side*.40,.65),.021,'paint',10)
-    rod('Binocular crossbar',(.03,side*.36,.66),(.03,side*.44,.66),.018,'dark',10)
-    for dy in [-.033,.033]:
-        rod('Binocular tube',(.015,side*.40+dy,.66),(.105,side*.40+dy,.66),.017,'edge',10)
-    # A recessed searchlight behind a protective hood, no emissive night beam.
-    rod('Searchlight yoke',(-.23,side*.35,.97),(-.23,side*.35,1.075),.018,'paint',10)
-    rod('Searchlight casing',(-.26,side*.35,1.085),(-.15,side*.35,1.085),.057,'paint',20)
-    rod('Searchlight lens',(-.147,side*.35,1.085),(-.144,side*.35,1.085),.047,'glass',20)
-    for z in [.40,.67,.97]:
-        for x in [-.22,.22]:
-            rod('Observation deck diagonal',(x,side*.19,z-.13),(x,side*.35,z-.01),.009,'paint',6)
-for i in range(6):
-    z=.51+i*.044
-    box('External stair tread',(-.38-i*.018,-.28,z),(.052,.15,.012),'edge',.001)
+
+if not bb:
+    # Compact destroyer wheelhouse vs a tall, broad cruiser command tower.
+    levels = ([(.00,.29,.84,.66), (.29,.52,.63,.56)] if dd else
+              [(.00,.32,1.08,.85), (.32,.62,.86,.79), (.62,.87,.71,.65), (.87,1.12,.58,.58)])
+    for i, (base, top, length, beam) in enumerate(levels):
+        x = -.085 + i*.045
+        deckhouse('Command deck', x, (base+top)/2, length, beam, top-base, .13, .96)
+        deckhouse('Gallery', x, top, length+.086, beam+.144, .033, .135, mat='edge')
+        for side in [-1,1]:
+            for j in range(4):
+                box('Scuttle', (x-.16+j*.088, side*beam*.488, top-.091), (.054,.014,.045), 'glass', 0)
+            for j in range(5):
+                px = x-.21+j*.096
+                py = side*(beam*.5+.059)
+                rod('Gallery post', (px,py,top), (px,py,top+.072), .005, 'edge', 5)
+            rod('Gallery rail', (x-.21,py,top+.072), (x+.174,py,top+.072), .006)
+            rod('Knee brace', (x,side*.17,base+.05), (x,py,top-.019), .018)
+    z = levels[-1][1]
+    deckhouse('Pilot house', .065,z+.078,.54,.51,.14,.087)
+    deckhouse('Wraparound wheelhouse windows', .065,z+.174,.54,.51,.064,.087,mat='glass')
+    deckhouse('Visor', .065,z+.23,.59,.57,.046,.103,mat='edge')
+    for j in range(6):
+        y = -.17+j*.068
+        rod('Window mullion', (.336,y,z+.14), (.336,y,z+.21), .007, 'edge', 6)
+    rod('Director', (0,0,z+.25), (0,0,z+.365), .105, 'paint', 16)
+    span = .32 if dd else .48
+    rod('Rangefinder', (0,-span,z+.37), (0,span,z+.37), .038, 'edge', 12)
+    peak = 1.68 if dd else 2.14
+    rod('Mast', (-.344,0,.1), (-.40,0,peak), .016, 'paint')
+    for side in [-1,1]:
+        box('Optical hood', (0,side*span,z+.37),(.10,.09,.095),'paint',.009)
+        rod('Lens', (.05,side*span,z+.37), (.062,side*span,z+.37), .028, 'glass')
+        rod('Tripod', (-.43,side*.26,.21), (-.40,0,peak-.21), .014)
+        rod('Signal yard', (-.40,0,peak-.25), (-.40,side*.54,peak-.25), .012)
+        rod('Stay', (-.40,0,peak), (-.40,side*.54,peak-.25), .004, 'dark', 5)
+        for j in range(3):
+            rod('Halyard', (-.40,side*(.36+j*.07),peak-.25),
+                (-.18,side*(.24+j*.04),z+.012), .003, 'edge', 5)
+        for j in range(4):
+            x = -.106+j*.094
+            rod('Side mullion', (x,side*.255,z+.14), (x,side*.255,z+.21), .007, 'edge', 6)
+        rod('Lookout wing', (.035,side*.342,z-.034), (.035,side*.342,z+.083), .101, 'paint', 16)
+        rod('Lookout well', (.035,side*.342,z+.083), (.035,side*.342,z+.086), .087, 'dark', 16)
+        if not dd:
+            rod('Searchlight mount', (-.17,side*.40,.635), (-.17,side*.40,.756), .018)
+            rod('Searchlight', (-.216,side*.40,.756), (-.114,side*.40,.756), .055, 'paint', 16)
+            rod('Searchlight glass', (-.114,side*.40,.756), (-.11,side*.40,.756), .049, 'glass', 16)
+    if not dd:
+        rod('Aft yard', (-.39,-.38,peak-.46), (-.39,.38,peak-.46), .011)
+        for i in range(9):
+            y = -.19+i*.0475
+            rod('Aerial', (-.4,y,peak-.158), (-.4,y,peak-.027), .005, 'edge', 5)
+        for h in [.158,.027]:
+            rod('Aerial frame', (-.40,-.20,peak-h), (-.40,.20,peak-h), .008)
+else:
+    deckhouse("Armored conning base", 0, .20, .76, .68, .40, .17, .94)
+    deckhouse("Tower core", -.07, .76, .39, .39, .98, .09, .85)
+    deckhouse("Lower chart house", .045, .51, .67, .62, .23, .12)
+    deckhouse("Signal and operations deck", -.025, .79, .57, .57, .30, .095)
+    deckhouse("Aft communications room", -.35, .20, .48, .58, .38, .075)
+    # Enclosed fore lookout with a wraparound slit and an overhanging splinter roof.
+    for z, radius, height, material in [(.19, .174, .37, 'paint'), (.377, .165, .04, 'dark'),
+                                         (.408, .18, .026, 'edge')]:
+        rod('Conning station', (.30, 0, z-height/2), (.30, 0, z+height/2), radius, material, 24)
+    for i in range(7):
+        angle = (i-3)*.46
+        x, y = .30+.166*math.cos(angle), .166*math.sin(angle)
+        rod('Slit mullion', (x, y, .35), (x, y, .40), .006, 'edge', 6)
+    for side in [-1,1]:
+        # Enclosed wings, supporting brackets and ventilators replace empty terraces.
+        box('Bridge wing',(.04,side*.349,.423),(.31,.21,.065),'paint',.012)
+        for x in [-.10,.14]:
+            rod('Wing brace',(x,side*.21,.21),(x,side*.46,.40),.013,'paint',8)
+        for x in [-.22,-.09,.04,.17]:
+            box('Signal deck glazing',(x,side*.288,.84),(.077,.009,.056),'glass',.002)
+            box('Chart room glazing',(x,side*.314,.55),(.077,.009,.052),'glass',.002)
+        for z in [.13,.17,.21,.25]:
+            box('Conning ventilation',(-.36,side*.296,z),(.21,.009,.014),'dark',.001)
+        box('Watertight door',(.02,side*.328,.19),(.093,.016,.18),'edge',.014)
+        rod('Door handle',(.02,side*.344,.18),(.052,side*.344,.18),.005,'dark',6)
+    for z,a,b in [(.39,.82,.76),(.66,.67,.72),(.96,.73,.85),(1.25,.61,.65)]:
+        deckhouse('Observation platform', 0, z, a, b, .038, .11, mat='edge')
+        deckhouse('Platform coaming', 0, z-.025, a-.035, b-.035, .018, .10, mat='dark')
+        for side in [-1,1]:
+            for i in range(7):
+                x=-a*.39+i*(a*.89-.10)/6
+                rod('Platform guard post',(x,side*b*.46,z),(x,side*b*.46,z+.075),.004)
+            rod('Platform guard rail',(-a*.39,side*b*.46,z+.075),(a*.5-.10,side*b*.46,z+.075),.004)
+    # The window band follows all three faces of the pilot house.
+    deckhouse('Navigation bridge', .06, 1.032, .55, .58, .11, .10)
+    deckhouse('Wheelhouse glazing', .06, 1.12, .55, .58, .072, .10, mat='glass')
+    deckhouse('Armored visor', .06, 1.19, .59, .62, .073, .11, mat='paint')
+    for side in [-1, 1]:
+        for i in range(6):
+            x = -.166 + i*.08
+            rod('Window frame', (x, side*.29, 1.076), (x, side*.29, 1.16), .009, 'edge', 6)
+        for i in range(2):
+            rod('Corner frame', (.235+i*.05, side*(.29-i*.05), 1.076),
+                (.235+i*.05, side*(.29-i*.05), 1.16), .009, 'edge', 6)
+        for z, x in [(.54, .38), (.84, .26)]:
+            for i in range(3):
+                box('Forward port', (x+.003, side*(.035+i*.058), z), (.009,.045,.048), 'glass', 0)
+        for i in range(3):
+            x = -.14+i*.133
+            rod('Exposed steam line', (x, side*.344, .035), (x, side*.344, .345), .009, 'edge')
+        # Rounded wing shields and gussets outside the binocular stations.
+        rod('Wing shield', (.04,side*.39,.45), (.04,side*.39,.55), .13, 'paint', 20)
+        rod('Wing lip', (.04,side*.39,.55), (.04,side*.39,.565), .132, 'edge', 20)
+        rod('Lookout well', (.04,side*.39,.565), (.04,side*.39,.568), .115, 'dark', 20)
+    for i in range(6):
+        y = -.19 + i*.076
+        rod('Windshield frame', (.335,y,1.076), (.335,y,1.16), .009, 'edge', 6)
+    rod('Director pedestal',(0,0,1.27),(0,0,1.43),.14,'paint',20)
+    rod('Optical rangefinder',(0,-.57,1.46),(0,.57,1.46),.054,'edge',16)
+    for side in [-1,1]:
+        box('Rangefinder hood',(0,side*.56,1.47),(.15,.13,.14),'paint',.02)
+        rod('Tripod mast foot',(-.3,side*.26,.50),(-.34,0,1.93),.016,'edge')
+    deckhouse('Director cupola', 0, 1.455, .32, .36, .175, .075, .8)
+    rod('Director crown', (0,0,1.54), (0,0,1.572), .106, 'edge', 16)
+    for side in [-1, 1]:
+        for y in [.22, .42, .49]:
+            rod('Optical collar', (0,side*y,1.46), (0,side*(y+.019),1.46), .062, 'dark', 12)
+        rod('Objective rim', (.07,side*.56,1.47), (.09,side*.56,1.47), .052, 'edge', 12)
+        rod('Objective glass', (.09,side*.56,1.47), (.093,side*.56,1.47), .04, 'glass', 12)
+        rod('Mast rear leg', (-.545,side*.205,.39), (-.34,0,1.97), .018, 'paint')
+        for i in range(5):
+            t, u = i/5, (i+1)/5
+            rod('Lattice brace', (-.545+.205*t,side*.205*(1-t),.39+1.58*t),
+                (-.30-.04*u,side*.26*(1-u),.50+1.43*u), .009, 'edge', 6)
+        rod('Signal yard support', (-.34,0,1.61), (-.34,side*.52,1.84), .009, 'edge', 6)
+        for i in range(3):
+            rod('Signal halyard', (-.34,side*(.46+i*.082),1.84),
+                (-.30,side*(.29+i*.038),.98), .0028, 'edge', 5)
+    # Open grid aerial with a trussed, rotating director mount.
+    rod('Aerial spindle', (-.34,0,1.85), (-.34,0,2.08), .032, 'paint', 12)
+    for i in range(11):
+        y = -.28+i*.056
+        rod('Aerial element', (-.302,y,1.94), (-.302,y,2.105), .004, 'edge', 5)
+    for z in [1.94, 2.02, 2.105]:
+        rod('Aerial frame', (-.302,-.285,z), (-.302,.285,z), .007, 'paint', 6)
+        for side in [-1, 1]:
+            rod('Aerial brace', (-.37,0,z), (-.302,side*.26,z), .005, 'dark', 5)
+    rod('Mast',(-.34,0,.4),(-.34,0,2.11),.014,'edge')
+    rod('Yardarm',(-.34,-.67,1.84),(-.34,.67,1.84),.01,'dark')
+    for side in [-1,1]:
+        rod('Aerial rigging',(-.34,side*.66,1.84),(-.34,0,2.11),.002,'dark',4)
+    for i in range(16):
+        z=.4+i*.052
+        rod('Ladder rung',(-.277,-.048,z),(-.277,.048,z),.004,'edge',6)
+
+    # Optical instruments, shielded lookout tubs and structural supports make the
+    # bridge read as working naval architecture rather than a stack of boxes.
+    for side in [-1,1]:
+        rod('Lookout pedestal',(.03,side*.40,.52),(.03,side*.40,.65),.021,'paint',10)
+        rod('Binocular crossbar',(.03,side*.36,.66),(.03,side*.44,.66),.018,'dark',10)
+        for dy in [-.033,.033]:
+            rod('Binocular tube',(.015,side*.40+dy,.66),(.105,side*.40+dy,.66),.017,'edge',10)
+        # A recessed searchlight behind a protective hood, no emissive night beam.
+        rod('Searchlight yoke',(-.23,side*.35,.97),(-.23,side*.35,1.075),.018,'paint',10)
+        rod('Searchlight casing',(-.26,side*.35,1.085),(-.15,side*.35,1.085),.057,'paint',20)
+        rod('Searchlight lens',(-.147,side*.35,1.085),(-.144,side*.35,1.085),.047,'glass',20)
+        for z in [.40,.67,.97]:
+            for x in [-.22,.22]:
+                rod('Observation deck diagonal',(x,side*.19,z-.13),(x,side*.35,z-.01),.009,'paint',6)
+    # Access stairs land at the aft edge of the signal deck.
+    for y in [-.345, -.221]:
+        rod('Stair stringer', (-.549,y,.38), (-.314,y,.68), .011, 'paint', 6)
+        rod('Stair rail', (-.549,y,.47), (-.314,y,.77), .006, 'edge', 6)
+        for x,z in [(-.549,.38), (-.314,.68)]:
+            rod('Stair post', (x,y,z), (x,y,z+.09), .006, 'edge', 6)
+    for i in range(7):
+        box('External stair tread', (-.54+i*.037,-.283,.40+i*.046), (.05,.13,.012), 'edge', 0)
 
 # Gun housing only. Gameplay creates the requested number of barrels separately.
 # Blender +Y front becomes Three.js -Z front.
 active='turret'
 outline=[(-.35,-.29),(.35,-.29),(.40,.10),(.28,.35),(-.28,.35),(-.40,.10)]
+if dd:
+    outline = [(-.34,-.29),(.34,-.29),(.36,.18),(.23,.35),(-.23,.35),(-.36,.18)]
+elif not bb:
+    outline = [(-.31,-.32),(.31,-.32),(.37,.08),(.26,.35),(-.26,.35),(-.37,.08)]
 v=[(x,y,.07) for x,y in outline]+[(x*.84,y*.83,.35) for x,y in outline]
 f=[tuple(reversed(range(6))),tuple(range(6,12))]+[(i,(i+1)%6,(i+1)%6+6,i+6) for i in range(6)]
 mesh('Sloped armored gunhouse',v,f,'paint',False,.016)
@@ -264,37 +449,59 @@ for side in [-1,1]:
     for i in range(4):
         box('Rear ventilation slit',(side*(.14+i*.04),-.286,.17),(.017,.009,.074),'dark',.002)
 
+# A stepped rotating skirt, roof plating, side periscopes and maintenance rails.
+rod('Race skirt', (0,0,-.024), (0,0,.057), .372, 'paint', 32)
+rod('Seal rim', (0,0,.052), (0,0,.066), .376, 'edge', 32)
+for side in [-1, 1]:
+    rod('Roof seam', (side*.177,-.224,.352), (side*.177,.282,.352), .004, 'edge', 5)
+    rod('Sight hood', (side*.218,.072,.345), (side*.218,.072,.386), .049, 'paint', 12)
+    box('Sight slit', (side*.218,.12,.37), (.052,.009,.016), 'glass', 0)
+    for i in range(4):
+        x = side*(.395-i*.013)
+        rod('Service rail foot', (x-.035*side,-.20,.12+i*.056), (x,-.20,.12+i*.056), .005, 'edge', 6)
+        rod('Service rail', (x,-.20,.12+i*.056), (x,-.095,.12+i*.056), .005, 'edge', 6)
+    for y in [-.16, .16]:
+        rod('Roof stanchion', (side*.28,y,.33), (side*.28,y,.394), .005, 'edge', 6)
+    rod('Roof grab rail', (side*.28,-.16,.394), (side*.28,.16,.394), .006, 'edge', 6)
+
 active='barrel'
 # A separate, hollow stepped gun tube. One instance per *actual* game barrel.
 # Rings run along Blender +Y (Three -Z); the muzzle has real inner geometry.
 rings=[(.19,.061),(.28,.059),(.42,.052),(.43,.044),(.74,.037),(.75,.033),(1.22,.026),(1.25,.027),(1.25,.019),(1.16,.018)]
-v=[];f=[]
+v=[]
+f=[]
 for y,r in rings:
     for i in range(24):
         a=i*math.tau/24
         v.append((math.cos(a)*r,y,.23+math.sin(a)*r))
 for j in range(len(rings)-1):
     for i in range(24):
-        a=j*24+i;b=j*24+(i+1)%24;f.append((a,b,b+24,a+24))
+        a=j*24+i
+        b=j*24+(i+1)%24
+        f.append((a,b,b+24,a+24))
 tube=mesh('Built-up rifled gun tube',v,f,'paint',True)
 tube.data.materials.append(materials['dark'])
 for poly in tube.data.polygons:
-    if poly.index>=8*24:poly.material_index=1
+    if poly.index>=8*24:
+        poly.material_index=1
 rod('Recessed bore shadow',(0,1.153,.23),(0,1.156,.23),.018,'dark',24)
-bpy.ops.mesh.primitive_uv_sphere_add(segments=20,ring_count=10,location=(0,.21,.23))
-bag=bpy.context.object;bag.scale=(.073,.112,.068)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=20,ring_count=10,location=(0,.335,.23))
+bag=bpy.context.object
+bag.scale=(.076,.106,.074)
 bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
 # Soft irregular canvas folds, distinct from the metal gun tube.
 for vertex in bag.data.vertices:
     angle=math.atan2(vertex.co.z,vertex.co.x)
     factor=1+.065*math.sin(angle*10+vertex.co.y*30)
-    vertex.co.x*=factor;vertex.co.z*=factor
+    vertex.co.x*=factor
+    vertex.co.z*=factor
 register(bag,'Canvas blast bag','dark',smooth=True)
 
 active='funnel'
 # Raked oval uptake with an open soot-dark mouth, reinforcing bands and pipes.
 for level, radius, z in [('body',1,0),('lip',1.03,.89)]:
-    verts=[];faces=[]
+    verts=[]
+    faces=[]
     for h,r in ([(0,1),(.88,.87),(.94,.90)] if level=='body' else [(0,1),(.065,1)]):
         for i in range(40):
             angle=i*math.tau/40
@@ -302,71 +509,68 @@ for level, radius, z in [('body',1,0),('lip',1.03,.89)]:
     rings=len(verts)//40
     for j in range(rings-1):
         for i in range(40):
-            a=j*40+i;b=j*40+(i+1)%40;faces.append((a,b,b+40,a+40))
+            a=j*40+i
+            b=j*40+(i+1)%40
+            faces.append((a,b,b+40,a+40))
     mesh('Raked funnel '+level,verts,faces,'paint' if level=='body' else 'dark',True)
 box('Uptake casing',(0,0,.07),(.88,.61,.14),'paint',.04)
 box('Exhaust darkness',(-.12,0,.84),(.57,.32,.008),'dark',.07)
 for z in [.24,.53,.76]:
     for i in range(40):
-        a=i*math.tau/40;b=(i+1)*math.tau/40;r=1-z*.14
+        a=i*math.tau/40
+        b=(i+1)*math.tau/40
+        r=1-z*.14
         rod('Funnel reinforcing band',(math.cos(a)*.425*r-z*.16,math.sin(a)*.26*r,z),(math.cos(b)*.425*r-z*.16,math.sin(b)*.26*r,z),.006,'edge',6)
 for side in [-1,1]:
     rod('Steam pipe',(.29,side*.22,.05),(.20,side*.22,.77),.018,'edge',10)
-    for i in range(9):box('Uptake louvre',(-.28+i*.062,side*.308,.085),(.034,.008,.061),'dark',.002)
+    for i in range(9):
+        box('Uptake louvre',(-.28+i*.062,side*.308,.085),(.034,.008,.061),'dark',.002)
+
+# Recessed uptake, arched spark screen and external access ladder.
+rod('Uptake shadow', (-.14,0,.87), (-.14,0,.88), .35, 'dark', 32).scale.y = .62
+for i in range(-4, 5):
+    x = i*.075
+    span = .228 * math.sqrt(1-(x/.378)**2)
+    for side in [-1, 1]:
+        rod('Spark screen', (x-.15,side*span,.95), (x-.15,0,1.012), .007, 'dark', 6)
+rod('Screen ridge', (-.523,0,1.012), (.225,0,1.012), .009, 'dark')
+for side in [-1, 1]:
+    rod('Ladder upright', (.45,side*.051,.14), (.245,side*.051,.919), .008, 'edge')
+for i in range(15):
+    x, z = .45-i*.0145, .14+i*.055
+    rod('Ladder step', (x,-.051,z), (x,.051,z), .005, 'edge', 6)
 
 # Export evaluated Blender meshes, grouped by material to bound runtime draw calls.
-depsgraph=bpy.context.evaluated_depsgraph_get()
-kit={'version':2,'generator':'Blender '+bpy.app.version_string,'referenceLength':L,'freeboardRatio':FREEBOARD,'parts':{}}
-for name,col in collections.items():
-    groups={}
-    for obj in col.objects:
-        if obj.type!='MESH':continue
-        evaluated=obj.evaluated_get(depsgraph)
-        data=evaluated.to_mesh()
-        data.calc_loop_triangles()
-        matrix=obj.matrix_world
-        normal_matrix=matrix.to_3x3().inverted().transposed()
-        for tri in data.loop_triangles:
-            mat=data.materials[tri.material_index].name
-            g=groups.setdefault(mat,{'material':mat,'positions':[],'normals':[],'uv':[],'indices':[],'lookup':{}})
-            for loop in tri.loops:
-                co=matrix@data.vertices[data.loops[loop].vertex_index].co
-                normal=(normal_matrix@data.corner_normals[loop].vector).normalized()
-                # Right-handed Z-up -> Y-up, same as glTF's Blender convention.
-                p=tuple(round(n,5) for n in (co.x,co.z,-co.y))
-                n=tuple(round(n,5) for n in (normal.x,normal.z,-normal.y))
-                key=p+n
-                if key not in g['lookup']:
-                    g['lookup'][key]=len(g['positions'])//3
-                    g['positions'].extend(p);g['normals'].extend(n)
-                    # Wall surfaces need vertical UVs; top-down projection alone
-                    # stretched all hull paint into featureless stripes.
-                    uv=(co.x,co.z) if abs(normal.y)>.6 else (co.y,co.z) if abs(normal.x)>.6 else (co.x,-co.y)
-                    g['uv'].extend([round(uv[0],5),round(uv[1],5)])
-                g['indices'].append(g['lookup'][key])
-        evaluated.to_mesh_clear()
-    kit['parts'][name]=[]
-    for g in groups.values():
-        del g['lookup'];kit['parts'][name].append(g)
-(OUT/'battleship-kit.json').write_text(json.dumps(kit,separators=(',',':')),encoding='utf8')
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mesh_export import export_parts  # noqa: E402
+
+kit={'dimensions':spec,'version':3,'generator':'Blender '+bpy.app.version_string,'referenceLength':L,'freeboardRatio':FREEBOARD,'parts':export_parts(collections)}
+(OUT/f'{kind}-kit.json').write_text(json.dumps(kit,separators=(',',':')),encoding='utf8')
 print('EXPORTED', {k:sum(len(g['indices'])//3 for g in v) for k,v in kit['parts'].items()})
 
 # Show an assembled reference ship on opening the .blend, with reusable source
 # collections linked by instances. The game's actual loadout remains authoritative.
-for col in collections.values():bpy.context.scene.collection.children.unlink(col)
+for col in collections.values():
+    bpy.context.scene.collection.children.unlink(col)
 def instance(name, part, pos, angle=0):
     obj=bpy.data.objects.new(name,None)
-    obj.instance_type='COLLECTION';obj.instance_collection=collections[part]
-    obj.location=pos;obj.rotation_euler.z=angle
+    obj.instance_type='COLLECTION'
+    obj.instance_collection=collections[part]
+    if not bb and part in ("turret", "barrel"):
+        scale = .49 if dd else .69
+        obj.scale = (scale, scale, scale)
+    obj.location=pos
+    obj.rotation_euler.z=angle
     bpy.context.scene.collection.objects.link(obj)
 instance('Reference hull','hull',(0,0,0))
-instance('Reference bridge','bridge',(0,0,D))
-instance('Reference funnel','funnel',(-1.6,0,D))
+instance('Reference bridge','bridge',(.95,0,D))
+for x in ([-1.6] if bb else [-.38,-1.94]):
+    instance('Reference funnel','funnel',(x,0,D))
 for x in [-4.7,2.4,4.8]:
     angle=math.pi/2 if x<0 else -math.pi/2
     seat=D+sheer(x/L+.5)
     instance('Reference gunhouse','turret',(x,0,seat),angle)
-    for offset in [-.18,0,.18]:
+    for offset in [-.18,0,.18] if bb else ([-.054,.054] if dd else [-.076,.076]):
         instance('Reference gun barrel','barrel',(x+math.cos(angle)*offset,math.sin(angle)*offset,seat),angle)
 bpy.context.scene.world.color=(.18,.18,.18)
 for screen in bpy.data.screens:
@@ -375,4 +579,4 @@ for screen in bpy.data.screens:
             area.spaces.active.region_3d.view_distance=17
             area.spaces.active.region_3d.view_location=(0,0,.6)
 bpy.context.preferences.filepaths.save_version=0
-bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE/'battleship-kit.blend'))
+bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE/f'{kind}-kit.blend'))

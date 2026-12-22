@@ -1,3 +1,4 @@
+import { onTarget, turretPivot, type Turret } from './turret-traverse'
 import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent } from './types'
 import type { SeededRandom } from './random'
 import { getWeaponConfig } from './weapon-strategies'
@@ -85,10 +86,12 @@ export function fireWeaponAtSlot(
   let totalShots = 0
   let firstMuzzle: { x: number; y: number; z: number } | null = null
 
-  for (const mountEntry of mountEntries) {
+  for (const [index, mountEntry] of mountEntries.entries()) {
+    const turret = ship.traverse?.mounts.find(t => t.slot === weaponIdx && t.index === index)
+    if (turret && !onTarget(ship, turret, target)) continue
     if (ammoRemaining <= 0) break
     const mountedWeapon = { ...weapon, mount: mountEntry.mount, firingArc: mountEntry.firingArc, barrels: mountEntry.barrels }
-    const muzzle = weaponMuzzlePosition(ship, mountedWeapon, weaponIdx, target)
+    const muzzle = weaponMuzzlePosition(ship, mountedWeapon, weaponIdx, target, turret)
     const dx = target.x - muzzle.x
     const dy = target.y - muzzle.y
     const dist = Math.sqrt(dx * dx + dy * dy)
@@ -159,7 +162,10 @@ export function fireWeaponAtSlot(
     muzzlePositions,
   }
 
-  entities.set(actorId, { ...ship, weapons: updatedWeapons })
+  const traverse = ship.traverse
+  entities.set(actorId, { ...ship, weapons: updatedWeapons,
+    ...(traverse && { traverse: { ...traverse, orders: traverse.orders.filter(order => order.slot !== weaponIdx) } }),
+  })
 
   return { ...state, entities, eventLog: [...state.eventLog, firedEvent] }
 }
@@ -226,6 +232,7 @@ function weaponMuzzlePosition(
   weapon: ShipEntity['weapons'][number],
   weaponIdx: number,
   target?: { x: number; y: number; z: number },
+  turret?: Turret,
 ): { x: number; y: number; z: number } {
   const dim = SHIP_MOUNT_DIMS[ship.templateId] ?? { l: 100, w: 22 }
   const offset = weapon.mount
@@ -233,7 +240,7 @@ function weaponMuzzlePosition(
     : weaponLocalOffset(weapon.id, weaponIdx, dim)
   const cosA = Math.cos(ship.angle)
   const sinA = Math.sin(ship.angle)
-  const mountWorld = {
+  const mountWorld = turret ? { ...turretPivot(ship, turret), z: 0 } : {
     x: ship.pos.x + cosA * offset.lon + sinA * offset.lat,
     y: ship.pos.y + sinA * offset.lon - cosA * offset.lat,
     z: 0,

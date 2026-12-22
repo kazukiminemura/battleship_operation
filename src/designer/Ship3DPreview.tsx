@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { ThreeShipDesignerRenderer, type ShipDesignerPreviewConfig } from '../game/rendering/three-ship-designer-renderer'
+import dimensions from '../game/data/historical-dimensions.json'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { HLGDesign } from './hlg-system'
 import { designLayoutFromHLG, towerMountFromHLG } from './hlg-system'
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function Ship3DPreview({ hull, design, armorBonus }: Props) {
+  const size = hull.templateId === 'hull.bb.yukimura' ? undefined : dimensions[hull.shipType]
   const hostRef = useRef<HTMLDivElement | null>(null)
   const rendererRef = useRef<ThreeShipDesignerRenderer | null>(null)
 
@@ -53,7 +55,9 @@ export function Ship3DPreview({ hull, design, armorBonus }: Props) {
     <section className="sd-3d-preview">
       <div className="sd-3d-preview-header">
         <div>
-          <div className="sd-3d-preview-title">3D艦船プレビュー</div>
+          <div className="sd-3d-preview-title">3D艦船プレビュー
+            {size && `　全長 ${size.length} m ／ 全幅 ${size.beam} m ／ 喫水 ${size.draft} m`}
+          </div>
           <div className="sd-3d-preview-subtitle">{hull.name} / 自由配置反映</div>
         </div>
         <div className="sd-3d-preview-help">ドラッグで回転 / ホイールでズーム</div>

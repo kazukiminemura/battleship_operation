@@ -1,10 +1,11 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { sideDragCell, type ComponentMovePreview } from './design-preview'
 import { PartElevation } from './PartDrawing'
-import { normalizedMountHeight, DESIGN_CELL_METERS } from '../game/data/gun-mount-geometry'
-import { componentGunGeometry } from './gun-clearance'
+import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
+import { DRAWING_HEIGHT, drawingFrame, deckDrawing, hullDrawing, partDrawing } from './drawing-frame'
+import dimensions from '../game/data/historical-dimensions.json'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import { HLG_PART_BY_ID, hlgGridSpec, rotateFootprint, type HLGDesign, type HLGCell, type HLGComponentInstance } from './hlg-system'
+import { HLG_PART_BY_ID, rotateFootprint, type HLGDesign, type HLGCell, type HLGComponentInstance } from './hlg-system'
 import { designerLayerForPart } from './design-placement'
 
 export { PartSymbol } from './PartDrawing'
@@ -17,14 +18,16 @@ export function ShipBlueprint({ hull, design, selectedId, onSelect, onMovePrevie
 }) {
   const svgRef = useRef<SVGSVGElement | null>(null)
   const dragRef = useRef<{ id: string; x: number; origin: HLGCell; cell: HLGCell } | null>(null)
-  const spec = hlgGridSpec(hull)
-  const cancelMove = () => { dragRef.current = null; onMovePreview?.(null) }
+  const frame = drawingFrame(hull)
+  const { spec, waterline, metre, pitch } = frame
+  const size = dimensions[hull.shipType]
+  const cancelMove = useCallback(() => { dragRef.current = null; onMovePreview?.(null) }, [onMovePreview])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') cancelMove() }
     window.addEventListener('blur', cancelMove)
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('blur', cancelMove); window.removeEventListener('keydown', onKey) }
-  }, [onMovePreview])
+  }, [cancelMove])
   const beginMove = (event: ReactPointerEvent<SVGGElement>, component: HLGComponentInstance) => {
     if (event.button !== 0 || !onMove) return
     event.preventDefault()
@@ -35,7 +38,7 @@ export function ShipBlueprint({ hull, design, selectedId, onSelect, onMovePrevie
   const updateMove = (event: ReactPointerEvent<SVGGElement>) => {
     const drag = dragRef.current, rect = svgRef.current?.getBoundingClientRect()
     if (!drag || !rect) return
-    const cell = sideDragCell(drag.origin, event.clientX - drag.x, rect.width, rect.height, spec.rows)
+    const cell = sideDragCell(drag.origin, event.clientX - drag.x, rect.width, rect.height, spec.rows, pitch, DRAWING_HEIGHT)
     drag.cell = cell
     onMovePreview?.({ instanceId: drag.id, cell })
   }
@@ -47,39 +50,41 @@ export function ShipBlueprint({ hull, design, selectedId, onSelect, onMovePrevie
     if (drag.cell.r !== drag.origin.r) onMove?.(drag.id, drag.cell)
     onMovePreview?.(null)
   }
-  const xAt = (row: number) => row / spec.rows * 1000
-  const bow = xAt(spec.topR), stern = xAt(spec.topR + spec.lengthCells)
   return <section className="sd-blueprint" aria-label="艦船側面図">
-    <div className="sd-drawing-caption"><span>SIDE ELEVATION / 側面図</span><span>← 艦首　　艦尾 →</span></div>
-    <svg ref={svgRef} viewBox="0 0 1000 175" role="group" aria-label={`${hull.name}の側面配置図`}>
-      <path d={`M${bow} 113 Q${bow + 18} 145 ${bow + 65} 146 L${stern - 16} 146 L${stern} 118 L${stern} 106 L${bow} 106Z`} fill="rgba(160,210,217,.04)" stroke="#b3c8c6" strokeWidth="1.2" />
-      <path d={`M${bow + 5} 119 H${stern - 5}M${bow + 50} 139H${stern - 20}`} stroke="#638c90" strokeDasharray="5 4" fill="none" />
+    <div className="sd-drawing-caption"><span>SIDE ELEVATION / 側面図</span><span>← 艦尾　　艦首 →</span></div>
+    <svg ref={svgRef} viewBox={`0 0 1000 ${DRAWING_HEIGHT}`} role="group" aria-label={`${hull.name}の側面配置図`}>
+      <path d={hullDrawing(frame).side} transform={`translate(500 ${waterline})`} fill="none" stroke="#89b7c1" strokeWidth=".6" />
+      {frame.model.shape === 'battleship' && <g transform={`translate(0 ${waterline})`} stroke="#89b7c1" strokeWidth=".65" fill="none">
+        <path d="M23 -4H955L970 -14M105 -5V-19H211V-5M218 -5L290 -12H733L805 -6" opacity=".7" />
+        <path d="M38 -13H99M223 -15H741M750 -12H932" strokeDasharray="1.1 10" strokeWidth="1.55" strokeLinecap="round" />
+        <path d="M751 -22L931 -28M757 -19L932 -25M120 -4v-14m14 14v-14m14 14v-14m14 14v-14m14 14v-14m14 14v-14" opacity=".65" />
+      </g>}
+      <path d={deckDrawing(frame, design).side} transform={`translate(500 ${waterline})`} fill="none" stroke="#afd3d7" strokeWidth=".55" />
+      <path d={`M10 ${waterline}H990`} stroke="#6ed3fc" strokeDasharray="8 4" />
       {design.components.map(component => {
         const part = HLG_PART_BY_ID[component.partId]
         if (!part) return null
         const footprint = rotateFootprint(part.footprint, component.rotation)
-        const x = xAt(component.cell.r + .5), width = Math.max(5, footprint.h / spec.rows * 1000)
+        const { x, deck } = frame.origin(component)
+        const width = footprint.h * pitch
         const internal = designerLayerForPart(part) === 'internal'
-        const geometry = componentGunGeometry(part)
-        const mountHeight = geometry ? normalizedMountHeight(component.mountHeight) : 0
-        const height = geometry ? geometry.bodyHeight * 5 : internal ? 27 : part.category === 'bridge' ? (/dd/.test(part.partId) ? 38 : /ca/.test(part.partId) ? 50 : 64) : part.category === 'funnel' ? 43 : part.category === 'weapon' ? 16 : 24
-        const y = internal ? 112 : 106 - height - mountHeight * 5
+        const mountHeight = normalizedMountHeight(component.mountHeight)
+        const height = internal ? 5 * metre : Math.max(12, 4 * metre)
+        const y = internal ? waterline - height / 2 : deck - height - mountHeight * metre
         const selected = component.instanceId === selectedId
-        const direction = -Math.cos(component.rotation * Math.PI / 180)
-        const units = 1000 / (spec.rows * DESIGN_CELL_METERS)
         return <g key={component.instanceId} className="sd-blueprint-part" data-selected={selected} tabIndex={0} role="button" aria-label={`${part.name}を選択`} onClick={() => onSelect(component.instanceId)} onPointerDown={event => beginMove(event, component)} onPointerMove={updateMove} onPointerUp={finishMove} onPointerCancel={cancelMove} onLostPointerCapture={cancelMove} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(component.instanceId) } }}
           stroke={selected ? '#fff6b2' : internal ? '#cd8375' : '#d7bf62'} strokeWidth={selected ? 2.2 : 1}>
           <rect className="sd-blueprint-hitbox" x={x - width / 2} y={y} width={width} height={height} fill="transparent" stroke={selected ? '#fff0a1' : 'none'} strokeDasharray="3 2" strokeWidth=".7" pointerEvents="all" />
           <title>{`${part.name} / ${part.weight}t / 砲台高 ${mountHeight}m`}</title>
-          {mountHeight > 0 && <><rect x={x - width * .3} y={106 - mountHeight * 5} width={width * .6} height={mountHeight * 5} fill="rgba(100,140,145,.3)" /><text x={x} y={y - 4} textAnchor="middle" stroke="none" fill="currentColor" fontSize="9">+{mountHeight}m</text></>}
-          <g transform={`translate(${x - width / 2} ${y}) scale(${width / 100} ${height / 100})`} className="sd-part-elevation" data-category={part.category}>
-            <g transform={component.rotation === 180 ? 'translate(100 0) scale(-1 1)' : undefined}><PartElevation part={part} /></g>
-          </g>
-          {geometry && <path d={`M${x + direction * geometry.barrelRoot * units} ${106 - (mountHeight + geometry.barrelHeight) * 5}h${direction * geometry.barrelLength * units}`} strokeWidth={Math.max(1.2, geometry.barrelRadius * 10)} strokeLinecap="round" stroke="#cbd0b9" />}
+          {internal ? <g transform={`translate(${x - width / 2} ${y}) scale(${width / 100} ${height / 100})`} className="sd-part-elevation" data-category={part.category}>
+            <PartElevation part={part} />
+          </g> : <path d={partDrawing(frame, component, part).side} transform={`translate(${x} ${deck})`}
+            fill="none" stroke={selected ? '#fff6b2' : part.type ? '#f3d672' : '#afd3d7'} strokeWidth={selected ? 1.25 : .7} />}
+          {mountHeight > 0 && <text x={x} y={y - 14} textAnchor="middle" stroke="none" fill="#f4dfa1" fontSize="10">+{mountHeight}m</text>}
         </g>
       })}
-      <path d={`M${bow} 156v10m0-5H${stern}m0-5v10`} stroke="#638c90" fill="none" />
-      <text x="500" y="174" textAnchor="middle" fill="#a1c0c0" fontSize="10">全長 {spec.lengthM} m ／ 全幅 {spec.beamM} m</text>
+      <path d="M20 270v10m0-5H980m0-5v10" stroke="#638c90" fill="none" />
+      {frame.model.shape !== 'yukimura' && <text x="500" y="292" textAnchor="middle" fill="#bad6d8" fontSize="11">全長 {size.length} m ／ 全幅 {size.beam} m ／ 喫水 {size.draft} m</text>}
     </svg>
   </section>
 }

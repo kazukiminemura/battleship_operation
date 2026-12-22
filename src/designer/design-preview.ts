@@ -15,8 +15,8 @@ export function previewDesignMove(design: HLGDesign, preview: ComponentMovePrevi
 }
 
 /** Preserve lateral position and height when dragging the longitudinal side view. */
-export function sideDragCell(origin: HLGCell, deltaPixels: number, svgWidth: number, svgHeight: number, rows: number): HLGCell {
-  const scale = Math.min(svgWidth / 1000, svgHeight / 175)
+export function sideDragCell(origin: HLGCell, deltaPixels: number, svgWidth: number, svgHeight: number, rows: number, pitch = 1000 / rows, drawingHeight = 175): HLGCell {
+  const scale = Math.min(svgWidth / 1000, svgHeight / drawingHeight)
   if (scale <= 0 || !Number.isFinite(scale)) return { ...origin }
-  return { c: origin.c, r: Math.max(0, Math.min(rows - 1, origin.r + Math.round(deltaPixels / scale * rows / 1000))) }
+  return { c: origin.c, r: Math.max(0, Math.min(rows - 1, origin.r - Math.round(deltaPixels / scale / pitch))) }
 }

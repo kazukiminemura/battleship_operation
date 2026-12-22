@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createDebugState, createInitialState, STATIC_DATA, type PlayerShipType } from '../../src/game/data/masterdata'
-import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { getHullsByClass, getUnlockedHulls, HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { MAX_WEAPON_SLOTS, type BuildingEntity, type ShipEntity } from '../../src/game/simulation/types'
 import { WORLD_SIZE } from '../../src/game/simulation/movement'
 
@@ -73,6 +73,15 @@ describe('createInitialState', () => {
     }
   })
 
+  it('starts with three base hulls and unlocks later designs as stages advance', () => {
+    expect(getUnlockedHulls(1).map(h => h.templateId)).toEqual([
+      'hull.destroyer.basic', 'hull.cruiser.player', 'hull.battleship.basic',
+    ])
+    expect(getHullsByClass('battleship', 2).map(h => h.templateId)).toEqual(['hull.battleship.basic', 'hull.bb.yukimura'])
+    expect(getHullsByClass('destroyer', 3)).toHaveLength(2)
+    expect(getUnlockedHulls(10)).toEqual(HULL_CATALOG)
+  })
+
   it('includes the special battleship Snowmura', () => {
     const template = STATIC_DATA.ships['hull.bb.yukimura']
     const catalog = HULL_CATALOG.find(h => h.templateId === 'hull.bb.yukimura')
@@ -83,7 +92,7 @@ describe('createInitialState', () => {
     expect(template.hp).toBe(1800)
     expect(catalog?.name).toBe('雪村')
     expect(catalog?.shipType).toBe('battleship')
-    expect(catalog?.minStage).toBe(1)
+    expect(catalog?.minStage).toBe(2)
   })
 
   it('creates ten stages and puts a boss in the final stage', () => {

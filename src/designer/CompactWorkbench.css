@@ -76,6 +76,7 @@
 .sd-root--design .sd-hlg-component--selected .sd-part-plan { color: #fff0a1; }
 .sd-root--design .sd-hlg-component--invalid .sd-part-plan, .sd-root--design .sd-hlg-component--delete .sd-part-plan { color: #ff8b7b; }
 .sd-root--design .sd-hlg-component--selected { background: #ffe38a0b; box-shadow: none; }
+.sd-root--design .sd-hlg-cell--inside { box-shadow: none; outline: none; }
 .sd-root--design .sd-hlg-cell--inside, .sd-root--design .sd-hlg-cell--inside:not(.sd-hlg-cell--side) { background: transparent; border-color: transparent; }
 .sd-root--design .sd-hlg-cell--inside::after { border-color: transparent; }
 .sd-root--design .sd-hlg-cell--valid { background: #9aca8d0b; }
@@ -92,3 +93,21 @@
 .sd-root--design .sd-blueprint-part[data-selected='true'] .sd-part-elevation { color: #fff0a1; }
 .sd-root--design .sd-fitting-outline { stroke-width: .95px; }
 .sd-root--design .sd-drawing-detail, .sd-root--design .sd-drawing-detail * { stroke-width: .4px; opacity: .8; }
+
+.sd-root--design .sd-hlg-grid-wrap { position: relative; }
+.sd-root--design .sd-hlg-centerline { background: #9bbac657; box-shadow: none; }
+.sd-root--design .sd-plan-viewport { padding: 0; }
+.sd-root--design .sd-hlg-arc-overlay { overflow: visible; }
+.sd-root--design .sd-hlg-arc-label { font-size: 11px; }
+.sd-root--design .sd-hlg-arc-line { stroke-width: 1px; stroke-dasharray: 5 3; }
+
+/* Two orthographic views share the same pixels per metre even on short screens. */
+.sd-root--design .sd-hlg-stage:has(.sd-blueprint) {
+  container-type: size;
+  grid-template-rows: calc(18px + (100% - 36px) * 296 / 501) 18px minmax(0, 1fr);
+}
+.sd-root--design .sd-hlg-stage:has(.sd-blueprint) .sd-drawing-caption { box-sizing: border-box; height: 18px; }
+.sd-root--design .sd-blueprint ~ .sd-plan-viewport { container-type: normal; }
+.sd-root--design .sd-blueprint ~ .sd-plan-viewport .sd-hlg-grid-wrap {
+  max-width: min(100cqw, calc((100cqh - 36px) * 1000 / 501));
+}

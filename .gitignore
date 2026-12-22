@@ -10,3 +10,4 @@ playwright-report/
 
 .claude/
 
+scripts/blender/__pycache__/

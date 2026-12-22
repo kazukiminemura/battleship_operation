@@ -31,6 +31,19 @@ describe('hull attachments and damage smoke', () => {
     expect(history[0]).toMatchObject({ x: stern[0], y: stern[1] })
   })
 
+  it('samples odd render ticks, changes ends in reverse and lets old foam expire at rest', () => {
+    const wake = new ShipWakeRenderer()
+    const ship = { id: 'ship', speed: 2 } as ShipEntity
+    const anchor = (_ship: ShipEntity, longitudinal: number) => ({ x: longitudinal * 100, y: 0 })
+    for (const tick of [1, 1, 3]) wake.update([ship], tick, anchor)
+    ship.speed = -1
+    wake.update([ship], 4, anchor)
+    const history = (wake as unknown as { trails: Map<string, { x: number }[]> }).trails.get(ship.id)!
+    expect(history.map(point => point.x)).toEqual([-50, -50, 50])
+    ship.speed = 0
+    wake.update([ship], 200, anchor)
+    expect(history).toHaveLength(0)
+  })
   it('emits smoke on the first damage, thickens with damage, and leaves smoking ruins', () => {
     expect(damageSmokeLevel(100, 100)).toBe(0)
     expect(damageSmokeLevel(99, 100)).toBeGreaterThan(0)

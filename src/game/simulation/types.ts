@@ -61,6 +61,8 @@ export interface ShipEntity {
   armorBonus?: number
   towerMount?: { x: number; y: number }
   designLayout?: ShipDesignLayout
+  gallery?: import('./gallery-defense').GalleryMount[]
+  traverse?: import('./turret-traverse').TraverseState
   team: 'player' | 'enemy'
   destroyed: boolean
   templateId: string
@@ -73,6 +75,7 @@ export interface ProjectileEntity {
   pos: Vec3
   vel: Vec3
   ownerId: string
+  aircraftOnly?: boolean
   weaponId?: string
   weaponType: WeaponType
   launchPos?: Vec3

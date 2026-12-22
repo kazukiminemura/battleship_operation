@@ -1,8 +1,9 @@
 import { previewDesignMove, COPY_PREVIEW_ID, type ComponentMovePreview } from './design-preview'
+import { drawingFrame, partDrawing } from './drawing-frame'
+import { cellToMount } from './gun-clearance'
 import { HullPlanOutline } from './HullPlanOutline'
 import { PartPlanDrawing } from './PartDrawing'
 import { GUN_MOUNT_HEIGHTS, isGunMount, normalizedMountHeight } from '../game/data/gun-mount-geometry'
-import { barrelsInterfere, gunClearance } from './gun-clearance'
 import { GunBarrelOverlay } from './GunBarrelOverlay'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
@@ -20,7 +21,6 @@ import {
   designToLoadout,
   designTowerMount,
   getHullsByClass,
-  hullIndexForTemplate,
   loadDesignerState,
   saveDesign,
 } from './data'
@@ -47,7 +47,6 @@ import {
   type ArmorDefenseKey,
 } from './hlg-system'
 import type { PlayerShipType } from '../game/data/masterdata'
-import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { MAX_WEAPON_SLOTS } from '../game/simulation/types'
 import type { PrepResult } from './types'
 import { firingArcForWeapon, firingArcLabel, type FiringArc } from '../game/simulation/firing-arcs'
@@ -59,6 +58,7 @@ interface Props {
   onClose?: () => void
   onConfirm?: (result: PrepResult) => void
   initialResult?: PrepResult | null
+  stage?: number
 }
 
 type Step = 'ship-select' | 'design'
@@ -107,15 +107,17 @@ function partSystemMeta(part: HLGPartDefinition): string {
   return notes.length ? ` / ${notes.join(' / ')}` : ''
 }
 
-export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props) {
+export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage = 1 }: Props) {
   const initialShipType = initialResult?.shipType ?? 'battleship'
-  const initialHulls = getHullsByClass(initialShipType)
-  const initialHull = initialHulls[hullIndexForTemplate(initialShipType, initialResult?.templateId ?? initialHulls[0]!.templateId)] ?? initialHulls[0]!
-  const initialDesign = createDesignFromPrepResult(initialResult) ?? loadDesignerState(initialHull).design
+  const initialHulls = getHullsByClass(initialShipType, stage)
+  const initialIndex = Math.max(0, initialHulls.findIndex(item => item.templateId === initialResult?.templateId))
+  const initialHull = initialHulls[initialIndex]!
+  const initialDesign = initialHull.templateId === initialResult?.templateId
+    ? createDesignFromPrepResult(initialResult) : loadDesignerState(initialHull).design
 
   const [step, setStep] = useState<Step>(() => initialResult ? 'design' : 'ship-select')
   const [shipType, setShipType] = useState<PlayerShipType>(initialShipType)
-  const [hullIdx, setHullIdx] = useState(() => hullIndexForTemplate(initialShipType, initialHull.templateId))
+  const [hullIdx, setHullIdx] = useState(initialIndex)
   const { design, setDesign, resetDesign, undo, redo, canUndo, canRedo } = useDesignHistory(createDesignForHull(initialHull, initialDesign))
   const [workshop, setWorkshop] = useState<Workshop>('weapon')
   const [sideTab, setSideTab] = useState<'parts' | 'loadout' | 'stats' | 'armor'>('parts')
@@ -137,9 +139,8 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
   const paletteDropIdRef = useRef(0)
   const [saveSlot, setSaveSlot] = useState<DesignSaveSlot>(1)
 
-  const hulls = getHullsByClass(shipType)
+  const hulls = getHullsByClass(shipType, stage)
   const hull = hulls[hullIdx] ?? hulls[0]!
-  const spec = useMemo(() => hlgGridSpec(hull), [hull])
   const drawingDesign = useMemo(() => previewDesignMove(design, movePreview), [design, movePreview])
   const stats = useMemo(() => calcStats(design, hull), [design, hull])
   const visibleParts = useMemo(
@@ -151,7 +152,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
   const selectedPart = selectedPartId ? HLG_PART_BY_ID[selectedPartId] : undefined
   const placementPart = draggingPartId ? HLG_PART_BY_ID[draggingPartId] ?? selectedPart : selectedPart
   const selectedComponent = design.components.find(component => component.instanceId === selectedComponentId) ?? null
-  const selectedPlacementSlot = selectedPart?.type ? selectedWeaponSlot : null
+  const selectedPlacementSlot = placementPart?.type ? selectedWeaponSlot ?? availableSlot(design, placementPart) : null
   const togglePaletteGroup = (label: string) => {
     setCollapsedPaletteGroups(current => {
       const next = new Set(current)
@@ -207,7 +208,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
   }, [resetDesign, setDesign])
 
   const handleSelectShip = (type: PlayerShipType) => {
-    const nextHull = getHullsByClass(type)[0]!
+    const nextHull = getHullsByClass(type, stage)[0]!
     setShipType(type)
     setHullIdx(0)
     replaceDesign(loadDesignerState(nextHull, saveSlot).design, true)
@@ -242,7 +243,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
         selectComponent(existing.instanceId)
         return
       }
-      showToast('配置不可：船体区画・重量・装備や砲身の干渉を確認してください')
+      showToast('配置不可：船体区画・重量・砲塔・砲身・発射管の干渉を確認してください')
       return
     }
     const components = makePlacementComponents(hull, design, selectedPart, cell, rotation, weaponSlot, mirrorPlacement, placementHeight)
@@ -265,7 +266,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
     const weaponSlot = resolveWeaponSlotForPart(part)
     if (weaponSlot === null) return false
     if (!canPlaceHLGPart(hull, design, part, cell, rotation, weaponSlot, placementHeight)) {
-      showToast('配置不可：船体区画・重量・装備や砲身の干渉を確認してください')
+      showToast('配置不可：船体区画・重量・砲塔・砲身・発射管の干渉を確認してください')
       return false
     }
     const components = makePlacementComponents(hull, design, part, cell, rotation, weaponSlot, mirrorPlacement, placementHeight)
@@ -282,9 +283,8 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
 
   const resolveWeaponSlotForPart = (part: HLGPartDefinition): number | undefined | null => {
     if (!part.type) return undefined
-    const slots = weaponSlotItems(design)
     if (selectedWeaponSlot != null) {
-      const slot = slots[selectedWeaponSlot]
+      const slot = weaponSlotItems(design)[selectedWeaponSlot]
       if (!slot) return null
       if (slot.part && slot.part.partId !== part.partId) {
         showToast(`スロット${selectedWeaponSlot + 1}は${slot.part.name}用です`)
@@ -292,14 +292,9 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
       }
       return selectedWeaponSlot
     }
-    const sameSlot = slots.find(slot => slot.part?.partId === part.partId)
-    if (sameSlot) return sameSlot.slot
-    const emptySlot = slots.find(slot => !slot.part)
-    if (!emptySlot) {
-      showToast(`兵装スロットは${MAX_WEAPON_SLOTS}枠までです`)
-      return null
-    }
-    return emptySlot.slot
+    const slot = availableSlot(design, part)
+    if (slot == null) showToast(`兵装スロットは${MAX_WEAPON_SLOTS}枠までです`)
+    return slot
   }
 
   const handlePartPointerDown = (event: ReactPointerEvent<HTMLButtonElement>, part: HLGPartDefinition) => {
@@ -337,12 +332,11 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
     const part = HLG_PART_BY_ID[selectedComponent.partId]
     if (!part?.type || !isGunMount(part.type)) return
     const raised = { ...selectedComponent, mountHeight: normalizedMountHeight(value) }
-    const clearance = gunClearance(raised, part)
-    const blocked = design.components.some(other => {
-      const otherPart = HLG_PART_BY_ID[other.partId]
-      return other.instanceId !== raised.instanceId && otherPart && barrelsInterfere(clearance, gunClearance(other, otherPart))
-    })
-    if (blocked) { showToast('砲身が干渉するため、この高さには変更できません'); return }
+    const without = { ...design, components: design.components.filter(item => item.instanceId !== raised.instanceId) }
+    if (!canPlaceHLGPart(hull, without, part, raised.cell, raised.rotation, raised.weaponSlot, raised.mountHeight, raised.barrels)) {
+      showToast('兵装が干渉するため、この高さには変更できません')
+      return
+    }
     setDesign(prev => ({ ...prev, components: prev.components.map(item => item.instanceId === raised.instanceId ? raised : item) }))
   }
 
@@ -466,7 +460,11 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
     setSelectedWeaponSlot(null)
     showToast('兵装をすべてリセットしました')
   }
-  const handleSave = () => { saveDesign(design, saveSlot); showToast(`自由配置設計を保存しました: ${saveSlot}`) }
+  const handleSave = () => {
+    showToast(saveDesign(design, saveSlot, stage)
+      ? `自由配置設計を保存しました: ${saveSlot}`
+      : '未解禁の艦の設計を保護しています。別のスロットを選んでください')
+  }
   const handleLoad = () => { replaceDesign(loadDesignerState(hull, saveSlot).design); showToast(`自由配置設計を読み込みました: ${saveSlot}`) }
 
   const handleDeploy = useCallback(() => {
@@ -476,7 +474,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
       showToast(latestStats.warnings[0] ?? '設計を確認してください')
       return
     }
-    saveDesign(design, saveSlot)
+    saveDesign(design, saveSlot, stage)
     onConfirm({
       templateId: hull.templateId,
       shipType: hull.shipType,
@@ -485,7 +483,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
       hlgDesign: cloneHLGDesign(design),
       towerMount: designTowerMount(hull, design),
     })
-  }, [design, hull, onConfirm, saveSlot])
+  }, [design, hull, onConfirm, saveSlot, stage])
 
   useEffect(() => {
     if (step !== 'design') return
@@ -522,8 +520,8 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
           <div className="sd-ship-select-title">艦種を選択</div>
           <div className="sd-ship-cards">
             {SHIP_OPTIONS.map(opt => (
-              <button key={opt.type} className="sd-ship-card" onClick={() => handleSelectShip(opt.type)}>
-                <div className="sd-ship-card-class">{opt.name}</div>
+              <button type="button" key={opt.type} className="sd-ship-card" onClick={() => handleSelectShip(opt.type)}>
+                <div className="sd-ship-card-class">{stage === 1 ? getHullsByClass(opt.type, stage)[0]?.name : opt.name}</div>
                 <div className="sd-ship-card-desc">{opt.desc}</div>
                 <div className="sd-ship-card-badges">
                   <span className="sd-ship-badge sd-ship-badge--hp">耐久 {opt.hpLabel}</span>
@@ -579,7 +577,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
           {hulls.length > 1 && (
             <div className="sd-hull-tabs">
               {hulls.map((item, index) => (
-                <button key={item.templateId} className={`sd-hull-tab${index === hullIdx ? ' sd-hull-tab--active' : ''}`} onClick={() => handleSelectHull(index)}>
+                <button type="button" key={item.templateId} className={`sd-hull-tab${index === hullIdx ? ' sd-hull-tab--active' : ''}`} onClick={() => handleSelectHull(index)}>
                   {item.name}
                 </button>
               ))}
@@ -604,8 +602,8 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
               <strong>{HLG_PART_BY_ID[selectedComponent.partId]?.name}</strong>
               <div className="sd-selection-actions">
                 <button type="button" onClick={handleRotate}>↻ 回転</button>
-                <button type="button" onClick={() => handleNudge(0, -1)} aria-label="艦首へ移動">←</button>
-                <button type="button" onClick={() => handleNudge(0, 1)} aria-label="艦尾へ移動">→</button>
+                <button type="button" onClick={() => handleNudge(0, 1)} aria-label="艦尾へ移動">←</button>
+                <button type="button" onClick={() => handleNudge(0, -1)} aria-label="艦首へ移動">→</button>
                 <button type="button" onClick={() => handleNudge(-1, 0)} aria-label="左舷へ移動">↑</button>
                 <button type="button" onClick={() => handleNudge(1, 0)} aria-label="右舷へ移動">↓</button>
                 {isGunMount(HLG_PART_BY_ID[selectedComponent.partId]?.type) && <label>高さ <select aria-label="選択砲台の高さ" value={normalizedMountHeight(selectedComponent.mountHeight)} onChange={event => handleHeightChange(Number(event.target.value))}>{GUN_MOUNT_HEIGHTS.map(height => <option key={height} value={height}>{height}m</option>)}</select></label>}
@@ -615,7 +613,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
           </div>
           <div className="sd-hlg-stage">
             {drawingView === 'dock' ? <Ship3DPreview hull={hull} design={drawingDesign} armorBonus={stats.armorDefense} /> : <ShipBlueprint hull={hull} design={drawingDesign} selectedId={movePreview?.copying ? COPY_PREVIEW_ID : selectedComponentId} onSelect={selectComponent} onMovePreview={setMovePreview} onMove={handleMoveComponent} />}
-            <div className="sd-drawing-caption"><span>PLAN / {layer === 'deck' ? '上面・上部構造' : '上面・船内機関'}</span><span>← 艦首　左舷 ↑ / 右舷 ↓　艦尾 →</span></div>
+            <div className="sd-drawing-caption"><span>PLAN / {layer === 'deck' ? '上面・上部構造' : '上面・船内機関'}</span><span>← 艦尾　左舷 ↑ / 右舷 ↓　艦首 →</span></div>
             <div className="sd-plan-viewport"><HLGGrid
               hull={hull}
               design={design}
@@ -639,7 +637,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null }: Props
             /></div>
 
           </div>
-          <div className="sd-hull-hint">両図でドラッグ移動（側面図は前後） · Ctrl＋ドラッグでコピー · Escで中止 · 赤い砲身は干渉あり</div>
+          <div className="sd-hull-hint">両図でドラッグ移動（側面図は前後） · Ctrl＋ドラッグでコピー · Escで中止 · 赤い枠は兵装の干渉あり</div>
         </main>
 
         <aside className="sd-inspector" aria-label="設計パネル">
@@ -795,7 +793,7 @@ function HLGGrid({
     const grid = gridRef.current
     if (!grid) return null
     const rect = grid.getBoundingClientRect()
-    const r = Math.floor(((clientX - rect.left) / rect.width) * spec.rows)
+    const r = spec.rows - 1 - Math.floor(((clientX - rect.left) / rect.width) * spec.rows)
     const c = Math.floor(((clientY - rect.top) / rect.height) * spec.cols)
     if (!Number.isFinite(c) || !Number.isFinite(r)) return null
     const outOfBounds = c < 0 || c >= spec.cols || r < 0 || r >= spec.rows
@@ -951,6 +949,20 @@ function HLGGrid({
     return true
   }
 
+  // Pointer movement changes the ghost, not the set of legal cells.
+  const legalCells = useMemo(() => {
+    const valid = new Set<number>()
+    if (!selectedPart) return valid
+    for (let r = 0; r < spec.rows; r++) {
+      for (let c = 0; c < spec.cols; c++) {
+        if (hlgCellIsInsideHull(hull, { c, r }) && canPlaceHLGPart(hull, design, selectedPart, { c, r }, 0, selectedWeaponSlot ?? undefined, placementHeight)) {
+          valid.add(r * spec.cols + c)
+        }
+      }
+    }
+    return valid
+  }, [hull, design, selectedPart, selectedWeaponSlot, placementHeight, spec.cols, spec.rows])
+  const frame = drawingFrame(hull)
   const overlayDesign = drawingDesign
   const cells = []
   for (let r = 0; r < spec.rows; r++) {
@@ -958,7 +970,7 @@ function HLGGrid({
       const cell = { c, r }
       const inside = hlgCellIsInsideHull(hull, cell)
       const zones = hlgCellZones(hull, cell)
-      const canPlace = inside && selectedPart ? canPlaceHLGPart(hull, design, selectedPart, cell, 0, selectedWeaponSlot ?? undefined, placementHeight) : false
+      const canPlace = legalCells.has(r * spec.cols + c)
       const edgeClass = inside ? [
         !hlgCellIsInsideHull(hull, { c, r: r - 1 }) ? ' sd-hlg-cell--edge-fore' : '',
         !hlgCellIsInsideHull(hull, { c, r: r + 1 }) ? ' sd-hlg-cell--edge-aft' : '',
@@ -969,7 +981,7 @@ function HLGGrid({
         <button
           key={`${c},${r}`}
           className={`sd-hlg-cell${inside ? ' sd-hlg-cell--inside' : ''}${zones.includes('side') ? ' sd-hlg-cell--side' : ''}${canPlace ? ' sd-hlg-cell--valid' : ''}${edgeClass}`}
-          style={{ gridColumn: r + 1, gridRow: c + 1 }}
+          style={{ gridColumn: spec.rows - r, gridRow: c + 1 }}
           onMouseEnter={() => setPlacementPreviewCell(cell)}
           onFocus={() => setPlacementPreviewCell(cell)}
           onClick={() => {
@@ -992,14 +1004,15 @@ function HLGGrid({
   }
 
   return (
-    <div className="sd-hlg-grid-wrap" style={{ width: `min(100cqw, ${100 * spec.rows / spec.cols}cqh)` }}>
+    <div className="sd-hlg-grid-wrap" style={{ width: `min(100cqw, ${100000 / (frame.beam + 70)}cqh)`, aspectRatio: `1000 / ${frame.beam + 70}` }}>
       <div
         ref={gridRef}
         className="sd-hlg-grid"
         style={{
           gridTemplateColumns: `repeat(${spec.rows}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${spec.cols}, minmax(0, 1fr))`,
-          aspectRatio: `${spec.rows} / ${spec.cols}`,
+          position: 'absolute', width: `${frame.width / 10}%`, left: `${frame.left / 10}%`,
+          top: '50%', transform: 'translateY(-50%)', aspectRatio: `${frame.width} / ${frame.height}`,
         }}
         onMouseLeave={() => setPlacementPreviewCell(null)}
         onDragOverCapture={dragPartOverPointerCapture}
@@ -1008,7 +1021,7 @@ function HLGGrid({
         onDrop={dropPartAtPointer}
         onPointerMove={updatePlacementPreviewFromPointer}
       >
-        <HullPlanOutline hull={hull} design={overlayDesign} showMachinery={layer === 'deck'} />
+        <HullPlanOutline hull={hull} design={overlayDesign} selectedId={selectedComponentId} showMachinery={layer === 'deck'} />
         {cells}
         {layer === 'deck' && <GunBarrelOverlay hull={hull} design={overlayDesign} selectedId={selectedComponentId}
           preview={selectedPart && placementPreviewCell && !componentAtCell(design, placementPreviewCell, selectedPart) ? { partId: selectedPart.partId, category: selectedPart.category, cell: placementPreviewCell, rotation: 0, barrels: selectedPart.barrels, instanceId: 'barrel-preview', mountHeight: placementHeight } : undefined} />}
@@ -1036,28 +1049,37 @@ function HLGGrid({
             const withOriginal = { ...design, components: [...design.components, previewComponent] }
             const mirrorValid = canPlaceHLGPart(hull, withOriginal, selectedPart, mirroredCell, rotation, selectedWeaponSlot ?? undefined, placementHeight)
             const mirroredComponent = { ...previewComponent, instanceId: 'placement-preview-mirror', cell: mirroredCell }
-            return { rect: componentRect(mirroredComponent, selectedPart), valid: mirrorValid }
+            return { rect: componentRect(mirroredComponent, selectedPart), valid: mirrorValid, component: mirroredComponent }
           })() : null
+          const ghost = (item: HLGComponentInstance, legal: boolean) => {
+            const { x, y } = frame.origin(item)
+            return <svg className="sd-hull-plan-outline" viewBox={`${frame.left} ${-frame.height / 2} ${frame.width} ${frame.height}`} aria-hidden="true">
+              <path d={partDrawing(frame, item, selectedPart).plan} transform={`translate(${x} ${y})`}
+                fill="none" stroke={legal ? '#9cffb0' : '#ff7272'} strokeWidth="1" />
+            </svg>
+          }
           return (
             <>
+              {layer === 'deck' && ghost(previewComponent, valid)}
+              {layer === 'deck' && mirrorPreview && ghost(mirrorPreview.component, mirrorPreview.valid)}
               <div
                 className={`sd-hlg-placement-ghost sd-hlg-component--${selectedPart.category}${valid ? ' sd-hlg-placement-ghost--valid' : ' sd-hlg-placement-ghost--invalid'}`}
                 style={{
-                  gridColumn: `${Math.floor(rect.top) + 1} / span ${Math.ceil(footprint.h)}`,
+                  gridColumn: `${spec.rows - Math.floor(rect.top) - Math.ceil(footprint.h) + 1} / span ${Math.ceil(footprint.h)}`,
                   gridRow: `${Math.floor(rect.left) + 1} / span ${Math.ceil(footprint.w)}`,
                 }}
               >
-                <PartPlanDrawing part={selectedPart} /><span className="sd-plan-part-label">{shortPartName(selectedPart)}</span>
+                {layer === 'internal' && <PartPlanDrawing part={selectedPart} />}<span className="sd-plan-part-label">{shortPartName(selectedPart)}</span>
               </div>
               {mirrorPreview && (
                 <div
                   className={`sd-hlg-placement-ghost sd-hlg-placement-ghost--mirror sd-hlg-component--${selectedPart.category}${mirrorPreview.valid ? ' sd-hlg-placement-ghost--valid' : ' sd-hlg-placement-ghost--invalid'}`}
                   style={{
-                    gridColumn: `${Math.floor(mirrorPreview.rect.top) + 1} / span ${Math.ceil(footprint.h)}`,
+                    gridColumn: `${spec.rows - Math.floor(mirrorPreview.rect.top) - Math.ceil(footprint.h) + 1} / span ${Math.ceil(footprint.h)}`,
                     gridRow: `${Math.floor(mirrorPreview.rect.left) + 1} / span ${Math.ceil(footprint.w)}`,
                   }}
                 >
-                  <PartPlanDrawing part={selectedPart} /><span className="sd-plan-part-label">対称</span>
+                  {layer === 'internal' && <PartPlanDrawing part={selectedPart} />}<span className="sd-plan-part-label">対称</span>
                 </div>
               )}
             </>
@@ -1074,7 +1096,7 @@ function HLGGrid({
               key={component.instanceId}
               className={`sd-hlg-component sd-hlg-component--${component.category}${selectedComponentId === component.instanceId ? ' sd-hlg-component--selected' : ''}${drag?.id === component.instanceId ? ' sd-hlg-component--dragging' : ''}${drag?.id === component.instanceId && drag.copying ? ' sd-hlg-component--copying' : ''}${drag?.id === component.instanceId && drag.deleteCandidate ? ' sd-hlg-component--delete' : ''}${drag?.id === component.instanceId && !drag.valid && !drag.deleteCandidate ? ' sd-hlg-component--invalid' : ''}`}
               style={{
-                gridColumn: `${Math.floor(rect.top) + 1} / span ${Math.ceil(footprint.h)}`,
+                gridColumn: `${spec.rows - Math.floor(rect.top) - Math.ceil(footprint.h) + 1} / span ${Math.ceil(footprint.h)}`,
                 gridRow: `${Math.floor(rect.left) + 1} / span ${Math.ceil(footprint.w)}`,
               }}
               onPointerDown={(event) => beginDrag(event, component)}
@@ -1091,7 +1113,7 @@ function HLGGrid({
               aria-label={`${part.name}、砲台高${normalizedMountHeight(component.mountHeight)}m、${component.rotation}度`}
               title={`${part.name} / ${component.rotation}°${isGunMount(part.type) ? ` / 砲台高 ${normalizedMountHeight(component.mountHeight)}m` : ''}`}
             >
-              <PartPlanDrawing part={part} rotation={component.rotation} barrels={component.barrels} /><span className="sd-plan-part-label">{shortPartName(part)}</span>
+              {layer === 'internal' && <PartPlanDrawing part={part} rotation={component.rotation} barrels={component.barrels} />}<span className="sd-plan-part-label">{shortPartName(part)}</span>
             </button>
           )
         })}
@@ -1105,11 +1127,11 @@ function HLGGrid({
             <div
               className={`sd-hlg-copy-ghost sd-hlg-component--${source.category}${drag.deleteCandidate ? ' sd-hlg-copy-ghost--delete' : ''}${!drag.valid && !drag.deleteCandidate ? ' sd-hlg-copy-ghost--invalid' : ''}`}
               style={{
-                gridColumn: `${Math.floor(rect.top) + 1} / span ${Math.ceil(footprint.h)}`,
+                gridColumn: `${spec.rows - Math.floor(rect.top) - Math.ceil(footprint.h) + 1} / span ${Math.ceil(footprint.h)}`,
                 gridRow: `${Math.floor(rect.left) + 1} / span ${Math.ceil(footprint.w)}`,
               }}
             >
-              <PartPlanDrawing part={part} rotation={source.rotation} barrels={source.barrels} /><span className="sd-plan-part-label">コピー</span>
+              {layer === 'internal' && <PartPlanDrawing part={part} rotation={source.rotation} barrels={source.barrels} />}<span className="sd-plan-part-label">コピー</span>
             </div>
           )
         })()}
@@ -1117,11 +1139,9 @@ function HLGGrid({
           const component = drawingDesign.components.find(item => item.instanceId === selectedComponentId)
           const part = component ? HLG_PART_BY_ID[component.partId] : undefined
           return component && part?.type
-            ? <FiringArcOverlay component={component} part={part} spec={spec} />
+            ? <FiringArcOverlay component={component} part={part} frame={frame} />
             : null
         })()}
-        <div className="sd-hlg-bow-marker">艦首</div>
-        <div className="sd-hlg-stern-marker">艦尾</div>
         {(ctrlCopyMode || drag?.copying) && <div className="sd-hlg-copy-mode">COPY MODE</div>}
       </div>
     </div>
@@ -1131,30 +1151,26 @@ function HLGGrid({
 function FiringArcOverlay({
   component,
   part,
-  spec,
+  frame,
 }: {
   component: HLGComponentInstance
   part: HLGPartDefinition
-  spec: ReturnType<typeof hlgGridSpec>
+  frame: ReturnType<typeof drawingFrame>
 }) {
-  const mount = {
-    x: Math.max(-1, Math.min(1, (component.cell.c + 0.5 - (spec.centerC + 0.5)) / (spec.beamCells / 2))),
-    y: Math.max(-1, Math.min(1, ((component.cell.r + 0.5 - spec.topR) / Math.max(1, spec.lengthCells - 1)) * 2 - 1)),
-  }
-  const arc = firingArcForWeapon(part.type!, mount)
-  const displayArc = { ...arc, center: arc.center + Math.PI }
-  const cx = ((component.cell.r + 0.5) / spec.rows) * 100
-  const cy = ((component.cell.c + 0.5) / spec.cols) * 100
-  const arcRadius = 38
-  const safePath = arcPath(cx, cy, arcRadius, displayArc)
+  if (!part.type) return null
+  const mount = cellToMount(component.cell.c, component.cell.r, frame.spec)
+  const arc = firingArcForWeapon(part.type, mount)
+  const { x: cx, y: cy } = frame.origin(component)
+  const arcRadius = 65
+  const safePath = arcPath(cx, cy, arcRadius, arc)
   const dangerPath = circlePath(cx, cy, arcRadius)
   return (
-    <svg className="sd-hlg-arc-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <svg className="sd-hlg-arc-overlay" viewBox={`${frame.left} ${-frame.height / 2} ${frame.width} ${frame.height}`} aria-hidden="true">
       <path d={dangerPath} className="sd-hlg-arc-danger" />
       <path d={safePath} className="sd-hlg-arc-safe" />
       <path d={safePath} className="sd-hlg-arc-line" />
-      <circle cx={cx} cy={cy} r="0.55" className="sd-hlg-arc-origin" />
-      <text x={Math.min(96, cx + 1.4)} y={Math.max(4, cy - 1.8)} className="sd-hlg-arc-label">{firingArcLabel(arc)}</text>
+      <circle cx={cx} cy={cy} r="2" className="sd-hlg-arc-origin" />
+      <text x={cx + 8} y={cy - 10} className="sd-hlg-arc-label">{firingArcLabel(arc)}</text>
     </svg>
   )
 }
@@ -1195,6 +1211,7 @@ function HLGStatsPanel({ stats }: { stats: ReturnType<typeof calcStats> }) {
       <div className="sd-stats-grid">
         <StatRow label="総火力" value={stats.totalFirepower.toFixed(0)} color="#f97316" />
         <StatRow label="対空力" value={stats.totalAntiAir.toFixed(0)} color="#4ade80" />
+        {stats.galleryPower > 0 && <StatRow label="うち自動対空" value={String(stats.galleryPower)} color="#4ade80" />}
         <StatRow label="平均命中" value={`${(stats.avgAccuracy * 100).toFixed(1)}%`} color="#38bdf8" />
         <StatRow label="推定速力" value={`${stats.speed.toFixed(1)} kt`} color="#a78bfa" />
         <StatRow label="旋回性能" value={stats.turnRate.toFixed(1)} color="#fb923c" />
@@ -1567,16 +1584,17 @@ function groupedLoadout(design: HLGDesign): LoadoutGroup[] {
     .sort((a, b) => loadoutGroupSort(a.part) - loadoutGroupSort(b.part) || a.slot - b.slot || a.part.name.localeCompare(b.part.name))
 }
 
+function availableSlot(design: HLGDesign, part: HLGPartDefinition): number | null {
+  const slots = weaponSlotItems(design)
+  return slots.find(slot => slot.part?.partId === part.partId)?.slot ?? slots.find(slot => !slot.part)?.slot ?? null
+}
+
 function weaponSlotItems(design: HLGDesign): WeaponSlotItem[] {
   return Array.from({ length: MAX_WEAPON_SLOTS }, (_, slot) => {
     const components = design.components.filter(component => component.weaponSlot === slot && !!HLG_PART_BY_ID[component.partId]?.type)
     const part = components[0] ? HLG_PART_BY_ID[components[0].partId] ?? null : null
     return { slot, part, count: components.length, components }
   })
-}
-
-function isGroupedLoadoutPart(part: HLGPartDefinition): boolean {
-  return part.category === 'weapon' || part.category === 'aux'
 }
 
 function loadoutGroupKind(part: HLGPartDefinition): LoadoutGroup['kind'] {
@@ -1617,7 +1635,7 @@ function nextRotation(rotation: HLGRotation): HLGRotation {
 }
 
 function defaultSelectedPart(shipType: PlayerShipType): string {
-  return shipType === 'battleship' ? 'part.weapon.weapon.gun.406mm.twin' : shipType === 'cruiser' ? 'part.weapon.weapon.gun.203mm' : 'part.weapon.weapon.gun.127mm.twin'
+  return shipType === 'battleship' ? 'part.weapon.weapon.gun.460mm' : shipType === 'cruiser' ? 'part.weapon.weapon.gun.203mm' : 'part.weapon.weapon.gun.127mm.twin'
 }
 
 function shortPartName(part: HLGPartDefinition): string {

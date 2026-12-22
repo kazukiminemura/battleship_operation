@@ -1,3 +1,4 @@
+import { gunMountGeometry, DESIGN_CELL_METERS } from '../data/gun-mount-geometry'
 import * as THREE from 'three'
 import type { ShipEntity } from '../simulation/types'
 import { SHIP_DIMS } from '../data/ship-dimensions'
@@ -18,6 +19,12 @@ export function combatShipPreviewConfig(ship: ShipEntity): ShipDesignerPreviewCo
       type: weapon.type,
       mount: mount.mount ?? combatVisualMount(ship, weapon, index),
       barrels: mount.barrels ?? weapon.barrels,
+      // Direct starts lack the designer blueprint. Avoid oversized AA tubes
+      // pointing into the aft main battery in the standard formations.
+      ...(weapon.type === 'aa' ? {
+        rotation: (mount.mount?.x ?? 0) < 0 ? 270 : 90,
+        gunGeometry: gunMountGeometry(weapon.id, 'aa', 3 * DESIGN_CELL_METERS, 3 * DESIGN_CELL_METERS),
+      } : {}),
       mountHeight: mount.mountHeight ?? weapon.mountHeight,
       selected: false,
     })) : [{
@@ -58,9 +65,9 @@ function hullEntryForShip(ship: ShipEntity): HullCatalogEntry {
 }
 
 function bridgeMountForHull(hull: HullCatalogEntry): { x: number; y: number } {
-  if (hull.shipType === 'destroyer') return { x: 0, y: -0.12 }
-  if (hull.shipType === 'cruiser') return { x: 0, y: -0.04 }
-  return { x: 0, y: 0 }
+  if (hull.shipType === 'destroyer') return { x: 0, y: -0.20 }
+  if (hull.shipType === 'cruiser') return { x: 0, y: -.102 }
+  return { x: 0, y: hull.templateId === 'hull.enemy.boss.dreadnought' ? -.103 : -.04 }
 }
 
 function combatVisualMount(ship: ShipEntity, weapon: ShipEntity['weapons'][number], index: number): { x: number; y: number } {

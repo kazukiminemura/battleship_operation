@@ -407,6 +407,7 @@ export function projectileVisualPoint(
   const worldY = launch.y + (target.y - launch.y) * pathT
   const height = proj.weaponType === 'missile'
     ? missileArcHeight(proj.maxHeight, progress)
+    : proj.aircraftOnly ? launch.z + proj.vel.z * proj.initialLifetime * progress
     : proj.weaponType === 'aa' && (proj.targetPos?.z ?? 0) > 0 ? proj.targetPos!.z * progress
     : proj.weaponId === 'weapon.aircraft.bomb' ? (proj.launchPos?.z ?? 150) * (1 - progress)
     : proj.maxHeight * 4 * progress * (1 - progress)

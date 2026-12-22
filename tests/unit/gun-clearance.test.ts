@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { DESIGN_CELL_METERS, gunMountGeometry, normalizedMountHeight } from '../../src/game/data/gun-mount-geometry'
-import { barrelsInterfere, gunClearance } from '../../src/designer/gun-clearance'
+import { barrelsInterfere, gunClearance as measureClearance } from '../../src/designer/gun-clearance'
 import { canPlaceHLGPart, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout, hlgGridSpec, HLG_PART_BY_ID, makeComponent, normalizeHLGDesign, validateHLGDesign } from '../../src/designer/hlg-system'
 import { makePlacementComponents } from '../../src/designer/design-placement'
 import { createInitialState } from '../../src/game/data/masterdata'
@@ -13,11 +13,61 @@ import { buildShip } from '../../src/game/rendering/three-ship-designer-renderer
 const hull = HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
 const gun = HLG_PART_BY_ID['part.weapon.weapon.gun.406mm.twin']!
 const spec = hlgGridSpec(hull)
+const gunClearance = (component: Parameters<typeof measureClearance>[0], part: typeof gun) => measureClearance(component, part, hull, spec)
 const front = makeComponent(gun, { c: spec.centerC, r: 70 }, 0, 0)
 const rear = makeComponent(gun, { c: spec.centerC, r: 80 }, 0, 0)
 const blank = { ...defaultHLGDesign(hull), components: [] }
 
 describe('height-aware gun clearance', () => {
+  it('checks overhanging AA galleries against barrels after rotating the bridge', () => {
+    const bridge = HLG_PART_BY_ID['part.bridge.bb']!
+    for (const angle of [0, 90, 180, 270] as const) {
+      const placed = makeComponent(bridge, { c: spec.centerC, r: 100 }, angle, 0)
+      const result = gunClearance(placed, bridge)
+      const gallery = result.decks![2]!
+      const probe = { body: null, barrels: [gallery] }
+      expect(barrelsInterfere(probe, result)).toBe(true)
+      expect(barrelsInterfere(probe, { ...result, decks: [] })).toBe(false)
+    }
+  })
+
+  it('blocks 46 cm housings even with a gap between their plan icons', () => {
+    const heavy = HLG_PART_BY_ID['part.weapon.weapon.gun.460mm']
+    if (!heavy) throw new Error('Missing gun.460mm')
+    const first = makeComponent(heavy, { c: spec.centerC - 5, r: 100 }, 0, 0)
+    const second = { c: spec.centerC + 5, r: 100 }
+    expect(second.c - first.cell.c).toBeGreaterThan(heavy.footprint.w)
+    expect(canPlaceHLGPart(hull, blank, heavy, second, 0, 0)).toBe(true)
+    expect(canPlaceHLGPart(hull, { ...blank, components: [first] }, heavy, second, 0, 0)).toBe(false)
+  })
+
+  it('rejects a secondary gun in the path of a rotated triple torpedo rack', () => {
+    const secondary = HLG_PART_BY_ID['part.weapon.weapon.secondary.127mm.bb']
+    if (!secondary) throw new Error('Missing secondary.127mm.bb')
+    const rack = HLG_PART_BY_ID['part.weapon.weapon.torpedo.610mm.bb']
+    if (!rack) throw new Error('Missing torpedo.610mm.bb')
+    const cell = { c: spec.centerC, r: 105 }
+    const single = makeComponent(secondary, { c: spec.centerC, r: 100 }, 0, 0)
+    const design = { ...blank, components: [single] }
+    expect(canPlaceHLGPart(hull, design, rack, cell, 0, 1, 0, 3)).toBe(true)
+    expect(canPlaceHLGPart(hull, design, rack, { ...cell, r: 106 }, 90, 1, 0, 3)).toBe(true)
+    for (const rotation of [90, 270] as const) {
+      expect(canPlaceHLGPart(hull, design, rack, cell, rotation, 1, 0, 3)).toBe(false)
+      const rotated = { ...makeComponent(rack, cell, rotation, 1), barrels: 3 }
+      expect(gunClearance(rotated, rack).barrels).toHaveLength(3)
+      expect(canPlaceHLGPart(hull, { ...blank, components: [rotated] }, secondary, single.cell, 0, 0)).toBe(false)
+    }
+  })
+
+  it('keeps the full Blender gun reach, including the elevated second turret', () => {
+    const heavy = HLG_PART_BY_ID['part.weapon.weapon.gun.460mm']
+    if (!heavy) throw new Error('Missing gun.460mm')
+    const design = { ...blank, components: [makeComponent(heavy, { c: spec.centerC, r: 90 }, 0, 0)] }
+    const cell = { c: spec.centerC, r: 110 }
+    expect(canPlaceHLGPart(hull, design, heavy, cell, 0, 0, 0, 3)).toBe(false)
+    expect(canPlaceHLGPart(hull, design, heavy, cell, 0, 0, 6, 3)).toBe(true)
+  })
+
   it('keeps standard and oversized gun tubes in proportion to their turret housings', () => {
     const small = gunMountGeometry('weapon.gun.127mm.twin', 'gun', 3.75, 3.75)
     const large = gunMountGeometry('weapon.gun.406mm.twin', 'gun', 6.25, 8.75)

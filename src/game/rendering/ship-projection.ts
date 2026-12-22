@@ -1,3 +1,4 @@
+import { shipContactDimensions } from '../simulation/ship-contact'
 import * as THREE from 'three'
 import { WORLD_SIZE } from '../simulation/movement'
 import type { ShipEntity } from '../simulation/types'
@@ -31,4 +32,11 @@ export function setShipScreenPose(
   )
   group.matrix.setPosition(group.position)
   group.matrixWorldNeedsUpdate = true
+}
+
+// Include bow, mast, contact label and a margin for the stern wash. This only
+// filters world rendering, never detection, minimap or combat simulation.
+export function shipInViewport(ship: ShipEntity, [x, y]: [number, number], scale: number, width: number, height: number) {
+  const margin = shipContactDimensions(ship).length * scale + 72
+  return x >= -margin && x <= width + margin && y >= -margin && y <= height + margin
 }

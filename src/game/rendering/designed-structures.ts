@@ -1,9 +1,10 @@
 import * as THREE from 'three'
+import { yamatoFittings } from './yamato-fittings'
 import type { DesignedStructure } from '../data/ship-design-layout'
 import type { HistoricalShipProfile } from './historical-ship-profiles'
 import { addHistoricalSuperstructure } from './historical-superstructure'
 import { bowSheer } from './naval-geometry'
-import { blenderBattleshipPart } from './blender-battleship'
+import { blenderShipPart, BLENDER_REFERENCE_LENGTH } from './blender-battleship'
 
 type Palette = Record<'hull' | 'metal' | 'dark' | 'armor' | 'glass', THREE.Material>
 
@@ -25,21 +26,30 @@ export function addDesignedStructures(parent: THREE.Group, parts: readonly Desig
     }
     const width = Math.max(0.08, beam * part.footprint.beam * 0.60)
     const depth = Math.max(0.10, length * part.footprint.length * 0.84)
+    const scale = length / BLENDER_REFERENCE_LENGTH
     if (part.category === 'bridge') {
-      addHistoricalSuperstructure(group, profile, length, beam, 0, { x: 0, y: 0 }, materials, [], true)
+      addHistoricalSuperstructure(group, profile, length, beam, 0, { x: 0, y: 0 }, materials, [], 'bridgeOnly')
+      if (profile.kind === 'battleship' && !part.partId.includes('.rear.')) {
+        group.add(yamatoFittings('bridge', materials, scale))
+        continue
+      }
+      // Keep the base inside the design footprint. Upper galleries may overhang.
+      const base = profile.kind === 'destroyer' ? .84 : profile.kind === 'cruiser' ? 1.08 : 1.04
+      const fit = Math.min(1, depth / (length * base / BLENDER_REFERENCE_LENGTH))
+      group.scale.x = fit
+      group.scale.z = fit
       if (part.partId.includes('.rear.')) group.scale.y = 0.72
     } else if (part.category === 'funnel') {
       const h = length * profile.funnelHeight * (part.partId.includes('small') ? 0.8 : 1)
-      if (profile.kind === 'battleship') {
-        const funnel = blenderBattleshipPart('funnel')
-        funnel.scale.set(depth / 0.88, h / 0.955, width / 0.61)
-        group.add(funnel)
-        continue
+      const funnel = blenderShipPart(profile.kind, 'funnel')
+      if (profile.kind === 'battleship' && part.partId === 'part.funnel.large') {
+        funnel.scale.setScalar(scale)
+        funnel.position.y = .256 * scale
+        group.add(yamatoFittings('funnel', materials, scale))
+      } else {
+        funnel.scale.set(depth / .88, h / .955, width / .61)
       }
-      const stack = add(new THREE.CylinderGeometry(width * 0.43, width * 0.50, h, 24), materials.hull, h / 2)
-      stack.scale.x = depth / width
-      const cap = add(new THREE.CylinderGeometry(width * 0.45, width * 0.45, h * 0.12, 24), materials.dark, h)
-      cap.scale.x = depth / width
+      group.add(funnel)
     } else {
       add(new THREE.BoxGeometry(depth, 0.10, width), materials.hull, 0.05)
       if (part.partId.includes('radar') || part.partId.includes('aim')) {

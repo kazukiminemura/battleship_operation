@@ -29,6 +29,18 @@ describe('designer save slots', () => {
     expect(loadDesignerState(battleship, 1).design.armorPlan).not.toEqual(slotTwoDesign.armorPlan)
   })
 
+  it('protects an unavailable hull from deployment autosaves until unlocked', () => {
+    const special = HULL_CATALOG.find(hull => hull.templateId === 'hull.bb.yukimura')
+    if (!special) throw new Error('Missing special hull')
+    const saved = defaultHLGDesign(special)
+    saveDesign(saved)
+    const original = localStorage.getItem(STORAGE_KEY)
+    const replacement = defaultHLGDesign(battleship)
+    expect(saveDesign(replacement, 1, 1)).toBe(false)
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(original)
+    expect(saveDesign(replacement, 1, 2)).toBe(true)
+  })
+
   it('keeps the old single-save key readable as slot one', () => {
     const previousDesign = {
       ...defaultHLGDesign(battleship),

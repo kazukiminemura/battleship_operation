@@ -1,3 +1,5 @@
+import { stepGalleryDefense } from './gallery-defense'
+import { trainGuns, turretSlot } from './turret-traverse'
 import type { CombatState, Command, ShipEntity, WeaponType, CombatEvent } from './types'
 import type { RngStreams } from './random'
 import type { StaticData } from '../data/masterdata'
@@ -5,7 +7,6 @@ import { stepMovementAndCollisions, applyMoveCommand, applySpeedUpCommand, apply
 import { stepWeaponCooldowns, fireWeapon, fireWeaponAtSlot } from './weapons'
 import { stepAircraft } from './aircraft'
 import { stepProjectiles } from './projectiles'
-import { getWeaponConfig } from './weapon-strategies'
 import { generateAiCommands, generateAutoPilotCommands } from './ai'
 import { evaluateMission } from './mission'
 import { stepDetection } from './detection'
@@ -40,15 +41,22 @@ export function combatStep(
     ? [...commands.filter(c => c.type === 'fire.slot' || c.type.startsWith('fire.')),
        ...generateAutoPilotCommands(s)]
     : commands
-  s = applyCommands(s, effectiveCmds, rng)
+  const direct = (cmd: Command) => {
+    const ship = s.entities.get(cmd.actorId)
+    return ship?.kind !== 'ship' || turretSlot(ship, cmd) === undefined
+  }
+  s = applyCommands(s, effectiveCmds.filter(direct), rng)
 
   // 3. auto-fire commands for weapons in auto mode
   const manualSlots = new Set(effectiveCmds.filter(c => c.actorId === 'ship.player' && c.type === 'fire.slot').map(c => c.value))
-  s = applyCommands(s, generateAutoFireCommands(s).filter(c => !manualSlots.has(c.value)), rng)
+  const automatic = generateAutoFireCommands(s).filter(c => !manualSlots.has(c.value))
+  s = applyCommands(s, automatic.filter(direct), rng)
 
   // 4. generate and apply AI commands
   const aiCmds = generateAiCommands(s, rng.ai)
-  s = applyCommands(s, aiCmds, rng)
+  s = applyCommands(s, aiCmds.filter(direct), rng)
+  const trained = trainGuns(s, effectiveCmds, [...automatic, ...aiCmds])
+  s = applyCommands(trained.state, trained.fire, rng)
 
   // 5. movement step
   s = stepMovementAndCollisions(s)
@@ -57,6 +65,8 @@ export function combatStep(
 
   // 5.5. detection update (uses current positions after movement)
   s = stepDetection(s)
+
+  s = stepGalleryDefense(s, rng.combat)
 
   // 6. weapon cooldown step
   s = stepWeaponCooldowns(s)

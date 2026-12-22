@@ -7,9 +7,14 @@ const PROFILES = [
   [.95, .88, .59, .27, .39, .77, .98, .9, .72, .49, .3, .65, .92, .81, .62, .91],
 ]
 
+// Generated polygons are shared by all ticks of a stage. Keep the broad-phase
+// bounds outside the saved state and leave arbitrary caller polygons uncached.
+type Coast = readonly { x: number; y: number }[]
+const coastBounds = new WeakMap<Coast, { left: number; right: number; top: number; bottom: number }>()
+
 export function naturalCoastline(obstacle: MapObstacle, variant: number): { x: number; y: number }[] {
   const profile = PROFILES[Math.abs(variant) % PROFILES.length]!
-  return Array.from({ length: 96 }, (_, i) => {
+  const points = Array.from({ length: 96 }, (_, i) => {
     const sample = i / 96 * profile.length
     const j = Math.floor(sample), t = sample - j
     const eased = t * t * (3 - 2 * t)
@@ -21,9 +26,14 @@ export function naturalCoastline(obstacle: MapObstacle, variant: number): { x: n
       y: obstacle.y + Math.sin(angle) * obstacle.ry * r * detail,
     }
   })
+  const xs = points.map(p => p.x), ys = points.map(p => p.y)
+  coastBounds.set(points, { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) })
+  return points
 }
 
-export function pointInCoast(x: number, y: number, points: readonly { x: number; y: number }[]): boolean {
+export function pointInCoast(x: number, y: number, points: Coast): boolean {
+  const bounds = coastBounds.get(points)
+  if (bounds && (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom)) return false
   let inside = false
   for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
     const a = points[j]!, b = points[i]!

@@ -13,20 +13,13 @@ interface SternTrailPoint {
   tick: number
 }
 
-interface WakeSprites {
-  foamLg: OffscreenCanvas
-  foamSm: OffscreenCanvas
-  foamMist: OffscreenCanvas
-  sternWash: OffscreenCanvas
-}
-
 const TRAIL_HISTORY = 84
 const TRAIL_RECORD_INTERVAL = 2
 export type WaterlinePoint = (ship: ShipEntity, longitudinal: number, lateral?: number) => { x: number; y: number } | undefined
 
 export class ShipWakeRenderer {
   private trails = new Map<string, SternTrailPoint[]>()
-  private sprites: WakeSprites | null = null
+  private sprites: OffscreenCanvas[] | null = null
   private lastRecordedTick = -1
 
   update(ships: ShipEntity[], tick: number, waterline: WaterlinePoint): void {
@@ -36,12 +29,14 @@ export class ShipWakeRenderer {
     const alive = new Set<string>()
     for (const ship of ships) {
       alive.add(ship.id)
-      if (tick % TRAIL_RECORD_INTERVAL !== 0) continue
-      const stern = waterline(ship, -0.5)
+      const stern = waterline(ship, ship.speed < 0 ? .5 : -.5)
       if (!stern) continue
       let trail = this.trails.get(ship.id)
       if (!trail) { trail = []; this.trails.set(ship.id, trail) }
-      if (Math.abs(ship.speed) > 0.03) trail.push({ x: stern.x, y: stern.y, speed: Math.abs(ship.speed), tick })
+      const last = trail.at(-1)
+      if (Math.abs(ship.speed) > .03 && (!last || tick - last.tick >= TRAIL_RECORD_INTERVAL || last.speed * ship.speed < 0)) {
+        trail.push({ x: stern.x, y: stern.y, speed: ship.speed, tick })
+      }
       while (trail.length && (trail.length > TRAIL_HISTORY || tick - trail[0]!.tick >= TRAIL_HISTORY * TRAIL_RECORD_INTERVAL)) trail.shift()
     }
 
@@ -52,7 +47,7 @@ export class ShipWakeRenderer {
 
   render(
     ctx: CanvasRenderingContext2D,
-    iso: ProjectionContext,
+    _iso: ProjectionContext,
     w2s: WorldToScreen,
     ships: ShipEntity[],
     tick: number,
@@ -65,138 +60,94 @@ export class ShipWakeRenderer {
     ctx.globalCompositeOperation = 'screen'
 
     for (const ship of ships) {
-      const currentStern = waterline(ship, -0.5)
-      const bow = waterline(ship, 0.5)
-      const port = waterline(ship, 0, -0.5)
-      const starboard = waterline(ship, 0, 0.5)
-      if (!currentStern || !bow || !port || !starboard) continue
-      const [sx, sy] = w2s(currentStern.x, currentStern.y)
+      const direction = ship.speed < 0 ? -1 : 1
+      const stern = waterline(ship, -.5 * direction)
+      const bow = waterline(ship, .5 * direction)
+      const port = waterline(ship, 0, -.5)
+      const starboard = waterline(ship, 0, .5)
+      if (!stern || !bow || !port || !starboard || !(ship.maxSpeed > 0)) continue
+      const [sx, sy] = w2s(stern.x, stern.y)
       const [bx, by] = w2s(bow.x, bow.y)
       const [px, py] = w2s(port.x, port.y)
       const [tx, ty] = w2s(starboard.x, starboard.y)
-      const screenAngle = Math.atan2(by - sy, bx - sx)
-      const beam = Math.hypot(tx - px, ty - py)
-      const speedF = ship.maxSpeed > 0 ? Math.min(1, Math.abs(ship.speed) / ship.maxSpeed) : 0
-      const sternAlpha = 0.44 + speedF * 0.38
-      const baseSize = Math.max(3, beam * (0.40 + speedF * 0.50))
-      const trail = [
-        ...(this.trails.get(ship.id) ?? []),
-        ...(speedF > 0.03 ? [{ x: currentStern.x, y: currentStern.y, speed: Math.abs(ship.speed), tick }] : []),
-      ]
+      const beam = Math.max(3, Math.hypot(tx - px, ty - py))
+      const strength = Math.min(1, Math.abs(ship.speed) / ship.maxSpeed) ** .32
+      const trail = this.trails.get(ship.id)
+      if (trail) drawSternTrail(ctx, sp, w2s, trail, tick, beam, ship.maxSpeed, sx, sy, ship.speed)
+      if (Math.abs(ship.speed) <= .03) continue
 
-      drawSternTrail(ctx, sp, w2s, trail, tick, baseSize, sternAlpha)
-      if (speedF > 0.03) {
-        ctx.globalAlpha = speedF * 0.48
-        drawFoam(ctx, sp.sternWash, sx - Math.cos(screenAngle) * baseSize * 1.75, sy - Math.sin(screenAngle) * baseSize * 1.75, screenAngle, baseSize * 3.5, baseSize * 1.6)
+      // Follow the projected hull axes, including foreshortening on the far side.
+      for (const side of [-1, 1]) {
+        const dx = (sx - bx) * .29
+        const dy = (sy - by) * .29
+        const lx = (tx - px) * side
+        const ly = (ty - py) * side
+        const count = beam < 12 ? 4 : 9
+        for (let i = 0; i < count; i++) {
+          const phase = tick / 38 + i / count + side * .13
+          const t = phase - Math.floor(phase)
+          const flare = .06 + t * (1.03 - .29 * t)
+          const angle = Math.atan2(dy + ly * (1.03 - .58 * t), dx + lx * (1.03 - .58 * t))
+          const width = Math.hypot(dx, dy) * 3.5 / count
+          ctx.globalAlpha = strength * (1 - t) * Math.min(1, t * 16) * .95
+          drawFoam(ctx, sp[i % sp.length]!, bx + dx * t + lx * flare, by + dy * t + ly * flare,
+            angle, width, beam * (.29 + .52 * t))
+        }
       }
     }
-
     ctx.restore()
   }
 }
 
 function drawSternTrail(
-  ctx: CanvasRenderingContext2D,
-  sp: WakeSprites,
-  w2s: WorldToScreen,
-  trail: SternTrailPoint[],
-  tick: number,
-  baseSize: number,
-  alpha: number,
+  ctx: CanvasRenderingContext2D, sprites: OffscreenCanvas[], w2s: WorldToScreen,
+  trail: SternTrailPoint[], tick: number, beam: number, maxSpeed: number,
+  sx: number, sy: number, speed: number,
 ): void {
-  if (trail.length < 2) return
+  // Keep foam anchored to the water. Weight by distance so slow turns don't bleach it.
+  let x = sx, y = sy, previousTick = tick, previousSpeed = speed
+  const lifetime = TRAIL_HISTORY * TRAIL_RECORD_INTERVAL
+  for (let i = trail.length - 1; i >= 0; i--) {
+    const point = trail[i]!
+    const age = (tick - point.tick) / lifetime
+    if (age >= 1) break
+    const [nx, ny] = w2s(point.x, point.y)
+    const dx = nx - x, dy = ny - y
+    const length = Math.hypot(dx, dy)
+    const connected = previousTick - point.tick <= 10 && previousSpeed * point.speed > 0 && length < beam * 8
+    // Merge tiny steps before stamping to keep the foam granular at low speeds.
+    if (connected && length < beam * .29 && i > 0 && previousTick - point.tick < 7) continue
+    previousTick = point.tick
+    previousSpeed = point.speed
+    x = nx
+    y = ny
+    if (!connected || length < .01) continue
 
-  const maxAge = TRAIL_HISTORY * TRAIL_RECORD_INTERVAL
-  const screenTrail = trail.map(point => ({ ...point, screen: w2s(point.x, point.y) as [number, number] }))
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-
-  // Centerline: this is the actual stern path, so it always starts at the stern center.
-  for (let i = 1; i < screenTrail.length; i++) {
-    const prev = screenTrail[i - 1]!
-    const next = screenTrail[i]!
-    const age = Math.max(0, tick - next.tick)
-    const fade = Math.max(0, 1 - age / maxAge)
-
-    const spread = baseSize * (0.9 + (1 - fade) * 1.7)
-    ctx.globalAlpha = alpha * fade * fade * 0.52
-    ctx.strokeStyle = 'rgba(203,232,230,0.68)'
-    ctx.lineWidth = Math.max(2, spread)
-    ctx.beginPath()
-    ctx.moveTo(prev.screen[0], prev.screen[1])
-    ctx.lineTo(next.screen[0], next.screen[1])
-    ctx.stroke()
-
-    ctx.globalAlpha = alpha * Math.pow(fade, 1.3) * 0.75
-    ctx.strokeStyle = 'rgba(238,252,255,0.62)'
-    ctx.lineWidth = Math.max(0.7, baseSize * (0.35 + fade * 0.45))
-    ctx.beginPath()
-    ctx.moveTo(prev.screen[0], prev.screen[1])
-    ctx.lineTo(next.screen[0], next.screen[1])
-    ctx.stroke()
+    const power = Math.sqrt(Math.min(1, Math.abs(point.speed) / maxSpeed))
+    const fade = (1 - age) ** 1.6
+    const turbulence = Math.sqrt(age)
+    const width = beam * (.34 + turbulence * .62)
+    const extent = Math.max(beam * (.73 + turbulence * .6), length * 1.85)
+    const alpha = Math.min(1, 3.8 * length / extent) * power * fade
+    const angle = Math.atan2(dy, dx)
+    const cx = x - dx * .5, cy = y - dy * .5
+    const seed = point.tick % 997
+    ctx.globalAlpha = alpha * .37
+    drawFoam(ctx, sprites[seed % sprites.length]!, cx, cy, angle, extent * 1.45, width * 1.55)
+    for (const side of [-1, 1]) {
+      const jitter = deterministic01(seed, side, 4) - .5
+      const offset = side * beam * (.10 + turbulence * .43 + jitter * (.1 + .35 * turbulence))
+      ctx.globalAlpha = alpha * (.93 + .14 * jitter)
+      drawFoam(ctx, sprites[(seed + 2 + side) % sprites.length]!,
+        cx - dy / length * offset, cy + dx / length * offset,
+        angle + jitter * .48, extent * (1 + jitter * .35), width)
+    }
   }
-
-  for (let i = 0; i < screenTrail.length - 2; i += 2) {
-    const point = screenTrail[i]!
-    const age = Math.max(0, tick - point.tick)
-    if (age < 8) continue
-    const fade = Math.max(0, 1 - age / maxAge)
-    const size = baseSize * (1.0 + (1 - fade) * 1.8)
-    ctx.globalAlpha = alpha * fade * 0.32
-    drawFoam(ctx, sp.foamMist, point.screen[0], point.screen[1], 0, size * 2.10, size * 1.10)
-    ctx.globalAlpha = alpha * fade * 0.55
-    drawFoam(ctx, sp.foamLg, point.screen[0], point.screen[1], 0, size * 1.45, size * 0.82)
-  }
-
-  // Turn splash: start from the stern path, then open outward only after the root.
-  for (let i = 2; i < screenTrail.length - 1; i += 2) {
-    const prev = screenTrail[i - 2]!
-    const point = screenTrail[i]!
-    const next = screenTrail[i + 1]!
-    const age = Math.max(0, tick - point.tick)
-    if (age < 8) continue
-    const fade = Math.max(0, 1 - age / maxAge)
-    const rootOpen = smoothstep(0.10, 0.34, age / maxAge)
-    if (rootOpen <= 0.01) continue
-
-    const ax = point.screen[0] - prev.screen[0]
-    const ay = point.screen[1] - prev.screen[1]
-    const bx = next.screen[0] - point.screen[0]
-    const by = next.screen[1] - point.screen[1]
-    const turn = clamp((ax * by - ay * bx) / 28, -1, 1)
-    if (Math.abs(turn) < 0.10) continue
-
-    const len = Math.hypot(bx, by) || 1
-    const nx = -by / len
-    const ny = bx / len
-    const side = Math.sign(turn)
-    const offset = baseSize * (1.10 + Math.abs(turn) * 1.40) * rootOpen
-    const size = baseSize * (0.70 + Math.abs(turn) * 0.55) * fade
-
-    ctx.globalAlpha = alpha * fade * Math.abs(turn) * 0.18
-    drawFoam(ctx, sp.foamMist, point.screen[0] + nx * side * offset, point.screen[1] + ny * side * offset, Math.atan2(by, bx), size * 2.10, size)
-    ctx.globalAlpha = alpha * fade * Math.abs(turn) * 0.38
-    drawFoam(ctx, sp.foamLg, point.screen[0] + nx * side * offset, point.screen[1] + ny * side * offset, Math.atan2(by, bx), size * 1.35, size * 0.78)
-  }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value))
-}
-
-function smoothstep(edge0: number, edge1: number, value: number): number {
-  const x = clamp((value - edge0) / (edge1 - edge0), 0, 1)
-  return x * x * (3 - 2 * x)
 }
 
 function drawFoam(
-  ctx: CanvasRenderingContext2D,
-  sprite: OffscreenCanvas,
-  x: number,
-  y: number,
-  angle: number,
-  width: number,
-  height: number,
+  ctx: CanvasRenderingContext2D, sprite: OffscreenCanvas, x: number, y: number,
+  angle: number, width: number, height: number,
 ): void {
   ctx.save()
   ctx.translate(x, y)
@@ -205,70 +156,29 @@ function drawFoam(
   ctx.restore()
 }
 
-function signedNoise(a: number, b: number, c: number): number {
-  const n = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453
-  return (n - Math.floor(n)) * 2 - 1
-}
-
-function buildWakeSprites(): WakeSprites {
-  const foamLgOC = buildFoamSprite(40, 24, 34, 0.82)
-  const foamSmOC = buildFoamSprite(20, 14, 16, 0.74)
-  const foamMistOC = buildFoamSprite(64, 28, 42, 0.34)
-
-  const sternOC = new OffscreenCanvas(56, 56)
-  const stCtx = sternOC.getContext('2d')!
-  const stGrad = stCtx.createRadialGradient(28, 28, 0, 28, 28, 28)
-  stGrad.addColorStop(0, 'rgba(255,255,255,0.85)')
-  stGrad.addColorStop(0.30, 'rgba(220,248,255,0.60)')
-  stGrad.addColorStop(0.65, 'rgba(190,235,255,0.25)')
-  stGrad.addColorStop(1, 'rgba(180,230,255,0)')
-  stCtx.beginPath(); stCtx.arc(28, 28, 28, 0, Math.PI * 2)
-  stCtx.fillStyle = stGrad; stCtx.fill()
-
-  return { foamLg: foamLgOC, foamSm: foamSmOC, foamMist: foamMistOC, sternWash: sternOC }
-}
-
-function buildFoamSprite(width: number, height: number, bubbles: number, strength: number): OffscreenCanvas {
-  const canvas = new OffscreenCanvas(width, height)
-  const ctx = canvas.getContext('2d')!
-  const cx = width / 2
-  const cy = height / 2
-  const base = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(width, height) * 0.55)
-  base.addColorStop(0, `rgba(245,253,255,${0.40 * strength})`)
-  base.addColorStop(0.42, `rgba(206,240,250,${0.26 * strength})`)
-  base.addColorStop(1, 'rgba(180,230,245,0)')
-  ctx.fillStyle = base
-  ctx.fillRect(0, 0, width, height)
-
-  ctx.lineCap = 'round'
-  for (let i = 0; i < bubbles; i++) {
-    const n1 = deterministic01(i, width, height)
-    const n2 = deterministic01(i + 97, height, width)
-    const n3 = deterministic01(i + 211, width + height, bubbles)
-    const x = cx + (n1 - 0.5) * width * 0.82
-    const y = cy + (n2 - 0.5) * height * 0.72
-    const r = (0.45 + n3 * 1.80) * Math.min(width, height) / 18
-    const dot = ctx.createRadialGradient(x, y, 0, x, y, r * 2.6)
-    dot.addColorStop(0, `rgba(255,255,255,${0.88 * strength})`)
-    dot.addColorStop(0.35, `rgba(232,250,255,${0.48 * strength})`)
-    dot.addColorStop(1, 'rgba(200,240,255,0)')
-    ctx.beginPath()
-    ctx.ellipse(x, y, r * (1.4 + n1 * 1.8), r * (0.55 + n2 * 0.75), n3 * Math.PI, 0, Math.PI * 2)
-    ctx.fillStyle = dot
-    ctx.fill()
-  }
-
-  for (let i = 0; i < 5; i++) {
-    const y = cy + (deterministic01(i + 401, width, height) - 0.5) * height * 0.46
-    ctx.beginPath()
-    ctx.moveTo(width * 0.16, y)
-    ctx.bezierCurveTo(width * 0.36, y - height * 0.16, width * 0.62, y + height * 0.16, width * 0.86, y)
-    ctx.strokeStyle = `rgba(255,255,255,${0.12 * strength})`
-    ctx.lineWidth = Math.max(0.5, height * 0.035)
-    ctx.stroke()
-  }
-
-  return canvas
+// Bake different clusters once. Every edge fades to transparent before the sprite boundary.
+function buildWakeSprites(): OffscreenCanvas[] {
+  return Array.from({ length: 7 }, (_, seed) => {
+    const canvas = new OffscreenCanvas(128, 64)
+    const ctx = canvas.getContext('2d')!
+    const image = ctx.createImageData(128, 64)
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 128; x++) {
+        const u = (x - 63.5) / 63, v = (y - 31.5) / 31
+        const edge = Math.max(0, 1 - u * u - v * v)
+        const ripples = Math.sin(13 * u + seed + Math.sin(v * 8)) + Math.cos(16 * v + seed + Math.sin(u * 7))
+        const grain = deterministic01(x, y, seed)
+        const foam = Math.max(0, .21 + ripples * .31 + grain ** 5 * 1.38)
+        const index = (y * 128 + x) * 4
+        image.data[index] = 182 + grain * 73
+        image.data[index + 1] = 225 + grain * 30
+        image.data[index + 2] = 240 + grain * 15
+        image.data[index + 3] = 255 * edge ** 1.7 * foam
+      }
+    }
+    ctx.putImageData(image, 0, 0)
+    return canvas
+  })
 }
 
 function deterministic01(a: number, b: number, c: number): number {
