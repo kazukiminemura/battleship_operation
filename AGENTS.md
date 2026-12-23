@@ -105,7 +105,9 @@
 
 ## GitHub と完了条件
 
-作業ブランチと PR で差分をレビュー可能にする。ユーザーが明示した反映方法があればそれに従う。現行の `.github/workflows/deploy-pages.yml` は `main` への push で Pages 公開を起動するため、通常の変更で意図せず公開しない。
+このリポジトリでユーザーが `git commit and push` などの push を依頼した場合は、対象の変更を検証して作業ブランチに push し、`main` へのマージと `origin/main` への push まで行うのを標準とする。最後にローカルとリモートの `main` の SHA が一致することを確認する。ユーザーが作業ブランチのみへの push や PR 作成など別の反映方法を指定した場合は、その指示を優先する。
+
+`.github/workflows/deploy-pages.yml` は `main` への push で Pages 公開を起動するため、実装やコミットだけの依頼では自動で push しない。
 
 完了時に確認すること:
 
