@@ -56,7 +56,7 @@ export function ShipBlueprint({ hull, design, selectedId, onSelect, onMovePrevie
     <svg ref={svgRef} viewBox={`0 0 1000 ${DRAWING_HEIGHT}`} role="group" aria-label={`${hull.name}の側面配置図`}>
       <path d={hullDrawing(frame).side} transform={`translate(500 ${waterline})`} fill="none" stroke="#89b7c1" strokeWidth=".6" />
       {frame.model.shape === 'battleship' && <g transform={`translate(0 ${waterline})`} stroke="#89b7c1" strokeWidth=".65" fill="none">
-        <path d="M23 -4H955L970 -14M105 -5V-19H211V-5M218 -5L290 -12H733L805 -6" opacity=".7" />
+        <path d="M40 -4H955L968 -14M105 -5V-19H211V-5M218 -5L290 -12H733L805 -6" opacity=".7" />
         <path d="M38 -13H99M223 -15H741M750 -12H932" strokeDasharray="1.1 10" strokeWidth="1.55" strokeLinecap="round" />
         <path d="M751 -22L931 -28M757 -19L932 -25M120 -4v-14m14 14v-14m14 14v-14m14 14v-14m14 14v-14m14 14v-14" opacity=".65" />
       </g>}

@@ -4,6 +4,7 @@ import shipTemplates from './ships.json'
 import { getDefaultLoadout } from './weapon-catalog'
 import type { ShipDesignLayout } from './ship-design-layout'
 import { KNOTS_PER_UNIT, WORLD_SIZE } from '../simulation/movement'
+import { clearShore } from '../simulation/shore-contact'
 
 export type PlayerShipType = 'destroyer' | 'cruiser' | 'battleship'
 
@@ -450,6 +451,7 @@ export function createInitialState(
     }))
   }
 
+  clearSpawnPositions(entities, stage.mapObstacles)
   const islandBuildings = makeStageBuildings(stage)
   for (const [id, x, y, hp, radius, templateId] of islandBuildings) {
     entities.set(id, makeBuilding(id, x, y, hp, radius, templateId))
@@ -473,6 +475,12 @@ export function createInitialState(
     metrics,
     detectedByPlayer: new Set<string>(),
     enemyContacts: new Map(),
+  }
+}
+
+function clearSpawnPositions(entities: Map<string, Entity>, islands: MapObstacle[]) {
+  for (const ship of entities.values()) {
+    if (ship.kind === 'ship') ship.pos = clearShore(ship, islands, WORLD_SIZE)
   }
 }
 
@@ -513,6 +521,7 @@ export function createDebugState(playerType: PlayerShipType = 'battleship'): Com
     team: 'enemy',
   })))
 
+  clearSpawnPositions(entities, DEBUG_MAP_OBSTACLES)
   for (const [id, x, y, hp, radius, templateId] of makeDebugBuildings()) {
     entities.set(id, makeBuilding(id, x, y, hp, radius, templateId))
   }

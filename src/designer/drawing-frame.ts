@@ -4,6 +4,7 @@ import { yamatoStern } from '../game/rendering/yamato-stern'
 import { EdgesGeometry, Group, Mesh, Vector3, type Object3D } from 'three'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { BLENDER_REFERENCE_LENGTH, blenderShipPart } from '../game/rendering/blender-battleship'
+import dimensions from '../game/data/historical-dimensions.json'
 import { buildYukimuraSnowman } from '../game/rendering/yukimura-snowman'
 import { addDesignedStructures } from '../game/rendering/designed-structures'
 import { MODEL_UNITS_PER_METRE } from '../game/rendering/metric-armament'
@@ -70,9 +71,15 @@ function outlines(key: string, scale: number, build: () => Object3D, section?: s
     const index = node.geometry.getIndex()
     const at = (i: number) => vertices[index ? index.getX(i) : i]
     for (const axis of ['plan', 'side'] as const) {
+      // The side shell is a single fair curve. Keep the projected rails,
+      // hawseholes and deck fittings, excluding hidden shell and shaft edges.
+      const hullSide = axis === 'side' && node.name.startsWith('blender-surface-hull-')
+      if (hullSide && /-(red|timber|deck)$/.test(node.name)) continue
+      const visible = (p: typeof vertices[number]) => !hullSide || (p.side < -3 && Math.abs(p.x) < 458)
       const output = active ? battery[axis] : axis === 'plan' ? plan : side
       const contour = new Set<string>()
       const edge = (a: typeof vertices[number], b: typeof vertices[number]) => {
+        if (!visible(a) || !visible(b)) return
         const p = `${a.x} ${a[axis]}`, q = `${b.x} ${b[axis]}`
         if (!contour.delete(`M${q}L${p}`)) contour.add(`M${p}L${q}`)
       }
@@ -88,7 +95,7 @@ function outlines(key: string, scale: number, build: () => Object3D, section?: s
       for (const line of contour) output.add(line)
       for (let i = 0; i < detail.length; i += 2) {
         const a = detail[i], b = detail[i + 1]
-        if (a && b && Math.abs(a.x - b.x) + Math.abs(a[axis] - b[axis]) >= 1) output.add(`M${a.x} ${a[axis]}L${b.x} ${b[axis]}`)
+        if (a && b && visible(a) && visible(b) && Math.abs(a.x - b.x) + Math.abs(a[axis] - b[axis]) >= 1) output.add(`M${a.x} ${a[axis]}L${b.x} ${b[axis]}`)
       }
     }
   })
@@ -98,8 +105,41 @@ function outlines(key: string, scale: number, build: () => Object3D, section?: s
   return result
 }
 
-export function hullDrawing({ model, scale }: Frame) {
-  return outlines(model.shape, scale, () => model.shape === 'yukimura' ? buildYukimuraSnowman(model.l) : blenderShipPart(model.profile.kind, 'hull', model.l / BLENDER_REFERENCE_LENGTH))
+// Elevation coordinates are relative to midships and the waterline. The
+// weather deck follows the same smoothstep sheer as the dock's loft.
+function hullElevation({ model, scale, metre }: Frame) {
+  const draft = dimensions[model.profile.kind].draft * metre
+  const deck = -model.h * .44 * scale
+  const stem = deck - model.h * .14 * scale
+  const bow = model.shape === 'battleship'
+    ? `C474 ${stem * .65} 463 -9 463 0
+       C463 8 477 9 477 ${draft * .62}
+       C477 ${draft} 452 ${draft} 420 ${draft}`
+    : `C472 ${stem * .58} 462 -7 456 4
+       C447 ${draft * .84} 433 ${draft} 400 ${draft}`
+  // The shaft exits at the two intermediate stations of the rising keel.
+  const shell = `M-480 ${deck} H96 C185.6 ${deck} 275.2 ${stem} 364.8 ${stem} H480
+    ${bow} H-316
+    C-337 ${draft} -350 ${draft * .87} -364 ${draft * .70}
+    L-376 ${draft * .55}
+    C-390 ${draft * .375} -401 ${draft * .22} -420 ${draft * .18}
+    S-473 0 -480 ${deck} Z`
+  const rudder = `M-453 ${draft * .04} V${draft * .28} L-459 ${draft * .82}
+    Q-460 ${draft * .92} -455 ${draft * .92} H-443 V${draft * .28} H-453`
+  const shaft = `M-376 ${draft * .55} L-429 ${draft * .58}
+    Q-435 ${draft * .65} -429 ${draft * .72} L-364 ${draft * .7}
+    M-422 ${draft * .575} C-430 ${draft * .19} -417 ${draft * .19} -419 ${draft * .575}
+    M-419 ${draft * .717} C-411 ${draft * 1.07} -424 ${draft * 1.07} -422 ${draft * .717}
+    M-412 ${draft * .22} L-414 ${draft * .57} L-405 ${draft * .27}`
+  return { shell, fittings: rudder + shaft }
+}
+
+export function hullDrawing(frame: Frame) {
+  const { model, scale } = frame
+  const lines = outlines(model.shape, scale, () => model.shape === 'yukimura' ? buildYukimuraSnowman(model.l) : blenderShipPart(model.profile.kind, 'hull', model.l / BLENDER_REFERENCE_LENGTH))
+  if (model.shape === 'yukimura') return lines
+  const { shell, fittings } = hullElevation(frame)
+  return { plan: lines.plan, side: shell + fittings + lines.side }
 }
 
 export function partDrawing({ model, hull, spec, scale }: Frame, component: HLGComponentInstance, part: HLGPartDefinition) {

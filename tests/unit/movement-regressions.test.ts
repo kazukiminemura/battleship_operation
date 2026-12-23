@@ -27,7 +27,9 @@ describe('movement regressions', () => {
   })
 
   it('does not jump back from shore or lose throttle when turning away', () => {
-    const v = vessel('a', { pos: { x: 5000, y: 5481, z: 0 }, angle: -Math.PI / 2 })
+    const v = vessel('a', { angle: -Math.PI / 2 })
+    // Start with the bow just offshore so the initial pose is navigable.
+    v.pos = { x: 5000, y: 5480 + shipContactDimensions(v).length / 2 + 4, z: 0 }
     const s = { ...state([v]), mapObstacles: [{ id: 'coast', x: 5000, y: 5050, rx: 620, ry: 430 }] }
     const stopped = stepMovement(s).entities.get('a') as ShipEntity
     expect(stopped.pos).toEqual(v.pos)

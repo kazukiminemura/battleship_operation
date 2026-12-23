@@ -61,9 +61,10 @@ describe('ship heading in the battlefield', () => {
           const stern = projectShipWaterline(visual.model, camera, 800, 600, -.5)
           const head = w2s(ship.pos.x + dimensions.length / 2 * Math.cos(angle), ship.pos.y + dimensions.length / 2 * Math.sin(angle))
           const tail = w2s(ship.pos.x - dimensions.length / 2 * Math.cos(angle), ship.pos.y - dimensions.length / 2 * Math.sin(angle))
-          // Compare displacements: the model's height adds the same screen offset to both anchors.
-          expect(bow[0] - stern[0]).toBeCloseTo(head[0] - tail[0], 6)
-          expect(bow[1] - stern[1]).toBeCloseTo(head[1] - tail[1], 6)
+          for (const axis of [0, 1] as const) {
+            expect(bow[axis]).toBeCloseTo(head[axis], 6)
+            expect(stern[axis]).toBeCloseTo(tail[axis], 6)
+          }
         }
       }
     }

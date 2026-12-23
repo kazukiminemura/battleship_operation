@@ -45,7 +45,8 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
   const designerScale = scale * combatModelScale(ship.templateId)
   designerShip.rotation.x = Math.PI / 2
   designerShip.scale.setScalar(designerScale)
-  designerShip.position.set(0, 0, 10)
+  // The model origin is its waterline centre. Local Z also moves it on screen.
+  designerShip.position.set(0, 0, 0)
   group.add(designerShip)
 
   const shadow = new THREE.Mesh(shadowGeometry, shadowMaterial)

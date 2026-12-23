@@ -1,0 +1,81 @@
+import { outsideCoastBounds, pointInCoast } from '../data/coastlines'
+import { shipContactDimensions } from './ship-contact'
+import type { MapObstacle, ShipEntity } from './types'
+
+// A small waterline clearance, independent of zoom and camera tilt.
+const CLEARANCE = 3
+
+export function hullTouchesLand(ship: ShipEntity, x: number, y: number, islands: readonly MapObstacle[]): boolean {
+  if (!islands.length) return false
+  const { length, beam } = shipContactDimensions(ship)
+  const l = length / 2 + CLEARANCE, w = beam / 2 + CLEARANCE
+  const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
+  const halfX = Math.abs(c) * l + Math.abs(s) * w
+  const halfY = Math.abs(s) * l + Math.abs(c) * w
+  for (const land of islands) {
+    const points = land.points
+    if (!points || points.length < 3) {
+      if (Math.abs(x - land.x) > halfX + land.rx || Math.abs(y - land.y) > halfY + land.ry) continue
+      if (ellipseContact(land, x, y, c, s, l, w)) return true
+      continue
+    }
+    if (outsideCoastBounds(x, y, points, halfX, halfY)) continue
+    if (pointInCoast(x, y, points)) return true
+    // Test each coastline segment against the oriented hull. A narrow cape
+    // can cross the side without containing any corner or the centre.
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const a = points[j]!, b = points[i]!
+      if (Math.min(a.x, b.x) > x + halfX || Math.max(a.x, b.x) < x - halfX ||
+          Math.min(a.y, b.y) > y + halfY || Math.max(a.y, b.y) < y - halfY) continue
+      const ax = (a.x - x) * c + (a.y - y) * s, ay = (a.y - y) * c - (a.x - x) * s
+      const bx = (b.x - x) * c + (b.y - y) * s, by = (b.y - y) * c - (b.x - x) * s
+      if (Math.min(ax, bx) > l || Math.max(ax, bx) < -l || Math.min(ay, by) > w || Math.max(ay, by) < -w) continue
+      // The remaining separating axis is perpendicular to the coastline.
+      if (Math.abs(ax * by - ay * bx) <= l * Math.abs(by - ay) + w * Math.abs(bx - ax)) return true
+    }
+  }
+  return false
+}
+
+function ellipseContact(land: MapObstacle, x: number, y: number, c: number, s: number, l: number, w: number) {
+  const dx = x - land.x, dy = y - land.y
+  if (Math.abs(dx * c + dy * s) <= l && Math.abs(dy * c - dx * s) <= w) return true
+  // Scale the ellipse to a unit circle and find the closest point on each edge.
+  for (const sign of [-1, 1]) {
+    if (edgeHitsCircle((dx + sign * l * c) / land.rx, (dy + sign * l * s) / land.ry, -w * s / land.rx, w * c / land.ry) ||
+        edgeHitsCircle((dx - sign * w * s) / land.rx, (dy + sign * w * c) / land.ry, l * c / land.rx, l * s / land.ry)) return true
+  }
+  return false
+}
+
+function edgeHitsCircle(x: number, y: number, dx: number, dy: number) {
+  const t = Math.max(-1, Math.min(1, -(x * dx + y * dy) / (dx * dx + dy * dy)))
+  return (x + t * dx) ** 2 + (y + t * dy) ** 2 <= 1
+}
+
+// Used only if the current pose is invalid (spawn, rotation, or an old state).
+// Search all coasts together so clearing one bank cannot ground the other side.
+export function clearShore(ship: ShipEntity, islands: readonly MapObstacle[], worldSize: number) {
+  const { x, y } = ship.pos
+  if (!hullTouchesLand(ship, x, y, islands)) return ship.pos
+  for (let radius = 1; radius <= worldSize * 2; radius *= 2) {
+    let best = Infinity, safe = ship.pos
+    for (let i = 0; i < 16; i++) {
+      const dx = Math.cos(i * Math.PI / 8), dy = Math.sin(i * Math.PI / 8)
+      let lo = 0, hi = Math.min(radius, best)
+      const px = x + dx * hi, py = y + dy * hi
+      if (px < 0 || py < 0 || px > worldSize || py > worldSize || hullTouchesLand(ship, px, py, islands)) continue
+      while (hi - lo > .1) {
+        const mid = (lo + hi) / 2
+        if (hullTouchesLand(ship, x + dx * mid, y + dy * mid, islands)) lo = mid
+        else hi = mid
+      }
+      if (hi < best) {
+        best = hi
+        safe = { x: x + dx * hi, y: y + dy * hi, z: 0 }
+      }
+    }
+    if (best < Infinity) return safe
+  }
+  return ship.pos
+}

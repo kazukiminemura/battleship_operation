@@ -37,6 +37,28 @@ test('title button on the ship select step stays clickable', async ({ page }) =>
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
 
+for (const name of ['駆逐艦 I型', '巡洋艦 I型', '戦艦 I型']) {
+  test(`${name} elevation has a raised stern and a continuous underwater bow`, async ({ page }) => {
+    await openDesigner(page)
+    await page.locator('.sd-ship-card').filter({ hasText: name }).click()
+    const profile = await page.locator('.sd-blueprint svg > path').first().evaluate(node => {
+      const path = node as SVGPathElement
+      const outline = path.getAttribute('d')!.split('Z')[0]!
+      const ctx = document.createElement('canvas').getContext('2d')!
+      const shell = new Path2D(outline)
+      const draft = path.getBBox().y + path.getBBox().height
+      return {
+        length: path.getBBox().width,
+        stern: ctx.isPointInPath(shell, -460, draft * .6),
+        keel: ctx.isPointInPath(shell, 0, draft * .9),
+        bulb: ctx.isPointInPath(shell, 473, draft * .6),
+        neck: ctx.isPointInPath(shell, 473, 0),
+      }
+    })
+    expect(profile).toEqual({ length: 960, stern: false, keel: true, bulb: name === '戦艦 I型', neck: false })
+  })
+}
+
 test('automatic AA uses the weapon colour in both battleship drawings', async ({ page }) => {
   await openDesigner(page)
   await page.locator('.sd-ship-card').filter({ hasText: '戦艦 I型' }).click()

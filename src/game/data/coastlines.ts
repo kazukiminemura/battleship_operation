@@ -31,9 +31,14 @@ export function naturalCoastline(obstacle: MapObstacle, variant: number): { x: n
   return points
 }
 
-export function pointInCoast(x: number, y: number, points: Coast): boolean {
+export function outsideCoastBounds(x: number, y: number, points: Coast, halfWidth = 0, halfHeight = 0): boolean {
   const bounds = coastBounds.get(points)
-  if (bounds && (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom)) return false
+  return !!bounds && (x + halfWidth < bounds.left || x - halfWidth > bounds.right ||
+    y + halfHeight < bounds.top || y - halfHeight > bounds.bottom)
+}
+
+export function pointInCoast(x: number, y: number, points: Coast): boolean {
+  if (outsideCoastBounds(x, y, points)) return false
   let inside = false
   for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
     const a = points[j]!, b = points[i]!

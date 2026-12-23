@@ -1,3 +1,4 @@
+import { clearShore, hullTouchesLand } from './shore-contact'
 import type { CombatState, ShipEntity, Command, MapObstacle, SpeedLevel, CombatEvent } from './types'
 import { pointInCoast } from '../data/coastlines'
 import { contactEnvelope, shipContact, shipContactDimensions } from './ship-contact'
@@ -30,7 +31,6 @@ export const SPEED_LEVEL_LABEL: Record<SpeedLevel, string> = {
 
 // acceleration toward targetSpeed per tick
 const ACCEL_RATE = 0.11
-const SHORE_PUSHOUT = 28
 
 export function stepMovement(state: CombatState, dt = 1): CombatState {
   const entities = new Map(state.entities)
@@ -57,10 +57,8 @@ export function stepMovement(state: CombatState, dt = 1): CombatState {
     if (py < 0)          { py = 0;           finalSpeed = 0 }
     if (py > WORLD_SIZE) { py = WORLD_SIZE;  finalSpeed = 0 }
 
-    if (isOnLand(px, py, state.mapObstacles)) {
-      // Reject a move onto shore; only repair positions that were already on land.
-      const safe = isOnLand(ship.pos.x, ship.pos.y, state.mapObstacles)
-        ? pushOutOfLand(px, py, state.mapObstacles) : ship.pos
+    if (hullTouchesLand(ship, px, py, state.mapObstacles)) {
+      const safe = clearShore(ship, state.mapObstacles, WORLD_SIZE)
       px = safe.x
       py = safe.y
       finalSpeed = 0
@@ -80,34 +78,6 @@ export function stepMovement(state: CombatState, dt = 1): CombatState {
 
 export function isOnLand(x: number, y: number, obstacles: readonly MapObstacle[] = [ISLAND_COLLIDER]): boolean {
   return findLandObstacle(x, y, obstacles) !== undefined
-}
-
-function pushOutOfLand(x: number, y: number, obstacles: readonly MapObstacle[]): { x: number; y: number } {
-  const land = findLandObstacle(x, y, obstacles) ?? ISLAND_COLLIDER
-  if (land.points && land.points.length >= 3) {
-    let closest = { x: land.x, y: land.y }, best = Infinity
-    for (let i = 0; i < land.points.length; i++) {
-      const a = land.points[i]!, b = land.points[(i + 1) % land.points.length]!
-      const dx = b.x - a.x, dy = b.y - a.y
-      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / Math.max(1e-9, dx * dx + dy * dy)))
-      const p = { x: a.x + t * dx, y: a.y + t * dy }
-      const d = Math.hypot(p.x - x, p.y - y)
-      if (d < best) { best = d; closest = p }
-    }
-    const length = Math.max(0.001, best)
-    return { x: closest.x + (closest.x - x) / length * SHORE_PUSHOUT, y: closest.y + (closest.y - y) / length * SHORE_PUSHOUT }
-  }
-  const dx = x - land.x
-  const dy = y - land.y
-  if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) {
-    return { x: land.x, y: land.y + land.ry + SHORE_PUSHOUT }
-  }
-
-  const angle = Math.atan2(dy / land.ry, dx / land.rx)
-  return {
-    x: land.x + Math.cos(angle) * (land.rx + SHORE_PUSHOUT),
-    y: land.y + Math.sin(angle) * (land.ry + SHORE_PUSHOUT),
-  }
 }
 
 function findLandObstacle(x: number, y: number, obstacles: readonly MapObstacle[]): MapObstacle | undefined {
@@ -202,9 +172,9 @@ export function stepCollisions(state: CombatState): CombatState {
       let updatedA = checkDestroyed(applyDamage(a, damageA))
       let updatedB = checkDestroyed(applyDamage(b, damageB))
       const position = (ship: ShipEntity, sign: number, ratio: number) => {
-        let x = Math.max(0, Math.min(WORLD_SIZE, ship.pos.x + sign * nx * (overlap + .1) * ratio))
-        let y = Math.max(0, Math.min(WORLD_SIZE, ship.pos.y + sign * ny * (overlap + .1) * ratio))
-        if (isOnLand(x, y, state.mapObstacles)) ({ x, y } = pushOutOfLand(x, y, state.mapObstacles))
+        const x = Math.max(0, Math.min(WORLD_SIZE, ship.pos.x + sign * nx * (overlap + .1) * ratio))
+        const y = Math.max(0, Math.min(WORLD_SIZE, ship.pos.y + sign * ny * (overlap + .1) * ratio))
+        if (hullTouchesLand(ship, x, y, state.mapObstacles)) return clearShore(ship, state.mapObstacles, WORLD_SIZE)
         return { x, y, z: 0 }
       }
       updatedA = { ...updatedA, pos: position(a, -1, massB / total) }
