@@ -239,6 +239,7 @@ export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
   else {
     const hull = blenderShipPart(profile.kind, 'hull', l / BLENDER_REFERENCE_LENGTH)
     if (shape === 'boss') hull.scale.z *= profile.lengthToBeam / shipLengthToBeam(shape)
+    ship.userData.shellScale = hull.scale.toArray()
     ship.add(hull)
   }
   ship.userData.historicalClass = profile.kind

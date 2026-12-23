@@ -1,3 +1,4 @@
+import { projectBow } from '../../src/game/rendering/bow-profile'
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { setShipScreenPose } from '../../src/game/rendering/ship-projection'
@@ -8,6 +9,39 @@ import { createShipVisual } from '../../src/game/rendering/combat-ship-visual'
 import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
 
 describe('ship heading in the battlefield', () => {
+  it.each(['destroyer', 'cruiser', 'battleship'] as const)('%s foam starts at the projected Blender stem', kind => {
+    const ship = createInitialState(kind).entities.get('ship.player') as ShipEntity
+    const visual = createShipVisual(ship, 1)
+    const hull = visual.model.getObjectByName('blender-hull')!
+    for (const zoom of [.45, 1.35]) {
+      visual.model.scale.setScalar(zoom)
+      for (const angle of [0, .8, 2.4, 4.6]) {
+        setShipScreenPose(visual.group, { pos: ship.pos, angle }, (x, y) => [x - y, .6 * (x + y)], 1, 800, 600)
+        const profile = projectBow(visual.model, 1)!
+        const tip = visual.model.localToWorld(new THREE.Vector3(visual.model.userData.waterlineLength / 2, 0, 0))
+        const aft = new THREE.Vector3(Math.cos(profile.angle), -Math.sin(profile.angle), 0)
+        let leading = Infinity
+        const vertex = new THREE.Vector3()
+        // Depending on heading the bulb below the stem can be foremost.
+        for (const shell of hull.children) {
+          if (!(shell instanceof THREE.Mesh) || !/-(paint|red|dark)$/.test(shell.name)) continue
+          const positions = shell.geometry.getAttribute('position')
+          shell.updateWorldMatrix(true, false)
+          for (let i = 0; i < positions.count; i++) {
+            vertex.fromBufferAttribute(positions, i)
+            if (shell.name.endsWith('-dark') && vertex.y > 0) continue
+            leading = Math.min(leading, vertex.applyMatrix4(shell.matrixWorld).sub(tip).dot(aft))
+          }
+        }
+        for (const edge of profile.sides) {
+          expect(edge[0]!.x).toBeCloseTo(leading, 4)
+          expect(edge.at(-1)!.x).toBeGreaterThan(profile.length * .27)
+        }
+        expect(projectBow(visual.model, 1)).toBe(profile)
+      }
+    }
+  })
+
   it.each(['destroyer', 'cruiser', 'battleship'] as const)('%s keeps the actual model, stern and contact footprint aligned through turns and zoom', kind => {
     const ship = createInitialState(kind).entities.get('ship.player') as ShipEntity
     const before = JSON.stringify(ship)

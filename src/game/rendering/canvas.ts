@@ -195,7 +195,7 @@ export class CanvasRenderer {
     for (const b of buildings)   this.renderBuilding(b, state.tick)
     for (const p of projectiles) this.renderProjectile(p)
     this.renderMuzzleBursts(visibleEffects, state.tick)
-    this.shipWakeRenderer.render(this.ctx, this.iso, this.w2s.bind(this), ships, state.tick, waterline)
+    this.shipWakeRenderer.render(this.ctx, (id, direction) => this.threeRenderer.bowProfile(id, direction), this.w2s.bind(this), ships, state.tick, waterline)
     this.renderShipFires(ships, state.tick)
     for (const ship of ships) {
       const severity = damageSmokeLevel(ship.hp, ship.maxHp)

@@ -1,3 +1,4 @@
+import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js'
 import * as THREE from 'three'
 import destroyer from './assets/destroyer-kit.json'
 import cruiser from './assets/cruiser-kit.json'
@@ -89,4 +90,27 @@ export const BLENDER_REFERENCE_LENGTH = battleship.referenceLength
 
 export function blenderBattleshipPart(part: Part, scale = 1): THREE.Group {
   return blenderShipPart('battleship', part, scale)
+}
+
+// Keep the original shell for wake projection even when the tactical mesh
+// merges the deck, fittings and hull into a single draw call.
+const shellEnds = new Map<string, THREE.Vector3[]>()
+export function shellEnd(kind: FleetKind, direction: number) {
+  const key = kind + '/' + direction
+  const existing = shellEnds.get(key)
+  if (existing) return existing
+  const vertices = new Map<string, THREE.Vector3>()
+  for (const { material, positions } of kits[kind].parts.hull) {
+    if (material !== 'paint' && material !== 'red' && material !== 'dark') continue
+    for (let i = 0; i < positions.length; i += 3) {
+      const x = positions[i]!, y = positions[i + 1]!, z = positions[i + 2]!
+      if (x * direction < BLENDER_REFERENCE_LENGTH * .14 || (material === 'dark' && y > 0)) continue
+      vertices.set([x, y, z].join('/'), new THREE.Vector3(x, y, z))
+    }
+  }
+  // Interior vertices cannot appear on the projected outline at any heading.
+  const hull = new ConvexHull().setFromPoints([...vertices.values()])
+  const points = [...new Set(hull.faces.flatMap(face => [face.edge.head().point, face.edge.next.head().point, face.edge.prev.head().point]))]
+  shellEnds.set(key, points)
+  return points
 }

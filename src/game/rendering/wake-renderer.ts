@@ -1,9 +1,6 @@
 import { MOVEMENT_SCALE } from '../simulation/movement'
 import type { ShipEntity } from '../simulation/types'
-
-interface ProjectionContext {
-  scale: number
-}
+import type { BowProfile } from './bow-profile'
 
 type WorldToScreen = (wx: number, wy: number) => [number, number]
 
@@ -58,7 +55,7 @@ export class ShipWakeRenderer {
 
   render(
     ctx: CanvasRenderingContext2D,
-    _iso: ProjectionContext,
+    profile: (id: string, direction: number) => BowProfile | undefined,
     w2s: WorldToScreen,
     ships: ShipEntity[],
     tick: number,
@@ -87,27 +84,61 @@ export class ShipWakeRenderer {
       if (trail) drawSternTrail(ctx, sp, w2s, trail, tick, beam, ship.maxSpeed, sx, sy, ship.speed)
       if (Math.abs(ship.speed) <= .03) continue
 
-      // Follow the projected hull axes, including foreshortening on the far side.
-      for (const side of [-1, 1]) {
-        const dx = (sx - bx) * .29
-        const dy = (sy - by) * .29
-        const lx = (tx - px) * side
-        const ly = (ty - py) * side
-        const count = beam < 12 ? 4 : 9
-        for (let i = 0; i < count; i++) {
-          const phase = tick * (.012 + strength * .027) + i / count + side * .13
-          const t = phase - Math.floor(phase)
-          const flare = .06 + t * (1.03 - .29 * t)
-          const angle = Math.atan2(dy + ly * (1.03 - .58 * t), dx + lx * (1.03 - .58 * t))
-          const width = Math.hypot(dx, dy) * 3.5 / count
-          ctx.globalAlpha = strength * (1 - t) * Math.min(1, t * 16)
-          drawFoam(ctx, sp[i % sp.length]!, bx + dx * t + lx * flare, by + dy * t + ly * flare,
-            angle, width, beam * (.36 + .48 * t))
-        }
-      }
+      const outline = profile(ship.id, direction)
+      if (outline) drawBowFoam(ctx, sp, outline, bx, by, beam, strength, tick)
     }
     ctx.restore()
   }
+}
+
+function drawBowFoam(
+  ctx: CanvasRenderingContext2D, sprites: OffscreenCanvas[], outline: BowProfile,
+  bx: number, by: number, beam: number, strength: number, tick: number,
+) {
+  const { angle, length, sides } = outline
+  ctx.save()
+  ctx.translate(bx, by)
+  ctx.rotate(angle)
+  // Cut the visible hull out of the spray layer, including the raised stem.
+  ctx.beginPath()
+  ctx.rect(-length, -length, length * 2, length * 2)
+  ctx.moveTo(sides[0]![0]!.x, sides[0]![0]!.y)
+  for (const point of sides[0]!) ctx.lineTo(point.x, point.y)
+  for (let i = sides[1]!.length - 1; i >= 0; i--) {
+    const point = sides[1]![i]!
+    ctx.lineTo(point.x, point.y)
+  }
+  ctx.closePath()
+  ctx.clip('evenodd')
+  const reach = length * .27
+  const count = beam < 12 ? 5 : 10
+  for (const [index, edge] of sides.entries()) {
+    const sign = index === 0 ? -1 : 1
+    let cursor = 1, travelled = 0
+    for (let i = 0; i < count; i++) {
+      const t = i / count
+      const distance = reach * t
+      while (cursor < edge.length) {
+        const a = edge[cursor - 1]!, b = edge[cursor]!
+        const dx = b.x - a.x, dy = b.y - a.y
+        const span = Math.hypot(dx, dy)
+        if (travelled + span <= distance) {
+          travelled += span
+          cursor++
+          continue
+        }
+        const u = (distance - travelled) / span
+        const offset = sign * beam * (.026 + t * t * .19)
+        const pulse = Math.sin(tick * .22 - i * 1.3 + index)
+        ctx.globalAlpha = strength * (1 - t) * (.83 + .16 * pulse)
+        drawFoam(ctx, sprites[(i + index) % sprites.length]!,
+          a.x + dx * u - dy / span * offset, a.y + dy * u + dx / span * offset,
+          Math.atan2(dy, dx), reach * 3.6 / count, beam * (.25 + .45 * t + .035 * pulse))
+        break
+      }
+    }
+  }
+  ctx.restore()
 }
 
 function drawSternTrail(

@@ -1,6 +1,7 @@
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 import { battleOceanMaterial } from './battle-ocean'
 import * as THREE from 'three'
+import { projectBow } from './bow-profile'
 import { projectShipWaterline } from './ship-waterline'
 import type { CombatState, ShipEntity } from '../simulation/types'
 import { createShipVisual, rescaleShipVisual, useTacticalModel, shipDesignKey, type ShipVisual } from './combat-ship-visual'
@@ -139,6 +140,11 @@ export class ThreeBattlefieldRenderer {
     }
 
     this.renderer.render(this.scene, this.camera)
+  }
+
+  bowProfile(id: string, direction: number) {
+    const model = this.shipVisuals.get(id)?.model
+    return model && projectBow(model, direction)
   }
 
   shipWaterlinePoint(id: string, longitudinal: number, lateral = 0): [number, number] | undefined {
