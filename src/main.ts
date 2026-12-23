@@ -101,6 +101,19 @@ function main(): void {
   }
   window.addEventListener('pointerdown', unlockAudio, { capture: true })
   window.addEventListener('keydown', unlockAudio, { capture: true })
+  const zoomPanel = document.getElementById('combat-zoom')!
+  const zoomReset = document.getElementById('zoom-reset')!
+  const initialZoom = renderer.getZoom()
+  const setCombatZoom = (level: number) => {
+    renderer.setZoom(level)
+    zoomReset.textContent = `${renderer.getZoom().toFixed(2)}×`
+  }
+  const onZoomIn = () => setCombatZoom(renderer.getZoom() + .1)
+  const onZoomOut = () => setCombatZoom(renderer.getZoom() - .1)
+  document.getElementById('zoom-in')!.addEventListener('click', onZoomIn)
+  document.getElementById('zoom-out')!.addEventListener('click', onZoomOut)
+  zoomReset.addEventListener('click', () => setCombatZoom(initialZoom))
+  setCombatZoom(initialZoom)
   const input        = new InputAdapter(canvas, renderer, {
     canFireAt: (x, y): boolean => screens.mode === 'combat' && !paused && !document.hidden && state.missionResult === 'none' && !hud.containsPanel(x, y),
     onWeaponSelected: (weaponMode) => {
@@ -110,12 +123,8 @@ function main(): void {
     onSpeedChanged: (direction) => {
       if (screens.mode === 'combat') sound.playSpeedChange(direction)
     },
-    onZoomIn: () => {
-      if (screens.mode === 'combat') renderer.setZoom(renderer.getZoom() + 0.1)
-    },
-    onZoomOut: () => {
-      if (screens.mode === 'combat') renderer.setZoom(renderer.getZoom() - 0.1)
-    },
+    onZoomIn,
+    onZoomOut,
   })
 
   // ── Game variables ────────────────────────────────────────────────────────
@@ -452,6 +461,8 @@ function main(): void {
     },
     onRender: (_alpha) => {
       const mode = screens.mode
+      const hideZoom = mode !== 'combat' || paused
+      if (zoomPanel.hidden !== hideZoom) zoomPanel.hidden = hideZoom
       if (debugMode && mode === 'combat' && !document.hidden) updateFps()
       else if (!fps.hidden) fps.hidden = true
       audioSettings.element.style.top = `${audioPanelTop(mode)}px`

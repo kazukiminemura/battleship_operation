@@ -43,6 +43,13 @@ export class ThreeShipDesignerRenderer {
     mirrorSampler: THREE.IUniform<THREE.Texture>
   }
   private readonly onResizeRef = () => this.resize()
+  private readonly resetView = () => {
+    // Flush inertia before restoring the saved framing.
+    this.controls.enableDamping = false
+    this.controls.update()
+    this.controls.reset()
+    this.controls.enableDamping = true
+  }
   private currentKey = ''
   private framedHull = ''
   private visible = false
@@ -81,11 +88,11 @@ export class ThreeShipDesignerRenderer {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
     this.controls.enableDamping = true
     this.controls.enableZoom = true
-    this.controls.enablePan = false
+    this.controls.enablePan = true
+    this.controls.screenSpacePanning = false
+    this.renderer.domElement.addEventListener('dblclick', this.resetView)
     this.controls.enabled = true
     this.controls.target.set(0, 0.7, 0)
-    this.controls.minDistance = 7
-    this.controls.maxDistance = 22
     this.controls.maxPolarAngle = Math.PI * 0.48
 
     this.setupLighting()
@@ -141,6 +148,7 @@ export class ThreeShipDesignerRenderer {
 
   dispose(): void {
     window.removeEventListener('resize', this.onResizeRef)
+    this.renderer.domElement.removeEventListener('dblclick', this.resetView)
     this.controls.dispose()
     this.ocean.geometry.dispose()
     this.waterUniforms.normalSampler.value.dispose()
@@ -190,9 +198,12 @@ export class ThreeShipDesignerRenderer {
       const distance = designerCameraDistance(size.x, this.camera.aspect)
       this.controls.target.set(size.x * .09, size.y * .34, 0)
       this.camera.position.copy(this.controls.target).add(new THREE.Vector3(.52, .38, 1.12).normalize().multiplyScalar(distance))
-      this.controls.minDistance = size.x * 0.46
+      this.controls.minDistance = size.x * .18
       this.controls.maxDistance = size.x * 2.8
+      this.controls.cursor.set(0, this.controls.target.y, 0)
+      this.controls.maxTargetRadius = size.x * .5
       this.controls.update()
+      this.controls.saveState()
     }
   }
 

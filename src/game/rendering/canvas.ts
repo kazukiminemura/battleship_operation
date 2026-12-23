@@ -35,7 +35,7 @@ export class CanvasRenderer {
   private iso: IsoParams = { scale: 0.08, ox: 0, oy: 0, tiltFactor: Math.sin(0.6) }
   private camX = 5000
   private camY = 5000
-  private zoomLevel = 1.35  // ズーム倍率 (1.0 = デフォルト)
+  private zoomLevel = 1.35
   private tiltAngle = 0.6  // カメラ틸ト角度 (ラジアン) - 斜め上から見下ろす角度
   // イベントはシミュレーション毎ティック消去されるためレンダラー側で蓄積
   private effectLog: CombatEvent[] = []
@@ -60,8 +60,8 @@ export class CanvasRenderer {
   }
 
   setZoom(level: number): void {
-    // ズーム範囲: 0.5 (拡大) 〜 2.0 (縮小)
-    this.zoomLevel = Math.max(0.5, Math.min(2.0, level))
+    this.zoomLevel = Math.max(0.25, Math.min(2, level))
+    this.recalcIso()
   }
 
   getZoom(): number {
@@ -1593,16 +1593,19 @@ export class CanvasRenderer {
       const barY = cy - hPx - 12
       const hpRatio = Math.max(0, Math.min(1, ship.hp / ship.maxHp))
       const accent = ship.team === 'player' ? '94,234,212' : '250,204,21'
+      const compact = this.zoomLevel < .5 && ship.team !== 'player'
 
       ctx.save()
-      ctx.globalCompositeOperation = 'screen'
-      ctx.strokeStyle = `rgba(${accent},0.30)`
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(cx + barW * 0.28, barY + 2)
-      ctx.lineTo(cx + barW * 0.72, barY - 18)
-      ctx.lineTo(cx + barW * 1.04, barY - 18)
-      ctx.stroke()
+      if (!compact) {
+        ctx.globalCompositeOperation = 'screen'
+        ctx.strokeStyle = `rgba(${accent},0.30)`
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(cx + barW * 0.28, barY + 2)
+        ctx.lineTo(cx + barW * 0.72, barY - 18)
+        ctx.lineTo(cx + barW * 1.04, barY - 18)
+        ctx.stroke()
+      }
 
       ctx.globalCompositeOperation = 'source-over'
       ctx.fillStyle = 'rgba(0,12,18,0.48)'
@@ -1616,7 +1619,8 @@ export class CanvasRenderer {
       ctx.font = 'bold 10px monospace'
       ctx.fillStyle = `rgba(${accent},0.72)`
       ctx.textAlign = 'left'
-      ctx.fillText(ship.team === 'player' ? 'ALLY' : 'CONTACT', cx + barW * 1.07, barY - 14)
+      if (compact) ctx.fillText('▼', cx + barW / 2 + 3, barY + 5)
+      else ctx.fillText(ship.team === 'player' ? 'ALLY' : 'CONTACT', cx + barW * 1.07, barY - 14)
       ctx.restore()
     }
   }

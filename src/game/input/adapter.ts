@@ -47,9 +47,32 @@ export class InputAdapter {
   }
 
   private bindEvents(): void {
+    this.canvas.addEventListener('wheel', (e) => {
+      if (this.suspended || !e.deltaY || e.altKey) return
+      const rect = this.canvas.getBoundingClientRect()
+      if (this.feedback.canFireAt && !this.feedback.canFireAt(e.clientX - rect.left, e.clientY - rect.top)) return
+      const zoom = e.deltaY < 0 ? this.feedback.onZoomIn : this.feedback.onZoomOut
+      if (!zoom) return
+      e.preventDefault()
+      zoom()
+      this.updateAim()
+    }, { passive: false })
+
     window.addEventListener('keydown', (e) => {
-      if (this.suspended) return
-      if (e.altKey || e.ctrlKey || e.metaKey) return
+      if (this.suspended || e.altKey) return
+      // JIS keyboards produce "+" on Shift+Semicolon.
+      const zoomIn = e.key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd'
+      const zoomOut = e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract'
+      const zoom = zoomIn ? this.feedback.onZoomIn : zoomOut ? this.feedback.onZoomOut : undefined
+      if (zoom) {
+        e.preventDefault()
+        if (!e.repeat) {
+          zoom()
+          this.updateAim()
+        }
+        return
+      }
+      if (e.ctrlKey || e.metaKey) return
       this.keys.add(e.code)
       if (e.code.startsWith('Arrow')) e.preventDefault()
 
@@ -70,12 +93,6 @@ export class InputAdapter {
         } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
           this.commands.push({ tick: 0, actorId: 'ship.player', type: 'speed.down' })
           this.feedback.onSpeedChanged?.('down')
-        } else if (e.code === 'Equal' || e.code === 'NumpadAdd') {
-          // Zoom in: + key or numpad +
-          this.feedback.onZoomIn?.()
-        } else if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
-          // Zoom out: - key or numpad -
-          this.feedback.onZoomOut?.()
         }
       }
     })

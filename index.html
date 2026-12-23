@@ -8,6 +8,20 @@
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
     canvas#game-canvas { display: block; touch-action: none; }
+    #combat-zoom {
+      position: fixed; z-index: 2; left: 100px; bottom: 7px;
+      color: #bad6d8; font: bold 12px monospace;
+    }
+    #combat-zoom button {
+      color: #e1f7fc; background: #233335; border: 1px solid #527077;
+      border-radius: 4px; min-width: 34px; height: 28px; cursor: pointer;
+      font: bold 15px monospace;
+    }
+    #combat-zoom button:hover { background: #365356; }
+    #combat-zoom #zoom-reset { width: 62px; font-size: 13px; }
+    @media (max-width: 999px) {
+      #combat-zoom { left: 8px; top: 146px; bottom: auto; }
+    }
     #debug-fps {
       position: fixed; z-index: 2; left: 8px; bottom: 2px; pointer-events: none;
       color: #a7f3d0; background: #071512; padding: 0 5px;
@@ -18,6 +32,11 @@
 <body>
   <canvas id="game-canvas"></canvas>
   <span id="debug-fps" hidden></span>
+  <div id="combat-zoom" role="group" aria-label="戦場ズーム" hidden>
+    <button id="zoom-out" aria-label="戦場を縮小">−</button>
+    <button id="zoom-reset" title="初期倍率に戻す" aria-label="初期倍率に戻す"></button>
+    <button id="zoom-in" aria-label="戦場を拡大">＋</button>
+  </div>
   <div id="designer-root" style="display:none;position:fixed;inset:0;z-index:100;background:#060d08;"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

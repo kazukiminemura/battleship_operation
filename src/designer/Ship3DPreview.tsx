@@ -60,7 +60,7 @@ export function Ship3DPreview({ hull, design, armorBonus }: Props) {
           </div>
           <div className="sd-3d-preview-subtitle">{hull.name} / 自由配置反映</div>
         </div>
-        <div className="sd-3d-preview-help">ドラッグで回転 / ホイールでズーム</div>
+        <div className="sd-3d-preview-help">左ドラッグで回転 / 右ドラッグで移動 / ホイールでズーム / ダブルクリックでリセット</div>
       </div>
       <div ref={hostRef} className="sd-3d-preview-stage" />
     </section>
