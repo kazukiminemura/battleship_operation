@@ -2,7 +2,7 @@ import { TICKS_PER_SECOND } from '../simulation/ticker'
 import { battleOceanMaterial } from './battle-ocean'
 import * as THREE from 'three'
 import { projectShipWaterline } from './ship-waterline'
-import type { CombatEvent, CombatState, ShipEntity } from '../simulation/types'
+import type { CombatState, ShipEntity } from '../simulation/types'
 import { createShipVisual, rescaleShipVisual, useTacticalModel, shipDesignKey, type ShipVisual } from './combat-ship-visual'
 import { setShipScreenPose, type WorldToScreen } from './ship-projection'
 import { updateWeaponTraverse } from './ship-turret-traverse'
@@ -21,12 +21,6 @@ export class ThreeBattlefieldRenderer {
   private readonly oceanMaterial: THREE.ShaderMaterial
   private readonly ocean: THREE.Mesh
   private readonly shipVisuals = new Map<string, ShipVisual>()
-  private readonly splashParticles: THREE.Points
-  private readonly splashGeometry: THREE.BufferGeometry
-  private readonly splashPositions: Float32Array
-  private readonly splashVelocities: Float32Array
-  private readonly splashLifetimes: Float32Array
-  private readonly splashMaxCount = 2000
   private width = 1
   private height = 1
 
@@ -79,25 +73,6 @@ export class ThreeBattlefieldRenderer {
     this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1), this.oceanMaterial)
     this.ocean.position.z = -40
     this.scene.add(this.ocean)
-    
-    // Initialize splash particle system
-    this.splashPositions = new Float32Array(this.splashMaxCount * 3)
-    this.splashVelocities = new Float32Array(this.splashMaxCount * 3)
-    this.splashLifetimes = new Float32Array(this.splashMaxCount)
-    this.splashGeometry = new THREE.BufferGeometry()
-    this.splashGeometry.setAttribute('position', new THREE.BufferAttribute(this.splashPositions, 3))
-    
-    const splashMaterial = new THREE.PointsMaterial({
-      color: 0xaaddff,
-      size: 3,
-      transparent: true,
-      opacity: 0.7,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    })
-    this.splashParticles = new THREE.Points(this.splashGeometry, splashMaterial)
-    this.splashParticles.position.z = -30
-    this.scene.add(this.splashParticles)
   }
 
   resize(width: number, height: number, debugMap = false): void {
@@ -163,9 +138,6 @@ export class ThreeBattlefieldRenderer {
       this.shipVisuals.delete(id)
     }
 
-    // Update splash particles
-    this.updateSplashParticles(state.tick, state.eventLog, iso, w2s)
-
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -173,70 +145,4 @@ export class ThreeBattlefieldRenderer {
     const model = this.shipVisuals.get(id)?.model
     return model ? projectShipWaterline(model, this.camera, this.width, this.height, longitudinal, lateral) : undefined
   }
-
-  private updateSplashParticles(tick: number, eventLog: readonly CombatEvent[], iso: ProjectionContext, w2s: WorldToScreen): void {
-    const gravity = 0.15
-    let activeCount = 0
-    
-    // Process combat events to spawn new splash particles
-    for (const ev of eventLog) {
-      if (ev.type !== 'weapon.missed' || !ev.position || ev.position.z > 0) continue
-      
-      const age = tick - ev.tick
-      if (age < 0 || age > 30) continue
-      
-      const [sx, sy] = w2s(ev.position.x, ev.position.y)
-      const splashCount = Math.floor(8 + Math.random() * 12)
-      
-      for (let i = 0; i < splashCount && activeCount < this.splashMaxCount; i++) {
-        const idx = activeCount
-        
-        // Random velocity in a cone pattern
-        const angle = Math.random() * Math.PI * 2
-        const speed = 2 + Math.random() * 4
-        const upwardBias = 1 + Math.random() * 3
-        
-        this.splashPositions[idx * 3] = sx
-        this.splashPositions[idx * 3 + 1] = sy
-        this.splashPositions[idx * 3 + 2] = 0
-        
-        this.splashVelocities[idx * 3] = Math.cos(angle) * speed
-        this.splashVelocities[idx * 3 + 1] = Math.sin(angle) * speed + upwardBias
-        this.splashVelocities[idx * 3 + 2] = 0
-        
-        this.splashLifetimes[idx] = age / 30 // Normalized lifetime
-        
-        activeCount++
-      }
-    }
-    
-    // Update existing particles
-    for (let i = 0; i < activeCount; i++) {
-      const lifetime = this.splashLifetimes[i]
-      if (lifetime === undefined || lifetime >= 1) continue
-      
-      // Apply gravity
-      const velIdx = i * 3 + 1
-      if (this.splashVelocities[velIdx] !== undefined) {
-        this.splashVelocities[velIdx] -= gravity
-      }
-      
-      // Update position
-      const posIdx = i * 3
-      if (this.splashPositions[posIdx] !== undefined && this.splashVelocities[posIdx] !== undefined) {
-        this.splashPositions[posIdx] += this.splashVelocities[posIdx]
-      }
-      if (this.splashPositions[velIdx] !== undefined && this.splashVelocities[velIdx] !== undefined) {
-        this.splashPositions[velIdx] += this.splashVelocities[velIdx]
-      }
-      
-      // Update lifetime
-      this.splashLifetimes[i] = (this.splashLifetimes[i] ?? 0) + 0.033
-    }
-    
-    // Update geometry
-    if (activeCount) this.splashGeometry.getAttribute('position').needsUpdate = true
-    this.splashGeometry.setDrawRange(0, activeCount)
-  }
-
 }

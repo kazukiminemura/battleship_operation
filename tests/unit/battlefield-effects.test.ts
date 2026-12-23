@@ -1,3 +1,4 @@
+import { drawWaterImpact } from '../../src/game/rendering/water-impact'
 import { describe, expect, it, vi } from 'vitest'
 import { createDebugState } from '../../src/game/data/masterdata'
 import { CanvasRenderer } from '../../src/game/rendering/canvas'
@@ -6,6 +7,8 @@ import { drawBlast } from '../../src/game/rendering/blast-art'
 import type { CombatEvent } from '../../src/game/simulation/types'
 
 vi.mock('../../src/game/rendering/blast-art', () => ({ drawBlast: vi.fn(() => true) }))
+
+vi.mock('../../src/game/rendering/water-impact', () => ({ drawWaterImpact: vi.fn(), drawSurfaceFoam: vi.fn() }))
 
 const state = createDebugState()
 const hit: CombatEvent = { tick: 20, type: 'weapon.hit', targetId: 'building.debug.airfield',
@@ -29,6 +32,21 @@ describe('battlefield effects', () => {
     expect(renderer.effectLog).toEqual([hit])
     renderer.recordEffects(state)
     expect(renderer.effectLog).toEqual([])
+  })
+
+  it('only draws active sea misses and preserves the splash phase on pause', () => {
+    const renderer = Object.assign(Object.create(CanvasRenderer.prototype), {
+      ctx: { canvas: { width: 800, height: 600 } }, iso: { scale: .4 }, w2s: (x: number, y: number) => [x, y],
+    })
+    const miss = { ...hit, type: 'weapon.missed' }
+    const events = [hit, miss, { ...miss, tick: 31 }, { ...miss, position: { x: 300, y: 260, z: 20 } }]
+    for (let frame = 0; frame < 2; frame++) renderer.renderWaterSplashes(events, 30, [])
+    renderer.renderWaterSplashes([miss], 60, [])
+    renderer.renderWaterSplashes([miss], 30, [{ x: 300, y: 260, rx: 50, ry: 50 }])
+    const calls = vi.mocked(drawWaterImpact).mock.calls
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).toEqual(calls[1])
+    expect(calls[0]?.[4]).toBe(.25)
   })
 
   it('plays a distinct hit, then expires it without altering the facility', () => {

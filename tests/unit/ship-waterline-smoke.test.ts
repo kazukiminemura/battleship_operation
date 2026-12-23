@@ -44,6 +44,16 @@ describe('hull attachments and damage smoke', () => {
     wake.update([ship], 200, anchor)
     expect(history).toHaveLength(0)
   })
+  it('breaks the trail on collision displacement and resumes at the new stern', () => {
+    const wake = new ShipWakeRenderer()
+    const ship = { id: 'ship', speed: 2, angle: 0 } as ShipEntity
+    for (const [tick, x] of [[1, 10], [3, 16], [4, 86], [6, 92]] as const) {
+      wake.update([ship], tick, () => ({ x, y: 20 }))
+    }
+    const history = (wake as unknown as { trails: Map<string, { gap: boolean }[]> }).trails.get(ship.id)!
+    expect(history.map(point => point.gap)).toEqual([true, false, true, false])
+  })
+
   it('emits smoke on the first damage, thickens with damage, and leaves smoking ruins', () => {
     expect(damageSmokeLevel(100, 100)).toBe(0)
     expect(damageSmokeLevel(99, 100)).toBeGreaterThan(0)

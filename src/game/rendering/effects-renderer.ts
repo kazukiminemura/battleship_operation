@@ -1,3 +1,4 @@
+import { drawSurfaceFoam } from './water-impact'
 import type { CombatEvent, Entity, WeaponType } from '../simulation/types'
 import { shipContactDimensions } from '../simulation/ship-contact'
 import { drawBlast } from './blast-art'
@@ -28,12 +29,7 @@ function burst(
     ctx.fillRect(-r, -r, 2 * r, 2 * r)
     ctx.restore()
   }
-  if (water && t < .72) {
-    ctx.beginPath()
-    ctx.ellipse(0, 0, diameter * (.16 + t), diameter * (.06 + .37 * t), 0, 0, Math.PI * 2)
-    ctx.strokeStyle = `rgba(201,235,246,${.42 * (1 - t / .72)})`
-    ctx.stroke()
-  }
+  if (water) drawSurfaceFoam(ctx, 0, 0, diameter * .52, t, seed)
   if (!drawBlast(ctx, diameter * t * .11, -diameter * (.09 + t * .21), diameter, t, seed)) {
     ctx.beginPath()
     ctx.arc(0, -t * diameter * .4, diameter * (.12 + .21 * t), 0, Math.PI * 2)
