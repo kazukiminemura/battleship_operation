@@ -1,3 +1,5 @@
+import { ShipWakeRenderer, buildWakeAtlas } from './wake-renderer'
+import { FoamBatch } from './foam-batch'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 import { battleOceanMaterial } from './battle-ocean'
 import * as THREE from 'three'
@@ -22,6 +24,9 @@ export class ThreeBattlefieldRenderer {
   private readonly oceanMaterial: THREE.ShaderMaterial
   private readonly ocean: THREE.Mesh
   private readonly shipVisuals = new Map<string, ShipVisual>()
+  private readonly shipWakeRenderer = new ShipWakeRenderer()
+  private readonly foam = new FoamBatch(buildWakeAtlas())
+  private foamState?: CombatState
   private width = 1
   private height = 1
 
@@ -73,7 +78,7 @@ export class ThreeBattlefieldRenderer {
     this.oceanMaterial = battleOceanMaterial()
     this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1), this.oceanMaterial)
     this.ocean.position.z = -40
-    this.scene.add(this.ocean)
+    this.scene.add(this.ocean, this.foam.mesh)
   }
 
   resize(width: number, height: number, debugMap = false): void {
@@ -100,6 +105,7 @@ export class ThreeBattlefieldRenderer {
     weather: WeatherMode,
     iso: ProjectionContext,
     w2s: WorldToScreen,
+    s2w: (x: number, y: number) => [number, number],
   ): void {
     this.resize(this.canvas.clientWidth || window.innerWidth, this.canvas.clientHeight || window.innerHeight, state.stage >= 90)
     this.oceanMaterial.uniforms.uDebugMap!.value = state.stage >= 90
@@ -107,7 +113,12 @@ export class ThreeBattlefieldRenderer {
     this.oceanMaterial.uniforms.uWeather!.value = weather === 'storm' ? 1 : 0
     
     const { uOrigin, uScale } = this.oceanMaterial.uniforms
-    uOrigin!.value.set(...w2s(0, 0))
+    const [ox, oy] = w2s(0, 0)
+    // The same simulation snapshot may be presented several times at 120 Hz.
+    const refreshFoam = state !== this.foamState || this.foam.width !== this.width || this.foam.height !== this.height ||
+      uOrigin!.value.x !== ox || uOrigin!.value.y !== oy ||
+      uScale!.value.x !== iso.scale || uScale!.value.y !== iso.scale * iso.tiltFactor
+    uOrigin!.value.set(ox, oy)
     uScale!.value.set(iso.scale, iso.scale * iso.tiltFactor)
 
     const visibleIds = new Set<string>()
@@ -139,6 +150,19 @@ export class ThreeBattlefieldRenderer {
       this.shipVisuals.delete(id)
     }
 
+    if (refreshFoam) {
+      const waterline = (ship: ShipEntity, longitudinal: number, lateral = 0) => {
+        const point = this.shipWaterlinePoint(ship.id, longitudinal, lateral)
+        if (!point) return
+        const [x, y] = s2w(...point)
+        return { x, y }
+      }
+      this.foam.width = this.width
+      this.foam.height = this.height
+      this.shipWakeRenderer.update(ships, state.tick, waterline)
+      this.shipWakeRenderer.render(this.foam, (id, direction) => this.bowProfile(id, direction), w2s, ships, state.tick, waterline)
+      this.foamState = state
+    }
     this.renderer.render(this.scene, this.camera)
   }
 

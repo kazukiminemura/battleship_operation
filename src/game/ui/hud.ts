@@ -918,7 +918,7 @@ export class HUD {
       ctx.font = 'bold 12px sans-serif'
       ctx.fillStyle = '#f8fafc'
       ctx.textAlign = 'center'
-      ctx.fillText(button.label, region.x + region.w / 2, region.y + region.h / 2)
+      ctx.fillText(button.label, region.x + region.w / 2, region.y + region.h / 2, region.w - 6)
       this.clickRegions.push(region)
     }
     ctx.font = '10px sans-serif'

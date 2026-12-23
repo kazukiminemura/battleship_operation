@@ -98,36 +98,20 @@ function applyCommands(state: CombatState, commands: Command[], rng: RngStreams)
   let s = state
 
   for (const cmd of commands) {
-    const entity = s.entities.get(cmd.actorId)
-    if (!entity || entity.kind !== 'ship' || entity.destroyed) continue
+    const ship = s.entities.get(cmd.actorId)
+    if (!ship || ship.kind !== 'ship' || ship.destroyed) continue
 
-    const ship = entity as ShipEntity
+    let updated: ShipEntity | undefined
+    if (cmd.type === 'speed.up') updated = applySpeedUpCommand(ship)
+    else if (cmd.type === 'speed.down') updated = applySpeedDownCommand(ship)
+    else if (cmd.type === 'move') updated = applyMoveCommand(ship, cmd)
+    else if (cmd.type === 'rotate') updated = applyRotateCommand(ship, cmd)
+    else if (cmd.type === 'stop') updated = applyStopCommand(ship)
 
-    if (cmd.type === 'speed.up') {
-      const updated = applySpeedUpCommand(ship)
-      const entities = new Map(s.entities)
-      entities.set(ship.id, updated)
-      s = { ...s, entities }
-    } else if (cmd.type === 'speed.down') {
-      const updated = applySpeedDownCommand(ship)
-      const entities = new Map(s.entities)
-      entities.set(ship.id, updated)
-      s = { ...s, entities }
-    } else if (cmd.type === 'move') {
-      const updated = applyMoveCommand(ship, cmd)
-      const entities = new Map(s.entities)
-      entities.set(ship.id, updated)
-      s = { ...s, entities }
-    } else if (cmd.type === 'rotate') {
-      const updated = applyRotateCommand(ship, cmd)
-      const entities = new Map(s.entities)
-      entities.set(ship.id, updated)
-      s = { ...s, entities }
-    } else if (cmd.type === 'stop') {
-      const updated = applyStopCommand(ship)
-      const entities = new Map(s.entities)
-      entities.set(ship.id, updated)
-      s = { ...s, entities }
+    if (updated) {
+      // Copy on the first write only. A successful shot also returns its own map.
+      if (s.entities === state.entities) s = { ...s, entities: new Map(s.entities) }
+      s.entities.set(ship.id, updated)
     } else if (cmd.type === 'fire.slot') {
       s = fireSlotAndTrack(s, cmd.actorId, cmd.value, cmd.target, ship.team, rng)
     } else if (cmd.type === 'fire.primary') {

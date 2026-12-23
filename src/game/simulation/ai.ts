@@ -165,11 +165,12 @@ function shipCollisionAvoidance(ship: ShipEntity, state: CombatState): { steer: 
     const ahead = dx * fx + dy * fy
     if (ahead <= 0) continue
     const other = shipContactDimensions(entity)
+    const gap = ahead - own.length / 2 - other.length / 2
+    if (gap > 340 || gap >= nearest) continue
     const relative = entity.angle - ship.angle
     const clearance = own.beam / 2 + Math.abs(Math.sin(relative)) * other.length / 2 + Math.abs(Math.cos(relative)) * other.beam / 2 + 45
     const lateral = dx * -fy + dy * fx
-    const gap = ahead - own.length / 2 - other.length / 2
-    if (gap > 340 || Math.abs(lateral) > clearance || gap >= nearest) continue
+    if (Math.abs(lateral) > clearance) continue
     nearest = gap
     side = lateral >= 0 ? -1 : 1
   }

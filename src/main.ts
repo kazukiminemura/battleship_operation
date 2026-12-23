@@ -46,6 +46,25 @@ function main(): void {
 
   const debugMapEnabled = new URLSearchParams(window.location.search).get('debug') === 'map'
   let debugMode = debugMapEnabled
+  const fps = document.getElementById('debug-fps')!
+  let sampleStart = 0
+  let frames = 0
+  const updateFps = (): void => {
+    const now = performance.now()
+    if (fps.hidden) {
+      sampleStart = now
+      frames = 0
+      fps.textContent = '— FPS'
+      fps.hidden = false
+      return
+    }
+    frames++
+    const elapsed = now - sampleStart
+    if (elapsed < 500) return
+    fps.textContent = `${(frames * 1000 / elapsed).toFixed(1)} FPS`
+    sampleStart = now
+    frames = 0
+  }
 
   // ── Construct all subsystems ──────────────────────────────────────────────
   const renderer     = new CanvasRenderer(canvas)
@@ -125,6 +144,7 @@ function main(): void {
   )
 
   if (!debugMode) {
+    input.setSuspended(true)
     start.attach()
     sound.setBgmEnabled(bgmEnabled, 'title')
   } else {
@@ -150,6 +170,11 @@ function main(): void {
   }
 
   const goToStart = (): void => {
+    if (debugMode) {
+      debugMode = false
+      selectedShip = normalShip
+      currentStage = normalStage
+    }
     paused = false
     navigator.reset()
     screens.toStart(bgmEnabled)
@@ -186,8 +211,6 @@ function main(): void {
 
   const toggleDebugMap = (): void => {
     if (debugMode) {
-      selectedShip = normalShip
-      currentStage = normalStage
       goToStart()
     } else {
       beginDebugCombat()
@@ -322,9 +345,8 @@ function main(): void {
       }
     }
 
-    if (e.code === 'KeyD' && !e.altKey) {
+    if (e.code === 'KeyD' && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && screens.mode !== 'designer') {
       e.preventDefault()
-      input.releaseKey('KeyD')
       if (!e.repeat) toggleDebugMap()
       return
     }
@@ -430,6 +452,8 @@ function main(): void {
     },
     onRender: (_alpha) => {
       const mode = screens.mode
+      if (debugMode && mode === 'combat' && !document.hidden) updateFps()
+      else if (!fps.hidden) fps.hidden = true
       audioSettings.element.style.top = `${audioPanelTop(mode)}px`
       const audioPaused = document.hidden || (mode === 'combat' && paused)
       sound.setPaused(audioPaused)
@@ -469,6 +493,7 @@ function main(): void {
 
   // Browsers may stop rendering hidden tabs; silence immediately instead of waiting for a frame.
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden) fps.hidden = true
     const suspended = document.hidden || (screens.mode === 'combat' && paused)
     sound.setPaused(suspended)
     navigator.setPaused(suspended)

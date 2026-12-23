@@ -1,3 +1,4 @@
+import { FoamBatch, FOAM_VARIANTS } from './foam-batch'
 import { MOVEMENT_SCALE } from '../simulation/movement'
 import type { ShipEntity } from '../simulation/types'
 import type { BowProfile } from './bow-profile'
@@ -19,10 +20,9 @@ export type WaterlinePoint = (ship: ShipEntity, longitudinal: number, lateral?: 
 
 export class ShipWakeRenderer {
   private trails = new Map<string, SternTrailPoint[]>()
-  private sprites: OffscreenCanvas[] | null = null
   private lastRecordedTick = -1
 
-  update(ships: ShipEntity[], tick: number, waterline: WaterlinePoint): void {
+  update(ships: readonly ShipEntity[], tick: number, waterline: WaterlinePoint): void {
     if (tick === this.lastRecordedTick) return
     if (tick < this.lastRecordedTick) this.trails.clear()
     this.lastRecordedTick = tick
@@ -54,19 +54,14 @@ export class ShipWakeRenderer {
   }
 
   render(
-    ctx: CanvasRenderingContext2D,
+    batch: FoamBatch,
     profile: (id: string, direction: number) => BowProfile | undefined,
     w2s: WorldToScreen,
-    ships: ShipEntity[],
+    ships: readonly ShipEntity[],
     tick: number,
     waterline: WaterlinePoint,
   ): void {
-    if (!this.sprites) this.sprites = buildWakeSprites()
-    const sp = this.sprites
-
-    ctx.save()
-    ctx.globalCompositeOperation = 'screen'
-
+    batch.clear()
     for (const ship of ships) {
       const direction = ship.speed < 0 ? -1 : 1
       const stern = waterline(ship, -.5 * direction)
@@ -81,35 +76,24 @@ export class ShipWakeRenderer {
       const beam = Math.max(3, Math.hypot(tx - px, ty - py))
       const strength = Math.min(1, Math.abs(ship.speed) / ship.maxSpeed) ** .55
       const trail = this.trails.get(ship.id)
-      if (trail) drawSternTrail(ctx, sp, w2s, trail, tick, beam, ship.maxSpeed, sx, sy, ship.speed)
+      if (trail?.length) drawSternTrail(batch, w2s, trail, tick, beam, ship.maxSpeed, sx, sy, ship.speed)
       if (Math.abs(ship.speed) <= .03) continue
+      const radius = Math.hypot(bx - sx, by - sy) * .5 + beam
+      if (bx < -radius || by < -radius || bx > batch.width + radius || by > batch.height + radius) continue
 
       const outline = profile(ship.id, direction)
-      if (outline) drawBowFoam(ctx, sp, outline, bx, by, beam, strength, tick)
+      if (outline) drawBowFoam(batch, outline, bx, by, beam, strength, tick)
     }
-    ctx.restore()
+    batch.commit()
   }
 }
 
 function drawBowFoam(
-  ctx: CanvasRenderingContext2D, sprites: OffscreenCanvas[], outline: BowProfile,
+  batch: FoamBatch, outline: BowProfile,
   bx: number, by: number, beam: number, strength: number, tick: number,
 ) {
   const { angle, length, sides } = outline
-  ctx.save()
-  ctx.translate(bx, by)
-  ctx.rotate(angle)
-  // Cut the visible hull out of the spray layer, including the raised stem.
-  ctx.beginPath()
-  ctx.rect(-length, -length, length * 2, length * 2)
-  ctx.moveTo(sides[0]![0]!.x, sides[0]![0]!.y)
-  for (const point of sides[0]!) ctx.lineTo(point.x, point.y)
-  for (let i = sides[1]!.length - 1; i >= 0; i--) {
-    const point = sides[1]![i]!
-    ctx.lineTo(point.x, point.y)
-  }
-  ctx.closePath()
-  ctx.clip('evenodd')
+  const cos = Math.cos(angle), sin = Math.sin(angle)
   const reach = length * .27
   const count = beam < 12 ? 5 : 10
   for (const [index, edge] of sides.entries()) {
@@ -130,19 +114,19 @@ function drawBowFoam(
         const u = (distance - travelled) / span
         const offset = sign * beam * (.026 + t * t * .19)
         const pulse = Math.sin(tick * .22 - i * 1.3 + index)
-        ctx.globalAlpha = strength * (1 - t) * (.83 + .16 * pulse)
-        drawFoam(ctx, sprites[(i + index) % sprites.length]!,
-          a.x + dx * u - dy / span * offset, a.y + dy * u + dx / span * offset,
-          Math.atan2(dy, dx), reach * 3.6 / count, beam * (.25 + .45 * t + .035 * pulse))
+        const x = a.x + dx * u - dy / span * offset
+        const y = a.y + dy * u + dx / span * offset
+        batch.add(i + index, strength * (1 - t) * (.83 + .16 * pulse),
+          bx + cos * x - sin * y, by + sin * x + cos * y,
+          angle + Math.atan2(dy, dx), reach * 3.6 / count, beam * (.25 + .45 * t + .035 * pulse))
         break
       }
     }
   }
-  ctx.restore()
 }
 
 function drawSternTrail(
-  ctx: CanvasRenderingContext2D, sprites: OffscreenCanvas[], w2s: WorldToScreen,
+  batch: FoamBatch, w2s: WorldToScreen,
   trail: SternTrailPoint[], tick: number, beam: number, maxSpeed: number,
   sx: number, sy: number, speed: number,
 ): void {
@@ -172,40 +156,27 @@ function drawSternTrail(
     const extent = Math.max(beam * (1.12 + spread), length * 2.15)
     const alpha = Math.min(1, 3 * length / extent) * power * (1 - age) ** 2.7
     if (alpha < .018) continue
-    const angle = Math.atan2(dy, dx)
     const cx = x - dx * .5, cy = y - dy * .5
+    const radius = extent + beam * 4
+    if (cx < -radius || cy < -radius || cx > batch.width + radius || cy > batch.height + radius) continue
+    const angle = Math.atan2(dy, dx)
     const seed = point.tick % 997
     // A translucent aerated core and two diverging, broken shoulders.
-    ctx.globalAlpha = alpha * .69
-    drawFoam(ctx, sprites[seed % sprites.length]!, cx, cy, angle, extent * 1.42, beam * (.68 + spread * 2))
+    batch.add(seed, alpha * .69, cx, cy, angle, extent * 1.42, beam * (.68 + spread * 2))
     for (const side of [-1, 1]) {
       const jitter = deterministic01(seed, side, 4) - .5
       const offset = side * beam * (.13 + spread * .48 + age * 1.6 + jitter * (.13 + spread * .45))
-      ctx.globalAlpha = alpha * (.8 + .34 * jitter)
-      drawFoam(ctx, sprites[(seed + 2 + side) % sprites.length]!,
+      batch.add(seed + 2 + side, alpha * (.8 + .34 * jitter),
         cx - dy / length * offset, cy + dx / length * offset,
         angle + side * .15 + jitter * .32, extent * (1.15 + jitter * .34), beam * (.42 + spread * .98))
     }
   }
 }
 
-function drawFoam(
-  ctx: CanvasRenderingContext2D, sprite: OffscreenCanvas, x: number, y: number,
-  angle: number, width: number, height: number,
-): void {
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.rotate(angle)
-  ctx.drawImage(sprite, -width / 2, -height / 2, width, height)
-  ctx.restore()
-}
-
 // Bake different clusters once. Every edge fades to transparent before the sprite boundary.
-function buildWakeSprites(): OffscreenCanvas[] {
-  return Array.from({ length: 7 }, (_, seed) => {
-    const canvas = new OffscreenCanvas(128, 64)
-    const ctx = canvas.getContext('2d')!
-    const image = ctx.createImageData(128, 64)
+export function buildWakeAtlas() {
+  const pixels = new Uint8Array(128 * 64 * FOAM_VARIANTS * 4)
+  for (let seed = 0; seed < FOAM_VARIANTS; seed++) {
     const lattice = Float32Array.from({ length: 44 * 33 }, (_, i) => deterministic01(i % 44, Math.floor(i / 44), seed))
     for (let y = 0; y < 64; y++) {
       for (let x = 0; x < 128; x++) {
@@ -215,16 +186,15 @@ function buildWakeSprites(): OffscreenCanvas[] {
           + noise(x / 3, y / 2, lattice) * .14
         const grain = deterministic01(x, y, seed)
         const foam = Math.max(0, (cloud - .28) * 1.55 + (grain - .5) * .24)
-        const index = (y * 128 + x) * 4
-        image.data[index] = 152 + cloud * 103
-        image.data[index + 1] = 206 + cloud * 49
-        image.data[index + 2] = 216 + cloud * 39
-        image.data[index + 3] = 255 * edge ** 1.65 * foam
+        const index = ((seed * 64 + y) * 128 + x) * 4
+        pixels[index] = 152 + cloud * 103
+        pixels[index + 1] = 206 + cloud * 49
+        pixels[index + 2] = 216 + cloud * 39
+        pixels[index + 3] = Math.min(255, 255 * edge ** 1.65 * foam)
       }
     }
-    ctx.putImageData(image, 0, 0)
-    return canvas
-  })
+  }
+  return pixels
 }
 
 function deterministic01(a: number, b: number, c: number): number {

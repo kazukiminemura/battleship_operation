@@ -37,10 +37,6 @@ export class InputAdapter {
     return this.aimPoint ? { ...this.aimPoint } : null
   }
 
-  releaseKey(code: string): void {
-    this.keys.delete(code)
-  }
-
   setSuspended(suspended: boolean): void {
     this.suspended = suspended
     if (suspended) {

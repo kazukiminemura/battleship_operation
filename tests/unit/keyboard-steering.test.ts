@@ -22,6 +22,17 @@ function setup() {
 }
 
 describe('keyboard helm takeover', () => {
+  it('reserves D for debug mode and steers right with E', () => {
+    const { input, key } = setup()
+    key('keydown', 'KeyD')
+    expect(input.pollCommands(1)).toEqual([])
+    key('keyup', 'KeyD')
+    key('keydown', 'KeyE')
+    for (const tick of [2, 3]) {
+      expect(input.pollCommands(tick)).toEqual([{ tick, actorId: 'ship.player', type: 'rotate', value: 0.04 }])
+    }
+  })
+
   it('preserves a short arrow tap between ticks without doubling held steering', () => {
     const { input, key } = setup()
     key('keydown', 'ArrowLeft')

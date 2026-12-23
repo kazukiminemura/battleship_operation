@@ -24,3 +24,25 @@ test('HUD text is visible', async ({ page }) => {
   // page title
   await expect(page).toHaveTitle('Battleship Operation')
 })
+
+test('D toggles the debug map and FPS counter, while Ctrl+Shift+D and Ctrl+D leave the mode unchanged', async ({ page }) => {
+  await page.goto('/')
+  const fps = page.locator('#debug-fps')
+  await page.keyboard.press('Control+Shift+KeyD')
+  await expect(fps).toBeHidden()
+  await page.keyboard.press('Control+d')
+  await expect(fps).toBeHidden()
+
+  await page.keyboard.press('d')
+  await expect(fps).toBeVisible()
+  await expect(fps).toHaveText(/^\d+(?:\.\d+)? FPS$/, { timeout: 10000 })
+  await page.keyboard.press('Control+Shift+KeyD')
+  await expect(fps).toBeVisible()
+  await page.keyboard.press('Control+d')
+  await expect(fps).toBeVisible()
+
+  await page.keyboard.press('d')
+  await expect(fps).toBeHidden()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.sd-root')).toBeVisible()
+})

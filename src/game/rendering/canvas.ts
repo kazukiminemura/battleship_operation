@@ -10,7 +10,6 @@ import { renderShipExplosions } from './effects-renderer'
 import { renderProjectile as renderProjectileEntity } from './projectile-renderer'
 import { SHIP_DIMS, SHIP_SHAPES, scaledShipDims, type ShipShapeClass } from './ship-rendering-data'
 import { ThreeBattlefieldRenderer } from './three-battlefield-renderer'
-import { ShipWakeRenderer } from './wake-renderer'
 import { DamageSmokeRenderer, damageSmokeLevel } from './damage-smoke'
 import { renderAircraft } from './aircraft-renderer'
 import { AircraftEffectsRenderer } from './aircraft-effects'
@@ -41,7 +40,6 @@ export class CanvasRenderer {
   // イベントはシミュレーション毎ティック消去されるためレンダラー側で蓄積
   private effectLog: CombatEvent[] = []
   private lastEffectTick = -1
-  private shipWakeRenderer = new ShipWakeRenderer()
   private fogRenderer = new FogOfWarRenderer()
   private terrainRenderer = new IslandTerrainRenderer()
   private damageSmoke = new DamageSmokeRenderer()
@@ -174,14 +172,7 @@ export class CanvasRenderer {
       .filter(e => e.kind === 'building' && canSeeEntity(e, state, canSeePosition)) as BuildingEntity[])
       .sort((a, b) => a.pos.y - b.pos.y)
 
-    this.threeRenderer.render(state, ships, weather, this.iso, this.w2s.bind(this))
-    const waterline = (ship: ShipEntity, longitudinal: number, lateral = 0): { x: number; y: number } | undefined => {
-      const screen = this.threeRenderer.shipWaterlinePoint(ship.id, longitudinal, lateral)
-      if (!screen) return undefined
-      const [x, y] = this.s2w(screen[0], screen[1])
-      return { x, y }
-    }
-    this.shipWakeRenderer.update(ships, state.tick, waterline)
+    this.threeRenderer.render(state, ships, weather, this.iso, this.w2s.bind(this), this.s2w.bind(this))
     if (state.stage >= 90) this.renderGrid()
     this.renderIslands(state.mapObstacles, state.tick)
 
@@ -195,7 +186,6 @@ export class CanvasRenderer {
     for (const b of buildings)   this.renderBuilding(b, state.tick)
     for (const p of projectiles) this.renderProjectile(p)
     this.renderMuzzleBursts(visibleEffects, state.tick)
-    this.shipWakeRenderer.render(this.ctx, (id, direction) => this.threeRenderer.bowProfile(id, direction), this.w2s.bind(this), ships, state.tick, waterline)
     this.renderShipFires(ships, state.tick)
     for (const ship of ships) {
       const severity = damageSmokeLevel(ship.hp, ship.maxHp)
