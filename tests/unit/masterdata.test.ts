@@ -1,3 +1,6 @@
+import { shipContact } from '../../src/game/simulation/ship-contact'
+import { hullTouchesLand } from '../../src/game/simulation/shore-contact'
+import { isOnLand } from '../../src/game/simulation/movement'
 import { describe, expect, it } from 'vitest'
 import { createDebugState, createInitialState, STATIC_DATA, type PlayerShipType } from '../../src/game/data/masterdata'
 import { getHullsByClass, getUnlockedHulls, HULL_CATALOG } from '../../src/game/data/hull-catalog'
@@ -50,11 +53,13 @@ describe('createInitialState', () => {
     expect(enemies).toHaveLength(3)
   })
 
-  it('places destructible buildings on the central island', () => {
+  it('places destructible buildings on the airfield and naval station', () => {
     const state = createInitialState()
     const buildings = [...state.entities.values()].filter(e => e.kind === 'building') as BuildingEntity[]
 
-    expect(buildings).toHaveLength(2)
+    expect(buildings).toHaveLength(20)
+    expect(buildings.filter(b => b.templateId === 'building.port.tank')).toHaveLength(10)
+    expect(buildings.filter(b => b.templateId === 'building.port.warehouse')).toHaveLength(8)
     expect(buildings.map(b => b.id)).toContain('building.stage1.airfield')
     expect(buildings.map(b => b.id)).toContain('building.stage1.command')
     expect(buildings.every(b => b.team === 'enemy')).toBe(true)
@@ -110,15 +115,24 @@ describe('createInitialState', () => {
     expect(enemies.length).toBeGreaterThan(1)
   })
 
-  it('changes map obstacles between stages', () => {
-    const stageOne = createInitialState('destroyer', 1)
-    const stageFive = createInitialState('destroyer', 5)
-    const stageTen = createInitialState('destroyer', 10)
-
-    expect(stageOne.mapObstacles).toHaveLength(1)
-    expect(stageFive.mapObstacles).toHaveLength(2)
-    expect(stageTen.mapObstacles).toHaveLength(3)
-    expect(stageOne.mapObstacles[0]?.id).not.toBe(stageFive.mapObstacles[0]?.id)
+  it.each(STATIC_DATA.stages)('keeps stage $stage patrols afloat and berths navigable', stage => {
+    const state = createInitialState('battleship', stage.stage)
+    const islands = state.mapObstacles
+    const port = islands.find(o => o.port)!
+    expect(islands.length).toBeGreaterThanOrEqual(7)
+    const ships: ShipEntity[] = []
+    for (const e of state.entities.values()) {
+      if (e.kind === 'building') expect(isOnLand(e.pos.x, e.pos.y, islands), e.id).toBe(true)
+      if (e.kind !== 'ship') continue
+      expect(hullTouchesLand(e, e.pos.x, e.pos.y, islands), e.id).toBe(false)
+      for (const other of ships) expect(shipContact(e, other), e.id + ' and ' + other.id).toBeUndefined()
+      ships.push(e)
+    }
+    const player = state.entities.get('ship.player') as ShipEntity
+    for (const dx of [-310, 310]) {
+      expect(hullTouchesLand(player, port.x + dx, port.y + 560, islands)).toBe(false)
+    }
+    expect(isOnLand(port.x, port.y + 430, islands)).toBe(true)
   })
 
   it('creates a dense debug map with many enemies and complex terrain', () => {

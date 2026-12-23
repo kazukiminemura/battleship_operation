@@ -1,3 +1,4 @@
+import { stepAircraft } from '../../src/game/simulation/aircraft'
 import { describe, expect, it } from 'vitest'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { isShip, type ShipEntity } from '../../src/game/simulation/types'
@@ -28,6 +29,17 @@ describe('naval propulsion sound', () => {
 })
 
 describe('combat music director', () => {
+  it('switches for an attacking aircraft only after detection', () => {
+    const state = stepAircraft({ ...createInitialState(), tick: 90 })
+    const plane = [...state.entities.values()].find(e => e.kind === 'aircraft')
+    if (plane?.kind !== 'aircraft') throw new Error('Expected sortie')
+    plane.phase = 'attack'
+    const director = new CombatMusicDirector()
+    expect(director.update(state)).toBe('cruise')
+    state.detectedByPlayer.add(plane.id)
+    expect(director.update(state)).toBe('normal')
+  })
+
   it('does not reveal an unseen boss and changes on detection', () => {
     const director = new CombatMusicDirector()
     const state = createInitialState('destroyer', 1)

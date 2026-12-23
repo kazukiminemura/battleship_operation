@@ -1,4 +1,6 @@
-import type { StageDefinition } from '../data/masterdata'
+import { isPortSite, portSites } from '../data/port'
+import { airfield } from '../data/airfield'
+import { createInitialState, type StageDefinition } from '../data/masterdata'
 import type { PlayerShipType } from '../data/masterdata'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 import { roundRect } from '../rendering/canvas-utils'
@@ -24,6 +26,8 @@ interface BriefingCopy {
 }
 
 export class StageIntroScreen {
+  private chart?: ReturnType<typeof createInitialState>
+
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
   private regions: Region[] = []
@@ -90,7 +94,8 @@ export class StageIntroScreen {
       ctx.beginPath()
       for (let x = 0; x <= W; x += 8) {
         const wy = y + Math.sin(x * 0.018) * 4
-        x === 0 ? ctx.moveTo(x, wy) : ctx.lineTo(x, wy)
+        if (x === 0) ctx.moveTo(x, wy)
+        else ctx.lineTo(x, wy)
       }
       ctx.stroke()
     }
@@ -100,7 +105,7 @@ export class StageIntroScreen {
 
     // Header
     ctx.textAlign = 'center'
-    ctx.fillStyle = isBoss ? '#fbbf24' : '#475569'
+    ctx.fillStyle = isBoss ? '#fbbf24' : '#99b6cd'
     ctx.font = `${Math.round(H * 0.025)}px monospace`
     ctx.fillText(`STAGE ${stage.stage}  /  OPERATION BRIEFING`, cx, H * 0.072)
 
@@ -126,18 +131,18 @@ export class StageIntroScreen {
     const panelY = divY + H * 0.035
     const panelH = H * 0.50
     const gap = W * 0.024
-    const leftX = W * 0.08
+    const leftX = W * 0.045
     const leftW = W * 0.38
     const midX = leftX + leftW + gap
-    const midW = W * 0.22
+    const midW = W * 0.18
     const rightX = midX + midW + gap
-    const rightW = W - rightX - W * 0.08
+    const rightW = W - rightX - W * 0.045
 
     this.drawPanel(ctx, leftX, panelY, leftW, panelH, '司令部通達')
     ctx.textAlign = 'left'
     ctx.fillStyle = isBoss ? '#fde68a' : '#bae6fd'
     ctx.font = `bold ${Math.round(H * 0.030)}px sans-serif`
-    ctx.fillText(briefing.title, leftX + leftW * 0.08, panelY + panelH * 0.28)
+    ctx.fillText(briefing.title, leftX + leftW * 0.08, panelY + panelH * 0.28, leftW * .85)
     ctx.fillStyle = '#cbd5e1'
     ctx.font = `${Math.round(H * 0.023)}px sans-serif`
     wrapText(ctx, briefing.commander, leftX + leftW * 0.08, panelY + panelH * 0.39, leftW * 0.84, H * 0.036, 5)
@@ -154,7 +159,7 @@ export class StageIntroScreen {
     const rows: [string, number, string][] = [
       ['駆逐艦', stage.destroyers, '#60a5fa'],
       ['巡洋艦', stage.cruisers,   '#a78bfa'],
-      ['陸上施設', stage.buildings, '#f97316'],
+      ['陸上施設', stage.buildings + 1 + portSites.length, '#f97316'],
     ]
     if (isBoss) rows.push(['ドレッドノート', 1, '#ef4444'])
 
@@ -162,7 +167,7 @@ export class StageIntroScreen {
       const [label, count, color] = rows[i]!
       const rowY = panelY + panelH * 0.27 + i * rowH
       ctx.textAlign = 'left'
-      ctx.fillStyle = '#64748b'
+      ctx.fillStyle = '#a1bcd0'
       ctx.font = `${Math.round(H * 0.022)}px sans-serif`
       ctx.fillText(label, midX + midW * 0.10, rowY)
       ctx.textAlign = 'right'
@@ -173,18 +178,18 @@ export class StageIntroScreen {
 
     const shipY = panelY + panelH * 0.73
     ctx.textAlign = 'center'
-    ctx.fillStyle = '#475569'
+    ctx.fillStyle = '#99b6cd'
     ctx.font = `${Math.round(H * 0.020)}px sans-serif`
     ctx.fillText('出撃艦', midX + midW / 2, shipY)
     ctx.fillStyle = '#38bdf8'
     ctx.font = `bold ${Math.round(H * 0.038)}px sans-serif`
     ctx.fillText(SHIP_NAME[shipType], midX + midW / 2, shipY + H * 0.048)
-    ctx.fillStyle = '#475569'
+    ctx.fillStyle = '#99b6cd'
     ctx.font = `${Math.round(H * 0.019)}px sans-serif`
     ctx.fillText(shipType.toUpperCase(), midX + midW / 2, shipY + H * 0.080)
 
     this.drawPanel(ctx, rightX, panelY, rightW, panelH, '作戦海域')
-    this.drawTacticalMap(ctx, rightX + rightW * 0.08, panelY + panelH * 0.23, rightW * 0.84, panelH * 0.40, stage)
+    this.drawTacticalMap(ctx, rightX + rightW * 0.08, panelY + panelH * 0.17, rightW * 0.84, panelH * 0.48, stage)
     ctx.textAlign = 'left'
     ctx.fillStyle = '#38bdf8'
     ctx.font = `bold ${Math.round(H * 0.022)}px sans-serif`
@@ -194,7 +199,7 @@ export class StageIntroScreen {
     const memoLines = [...briefing.intel, ...briefing.tactics].slice(0, 4)
     for (let i = 0; i < memoLines.length; i++) {
       ctx.fillStyle = i < briefing.intel.length ? '#cbd5e1' : '#fef3c7'
-      ctx.fillText(`- ${memoLines[i]}`, rightX + rightW * 0.08, panelY + panelH * (0.80 + i * 0.060))
+      ctx.fillText(`- ${memoLines[i]}`, rightX + rightW * 0.08, panelY + panelH * (0.80 + i * 0.060), rightW * .86)
     }
 
     // Sortie button
@@ -233,15 +238,15 @@ export class StageIntroScreen {
     ctx.stroke()
 
     ctx.textAlign = 'left'
-    ctx.fillStyle = '#475569'
-    ctx.font = `${Math.round(h * 0.110)}px sans-serif`
-    ctx.fillText(title, x + w * 0.10, y + h * 0.170)
+    ctx.fillStyle = '#99b6cd'
+    ctx.font = `${Math.round(h * 0.074)}px sans-serif`
+    ctx.fillText(title, x + w * 0.10, y + h * 0.113)
 
     ctx.strokeStyle = 'rgba(56,189,248,0.15)'
     ctx.lineWidth = 1
     ctx.beginPath()
-    ctx.moveTo(x + w * 0.08, y + h * 0.22)
-    ctx.lineTo(x + w * 0.92, y + h * 0.22)
+    ctx.moveTo(x + w * 0.08, y + h * 0.15)
+    ctx.lineTo(x + w * 0.92, y + h * 0.15)
     ctx.stroke()
   }
 
@@ -274,57 +279,54 @@ export class StageIntroScreen {
       ctx.stroke()
     }
 
-    const sx = w / 10000
-    const sy = h / 10000
-    const islandLayers: [number, string, string | null][] = [
-      [1.00, 'rgba(212,176,92,0.55)', 'rgba(225,240,220,0.35)'],
-      [0.91, 'rgba(186,152,74,0.82)', null],
-      [0.74, 'rgba(72,108,52,0.90)',  null],
-    ]
-    for (const obstacle of stage.mapObstacles) {
-      const ox = x + obstacle.x * sx
-      const oy = y + obstacle.y * sy
-      const rx = Math.max(5, obstacle.rx * sx)
-      const ry = Math.max(3, obstacle.ry * sy)
-      for (const [scale, fill, stroke] of islandLayers) {
-        ctx.beginPath()
-        for (let i = 0; i < 48; i++) {
-          const a = (i / 48) * Math.PI * 2
-          const n1 = signedNoise(obstacle.x, obstacle.y, i)
-          const n2 = signedNoise(obstacle.y, obstacle.x, i + 19)
-          const r = 1 + n1 * 0.08 + n2 * 0.04
-          const px = ox + Math.cos(a) * rx * scale * r
-          const py = oy + Math.sin(a) * ry * scale * r
-          i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)
-        }
-        ctx.closePath()
-        ctx.fillStyle = fill
-        ctx.fill()
-        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 0.8; ctx.stroke() }
-      }
+    // Use the actual deployment, including shore clearance, once per briefing.
+    if (this.chart?.stage !== stage.stage) this.chart = createInitialState('destroyer', stage.stage)
+    ctx.fillStyle = '#94c9db'
+    ctx.font = 'bold 12px monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText('N', x + 14, y + 17)
+    ctx.fillText('↑', x + 14, y + 31)
+    const positions = this.chart.mapObstacles.flatMap(o => o.points ?? [])
+    for (const e of this.chart.entities.values()) {
+      if (e.kind === 'ship') positions.push(e.pos)
     }
-
-    ctx.fillStyle = '#22c55e'
-    ctx.beginPath()
-    ctx.arc(x + w * 0.50, y + h * 0.85, 4, 0, Math.PI * 2)
-    ctx.fill()
-
-    const enemyCount = Math.min(18, stage.destroyers + stage.cruisers + stage.buildings + (stage.boss ? 1 : 0))
-    for (let i = 0; i < enemyCount; i++) {
-      const a = (i / enemyCount) * Math.PI * 2
-      const rx = 0.25 + Math.abs(Math.sin(i * 1.71)) * 0.48
-      const px = x + w * (0.50 + Math.cos(a) * rx * 0.58)
-      const py = y + h * (0.42 + Math.sin(a) * rx * 0.42)
-      ctx.fillStyle = i < stage.cruisers ? '#a78bfa' : i < stage.cruisers + stage.buildings ? '#f97316' : '#ef4444'
-      ctx.fillRect(px - 2.5, py - 2.5, 5, 5)
-    }
-
-    if (stage.boss) {
-      ctx.strokeStyle = '#ef4444'
-      ctx.lineWidth = 2
+    const xs = positions.map(p => p.x), ys = positions.map(p => p.y)
+    const west = Math.min(...xs), east = Math.max(...xs)
+    const north = Math.min(...ys), south = Math.max(...ys)
+    const scale = Math.min((w - 38) / (east - west), (h - 30) / (south - north))
+    const left = x + w / 2 - (west + east) * scale / 2
+    const top = y + h / 2 - (north + south) * scale / 2
+    for (const land of this.chart.mapObstacles) {
       ctx.beginPath()
-      ctx.arc(x + w * 0.50, y + h * 0.42, 12, 0, Math.PI * 2)
-      ctx.stroke()
+      for (const p of land.points ?? []) ctx.lineTo(left + p.x * scale, top + p.y * scale)
+      ctx.closePath()
+      ctx.strokeStyle = '#28646b'; ctx.lineWidth = 4; ctx.stroke()
+      ctx.fillStyle = land.port ? '#7f898a' : '#446448'; ctx.fill()
+      ctx.strokeStyle = '#c1ba8a'; ctx.lineWidth = .8; ctx.stroke()
+    }
+    for (const e of this.chart.entities.values()) {
+      if (e.kind !== 'building' && e.kind !== 'ship') continue
+      const px = left + e.pos.x * scale, py = top + e.pos.y * scale
+      if (e.kind === 'building') {
+        if (isPortSite(e)) continue // The port marker represents the whole complex.
+        ctx.fillStyle = '#ffb253'
+        if (e.templateId.includes('airfield')) {
+          const length = airfield.runway * scale
+          ctx.fillRect(px - length / 2, py - 1, length, 2)
+        } else ctx.fillRect(px - 2.5, py - 2.5, 5, 5)
+        continue
+      }
+      const own = e.team === 'player'
+      ctx.fillStyle = own ? '#5cfcad' : e.templateId.includes('cruiser') ? '#b491ff' : '#ff6158'
+      ctx.beginPath()
+      ctx.moveTo(px, py + (own ? -6 : 4))
+      ctx.lineTo(px - (own ? 5 : 3), py + (own ? 4 : -3))
+      ctx.lineTo(px + (own ? 5 : 3), py + (own ? 4 : -3))
+      ctx.closePath(); ctx.fill()
+      if (e.templateId.includes('boss')) {
+        ctx.strokeStyle = '#ff6158'; ctx.lineWidth = 1.5
+        ctx.beginPath(); ctx.arc(px, py, 8, 0, Math.PI * 2); ctx.stroke()
+      }
     }
 
     ctx.restore()
@@ -333,11 +335,7 @@ export class StageIntroScreen {
 
 function makeBriefing(stage: StageDefinition, shipType: PlayerShipType): BriefingCopy {
   const shipName = SHIP_NAME[shipType]
-  const terrain = stage.mapObstacles.length >= 3
-    ? '島影が多く、敵の射線が途切れやすい海域です。'
-    : stage.mapObstacles.length >= 2
-      ? '複数の島が進路を絞ります。敵を分断できます。'
-      : '見通しは良好ですが、遮蔽物は限られます。'
+  const terrain = (stage.weather === 'night' ? '夜戦。' : '') + stage.approach
   const threat = stage.boss
     ? '中核海域に大型艦を確認。通常艦隊とは火力が違います。'
     : stage.cruisers >= 3
@@ -350,14 +348,14 @@ function makeBriefing(stage: StageDefinition, shipType: PlayerShipType): Briefin
     title: stage.boss ? '敵主力を捕捉。これが決戦です。' : '作戦海域へ進入、敵哨戒網を突破します。',
     commander: stage.boss
       ? `${shipName}は敵中枢へ突入。護衛艦を掃討し、ドレッドノートを撃沈してください。長射程火力を受け続けると不利です。`
-      : `${shipName}は前進し、敵艦隊と沿岸施設を排除してください。敵の密度が上がる前に各個撃破するのが理想です。`,
-    objective: stage.buildings > 0
-      ? '敵艦艇および陸上施設を全て無力化する。'
-      : '敵艦艇を全て撃沈し、海域支配を確保する。',
+      : `${shipName}は前進し、敵艦隊を撃破してください。敵の密度が上がる前に各個撃破するのが理想です。`,
+    objective: stage.facilityGoal
+      ? `敵施設の${stage.facilityGoal}%を破壊、または敵艦隊を全滅させる。`
+      : '敵艦艇を全て撃沈する。陸上施設の破壊は任意。',
     intel: [threat, terrain],
     tactics: [
       shipType === 'destroyer' ? '速度を活かして外周から削る。' : shipType === 'cruiser' ? '中距離を維持して火力を集中。' : '正面火力で敵隊列を崩す。',
-      stage.buildings > 0 ? '施設への射線は島影で切り替える。' : '孤立した敵から優先して沈める。',
+      '軍港の燃料タンクを狙うと隣のタンクに誘爆。',
     ],
   }
 }
@@ -392,11 +390,6 @@ function wrapText(
     }
   }
   if (line && lineCount < maxLines) ctx.fillText(line, x, y + lineCount * lineHeight)
-}
-
-function signedNoise(x: number, y: number, salt: number): number {
-  const n = Math.sin(x * 12.9898 + y * 78.233 + salt * 37.719) * 43758.5453
-  return (n - Math.floor(n)) * 2 - 1
 }
 
 function isClosingPunctuation(char: string): boolean {

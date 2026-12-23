@@ -22,4 +22,30 @@ describe('terrain and projectile visuals', () => {
     expect(projectileVisualPoint({ scale: 1 }, project, proj, 0.5)).toMatchObject({ hx: 50, hy: -20 })
     expect(projectileVisualPoint({ scale: 1 }, project, { ...proj, weaponType: 'torpedo' }, 0.5).heightPx).toBe(0)
   })
+
+  it('tracks actual missile and torpedo positions even with an offset aim point', () => {
+    const iso = { scale: 1 }
+    const project = (x: number, y: number): [number, number] => [x, y]
+    const shot = { weaponType: 'missile', launchPos: { x: 0, y: 0, z: 20 }, targetPos: { x: 1800, y: 800, z: 0 },
+      pos: { x: 100, y: 20, z: 0 }, vel: { x: 10, y: 2, z: 0 }, initialLifetime: 100, lifetime: 90, maxHeight: 400 } as ProjectileEntity
+    const sample = (p: number) => projectileVisualPoint(iso, project, shot, p)
+    expect(sample(.1)).toMatchObject({ sx: 100, sy: 20 })
+    expect(sample(.2).heightPx).toBeGreaterThan(sample(.7).heightPx)
+    expect(sample(1)).toMatchObject({ hx: 1000, hy: 200, heightPx: 0 })
+    expect(projectileVisualPoint(iso, project, { ...shot, weaponType: 'torpedo' }, .03))
+      .toMatchObject({ hx: 30, hy: 6, heightPx: 0 })
+  })
+
+  it('retains muzzle and AA heights and accelerates bomb descent', () => {
+    const shot = { weaponType: 'gun', launchPos: { x: 0, y: 0, z: 120 }, pos: { x: 0, y: 0, z: 120 },
+      vel: { x: 4, y: 0, z: 2 }, initialLifetime: 30, lifetime: 30, maxHeight: 15 } as ProjectileEntity
+    const height = (p: number) => projectileVisualPoint({ scale: 1 }, () => [0, 0], shot, p).heightPx
+    expect(height(0)).toBe(120)
+    shot.weaponId = 'weapon.aircraft.bomb'
+    expect(height(.5)).toBe(90)
+    expect(height(1)).toBe(0)
+    shot.weaponType = 'aa'
+    shot.aircraftOnly = true
+    expect(height(.5)).toBe(150)
+  })
 })

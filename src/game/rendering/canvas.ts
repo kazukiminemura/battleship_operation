@@ -1,5 +1,9 @@
+import { fuelTank, isPortSite } from '../data/port'
+import { drawPortSite } from './port-art'
 import { drawWaterImpact } from './water-impact'
-import { drawFacility } from './facility-art'
+import { destructionScars, drawRunwayDamage } from './runway-damage'
+import { airfield, airfieldSites, airfieldAxes, airfieldPoint } from '../data/airfield'
+import { buildingSite, drawFacility, facilities } from './facility-art'
 import { drawBlast } from './blast-art'
 import { shipInViewport } from './ship-projection'
 import type { AircraftEntity, BuildingEntity, CombatEvent, CombatState, Entity, MapObstacle, ShipEntity, ProjectileEntity, Vec3, WeaponState, WeaponType } from '../simulation/types'
@@ -35,7 +39,7 @@ export class CanvasRenderer {
   private iso: IsoParams = { scale: 0.08, ox: 0, oy: 0, tiltFactor: Math.sin(0.6) }
   private camX = 5000
   private camY = 5000
-  private zoomLevel = 1.35
+  private zoomLevel = 1
   private tiltAngle = 0.6  // カメラ틸ト角度 (ラジアン) - 斜め上から見下ろす角度
   // イベントはシミュレーション毎ティック消去されるためレンダラー側で蓄積
   private effectLog: CombatEvent[] = []
@@ -60,7 +64,7 @@ export class CanvasRenderer {
   }
 
   setZoom(level: number): void {
-    this.zoomLevel = Math.max(0.25, Math.min(2, level))
+    this.zoomLevel = Math.max(.5, Math.min(4, level))
     this.recalcIso()
   }
 
@@ -83,13 +87,13 @@ export class CanvasRenderer {
     this.recalcIso()
   }
 
-  private recalcIso(): void {
+  private recalcIso(cameraScale = 1): void {
     const W = this.canvas.width
     const contentH = this.canvas.height - HUD_TOP - HUD_BOTTOM
     // Tactical zoom: keep ships small and show a wider battle area.
-    const baseScale = Math.min(W / 6200, contentH / 3500)
+    const baseScale = Math.min(W / 12400, contentH / 7000)
     // Apply zoom level (zoomLevel > 1 = zoom in, zoomLevel < 1 = zoom out)
-    const scale = baseScale * this.zoomLevel
+    const scale = baseScale * this.zoomLevel * cameraScale
     this.iso = {
       scale,
       tiltFactor: Math.sin(this.tiltAngle),
@@ -132,8 +136,8 @@ export class CanvasRenderer {
     this.effectLog.push(...state.eventLog)
   }
 
-  render(state: CombatState, selectedWeapon?: WeaponState, aimPoint?: Vec3 | null): void {
-    this.recalcIso()
+  render(state: CombatState, selectedWeapon?: WeaponState, aimPoint?: Vec3 | null, cameraScale = 1): void {
+    this.recalcIso(cameraScale)
     const { ctx } = this
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
     this.recordEffects(state)
@@ -175,6 +179,12 @@ export class CanvasRenderer {
     this.threeRenderer.render(state, ships, weather, this.iso, this.w2s.bind(this), this.s2w.bind(this))
     if (state.stage >= 90) this.renderGrid()
     this.renderIslands(state.mapObstacles, state.tick)
+    if (state.weather === 'night') {
+      ctx.save()
+      ctx.fillStyle = 'rgba(3,15,58,.52)'
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+      ctx.restore()
+    }
 
     // Range ellipse for selected weapon
     if (selectedWeapon) {
@@ -198,8 +208,17 @@ export class CanvasRenderer {
     }
     for (const building of buildings) {
       const [x, y] = this.w2s(building.pos.x, building.pos.y)
-      this.damageSmoke.render(ctx, x, y - (building.destroyed ? 0 : 45 * this.iso.scale),
-        Math.max(6, building.radius * this.iso.scale * .7), damageSmokeLevel(building.hp, building.maxHp, building.destroyed), state.tick, building.id.length)
+      if (isPortSite(building)) {
+        const tank = building.templateId === fuelTank
+        this.damageSmoke.render(ctx, x, y, Math.max(3, this.iso.scale * (tank ? 34 : 22)),
+          damageSmokeLevel(building.hp, building.maxHp, building.destroyed), state.tick, building.pos.x)
+        continue
+      }
+      const site = buildingSite(building.templateId)
+      if (site === 'airfield' && (building.destroyed || building.runwayHits?.length)) continue
+      const model = facilities[site === 'airfield' ? 'hangar' : site]
+      this.damageSmoke.render(ctx, x, y - (building.destroyed ? 0 : model.roof * this.iso.scale),
+        Math.max(6, model.length * this.iso.scale * .4), damageSmokeLevel(building.hp, building.maxHp, building.destroyed), state.tick, building.id.length)
     }
     this.renderShipStatusOverlays(ships)
     this.renderLandDust(visibleEffects, state.tick, state.entities, state.mapObstacles)
@@ -212,6 +231,7 @@ export class CanvasRenderer {
       canvasWidth: this.canvas.width,
       canvasHeight: this.canvas.height,
       isoScale: this.iso.scale,
+      tiltFactor: this.iso.tiltFactor,
       w2s: this.w2s.bind(this),
     })
 
@@ -597,17 +617,20 @@ export class CanvasRenderer {
     const { ctx, iso } = this
     const [cx, cy] = this.w2s(building.pos.x, building.pos.y)
     ctx.save()
+    if (isPortSite(building)) {
+      drawPortSite(ctx, building, cx, cy, iso.scale, iso.tiltFactor, tick)
+      ctx.restore()
+      return
+    }
     const hpRatio = building.hp / building.maxHp
-    const site = building.templateId.includes('radar') ? 'radar' : building.templateId.includes('depot') ? 'depot' : 'command'
-    const airfield = building.templateId.includes('airfield')
-    const width = site === 'radar' ? 116 : site === 'depot' ? 226 : 220
-    const height = airfield ? 112 : site === 'radar' ? 160 : site === 'depot' ? 105 : 130
-    if (airfield) {
-      this.renderAirfield(building)
+    const site = buildingSite(building.templateId)
+    const model = facilities[site === 'airfield' ? 'hangar' : site]
+    if (site === 'airfield') {
+      this.renderAirfield(building, tick)
     } else {
-      this.drawIsoBox(building.pos.x, building.pos.y, width * .56, width * .45, 3, building.destroyed ? '#494842' : '#777e7c', '#394348')
-      if (!drawFacility(ctx, site, cx, cy, width * iso.scale, building.destroyed)) {
-        this.drawIsoBox(building.pos.x, building.pos.y, width * .45, width * .32, height * .58, '#8a9494', '#535e61')
+      this.drawIsoBox(building.pos.x, building.pos.y, model.length, model.depth, 1, building.destroyed ? '#494842' : '#777e7c', '#394348')
+      if (!drawFacility(ctx, site, cx, cy, iso.scale, building.destroyed)) {
+        this.drawIsoBox(building.pos.x, building.pos.y, model.length * .9, model.depth * .8, model.roof, '#8a9494', '#535e61')
       }
     }
     ctx.restore()
@@ -616,67 +639,101 @@ export class CanvasRenderer {
       return
     }
     const barW = Math.max(18, building.radius * iso.scale * 1.4)
-    const barY = cy - height * iso.scale - 10
+    const clearance = site === 'airfield'
+      ? airfield.width * iso.tiltFactor
+      : model.top * Math.SQRT2 * Math.cos(.6) + model.depth * .42
+    const barY = cy - clearance * iso.scale - 8
     ctx.fillStyle = 'rgba(0,0,0,0.62)'
     ctx.fillRect(cx - barW / 2 - 1, barY - 1, barW + 2, 5)
     ctx.fillStyle = hpRatio > 0.5 ? '#22c55e' : hpRatio > 0.25 ? '#eab308' : '#ef4444'
     ctx.fillRect(cx - barW / 2, barY, barW * hpRatio, 3)
   }
 
-  private renderAirfield(building: BuildingEntity): void {
+  private renderAirfield(building: BuildingEntity, tick: number): void {
     const { ctx, iso } = this
-    const bx = building.pos.x, by = building.pos.y
-    // The takeoff simulation uses the same runway axis and thresholds.
-    this.drawIsoBox(bx, by + 38, 426, 164, 2, '#808785', '#535e5e')
-    // Expansion joints and the taxiway connect the hangars to the runway.
-    for (let i = -192; i <= 192; i += 32) {
-      ctx.strokeStyle = 'rgba(39,46,43,.33)'
-      ctx.lineWidth = .65
+    const project = (x: number, y: number) => this.w2s(...airfieldPoint(building, x, y))
+    const slab = (x: number, y: number, w: number, d: number, top: string, side: string) => {
+      this.drawIsoBox(...airfieldPoint(building, x, y), ...airfieldAxes(building, w, d), 1, top, side)
+    }
+    const { runway, width, apron, depth, joint, row, marking, taxiway, taxiWidth, lane, threshold } = airfield
+    const far = row + depth / 3
+    const line = (x: number, y: number, dx: number, dy: number) => {
       ctx.beginPath()
-      ctx.moveTo(...this.w2s(bx + i, by - 40))
-      ctx.lineTo(...this.w2s(bx + i, by + 116))
+      ctx.moveTo(...project(x, y))
+      ctx.lineTo(...project(x + dx, y + dy))
       ctx.stroke()
     }
-    this.drawIsoBox(bx, by, 380, 46, 1, '#4d5350', '#373d39')
-    ctx.strokeStyle = '#d5d2b4'
-    ctx.lineWidth = Math.max(1, 4 * iso.scale)
-    for (let x = -155; x < 170; x += 32) {
-      const a = this.w2s(bx + x, by), b = this.w2s(bx + x + 14, by)
-      ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke()
+    slab(0, (lane + far) / 2, apron, far - lane, '#828985', '#535e5e')
+    ctx.strokeStyle = 'rgba(39,46,43,.30)'
+    ctx.lineWidth = .55
+    for (let x = -apron / 2; x < apron / 2; x += joint) line(x, lane, 0, far - lane)
+    for (let y = lane; y < far; y += joint) line(-apron / 2, y, apron, 0)
+    for (const side of [-1, 1]) {
+      slab(side * (taxiway - taxiWidth) / 2, lane / 2, taxiWidth, lane, '#676e69', '#535e5e')
     }
-    for (const end of [-160, 160]) for (let lane = -1; lane <= 1; lane++) {
-      const a = this.w2s(bx + end - 9, by + lane * 10), b = this.w2s(bx + end + 9, by + lane * 10)
-      ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke()
+    slab(0, lane, taxiway, taxiWidth, '#686f6b', '#535e5e')
+    ctx.strokeStyle = '#e6bf60'
+    ctx.lineWidth = Math.max(.55, marking * iso.scale * .55)
+    line(-(taxiway - taxiWidth) / 2, lane, taxiway - taxiWidth, 0)
+    for (const side of [-1, 1]) line(side * (taxiway - taxiWidth) / 2, lane, 0, -lane)
+    for (const site of airfieldSites) {
+      if (site.kind === 'hangar') line(site.x, lane, 0, row - lane - facilities.hangar.depth / 2)
     }
-    for (const dx of [-90, 15, 110]) {
-      const [x, y] = this.w2s(bx + dx, by + 65)
-      const tower = dx === 110
-      if (!drawFacility(ctx, tower ? 'tower' : 'hangar', x, y, (tower ? 82 : 138) * iso.scale, building.destroyed)) {
-        this.drawIsoBox(bx + dx, by + 65, tower ? 36 : 80, tower ? 36 : 55, tower ? 76 : 34, '#929b8c', '#555f55')
+    slab(0, 0, runway, width, building.destroyed ? '#343839' : '#464d4d', '#373d39')
+    ctx.strokeStyle = '#e2e0c9'
+    ctx.lineWidth = Math.max(.65, marking * iso.scale)
+    for (let i = -10; i <= 10; i++) line(i * runway / 24 - joint, 0, joint * 2, 0)
+    for (const side of [-1, 1]) {
+      line(-runway * .49, side * width * .45, runway * .98, 0)
+      ctx.lineWidth = Math.max(.8, marking * iso.scale * 2)
+      for (const stripe of [-3, -2, -1, 1, 2, 3]) line(side * threshold - joint, stripe * width / 9, joint * 2, 0)
+      ctx.lineWidth = Math.max(.65, marking * iso.scale)
+    }
+    const impacts = building.runwayHits ?? []
+    drawRunwayDamage(ctx, project, runway, width, building.destroyed ? 1 : 1 - building.hp / building.maxHp, tick, impacts)
+    if (building.destroyed) {
+      for (const [index, scar] of destructionScars.entries()) {
+        const [x, y] = project(scar.along * runway, scar.across * width)
+        const size = Math.max(8, width * iso.scale)
+        if (index % 2 === 0) drawBlast(ctx, x, y - size * .15, size, .26 + .09 * Math.sin(tick * .15 + index), index)
+        this.damageSmoke.render(ctx, x, y, size * .48, index % 2 ? .45 : .85, tick, index)
+      }
+    } else {
+      for (const hit of impacts) {
+        const age = tick - hit.tick
+        if (age < 0 || age > 150) continue
+        this.damageSmoke.render(ctx, ...project(hit.along, hit.across), Math.max(4, width * iso.scale * .3),
+          .8 * (1 - age / 150), tick, hit.tick)
+      }
+    }
+    for (const { kind, x: dx, y: dy } of airfieldSites) {
+      const model = facilities[kind]
+      const [x, y] = project(dx, dy)
+      if (!drawFacility(ctx, kind, x, y, iso.scale, building.destroyed)) {
+        this.drawIsoBox(...airfieldPoint(building, dx, dy), ...airfieldAxes(building, model.length, model.depth), model.roof, '#929b8c', '#555f55')
       }
     }
     ctx.font = '10px sans-serif'; ctx.fillStyle = '#e6dba8'; ctx.textAlign = 'center'
     if (!building.destroyed) {
       ctx.strokeStyle = '#172126'
       ctx.lineWidth = 3
-      ctx.strokeText('敵航空基地', ...this.w2s(bx, by - 95))
-      ctx.fillText('敵航空基地', ...this.w2s(bx, by - 95))
+      ctx.strokeText('敵航空基地', ...project(width, -width))
+      ctx.fillText('敵航空基地', ...project(width, -width))
     }
     ctx.textAlign = 'left'
   }
 
   private renderBuildingFire(building: BuildingEntity, tick: number): void {
     const { ctx, iso } = this
-    const sites = building.templateId.includes('airfield')
-      ? [[-90, 65, 30], [15, 65, 30], [110, 65, 65]]
-      : building.templateId.includes('depot') ? [[-38, 0, 50], [38, 0, 50], [0, 90, 30]]
-      : [[-22, 0, 42], [22, 0, 42]]
+    const kind = buildingSite(building.templateId)
+    const sites = kind === 'airfield' ? airfieldSites : [{ kind, x: 0, y: 0 }] as const
     ctx.save()
     for (let i = 0; i < sites.length; i++) {
       const site = sites[i]!
-      const [x, y0] = this.w2s(building.pos.x + site[0]!, building.pos.y + site[1]!)
-      const y = y0 - site[2]! * iso.scale
-      const diameter = Math.max(16, 155 * iso.scale)
+      const model = facilities[site.kind]
+      const [x, y0] = this.w2s(...airfieldPoint(building, site.x, site.y))
+      const y = y0 - model.roof * .75 * iso.scale
+      const diameter = Math.max(9, model.width * .82 * iso.scale)
       const phase = tick * .21 + i * 2
       drawBlast(ctx, x, y - diameter * .11, diameter * (1 + .09 * Math.sin(phase)), .24 + .089 * Math.cos(phase), i * 13)
     }
@@ -1593,7 +1650,7 @@ export class CanvasRenderer {
       const barY = cy - hPx - 12
       const hpRatio = Math.max(0, Math.min(1, ship.hp / ship.maxHp))
       const accent = ship.team === 'player' ? '94,234,212' : '250,204,21'
-      const compact = this.zoomLevel < .5 && ship.team !== 'player'
+      const compact = this.zoomLevel < 1 && ship.team !== 'player'
 
       ctx.save()
       if (!compact) {

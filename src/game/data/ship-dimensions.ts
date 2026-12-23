@@ -60,7 +60,14 @@ export function shipLengthToBeam(shape: ShipShapeClass): number {
   return length / beam
 }
 
+export const MODEL_UNITS_PER_METRE = .045
+const MODEL_UNIT_SCALE = .04725
+
+export function worldUnitsPerMetre(shape: ShipShapeClass): number {
+  return visualScaleForShip(shape) * (MODEL_UNITS_PER_METRE / MODEL_UNIT_SCALE)
+}
+
 /** Converts unscaled, ship-local kit positions to combat world distances. */
 export function combatModelScale(templateId: string): number {
-  return visualScaleForShip(SHIP_SHAPES[templateId] ?? 'destroyer') / .04725
+  return visualScaleForShip(SHIP_SHAPES[templateId] ?? 'destroyer') / MODEL_UNIT_SCALE
 }

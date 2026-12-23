@@ -13,6 +13,8 @@ export class CombatMusicDirector {
     let engaged = false
     for (const id of state.detectedByPlayer) {
       const enemy = state.entities.get(id)
+      if (enemy?.kind === 'aircraft' && enemy.team === 'enemy' && !enemy.destroyed &&
+          enemy.phase === 'attack') engaged = true
       if (!enemy || !isShip(enemy) || enemy.team !== 'enemy' || enemy.destroyed) continue
       if (enemy.templateId === 'hull.enemy.boss.dreadnought') {
         this.bossContact = { id: enemy.id, until: state.tick + 180 }

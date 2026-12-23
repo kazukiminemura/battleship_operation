@@ -1,3 +1,6 @@
+import { fuelTank, isPortSite } from '../data/port'
+import { airfield, airfieldPoint } from '../data/airfield'
+import { destructionScars } from './runway-damage'
 import { drawSurfaceFoam } from './water-impact'
 import type { CombatEvent, Entity, WeaponType } from '../simulation/types'
 import { shipContactDimensions } from '../simulation/ship-contact'
@@ -27,6 +30,23 @@ function burst(
     ctx.globalAlpha = (1 - t / .44) ** 2
     ctx.fillStyle = flash
     ctx.fillRect(-r, -r, 2 * r, 2 * r)
+    ctx.restore()
+  }
+  if (t < .18 && diameter >= 16) {
+    // A short hot core, with broken ribbons reflected across the waves.
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.globalAlpha = .8 * (1 - t / .18)
+    ctx.fillStyle = '#fff2bc'
+    ctx.beginPath()
+    ctx.arc(0, -.09 * diameter, diameter * (.17 + t * .24), 0, Math.PI * 2)
+    ctx.fill()
+    if (water) for (let i = 0; i < 9; i++) {
+      const width = diameter * (.45 - i * .039)
+      ctx.globalAlpha *= .84
+      ctx.fillRect(diameter * .08 * Math.sin(seed + i * 4 + t * 17) - width / 2,
+        diameter * (.08 + i * .043), width, Math.max(1, diameter * .021))
+    }
     ctx.restore()
   }
   if (water) drawSurfaceFoam(ctx, 0, 0, diameter * .52, t, seed)
@@ -71,12 +91,26 @@ export function renderShipExplosions(
     const seed = Math.floor(pos.x + pos.y * 11 + ev.tick)
     const [x, y] = w2s(pos.x, pos.y)
     const water = target.kind === 'ship'
+    const runway = target.kind === 'building' && target.templateId.includes('airfield')
     if (ev.type === 'weapon.hit') {
-      if (age >= 42 || destruction.get(target.id) === ev.tick) continue
+      if (age >= 42 || (!runway && destruction.get(target.id) === ev.tick)) continue
       const id = ev.weaponId ?? ''
       const type = id.includes('torpedo') ? 'torpedo' : id.includes('missile') ? 'missile'
         : id.includes('secondary') ? 'secondary' : id.includes('aa') ? 'aa' : 'gun'
       burst(ctx, x, y, Math.max(9, hitDiameter[type] * iso.scale), age / 42, seed, water)
+      continue
+    }
+    if (target.kind === 'building' && isPortSite(target)) {
+      const tank = target.templateId === fuelTank
+      burst(ctx, x, y, Math.max(12, (tank ? 235 : 145) * iso.scale), age / (tank ? 40 : 26), seed, false)
+      continue
+    }
+    if (runway) {
+      for (const [i, scar] of destructionScars.entries()) {
+        const t = (age - i * 9) / 58
+        const point = airfieldPoint(target, scar.along * airfield.runway, scar.across * airfield.width)
+        burst(ctx, ...w2s(...point), Math.max(14, airfield.width * iso.scale * 2.2), t, seed + i, false)
+      }
       continue
     }
     // Chain the secondary detonations along the actual hull, or across the site.

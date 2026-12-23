@@ -129,6 +129,7 @@ event は「起きた事実」を表す。command と event を分ける。
 - fuel は負にならない
 - destroyed entity は攻撃しない
 - projectile は lifetime 終了後に残らない
-- mission result は completed と failed を同時に持たない
+- 魚雷は毎 tick の移動区間と海岸線・桟橋の最初の交点で消滅し、水際に着水イベントを出す。砲弾とミサイルの水平位置は実際の飛翔体座標を使い、放物線や巡航高度は描画で表現する。
+- mission result は completed と failed を同時に持たない。自艦撃沈を優先し、敵艦全滅または設定された施設破壊率の達成で勝利する。破壊率は破壊済みの敵施設数を敵施設総数で割り、小数点以下を切り捨てる。出撃と終戦の演出中はシミュレーションを進めない。
 - replay 再生中に外部時刻へ依存しない
 

@@ -1,3 +1,4 @@
+import { worldUnitsPerMetre } from '../data/ship-dimensions'
 import hangar from '../../assets/facilities/hangar.png'
 import command from '../../assets/facilities/command.png'
 import depot from '../../assets/facilities/depot.png'
@@ -8,10 +9,37 @@ const sources = { hangar, command, depot, radar, tower }
 type Facility = keyof typeof sources
 const sprites = new Map<Facility, HTMLImageElement>()
 
+// The orthographic bake spans frame / sqrt(2) Blender units horizontally.
+// The map projects a diagonal metre to sqrt(2) * iso.scale, cancelling that divisor.
+const metre = worldUnitsPerMetre('battleship')
+function dimensions(frame: number, metresPerUnit: number, slabX: number, slabY: number, roof: number, top = roof) {
+  const unit = metre * metresPerUnit
+  return {
+    width: frame * unit, length: slabX * unit, depth: slabY * unit,
+    roof: roof * unit, top: top * unit,
+  }
+}
+
+// Frame, slab and height values are from scripts/blender/build_facilities.py.
+export const facilities = {
+  hangar: dimensions(138, .375, 76, 56, 36),
+  tower: dimensions(82, .25, 38, 36, 69, 88),
+  command: dimensions(220, .25, 117, 94, 70, 97),
+  depot: dimensions(226, .3, 123, 95, 43),
+  radar: dimensions(124, .25, 54, 48, 26, 138),
+} satisfies Record<Facility, ReturnType<typeof dimensions>>
+
+export function buildingSite(templateId: string) {
+  if (templateId.includes('airfield')) return 'airfield'
+  if (templateId.includes('radar')) return 'radar'
+  if (templateId.includes('depot')) return 'depot'
+  return 'command'
+}
+
 /** Ground-centred Cycles sprites. The canvas fallback remains available while decoding. */
 export function drawFacility(
   ctx: CanvasRenderingContext2D, kind: Facility, x: number, y: number,
-  width: number, destroyed: boolean,
+  scale: number, destroyed: boolean,
 ): boolean {
   if (typeof Image === 'undefined') return false
   let sprite = sprites.get(kind)
@@ -21,6 +49,7 @@ export function drawFacility(
     sprites.set(kind, sprite)
   }
   if (!sprite.complete || !sprite.naturalWidth) return false
+  const width = facilities[kind].width * scale
   const height = width * sprite.naturalHeight / sprite.naturalWidth
   const anchor = kind === 'tower' || kind === 'radar' ? .8 : .7
   ctx.save()

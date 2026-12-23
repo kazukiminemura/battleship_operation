@@ -14,11 +14,11 @@ const state = createDebugState()
 const hit: CombatEvent = { tick: 20, type: 'weapon.hit', targetId: 'building.debug.airfield',
   weaponId: 'weapon.gun.460mm', position: { x: 300, y: 260, z: 0 } }
 
-function render(events: CombatEvent[], tick: number) {
+function render(events: CombatEvent[], tick: number, project = (x: number, y: number): [number, number] => [x, y]) {
   const ctx = new Proxy({ canvas: { width: 800, height: 600 }, createRadialGradient: () => ({ addColorStop() {} }) },
     { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) })
   vi.mocked(drawBlast).mockClear()
-  renderShipExplosions(ctx as unknown as CanvasRenderingContext2D, { scale: .25 }, (x, y) => [x, y], events, tick, state.entities)
+  renderShipExplosions(ctx as unknown as CanvasRenderingContext2D, { scale: .25 }, project, events, tick, state.entities)
   return vi.mocked(drawBlast).mock.calls
 }
 
@@ -55,7 +55,19 @@ describe('battlefield effects', () => {
     expect(state.entities.get(hit.targetId!)).toMatchObject({ destroyed: false })
   })
 
-  it.each(['building.debug.airfield', 'ship.player'])('staggers detonations on %s', targetId => {
+  it('spreads explosions from one end of the runway to the other and then stops', () => {
+    const targetId = 'building.debug.airfield'
+    const base = state.entities.get(targetId)
+    if (base?.kind !== 'building') throw new Error('Missing debug airfield')
+    const events: CombatEvent[] = [{ ...hit, targetId, type: 'entity.destroyed', position: base.pos }]
+    const draw = (tick: number) => render(events, tick,
+      (x, y) => [400 + (x - base.pos.x) / 10, 300 + (y - base.pos.y) / 10]).length
+    expect(draw(24)).toBe(1)
+    expect(draw(75)).toBe(7)
+    expect(draw(135)).toBe(0)
+  })
+
+  it.each(['building.debug.command.north', 'ship.player'])('staggers detonations on %s', targetId => {
     const events: CombatEvent[] = [{ ...hit, targetId }, { ...hit, targetId, type: 'entity.destroyed' }]
     expect(render(events, 24)).toHaveLength(1)
     expect(render(events, 40)).toHaveLength(3)

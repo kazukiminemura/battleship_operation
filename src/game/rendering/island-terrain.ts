@@ -92,6 +92,14 @@ export class IslandTerrainRenderer {
       ctx.fillStyle = '#39482c'
       ctx.fill()
     }
+    if (obstacle.port) {
+      ctx.save()
+      ctx.clip()
+      const [fx, fy] = w2s(obstacle.x, obstacle.y + 1)
+      ctx.transform(ex - cx, ey - cy, fx - cx, fy - cy, cx, cy)
+      drawNavalStation(ctx, scale)
+      ctx.restore()
+    }
     // Broken shore foam avoids a uniform white outline around the island.
     ctx.lineWidth = Math.max(0.65, scale * 4.5)
     for (let i = 0; i < coast.length; i++) {
@@ -104,5 +112,36 @@ export class IslandTerrainRenderer {
       ctx.stroke()
     }
     ctx.restore()
+  }
+}
+
+// Local coordinates follow the same south-facing quay as the collision polygon.
+function drawNavalStation(ctx: CanvasRenderingContext2D, scale: number) {
+  ctx.fillStyle = '#626963'
+  ctx.fillRect(-820, -190, 1640, 890)
+  ctx.fillRect(-600, -286, 1200, 130)
+  ctx.fillStyle = '#3b4443'
+  ctx.fillRect(-820, 14, 1640, 57)
+  ctx.fillRect(-25, -286, 50, 300)
+  ctx.fillStyle = '#c4b896'
+  for (let x = -790; x < 800; x += 58) ctx.fillRect(x, 41, 27, 3)
+  for (const x of [-625, 0, 625]) {
+    const end = x === 0 ? 500 : 610
+    ctx.fillStyle = '#909187'
+    ctx.fillRect(x - 55, 76, 110, end - 76)
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#454744'
+      ctx.fillRect(x + side * 31, 84, 4, end - 95)
+      for (let y = 195; y < end; y += 54) ctx.fillRect(x + side * 48 - 5, y, 10, 18)
+    }
+    ctx.fillStyle = '#d5bc73'
+    ctx.fillRect(x - 50, end - 15, 100, 8)
+    if (scale < .09) continue
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = ['#784837', '#40575d', '#9d764d', '#454d43'][i]!
+      ctx.fillRect(x - 21, 145 + i * 43, 40, 34)
+      ctx.fillStyle = '#242b29'
+      ctx.fillRect(x - 21, 173 + i * 43, 40, 7)
+    }
   }
 }

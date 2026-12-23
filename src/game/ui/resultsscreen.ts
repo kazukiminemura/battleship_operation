@@ -99,7 +99,7 @@ export class ResultsScreen {
     const result = state.missionResult
     const m = state.metrics
     const completed = result === 'completed'
-    const allClear = completed && state.stage >= state.maxStage
+    const allClear = completed && state.stage === state.maxStage && state.stage !== 99
     const actions = this.availableActions(state)
     this.ensureSelected(actions)
 
@@ -116,7 +116,8 @@ export class ResultsScreen {
       ctx.beginPath()
       for (let x = 0; x <= W; x += 8) {
         const wy = y + Math.sin(x * 0.018) * 4
-        x === 0 ? ctx.moveTo(x, wy) : ctx.lineTo(x, wy)
+        if (x === 0) ctx.moveTo(x, wy)
+        else ctx.lineTo(x, wy)
       }
       ctx.stroke()
     }

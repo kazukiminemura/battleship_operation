@@ -58,7 +58,7 @@ export class ScreenManager {
     this.d.sound.setBgmEnabled(bgmEnabled, 'intro')
   }
 
-  toCombat(bgmEnabled: boolean, isBoss: boolean): void {
+  toCombat(bgmEnabled: boolean, stage: number): void {
     this._mode = 'combat'
     this.d.input.setSuspended(false)
     this.d.start.detach()
@@ -66,17 +66,17 @@ export class ScreenManager {
     this.d.results.detach()
     this.d.briefingVoice.stop()
     this.d.sound.reset()
-    this.d.sound.setBgmEnabled(bgmEnabled, isBoss ? 'boss' : 'normal')
+    this.d.sound.beginSortie(stage, bgmEnabled)
     this.d.navigator.reset()
     this.d.navigator.announceCombatStart()
   }
 
-  toResults(bgmEnabled: boolean): void {
+  toResults(bgmEnabled: boolean, won: boolean): void {
     this._mode = 'results'
     this.d.input.setSuspended(true)
     this.d.briefingVoice.stop()
     // Let the final hit and sinking tails finish under the results music.
-    this.d.sound.setBgmEnabled(bgmEnabled, 'results')
+    this.d.sound.setBgmEnabled(bgmEnabled, won ? 'results' : 'defeat')
     this.d.results.attach()
   }
 

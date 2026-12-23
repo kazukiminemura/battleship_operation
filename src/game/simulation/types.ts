@@ -4,6 +4,7 @@ export type Vec3 = { x: number; y: number; z: number }
 export const MAX_WEAPON_SLOTS = 8
 
 export interface MapObstacle {
+  port?: boolean
   id: string
   x: number
   y: number
@@ -88,6 +89,8 @@ export interface ProjectileEntity {
 }
 
 export interface BuildingEntity {
+  blastTick?: number
+  runwayHits?: { along: number; across: number; tick: number }[]
   kind: 'building'
   id: string
   pos: Vec3
@@ -139,6 +142,7 @@ export interface CombatState {
   tick: number
   stage: number
   stageName: string
+  facilityGoal?: number
   maxStage: number
   weather: WeatherCondition
   mapObstacles: MapObstacle[]

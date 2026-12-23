@@ -1,3 +1,4 @@
+import { airfield, airfieldPoint, airfieldAxes } from '../data/airfield'
 import type { AircraftEntity, CombatState, ProjectileEntity } from './types'
 import { TICKS_PER_SECOND } from './ticker'
 import { isOnLand } from './movement'
@@ -15,10 +16,12 @@ export function stepAircraft(state: CombatState): CombatState {
     if (state.tick % interval !== 90 || airborne >= 3) continue
     const id = `aircraft:${base.id}:${state.tick}`
     if (entities.has(id)) continue
+    const [x, y] = airfieldPoint(base, -airfield.threshold, 0)
+    const [fx, fy] = airfieldAxes(base, 1, 0)
     const plane: AircraftEntity = {
       kind: 'aircraft', id, homeId: base.id, bornTick: state.tick,
-      pos: { x: base.pos.x - 160, y: base.pos.y, z: 0 },
-      vel: { x: 0, y: 0, z: 0 }, angle: 0,
+      pos: { x, y, z: 0 },
+      vel: { x: 0, y: 0, z: 0 }, angle: Math.atan2(fy, fx),
       hp: 28, maxHp: 28, team: 'enemy', destroyed: false, phase: 'takeoff',
     }
     entities.set(id, plane)
@@ -46,9 +49,12 @@ export function stepAircraft(state: CombatState): CombatState {
     const home = entities.get(plane.homeId)
     const age = state.tick - plane.bornTick
     if (plane.phase === 'takeoff') {
-      plane.vel.x = Math.min(6, 1.2 + age * .06)
+      const speed = Math.min(8, 1.2 + age * .12)
+      plane.vel.x = speed * Math.cos(plane.angle)
+      plane.vel.y = speed * Math.sin(plane.angle)
       plane.pos.x += plane.vel.x
-      plane.pos.z = Math.min(150, Math.max(0, age - 20) * 3)
+      plane.pos.y += plane.vel.y
+      plane.pos.z = Math.min(150, Math.max(0, age - 50) * 6)
       if (age >= 75) plane.phase = 'attack'
     } else {
       const target = plane.phase === 'attack' ? player.pos : home && home.kind === 'building' ? home.pos : { x: plane.pos.x + 2000, y: plane.pos.y }

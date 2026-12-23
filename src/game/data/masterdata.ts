@@ -1,3 +1,6 @@
+import { portSites } from './port'
+import { campaignStages } from './campaign-stages'
+import { airfield } from './airfield'
 import { MAX_WEAPON_SLOTS, type BuildingEntity, type ShipEntity, type CombatState, type Entity, type MapObstacle, type Metrics, type WeaponState, type WeaponType, type WeatherCondition } from '../simulation/types'
 import { naturalCoastline } from './coastlines'
 import shipTemplates from './ships.json'
@@ -43,220 +46,10 @@ export interface StaticData {
   stages: StageDefinition[]
 }
 
-// Converts polar-form island definition to a world-coordinate polygon.
-// pts: [angleDegrees, radiusFactor][] going clockwise from East.
-function islandPoly(
-  cx: number, cy: number, rx: number, ry: number,
-  pts: [number, number][],
-): { x: number; y: number }[] {
-  return pts.map(([deg, r]) => ({
-    x: Math.round(cx + Math.cos(deg * Math.PI / 180) * rx * r),
-    y: Math.round(cy + Math.sin(deg * Math.PI / 180) * ry * r),
-  }))
-}
-
 export const STATIC_DATA: StaticData = {
   missionId: 'mission.mvp.open_water',
   ships: shipTemplates as Record<string, ShipTemplate>,
-  stages: [
-    {
-      stage: 1, name: 'Outer Patrol', destroyers: 3, cruisers: 0, buildings: 1, weather: 'clear',
-      mapObstacles: [{
-        id: 'island.outer-atoll', x: 5000, y: 5050, rx: 540, ry: 340,
-        points: islandPoly(5000, 5050, 540, 340, [
-          [0,0.90],[20,0.98],[40,0.88],[55,0.95],[70,0.82],
-          [85,0.75],[100,0.82],[115,0.88],[130,0.80],[150,1.00],
-          [165,0.92],[180,0.88],[195,0.70],[210,0.58],[225,0.52],
-          [240,0.62],[255,0.75],[270,0.82],[290,0.88],[315,0.92],[340,0.88],
-        ]),
-      }],
-    },
-    {
-      stage: 2, name: 'Screening Line', destroyers: 5, cruisers: 0, buildings: 1, weather: 'clear',
-      mapObstacles: [{
-        id: 'island.west-reef', x: 3600, y: 4800, rx: 500, ry: 330,
-        points: islandPoly(3600, 4800, 500, 330, [
-          [0,0.60],[20,0.80],[40,0.92],[60,1.00],[80,0.95],
-          [100,0.88],[120,0.80],[140,0.90],[160,0.98],[180,0.88],
-          [200,0.78],[220,0.72],[240,0.80],[260,0.75],[280,0.65],
-          [305,0.55],[330,0.50],[355,0.55],
-        ]),
-      }],
-    },
-    {
-      stage: 3, name: 'Raider Pack', destroyers: 6, cruisers: 1, buildings: 1, weather: 'rain',
-      mapObstacles: [{
-        id: 'island.east-rock', x: 6400, y: 4750, rx: 620, ry: 360,
-        points: islandPoly(6400, 4750, 620, 360, [
-          [0,0.88],[20,1.02],[40,0.88],[60,0.95],[80,0.78],
-          [100,0.90],[120,0.82],[140,1.00],[160,0.88],[180,0.82],
-          [200,0.70],[215,0.62],[230,0.72],[250,0.80],[270,0.75],
-          [290,0.82],[315,0.78],[340,0.90],
-        ]),
-      }],
-    },
-    {
-      stage: 4, name: 'Island Guns', destroyers: 8, cruisers: 1, buildings: 2,
-      mapObstacles: [{
-        id: 'island.central-fort', x: 5000, y: 5050, rx: 720, ry: 470,
-        points: islandPoly(5000, 5050, 720, 470, [
-          [0,0.90],[20,1.00],[40,0.92],[60,0.88],[80,0.96],
-          [100,0.88],[120,1.00],[140,0.92],[160,0.85],[180,0.92],
-          [200,0.80],[215,0.72],[230,0.62],[245,0.55],[260,0.60],
-          [275,0.68],[290,0.82],[310,0.90],[330,0.88],[350,0.92],
-        ]),
-      }],
-    },
-    {
-      stage: 5, name: 'Cruiser Trap', destroyers: 8, cruisers: 2, buildings: 2,
-      mapObstacles: [
-        {
-          id: 'island.north-key', x: 4400, y: 3850, rx: 460, ry: 300,
-          points: islandPoly(4400, 3850, 460, 300, [
-            [0,0.80],[25,0.92],[50,0.88],[70,1.00],[90,0.88],
-            [110,0.80],[130,0.92],[150,0.85],[170,0.95],[190,0.88],
-            [210,0.72],[230,0.62],[250,0.68],[270,0.75],[290,0.80],
-            [315,0.72],[340,0.78],
-          ]),
-        },
-        {
-          id: 'island.south-key', x: 6000, y: 6100, rx: 520, ry: 340,
-          points: islandPoly(6000, 6100, 520, 340, [
-            [0,0.88],[25,0.95],[50,0.80],[70,0.72],[90,0.80],
-            [110,0.92],[135,1.00],[160,0.88],[180,0.80],[205,0.85],
-            [225,1.00],[250,0.88],[270,0.80],[290,0.90],[315,0.82],[340,0.90],
-          ]),
-        },
-      ],
-    },
-    {
-      stage: 6, name: 'Broken Strait', destroyers: 10, cruisers: 2, buildings: 2,
-      mapObstacles: [
-        {
-          id: 'island.west-gate', x: 3400, y: 5200, rx: 580, ry: 420,
-          points: islandPoly(3400, 5200, 580, 420, [
-            [0,0.60],[20,0.75],[40,0.90],[60,1.00],[80,0.92],
-            [100,0.88],[120,0.95],[145,1.00],[165,0.92],[180,0.98],
-            [200,0.88],[220,0.80],[240,0.85],[260,0.72],[275,0.58],
-            [290,0.55],[305,0.62],[325,0.68],[345,0.62],
-          ]),
-        },
-        {
-          id: 'island.east-gate', x: 6600, y: 5000, rx: 580, ry: 420,
-          points: islandPoly(6600, 5000, 580, 420, [
-            [0,0.92],[20,0.88],[40,0.75],[60,0.82],[80,0.95],
-            [100,1.00],[120,0.88],[140,0.78],[160,0.65],[180,0.55],
-            [195,0.62],[210,0.72],[230,0.82],[250,0.88],[270,0.90],
-            [295,1.00],[320,0.92],[345,0.88],
-          ]),
-        },
-      ],
-    },
-    {
-      stage: 7, name: 'Fleet Vanguard', destroyers: 12, cruisers: 3, buildings: 3,
-      mapObstacles: [
-        {
-          id: 'island.vanguard-a', x: 3200, y: 4050, rx: 420, ry: 280,
-          points: islandPoly(3200, 4050, 420, 280, [
-            [0,0.85],[30,1.00],[60,0.80],[90,0.88],[120,0.75],
-            [150,0.92],[175,0.85],[200,0.68],[225,0.75],[255,0.82],
-            [285,0.90],[315,0.85],[345,0.80],
-          ]),
-        },
-        {
-          id: 'island.vanguard-b', x: 5200, y: 5050, rx: 520, ry: 330,
-          points: islandPoly(5200, 5050, 520, 330, [
-            [0,0.85],[22,0.98],[45,0.82],[65,0.90],[85,0.75],
-            [105,0.85],[130,1.00],[155,0.88],[175,0.72],[195,0.65],
-            [215,0.72],[240,0.82],[265,0.90],[290,0.82],[315,0.75],[340,0.88],
-          ]),
-        },
-        {
-          id: 'island.vanguard-c', x: 7200, y: 6100, rx: 430, ry: 290,
-          points: islandPoly(7200, 6100, 430, 290, [
-            [0,0.88],[30,0.78],[60,0.92],[90,1.00],[125,0.82],
-            [155,0.90],[185,0.80],[210,0.68],[240,0.75],[270,0.85],
-            [305,0.90],[340,0.82],
-          ]),
-        },
-      ],
-    },
-    {
-      stage: 8, name: 'Heavy Screen', destroyers: 14, cruisers: 4, buildings: 3,
-      mapObstacles: [{
-        id: 'island.long-bank', x: 5000, y: 5000, rx: 1080, ry: 300,
-        points: islandPoly(5000, 5000, 1080, 300, [
-          [0,0.88],[15,0.95],[30,1.00],[50,0.90],[70,0.82],
-          [90,0.85],[110,0.92],[130,0.88],[150,0.82],[165,0.90],
-          [180,0.88],[200,0.82],[220,0.78],[240,0.85],[260,0.80],
-          [280,0.85],[305,0.88],[330,0.92],[355,0.88],
-        ]),
-      }],
-    },
-    {
-      stage: 9, name: 'Final Approach', destroyers: 16, cruisers: 5, buildings: 3,
-      mapObstacles: [
-        {
-          id: 'island.approach-left', x: 3800, y: 4300, rx: 520, ry: 360,
-          points: islandPoly(3800, 4300, 520, 360, [
-            [0,0.88],[22,0.80],[45,0.95],[68,1.00],[88,0.85],
-            [110,0.78],[130,0.92],[155,0.85],[175,0.75],[195,0.68],
-            [215,0.72],[240,0.80],[265,0.85],[290,0.90],[315,0.88],
-            [340,0.82],[358,0.88],
-          ]),
-        },
-        {
-          id: 'island.approach-right', x: 6400, y: 4300, rx: 520, ry: 360,
-          points: islandPoly(6400, 4300, 520, 360, [
-            [0,0.90],[22,0.98],[45,0.85],[68,0.75],[88,0.85],
-            [110,1.00],[135,0.88],[158,0.78],[178,0.68],[200,0.72],
-            [220,0.80],[245,0.85],[265,0.90],[285,0.80],[315,0.88],
-            [340,0.92],[358,0.88],
-          ]),
-        },
-        {
-          id: 'island.approach-rear', x: 5100, y: 6400, rx: 680, ry: 310,
-          points: islandPoly(5100, 6400, 680, 310, [
-            [0,0.90],[18,1.00],[36,0.88],[55,0.92],[72,0.82],
-            [90,0.85],[108,0.90],[126,0.88],[144,0.82],[162,0.90],
-            [180,0.88],[198,0.82],[216,0.85],[234,0.78],[252,0.82],
-            [270,0.85],[288,0.90],[306,0.88],[324,0.92],[342,0.88],
-          ]),
-        },
-      ],
-    },
-    {
-      stage: 10, name: 'Dreadnought Core', destroyers: 10, cruisers: 4, buildings: 3, boss: true,
-      mapObstacles: [
-        {
-          id: 'island.boss-core', x: 5000, y: 4550, rx: 840, ry: 480,
-          points: islandPoly(5000, 4550, 840, 480, [
-            [0,0.88],[16,1.00],[32,0.90],[48,0.82],[65,0.92],
-            [82,0.85],[98,0.78],[115,0.88],[132,1.00],[148,0.88],
-            [165,0.80],[182,0.75],[198,0.68],[215,0.72],[230,0.65],
-            [248,0.72],[265,0.80],[282,0.72],[298,0.80],[315,0.88],
-            [332,0.92],[348,0.88],
-          ]),
-        },
-        {
-          id: 'island.boss-screen-left', x: 2900, y: 6200, rx: 430, ry: 280,
-          points: islandPoly(2900, 6200, 430, 280, [
-            [0,0.85],[30,1.00],[65,0.88],[95,0.80],[125,0.90],
-            [155,0.82],[185,0.70],[215,0.78],[250,0.85],[285,0.90],
-            [320,0.88],[350,0.82],
-          ]),
-        },
-        {
-          id: 'island.boss-screen-right', x: 7100, y: 6200, rx: 430, ry: 280,
-          points: islandPoly(7100, 6200, 430, 280, [
-            [0,0.82],[35,0.90],[65,1.00],[95,0.85],[125,0.78],
-            [155,0.88],[185,0.75],[210,0.68],[240,0.80],[270,0.88],
-            [305,0.92],[340,0.85],
-          ]),
-        },
-      ],
-    },
-  ],
+  stages: campaignStages,
 }
 
 export interface StageDefinition {
@@ -266,6 +59,9 @@ export interface StageDefinition {
   cruisers: number
   buildings: number
   mapObstacles: MapObstacle[]
+  facilityGoal?: number
+  approach: string
+  patrols: [number, number][]
   boss?: boolean
   weather?: WeatherCondition
 }
@@ -279,13 +75,14 @@ const DEBUG_BOSS_HP_MULTIPLIER = 2.5
 const DEBUG_PLAYER_SPEED_KNOTS = 200
 const DEBUG_PLAYER_SPEED = DEBUG_PLAYER_SPEED_KNOTS / KNOTS_PER_UNIT
 const DEBUG_PLAYER_DETECTION_RANGE = WORLD_SIZE * 2
+const debugAirfield = { x: 6750, y: 7600 }
 const DEBUG_MAP_OBSTACLES: MapObstacle[] = [
   { id: 'debug.island.north-wall-a', x: 3300, y: 3600, rx: 900, ry: 470 },
   { id: 'debug.island.north-wall-b', x: 5650, y: 3150, rx: 1120, ry: 380 },
   { id: 'debug.island.north-wall-c', x: 8500, y: 3550, rx: 1040, ry: 520 },
   { id: 'debug.island.north-wall-d', x: 11800, y: 3250, rx: 980, ry: 430 },
   { id: 'debug.island.mid-left', x: 3600, y: 7000, rx: 1080, ry: 720 },
-  { id: 'debug.island.mid-spine-a', x: 6750, y: 7600, rx: 700, ry: 1420 },
+  { id: 'debug.island.mid-spine-a', ...debugAirfield, rx: 700, ry: 1420 },
   { id: 'debug.island.mid-spine-b', x: 8500, y: 7850, rx: 660, ry: 1160 },
   { id: 'debug.island.mid-right', x: 12400, y: 7200, rx: 1060, ry: 720 },
   { id: 'debug.island.south-left', x: 3000, y: 11200, rx: 980, ry: 620 },
@@ -416,7 +213,7 @@ export function createInitialState(
     : armoredShip
   entities.set('ship.player', finalPlayer)
 
-  for (const [index, x, y, angle] of makeEnemyFormation(stage.destroyers, 1200, 7200)) {
+  for (const [index, x, y, angle] of makeEnemyFormation(stage, 0, stage.destroyers)) {
     const id = `ship.enemy.destroyer.${String(index + 1).padStart(2, '0')}`
     entities.set(id, makeShipFromTemplate({
       id,
@@ -428,7 +225,7 @@ export function createInitialState(
     }))
   }
 
-  for (const [index, x, y, angle] of makeEnemyFormation(stage.cruisers, 900, 5600)) {
+  for (const [index, x, y, angle] of makeEnemyFormation(stage, stage.destroyers, stage.cruisers)) {
     const id = `ship.enemy.cruiser.${String(index + 1).padStart(2, '0')}`
     entities.set(id, makeShipFromTemplate({
       id,
@@ -466,6 +263,7 @@ export function createInitialState(
     tick: 0,
     stage: stage.stage,
     stageName: stage.name,
+    facilityGoal: stage.facilityGoal,
     maxStage: STATIC_DATA.stages.length,
     weather: stage.weather ?? 'clear',
     mapObstacles: stage.mapObstacles.map(obstacle => ({ ...obstacle })),
@@ -547,10 +345,23 @@ export function createDebugState(playerType: PlayerShipType = 'battleship'): Com
   }
 }
 
-for (const stage of STATIC_DATA.stages) {
-  stage.mapObstacles.forEach((obstacle, i) => { obstacle.points = naturalCoastline(obstacle, stage.stage + i) })
+function shapeIsland(island: MapObstacle, variant: number, axis?: 'x' | 'y') {
+  if (axis) {
+    // Reserve dry ground for both thresholds and the outer apron corners.
+    const major = axis === 'x' ? 'rx' : 'ry'
+    const minor = axis === 'x' ? 'ry' : 'rx'
+    island[major] = Math.max(island[major], airfield.runway * .62)
+    island[minor] = Math.max(island[minor], airfield.row * 2)
+  }
+  island.points = naturalCoastline(island, variant, axis ? .84 : 0)
 }
-DEBUG_MAP_OBSTACLES.forEach((obstacle, i) => { obstacle.points = naturalCoastline(obstacle, i) })
+
+for (const stage of STATIC_DATA.stages) {
+  stage.mapObstacles.forEach((obstacle, i) => {
+    if (!obstacle.points) shapeIsland(obstacle, stage.stage + i, i === 0 ? 'x' : undefined)
+  })
+}
+DEBUG_MAP_OBSTACLES.forEach((obstacle, i) => shapeIsland(obstacle, i, obstacle.id === 'debug.island.mid-spine-a' ? 'y' : undefined))
 
 function hardenDebugEnemy(ship: ShipEntity): ShipEntity {
   const multiplier = ship.templateId === 'hull.enemy.boss.dreadnought'
@@ -568,13 +379,13 @@ function makeStageBuildings(stage: StageDefinition): [string, number, number, nu
   ]
   const buildings: [string, number, number, number, number, string][] = []
   for (let i = 0; i < Math.min(stage.buildings, templates.length); i++) {
-    const obstacle = stage.mapObstacles[i % stage.mapObstacles.length]!
+    const obstacle = stage.mapObstacles[i + 1]!
     const [name, hp, radius, templateId] = templates[i]!
     const angle = -Math.PI / 2 + i * 2.2
     buildings.push([
       `building.stage${stage.stage}.${name}`,
-      obstacle.x + Math.cos(angle) * obstacle.rx * 0.28,
-      obstacle.y + Math.sin(angle) * obstacle.ry * 0.25,
+      i === 0 ? obstacle.x : obstacle.x + Math.cos(angle) * obstacle.rx * 0.16,
+      i === 0 ? obstacle.y - 120 : obstacle.y + Math.sin(angle) * obstacle.ry * 0.16,
       hp,
       radius,
       templateId,
@@ -584,12 +395,17 @@ function makeStageBuildings(stage: StageDefinition): [string, number, number, nu
   if (airfieldIsland) buildings.push([
     `building.stage${stage.stage}.airfield`, airfieldIsland.x, airfieldIsland.y, 240, 85, 'building.airfield.base',
   ])
+  const port = stage.mapObstacles.find(o => o.port)!
+  portSites.forEach((site, i) => {
+    buildings.push([`building.stage${stage.stage}.port.${i}`, port.x + site.x, port.y + site.y,
+      site.hp, site.radius, site.templateId])
+  })
   return buildings
 }
 
 function makeDebugBuildings(): [string, number, number, number, number, string][] {
   return [
-    ['building.debug.airfield', 6750, 7600, 300, 85, 'building.airfield.base'],
+    ['building.debug.airfield', debugAirfield.x, debugAirfield.y, 300, 85, 'building.airfield.ns'],
     ['building.debug.command.north', 8000, 3400, 220, 50, 'building.command.bunker'],
     ['building.debug.radar.west', 3520, 6380, 120, 34, 'building.radar.tower'],
     ['building.debug.radar.east', 12400, 6850, 120, 34, 'building.radar.tower'],
@@ -603,23 +419,15 @@ function getStageDefinition(stageNumber: number): StageDefinition {
   return STATIC_DATA.stages[clamped - 1]!
 }
 
-function makeEnemyFormation(count: number, minY: number, maxY: number): [number, number, number, number][] {
-  const spawns: [number, number, number, number][] = []
-  if (count <= 0) return spawns
-
-  const columns = Math.min(5, Math.max(1, Math.ceil(Math.sqrt(count))))
-  const rows = Math.ceil(count / columns)
-  for (let i = 0; i < count; i++) {
-    const col = i % columns
-    const row = Math.floor(i / columns)
-    const xRatio = columns === 1 ? 0.5 : col / (columns - 1)
-    const yRatio = rows === 1 ? 0.5 : row / (rows - 1)
-    const stagger = row % 2 === 0 ? -140 : 140
-    const x = 1300 + xRatio * 7400 + stagger
-    const y = minY + yRatio * (maxY - minY)
-    spawns.push([i, Math.max(800, Math.min(9200, x)), y, Math.PI / 2])
-  }
-  return spawns
+function makeEnemyFormation(stage: StageDefinition, start: number, count: number): [number, number, number, number][] {
+  // Stagger the escorts behind each patrol leader, continuing across ship classes.
+  return Array.from({ length: count }, (_, i) => {
+    const slot = start + i
+    const [x, y] = stage.patrols[slot % stage.patrols.length]!
+    const rank = Math.floor(slot / stage.patrols.length)
+    const offset = Math.ceil(rank / 2) * (rank % 2 ? -390 : 390)
+    return [i, x + offset, y - Math.abs(offset) * .55, Math.PI / 2]
+  })
 }
 
 function makeDebugEnemySpawns(): [number, number, number, number, string][] {

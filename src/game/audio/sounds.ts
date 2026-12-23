@@ -21,7 +21,7 @@ import { inferWeaponSoundClass, inferWeaponType, type WeaponSoundClass } from '.
 type ExplosionSample = keyof typeof EXPLOSION_SAMPLE_URLS
 type CannonSample = keyof typeof CANNON_SAMPLE_URLS
 type SpeedDirection = 'up' | 'down'
-type BgmMode = 'title' | 'prep' | 'intro' | 'cruise' | 'normal' | 'boss' | 'results'
+type BgmMode = 'title' | 'prep' | 'intro' | 'cruise' | 'normal' | 'boss' | 'results' | 'defeat'
 
 const EXPLOSION_SAMPLE_URLS = {
   surface: surfaceExplosionUrl,
@@ -43,6 +43,7 @@ const BGM_TRACKS: Record<BgmMode, { urls: string[], volume: number }> = {
   cruise:  { urls: [introBgmUrl], volume: 0.24 },
   normal:  { urls: [normalBgmUrl, normalAltBgmUrl, normalAlt2BgmUrl, normalAlt3BgmUrl], volume: 0.44 },
   boss:    { urls: [bossBgmUrl],                                                 volume: 0.52 },
+  defeat:  { urls: [prepAltBgmUrl], volume: 0.24 },
   results: { urls: [resultsBgmUrl],                                              volume: 0.36 },
 }
 
@@ -75,6 +76,7 @@ export class SoundSystem {
     normal: 0,
     boss: 0,
     results: 0,
+    defeat: 0,
   }
 
   reset(): void {
@@ -96,7 +98,10 @@ export class SoundSystem {
     const previousMode = this.bgmMode
     this.bgmMode = mode
     if (enabled === this.bgmEnabled) {
-      if (enabled && previousMode !== mode) {
+      if (enabled && this.bgmAudio && previousMode === 'intro' && mode === 'cruise') {
+        // The briefing and approach share the same loop. Keep its playback position.
+        this.updateMusicVolume()
+      } else if (enabled && previousMode !== mode) {
         this.restartBgm()
       } else if (enabled && !this.bgmAudio) {
         this.startBgm()
@@ -114,6 +119,11 @@ export class SoundSystem {
   toggleBgm(): boolean {
     this.setBgmEnabled(!this.bgmEnabled)
     return this.bgmEnabled
+  }
+
+  beginSortie(stage: number, enabled: boolean): void {
+    this.bgmTrackIndex.normal = (stage - 1) % BGM_TRACKS.normal.urls.length
+    this.setBgmEnabled(enabled, 'cruise')
   }
 
   setBgmMode(mode: BgmMode): void {
@@ -180,7 +190,7 @@ export class SoundSystem {
       : event.type === 'weapon.hit' ? 1 : event.type === 'weapon.fired' ? 2 : 3
     const audible = events.filter(ev => ev.tick > this.lastProcessedTick &&
       (['weapon.fired', 'weapon.hit', 'weapon.missed'].includes(ev.type) ||
-        (ev.type === 'entity.destroyed' && ev.targetId?.startsWith('ship.'))))
+        (ev.type === 'entity.destroyed' && (ev.targetId?.startsWith('ship.') || ev.sourceId?.includes('.port.')))))
       .sort((a, b) => priority(a) - priority(b))
     for (const ev of audible) {
       const ctx = this.getCtx()
@@ -219,7 +229,8 @@ export class SoundSystem {
         } else if (ev.type === 'weapon.missed' && ev.weaponId) {
           this.playSplash(inferWeaponType(ev.weaponId))
         } else if (ev.type === 'entity.destroyed') {
-          this.playSinking()
+          if (ev.sourceId?.includes('.port.')) this.playExplosionSample('heavy', now, .5, .85)
+          else this.playSinking()
         }
       } finally {
         this.eventDestination = null

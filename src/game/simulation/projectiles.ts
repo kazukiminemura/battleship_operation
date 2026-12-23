@@ -1,3 +1,7 @@
+import { firstShoreImpact } from './shore-contact'
+import { isPortSite, onPortSite } from '../data/port'
+import { recordBuildingDestruction, stepPortBlasts } from './port-damage'
+import { airfieldAxes, onAirfieldPavement, onRunway } from '../data/airfield'
 import type { BuildingEntity, CombatEvent, CombatState, ProjectileEntity, ShipEntity } from './types'
 import type { SeededRandom } from './random'
 import { applyDamage, checkDestroyed } from './damage'
@@ -35,6 +39,9 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
 
     const prevProj = entity as ProjectileEntity
     let proj = advanceProjectile(prevProj)
+    const shore = proj.weaponType === 'torpedo'
+      ? firstShoreImpact(prevProj.pos, proj.pos, state.mapObstacles) : undefined
+    if (shore) proj = { ...proj, pos: shore, lifetime: 0 }
 
     const strategy = getWeaponStrategy(proj.weaponType)
     const config = getWeaponConfig(proj.weaponId ?? proj.weaponType, proj.weaponType)
@@ -107,6 +114,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       if (ownerTeam && ownerTeam === currentShip.team) continue
       if (!strategy.canDamageShip(currentShip)) continue
 
+      if (shore && (currentShip.pos.x - shore.x) * proj.vel.x + (currentShip.pos.y - shore.y) * proj.vel.y > 0) continue
       const impact = segmentCircleImpact(prevProj.pos, proj.pos, currentShip.pos, config.hitRadius)
       if (impact) {
         const impactProj = { ...proj, pos: impact }
@@ -144,11 +152,24 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
         if (ownerTeam && currentBuilding.team !== 'neutral' && ownerTeam === currentBuilding.team) continue
         if (!strategy.canTargetBuilding(currentBuilding)) continue
 
-        const impact = segmentCircleImpact(prevProj.pos, proj.pos, currentBuilding.pos, Math.max(config.hitRadius, currentBuilding.radius))
+        const airbase = currentBuilding.templateId.includes('airfield')
+        // Long paved areas take damage at touchdown, not from shells flying over them.
+        const port = isPortSite(currentBuilding)
+        if ((airbase || port) && proj.lifetime > 0) continue
+        if (port && !onPortSite(currentBuilding, proj.pos.x, proj.pos.y)) continue
+        const pavement = airbase ? airfieldAxes(currentBuilding,
+          proj.pos.x - currentBuilding.pos.x, proj.pos.y - currentBuilding.pos.y) : undefined
+        if (pavement && !onAirfieldPavement(...pavement)) continue
+        const impact = pavement || port ? proj.pos :
+          segmentCircleImpact(prevProj.pos, proj.pos, currentBuilding.pos, Math.max(config.hitRadius, currentBuilding.radius))
         if (impact) {
           const impactProj = { ...proj, pos: impact }
           let updatedBuilding = applyDamage(currentBuilding, proj.damage)
           updatedBuilding = checkDestroyed(updatedBuilding)
+          if (pavement && onRunway(...pavement)) {
+            const [along, across] = pavement
+            updatedBuilding.runwayHits = [...(currentBuilding.runwayHits ?? []).slice(-15), { along, across, tick: state.tick }]
+          }
 
           events.push(
             makeHitEvent(state.tick, impactProj, currentBuilding.id),
@@ -157,7 +178,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
           metrics = recordWeaponHit(metrics, proj.weaponType, proj.damage)
 
           if (updatedBuilding.destroyed && !currentBuilding.destroyed) {
-            events.push({ tick: state.tick, type: 'entity.destroyed', targetId: currentBuilding.id, position: { ...currentBuilding.pos } })
+            updatedBuilding = recordBuildingDestruction(updatedBuilding, state.tick, events)
           }
 
           entities.set(currentBuilding.id, updatedBuilding)
@@ -177,6 +198,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     entities.set(id, proj)
   }
 
+  stepPortBlasts(entities, state.tick, events)
   return { ...state, entities, eventLog: [...state.eventLog, ...events], metrics }
 }
 

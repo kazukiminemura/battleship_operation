@@ -1,3 +1,4 @@
+import { BattleSequence } from './game/ui/battle-sequence'
 import { CanvasRenderer } from './game/rendering/canvas'
 import { HUD } from './game/ui/hud'
 import { InputAdapter } from './game/input/adapter'
@@ -105,7 +106,7 @@ function main(): void {
   const zoomReset = document.getElementById('zoom-reset')!
   const initialZoom = renderer.getZoom()
   const setCombatZoom = (level: number) => {
-    renderer.setZoom(level)
+    renderer.setZoom(Math.round(level * 10) / 10)
     zoomReset.textContent = `${renderer.getZoom().toFixed(2)}×`
   }
   const onZoomIn = () => setCombatZoom(renderer.getZoom() + .1)
@@ -140,6 +141,7 @@ function main(): void {
   let normalStage      = currentStage
   let bgmEnabled       = true
   let accessKeysVisible = false
+  const sequence = new BattleSequence()
   let paused           = false
   let pauseRegions: PauseRegion[] = []
   let state: CombatState = debugMode
@@ -197,8 +199,10 @@ function main(): void {
     state = withTurretGeometry(createInitialState(selectedShip, currentStage, selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout))
     rng = createRngStreams(BASE_SEED + currentStage * 1009)
     musicDirector.reset()
-    screens.toCombat(bgmEnabled, false)
-    sound.setBgmMode('cruise')
+    setCombatZoom(initialZoom)
+    screens.toCombat(bgmEnabled, currentStage)
+    sequence.start(debugMode)
+    input.setSuspended(sequence.active)
   }
 
   const beginDebugCombat = (): void => {
@@ -214,8 +218,10 @@ function main(): void {
     currentStage = state.stage
     rng = createRngStreams(BASE_SEED + 99099)
     musicDirector.reset()
-    screens.toCombat(bgmEnabled, false)
-    sound.setBgmMode('cruise')
+    setCombatZoom(initialZoom)
+    screens.toCombat(bgmEnabled, currentStage)
+    sequence.start(debugMode)
+    input.setSuspended(sequence.active)
   }
 
   const toggleDebugMap = (): void => {
@@ -228,11 +234,13 @@ function main(): void {
 
   const enterResults = (): void => {
     paused = false
-    screens.toResults(bgmEnabled)
+    screens.toResults(bgmEnabled, state.missionResult === 'completed')
   }
 
   const applyResultAction = (action: 'next' | 'retry' | 'title' | null): void => {
-    if (action === 'next') {
+    if (debugMode && action === 'retry') {
+      beginDebugCombat()
+    } else if (action === 'next') {
       currentStage++
       openDesigner(true)
     } else if (action === 'retry') {
@@ -290,11 +298,11 @@ function main(): void {
   const togglePause = (): void => {
     if (screens.mode !== 'combat' || state.missionResult !== 'none') return
     paused = !paused
-    input.setSuspended(paused)
+    input.setSuspended(paused || sequence.active)
   }
 
   const applyPauseAction = (action: PauseAction | null): void => {
-    if (action === 'resume') { paused = false; input.setSuspended(false) }
+    if (action === 'resume') { paused = false; input.setSuspended(sequence.active) }
     else if (action === 'title') { goToStart() }
   }
 
@@ -307,6 +315,12 @@ function main(): void {
     }
 
     if (document.hidden) return
+
+    if (screens.mode === 'combat' && sequence.active && !paused && e.code === 'Space') {
+      e.preventDefault()
+      if (!e.repeat) sequence.step(true)
+      return
+    }
 
     if (e.altKey) {
       accessKeysVisible = true
@@ -431,6 +445,7 @@ function main(): void {
       return
     }
 
+    if (sequence.active) return
     const rect = canvas.getBoundingClientRect()
     const cx = e.clientX - rect.left
     const cy = e.clientY - rect.top
@@ -450,6 +465,10 @@ function main(): void {
     onTick: (tick) => {
       if (screens.mode !== 'combat') return
       if (paused || document.hidden) return
+      if (sequence.active) {
+        sequence.step()
+        return
+      }
       if (state.missionResult !== 'none') return
       state = combatStep(state, input.pollCommands(tick), rng, STATIC_DATA)
       renderer.recordEffects(state)
@@ -457,7 +476,11 @@ function main(): void {
       const listener = state.entities.get('ship.player')
       sound.processEvents(state.eventLog, state.tick, listener && isShip(listener) ? listener.pos : undefined)
       navigator.update(state)
-      sound.setBgmMode(musicDirector.update(state))
+      if (state.missionResult === 'none') sound.setBgmMode(musicDirector.update(state))
+      else {
+        input.setSuspended(true)
+        sequence.finish()
+      }
     },
     onRender: (_alpha) => {
       const mode = screens.mode
@@ -483,12 +506,14 @@ function main(): void {
       if (mode === 'results') { results.render(state, accessKeysVisible); return }
 
       // combat
-      if (state.missionResult !== 'none') { enterResults(); return }
+      if (sequence.resultsReady) { enterResults(); return }
+      if (!sequence.active && !paused && !document.hidden) input.setSuspended(false)
 
       const player = state.entities.get('ship.player')
       if (player && isShip(player) && !player.destroyed) renderer.setCamera(player.pos.x, player.pos.y)
 
-      renderer.render(state, selectedWeapon(state, input.getWeaponMode()), input.getAimPoint())
+      renderer.render(sequence.frame(state), sequence.active ? undefined : selectedWeapon(state, input.getWeaponMode()),
+        sequence.active ? null : input.getAimPoint(), sequence.cameraScale)
       const playerShip = state.entities.get('ship.player')
       const autoPilotOn = (playerShip && isShip(playerShip) ? playerShip.autoPilot : false) ?? false
 
@@ -499,6 +524,7 @@ function main(): void {
       }
 
       hud.render(state, input.getWeaponMode(), WORLD_SIZE, bgmEnabled, navigator.getSubtitle(), accessKeysVisible, autoPilotOn)
+      sequence.draw(canvas, state)
     },
   })
 
@@ -509,7 +535,7 @@ function main(): void {
     sound.setPaused(suspended)
     navigator.setPaused(suspended)
     briefingVoice.setPaused(suspended)
-    input.setSuspended(suspended || screens.mode !== 'combat')
+    input.setSuspended(suspended || sequence.active || screens.mode !== 'combat')
     if (document.hidden) ambience?.update(undefined, state.weather, false)
   })
   window.addEventListener('pagehide', () => {

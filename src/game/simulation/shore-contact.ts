@@ -1,6 +1,6 @@
 import { outsideCoastBounds, pointInCoast } from '../data/coastlines'
 import { shipContactDimensions } from './ship-contact'
-import type { MapObstacle, ShipEntity } from './types'
+import type { MapObstacle, ShipEntity, Vec3 } from './types'
 
 // A small waterline clearance, independent of zoom and camera tilt.
 const CLEARANCE = 3
@@ -78,4 +78,42 @@ export function clearShore(ship: ShipEntity, islands: readonly MapObstacle[], wo
     if (best < Infinity) return safe
   }
   return ship.pos
+}
+
+// Sweep the entire tick, including narrow piers between two water samples.
+export function firstShoreImpact(from: Vec3, to: Vec3, islands: readonly MapObstacle[]): Vec3 | undefined {
+  const dx = to.x - from.x, dy = to.y - from.y
+  let first = Infinity
+  for (const land of islands) {
+    const points = land.points
+    if (!points || points.length < 3) {
+      const x = (from.x - land.x) / land.rx, y = (from.y - land.y) / land.ry
+      const u = dx / land.rx, v = dy / land.ry
+      const a = u * u + v * v, b = x * u + y * v, c = x * x + y * y - 1
+      if (c < 0) return { ...from, z: 0 }
+      const disc = b * b - a * c
+      if (disc >= 0 && a > 0) {
+        const t = (-b - Math.sqrt(disc)) / a
+        if (t >= 0 && t <= 1) first = Math.min(first, t)
+      }
+      continue
+    }
+    if (outsideCoastBounds(from.x + dx / 2, from.y + dy / 2, points, Math.abs(dx) / 2, Math.abs(dy) / 2)) continue
+    if (pointInCoast(from.x, from.y, points)) return { ...from, z: 0 }
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const a = points[j]!, b = points[i]!
+      const ex = b.x - a.x, ey = b.y - a.y
+      const cross = dx * ey - dy * ex
+      if (cross === 0) continue
+      const x = a.x - from.x, y = a.y - from.y
+      const t = (x * ey - y * ex) / cross
+      if (t < 0 || t > 1 || t >= first) continue
+      const u = (x * dy - y * dx) / cross
+      if (u >= 0 && u <= 1) first = t
+    }
+  }
+  if (first === Infinity) return
+  // Keep the splash just on the water side of the contact.
+  const t = Math.max(0, first - 1e-6)
+  return { x: from.x + t * dx, y: from.y + t * dy, z: 0 }
 }

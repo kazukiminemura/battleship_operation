@@ -12,7 +12,7 @@ const PROFILES = [
 type Coast = readonly { x: number; y: number }[]
 const coastBounds = new WeakMap<Coast, { left: number; right: number; top: number; bottom: number }>()
 
-export function naturalCoastline(obstacle: MapObstacle, variant: number): { x: number; y: number }[] {
+export function naturalCoastline(obstacle: MapObstacle, variant: number, minimumRadius = 0): { x: number; y: number }[] {
   const profile = PROFILES[Math.abs(variant) % PROFILES.length]!
   const points = Array.from({ length: 96 }, (_, i) => {
     const sample = i / 96 * profile.length
@@ -21,9 +21,10 @@ export function naturalCoastline(obstacle: MapObstacle, variant: number): { x: n
     const r = profile[j]! * (1 - eased) + profile[(j + 1) % profile.length]! * eased
     const angle = i * Math.PI / 48
     const detail = 1 + .035 * Math.sin(angle * 13 + variant) + .018 * Math.cos(angle * 23 - variant)
+    const radius = Math.max(minimumRadius, r * detail)
     return {
-      x: obstacle.x + Math.cos(angle) * obstacle.rx * r * detail,
-      y: obstacle.y + Math.sin(angle) * obstacle.ry * r * detail,
+      x: obstacle.x + Math.cos(angle) * obstacle.rx * radius,
+      y: obstacle.y + Math.sin(angle) * obstacle.ry * radius,
     }
   })
   const xs = points.map(p => p.x), ys = points.map(p => p.y)

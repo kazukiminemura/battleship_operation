@@ -1,8 +1,9 @@
+import { MODEL_UNITS_PER_METRE } from '../data/ship-dimensions'
 import * as THREE from 'three'
 import kit from './assets/armament-kit.json'
 import { blenderEquipment } from './blender-battleship'
 
-export const MODEL_UNITS_PER_METRE = .045
+export { MODEL_UNITS_PER_METRE }
 type Model = keyof typeof kit.specs
 type Part = keyof typeof kit.parts
 

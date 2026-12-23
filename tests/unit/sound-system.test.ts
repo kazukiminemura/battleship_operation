@@ -90,6 +90,25 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(Music.all[0]!.volume).toBeCloseTo(0.42 * 0.7)
   })
 
+  it('keeps the briefing loop on departure and rotates the first battle track by stage', async () => {
+    const sound = new SoundSystem()
+    sound.setBgmEnabled(true, 'intro')
+    await settle()
+    sound.beginSortie(1, true)
+    expect(Music.all).toHaveLength(1)
+    expect(Music.all[0]!.currentTime).toBe(17)
+    sound.setBgmMode('normal')
+    await settle()
+    const first = Music.all[1]!.src
+    sound.beginSortie(2, true)
+    sound.setBgmMode('normal')
+    await settle()
+    expect(Music.all[3]!.src).not.toEqual(first)
+    sound.setBgmMode('defeat')
+    sound.setBgmMode('results')
+    expect(Music.all[4]!.src).not.toEqual(Music.all[5]!.src)
+  })
+
   it('crossfades modes, ducks speech, and pauses/resumes without seeking', async () => {
     const sound = new SoundSystem()
     sound.setBgmEnabled(true, 'cruise')

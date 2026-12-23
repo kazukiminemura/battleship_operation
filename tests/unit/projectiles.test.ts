@@ -5,6 +5,28 @@ import { createRngStreams } from '../../src/game/simulation/random'
 import type { ProjectileEntity, ShipEntity } from '../../src/game/simulation/types'
 
 describe('stepProjectiles', () => {
+  it.each([true, false])('stops torpedoes before ships beyond thin shores (polygon %s)', polygon => {
+    const state = createInitialState()
+    const island = { id: 'pier', x: 1004, y: 1000, rx: 1, ry: 10,
+      points: polygon ? [{ x: 1003, y: 990 }, { x: 1005, y: 990 }, { x: 1005, y: 1010 }, { x: 1003, y: 1010 }] : undefined }
+    state.mapObstacles = [island]
+    const enemy = state.entities.get('ship.enemy.destroyer.01') as ShipEntity
+    enemy.pos = { x: 1009, y: 1000, z: 0 }
+    const round: ProjectileEntity = {
+      id: 'torp', kind: 'projectile', weaponType: 'torpedo', ownerId: 'ship.player',
+      pos: { x: 1000, y: 1000, z: 0 }, vel: { x: 8, y: 0, z: 0 },
+      initialLifetime: 10, lifetime: 10, maxHeight: 0, damage: 120, destroyed: false,
+    }
+    state.entities.set(round.id, round)
+    const next = stepProjectiles(state, createRngStreams(1).combat)
+    expect(next.entities.get(enemy.id)).toEqual(enemy)
+    expect(next.entities.get(round.id)).toMatchObject({ destroyed: true })
+    expect(next.eventLog[0]?.type).toBe('weapon.missed')
+    expect(next.eventLog[0]?.position?.x).toBeCloseTo(1003)
+    expect(round.pos.x).toBe(1000)
+  })
+
+
   it('checks hits along the projectile path before lifetime miss effects', () => {
     const state = createInitialState()
     const entities = new Map(state.entities)
