@@ -1,3 +1,5 @@
+import { traceFor } from '../data/extended-weapons'
+import { drawEnergyTrace, renderEnergyImpacts } from './energy-traces'
 import { fuelTank, isPortSite } from '../data/port'
 import { drawPortSite } from './port-art'
 import { drawWaterImpact } from './water-impact'
@@ -195,6 +197,7 @@ export class CanvasRenderer {
     this.renderWaterSplashes(visibleEffects, state.tick, state.mapObstacles)
     for (const b of buildings)   this.renderBuilding(b, state.tick)
     for (const p of projectiles) this.renderProjectile(p)
+    renderEnergyImpacts(ctx, this.w2s.bind(this), visibleEffects, state.tick)
     this.renderMuzzleBursts(visibleEffects, state.tick)
     this.renderShipFires(ships, state.tick)
     for (const ship of ships) {
@@ -239,6 +242,8 @@ export class CanvasRenderer {
     this.aircraftEffects.render(ctx, aircraft, this.iso.scale, this.w2s.bind(this), state.tick)
     for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.w2s.bind(this), state.tick)
 
+    this.renderAwards(visibleEffects, state)
+
     if (selectedWeapon && aimPoint) {
       const player = state.entities.get('ship.player') as ShipEntity | undefined
       if (player && !player.destroyed) this.renderAimPointer(player, selectedWeapon, aimPoint, state.mapObstacles)
@@ -248,6 +253,34 @@ export class CanvasRenderer {
 
   // ── water splashes ─────────────────────────────────────────────────────────
 
+  private renderAwards(events: CombatEvent[], state: CombatState): void {
+    const ctx = this.ctx
+    const labels: [number, number][] = []
+    ctx.save()
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 18px sans-serif'
+    ctx.lineWidth = 4
+    ctx.strokeStyle = '#10202a'
+    ctx.fillStyle = '#ffe492'
+    for (let i = events.length - 1; i >= 0 && labels.length < 4; i--) {
+      const ev = events[i]!
+      const age = state.tick - ev.tick
+      if (ev.type !== 'rush.kill' || !ev.position || age >= 40) continue
+      const [x, base] = this.w2s(ev.position.x, ev.position.y)
+      let y = base - 32 - age
+      while (labels.some(([a, b]) => Math.abs(x - a) < 134 && Math.abs(y - b) < 24)) y -= 24
+      if (y < 160 || x < 0 || x > this.canvas.width) continue
+      labels.push([x, y])
+      const kind = state.entities.get(ev.targetId!)?.kind
+      const label = kind === 'ship' ? '撃沈' : kind === 'aircraft' ? '撃墜' : '破壊'
+      const text = label + '  +' + ev.points!.toLocaleString('ja-JP')
+      ctx.globalAlpha = Math.min(1, (40 - age) / 12)
+      ctx.strokeText(text, x, y)
+      ctx.fillText(text, x, y)
+    }
+    ctx.restore()
+  }
+
   private static readonly SPLASH_TICKS = 40
   private static readonly DUST_TICKS = 46
 
@@ -256,7 +289,7 @@ export class CanvasRenderer {
     const D = CanvasRenderer.SPLASH_TICKS
 
     for (const ev of events) {
-      if (ev.type !== 'weapon.missed' || !ev.position || ev.position.z > 0) continue
+      if (ev.type !== 'weapon.missed' || traceFor(ev.weaponId) === 'beam' || !ev.position || ev.position.z > 0) continue
       if (isOnLand(ev.position.x, ev.position.y, obstacles)) continue
       const age = tick - ev.tick
       if (age < 0 || age >= D) continue
@@ -354,7 +387,7 @@ export class CanvasRenderer {
     const D = 9
 
     for (const ev of events) {
-      if (ev.type !== 'weapon.fired' || !ev.position) continue
+      if (ev.type !== 'weapon.fired' || !ev.position || traceFor(ev.weaponId)) continue
       const age = tick - ev.tick
       if (age < 0 || age >= D) continue
 
@@ -1594,6 +1627,10 @@ export class CanvasRenderer {
   // ── projectile ─────────────────────────────────────────────────────────────
 
   private renderProjectile(proj: ProjectileEntity): void {
+    if (traceFor(proj.weaponId) === 'rail' && proj.launchPos) {
+      drawEnergyTrace(this.ctx, this.w2s.bind(this), proj.launchPos, proj.pos, false, .8)
+      return
+    }
     renderProjectileEntity(this.ctx, this.iso, this.w2s.bind(this), proj)
   }
 

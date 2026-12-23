@@ -1,0 +1,178 @@
+// Families and size ranges informed by https://w.atwiki.jp/wsc3kai/pages/15.html
+// All combat values, progression and prices are local game balance.
+import type { ShopWeapon } from './weapon-shop'
+import type { WeaponConfig } from '../simulation/weapon-strategies'
+import type { GunProfile } from '../simulation/gun-profiles'
+import type { WeaponType } from '../simulation/types'
+import { TICKS_PER_SECOND } from '../simulation/ticker'
+import { laser, railgun } from './debug-batteries'
+
+type Specification = ShopWeapon & {
+  family: string
+  config: WeaponConfig
+  weight: number
+  barrels: number
+  profile?: GunProfile
+  trace?: 'beam' | 'rail'
+}
+const entries: Specification[] = []
+
+interface Options {
+  speed: number
+  power: number
+  range: number
+  reload: number
+  mass: number
+  barrels?: number
+  profile?: GunProfile
+  trace?: Specification['trace']
+  usage?: string
+}
+function register(type: WeaponType, family: string, key: string, name: string, options: Options) {
+  const { power, range, reload, mass, profile, trace, usage, barrels = 1 } = options
+  const speed = trace === 'beam' ? range : options.speed
+  const weight = Math.round(mass)
+  const cost = Math.round(100 + weight * .42 + power * 3 + (trace ? 850 : 0))
+  const cooldown = Math.max(1, Math.round(reload * TICKS_PER_SECOND))
+  entries.push({
+    id: 'weapon.' + type + '.' + key, name, family, type, cost, barrels, weight, profile, trace,
+    desc: [usage, '威力 ' + power, '射程 ' + range, '装填 ' + +(cooldown / TICKS_PER_SECOND).toFixed(2) + '秒'].filter(Boolean).join(' ／ '),
+    minStage: Math.min(10, Math.ceil(cost / 360)),
+    ammo: Math.max(12, Math.ceil(130 / reload)) * barrels,
+    config: {
+      speed, cooldown, maxRange: range, lifetime: Math.ceil(range / speed),
+      damageMin: Math.max(1, Math.round(power * .85)), damageMax: Math.round(power * 1.15),
+      hitRadius: type === 'aa' ? 16 : type === 'torpedo' ? 30 : 24,
+      maxHeight: trace || type === 'torpedo' ? 0 : Math.round(range * .14),
+    },
+  })
+}
+
+for (const mm of [100,127,140,152,155,203,254,280,305,356,381,406,410,432,457,460,508,560,610,800,1000]) {
+  const family = mm >= 560 ? '超大口径主砲' : mm >= 381 ? '大口径主砲' : mm >= 203 ? '中口径主砲' : '小口径主砲'
+  for (const length of mm <= 254 ? [60,65,70] : [55,60,65]) {
+    // Keep the original shop IDs for sizes already in player designs.
+    if ((mm === 508 && length === 65) || ([610,800].includes(mm) && length === 60)) continue
+    register('gun', family, mm + 'mm.l' + length, mm / 10 + 'cm ' + length + '口径砲', {
+      speed: length - 32, power: Math.round(mm * .32), range: 500 + mm * 3 + length * 12,
+      reload: mm / 100, mass: mm * mm * length / 6000, profile: { caliber: mm, barrelLength: length, shellType: 'AP' },
+    })
+  }
+}
+register('secondary', '両用砲', '127mm.dual', '12.7cm 両用砲', {speed: 38, power: 31, range: 1580, reload: .9, mass: 210, barrels: 2})
+
+for (const mm of [324,450,483,533,560,610,680,740,800,1000]) {
+  for (const kind of ['standard','oxygen','guided']) {
+    if (kind === 'standard' && (mm <= 533 || mm === 610)) continue
+    if (kind === 'oxygen' && mm === 1000) continue
+    const oxygen = kind === 'oxygen', guided = kind === 'guided'
+    const family = oxygen ? '酸素魚雷' : guided ? '誘導魚雷' : '魚雷'
+    register('torpedo', family, mm + 'mm.' + kind, mm / 10 + 'cm ' + family, {
+      speed: oxygen ? 16 : guided ? 14 : 10, power: Math.round(mm * (oxygen ? .30 : .24)),
+      range: (oxygen ? 2000 : 1200) + mm, reload: mm / 40, mass: mm * .6, barrels: 3,
+    })
+  }
+}
+
+function automatic(family: string, key: string, sizes: number[], type: WeaponType, interval: number) {
+  for (const mm of sizes) register(type, family, key + '.' + mm + 'mm', mm + 'mm ' + family, {
+    speed: 42, power: Math.ceil(mm * .18), range: 840 + mm * 5,
+    reload: interval + mm / 600, mass: 30 + mm * 2, barrels: mm < 90 ? 2 : 1,
+  })
+}
+automatic('ガトリング砲', 'gatling', [102,127,152,356], 'secondary', .18)
+automatic('バルカン砲', 'vulcan', [40], 'aa', .12)
+automatic('機関砲', 'autocannon', [20,30,37,40], 'aa', .22)
+automatic('全方位機関砲', 'allround', [15,20,25,40,57], 'aa', .15)
+automatic('速射砲', 'rapid', [76,88,102,114,152], 'secondary', .38)
+automatic('先進砲 AGS', 'ags', [178,203,228,254,280], 'secondary', .76)
+
+for (const cm of [12,28,30,38,45,50,60,70,80]) {
+  const barrels = cm === 12 ? 30 : cm === 28 ? 9 : 1
+  register('missile', '噴進砲', 'rocket.' + cm + 'cm', cm + 'cm ' + (barrels > 1 ? barrels + '連装' : '') + '噴進砲', {
+    speed: 30, power: cm * 3, range: 1350 + cm * 14, reload: 5 + cm / 10, mass: 180 + cm * 5, barrels,
+  })
+}
+
+function series(type: WeaponType, family: string, models: Record<string,string>, base: Options) {
+  for (const [key, name] of Object.entries(models)) {
+    register(type, family, key, name, base)
+  }
+}
+
+series('missile', '垂直発射装置 VLS', {
+  'vls.ship': '対艦ミサイルVLS', 'vls.multi': '多目的ミサイルVLS', 'vls.flare': '照明弾頭ミサイルVLS',
+}, {speed: 28, power: 92, range: 3100, reload: 12, mass: 400, barrels: 4})
+series('aa', '防空ミサイル', {
+  'sam.vls': '対空ミサイルVLS', 'sam.dual': '複合防空ミサイル発射機', 'sam.launcher': '対空ミサイル発射機',
+}, {speed: 55, power: 32, range: 1900, reload: 2, mass: 230, barrels: 2})
+series('missile', 'ミサイル発射機', {
+  'ssm.cluster': '多弾頭対艦ミサイル発射機', 'ssm.quad': '4連装ミサイル発射機', 'ssm.multi': '多目的ミサイル発射機',
+}, {speed: 24, power: 86, range: 2800, reload: 9, mass: 330, barrels: 4})
+register('missile', 'ミサイル発射機', 'ssm.twin', '2連装ミサイル発射機', {speed: 26, power: 110, range: 2600, reload: 7, mass: 260, barrels: 2})
+series('missile', '噴進砲', {'rocket.cluster': '多弾頭噴進砲', 'cluster': '集束爆弾発射機'},
+  {speed: 21, power: 58, range: 1650, reload: 8, mass: 310, barrels: 6})
+
+// The current battlefield has surface ships and aircraft, but no submarine entities.
+series('torpedo', '対潜兵装', {'depth': '爆雷投射機', 'asw.guided': '対潜誘導魚雷', 'asw.depth': '噴進爆雷砲'},
+  {speed: 12, power: 125, range: 850, reload: 6, mass: 120, usage: '水上艦向けの近距離攻撃として運用'})
+series('missile', '対潜兵装', {'asw.rocket': '対潜ロケット', 'asw.spread': '拡散対潜ロケット', 'asw.vls': '対潜ミサイルVLS', 'asw.missile': '対潜ミサイル発射機'},
+  {speed: 32, power: 64, range: 1450, reload: 7, mass: 240, barrels: 3, usage: '水上目標用に調整'})
+series('torpedo', '機雷兵装', {'mine.contact': '触発機雷敷設魚雷', 'mine.field': '機雷投射機', 'mine.guided': '誘導機雷投射機', 'mine.timer': '時限機雷投射機'},
+  {speed: 8, power: 195, range: 1280, reload: 9, mass: 210, usage: '水上艦への直撃型'})
+series('aa', '囮発射機', {'chaff': 'チャフロケット発射機', 'decoy': '囮魚雷発射機'},
+  {speed: 50, power: 6, range: 880, reload: .65, mass: 65, barrels: 3, usage: '飛来弾の迎撃用'})
+
+series('gun', '光学兵装', {
+  laser: laser.name, 'laser.krypton': 'クリプトンレーザー', 'laser.electron': '電子励起レーザー',
+  'laser.gas': 'ガスダイナミックレーザー', 'laser.x': 'X線レーザー', 'laser.triangle': '三角照射レーザー',
+  'laser.ring': 'リングレーザー', 'laser.diffuse': '拡散リングレーザー', 'laser.focus': '集束リングレーザー',
+}, {speed: 3400, power: 38, range: 3400, reload: 1.6, mass: 950, trace: 'beam'})
+series('gun', '粒子兵装', {
+  'beam.force': '高出力照射砲', 'beam.plasma': 'プラズマ砲', 'beam.compressed': '圧縮プラズマ砲',
+  'beam.antimatter': '反物質ビーム砲', 'beam.charged': '集束荷電粒子砲',
+}, {speed: 145, power: 195, range: 3600, reload: 5, mass: 2400, trace: 'rail'})
+series('gun', '特殊兵装', {
+  railgun: railgun.name, 'rail.turret': '砲塔型レールガン', 'rail.orbital': '対宙レールガン',
+}, {speed: 280, power: 198, range: 4400, reload: 3.2, mass: 2050, trace: 'rail'})
+register('gun', '特殊兵装', 'coil.small', '小型レールガン', {speed: 180, power: 85, range: 2800, reload: 2, mass: 420, trace: 'rail'})
+series('gun', '特殊兵装', {'gravity': '重力砲', 'photon': '光子榴弾砲'},
+  {speed: 98, power: 470, range: 3900, reload: 12, mass: 4100, trace: 'rail'})
+for (const lb of [68,90,110]) register('gun', '旧式兵装', lb + 'lb', lb + 'ポンド砲',
+  {speed: 15, power: lb, range: 1100, reload: 2, mass: lb * 2})
+series('secondary', '特殊投射兵装', {'arrow': '連射弓砲', 'flame': '火炎放射砲', 'water': '放水砲', 'foam': '消火剤噴射砲'},
+  {speed: 21, power: 16, range: 620, reload: .24, mass: 90, usage: '近接攻撃用'})
+
+// Late designs trade magazine endurance for faster or heavier salvos.
+series('torpedo', '対潜兵装', {'asw.advanced': '改良型対潜誘導魚雷', 'depth.ii': '重爆雷投射機'},
+  {speed: 16, power: 160, range: 1020, reload: 7, mass: 190, usage: '水上艦向けの近距離攻撃として運用'})
+register('torpedo', '魚雷', 'special', '特殊弾頭魚雷', {speed: 13, power: 320, range: 2050, reload: 26, mass: 560})
+series('missile', '対潜兵装', {'asw.rocket.ii': '対潜ロケットⅡ', 'asw.new': '高速対潜ロケット', 'asw.new.ii': '高速対潜ロケットⅡ', 'asw.vls.ii': '対潜ミサイルVLSⅡ'},
+  {speed: 40, power: 90, range: 1800, reload: 8, mass: 315, barrels: 3, usage: '水上目標用に調整'})
+register('missile', '垂直発射装置 VLS', 'vls.ship.ii', '対艦ミサイルVLSⅡ', {speed: 35, power: 117, range: 3500, reload: 13, mass: 510, barrels: 4})
+series('aa', '防空ミサイル', {'sam.vls.ii': '対空ミサイルVLSⅡ', 'sam.hybrid': '対空・対潜ミサイルVLS'},
+  {speed: 65, power: 42, range: 2200, reload: 2, mass: 270, barrels: 2, usage: '防空用として運用'})
+register('aa', '囮発射機', 'chaff.ii', 'チャフロケット発射機Ⅱ', {speed: 60, power: 8, range: 1150, reload: .5, mass: 95, barrels: 4, usage: '飛来弾の迎撃用'})
+register('aa', '光学兵装', 'pulse-laser.ii', '対空パルスレーザーⅡ', {speed: 110, power: 14, range: 1680, reload: .24, mass: 340})
+series('gun', '光学兵装', {'laser.krypton.ii': '増幅クリプトンレーザー', 'laser.ring.ii': '追尾リングレーザー'},
+  {speed: 3800, power: 76, range: 3800, reload: 2.4, mass: 1350, trace: 'beam'})
+for (const [i, band] of ['α','β','γ','δ','ε'].entries()) {
+  register('gun', '光学兵装', 'laser.band' + i, band + 'レーザー', {
+    speed: 2400 + i * 400, power: 24 + i * 30, range: 2400 + i * 400, reload: .6 + i * .8, mass: 320 + i * 500, trace: 'beam',
+  })
+}
+series('gun', '粒子兵装', {'beam.force.ii': '超高出力照射砲', 'beam.plasma.ii': '強化プラズマ砲', 'beam.particle.ii': '荷電粒子砲Ⅱ', 'beam.particle.guided': '誘導荷電粒子砲'},
+  {speed: 210, power: 245, range: 4000, reload: 6.5, mass: 2900, trace: 'rail'})
+series('gun', '粒子兵装', {'beam.plasma.spread': '拡散プラズマ砲', 'beam.particle.spread': '拡散荷電粒子砲'},
+  {speed: 130, power: 70, range: 2700, reload: 4.6, mass: 2200, trace: 'rail', barrels: 3})
+series('missile', '特殊投射兵装', {'balloon': '風船爆弾', 'balloon.ii': '大型風船爆弾'},
+  {speed: 9, power: 140, range: 1350, reload: 11, mass: 110, usage: '低速の対地・対艦弾'})
+series('secondary', '特殊投射兵装', {'arrow.heavy': '重弩砲', 'signal': '電波投射砲', 'signal.ii': '広域電波投射砲'},
+  {speed: 48, power: 36, range: 1150, reload: .72, mass: 180, usage: '直撃ダメージ型'})
+
+export const extendedWeapons: readonly Specification[] = entries
+export const specifications = new Map(entries.map(w => [w.id, w]))
+
+export function traceFor(id?: string) {
+  return id ? specifications.get(id)?.trace : undefined
+}

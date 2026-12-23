@@ -163,6 +163,8 @@ export const WEAPON_CATALOG: Record<PlayerShipType, SlotCatalog[]> = {
   ],
 }
 
+export const PLAYER_AMMO_MULTIPLIER = 3
+
 export function getDefaultLoadout(shipType: PlayerShipType): WeaponTemplate[] {
   return WEAPON_CATALOG[shipType].map((slot, index) => {
     const opt = slot.standardId ? slot.options.find(option => option.id === slot.standardId) : slot.options[0]
@@ -176,7 +178,7 @@ export function getDefaultLoadout(shipType: PlayerShipType): WeaponTemplate[] {
       firingArc: firingArcForWeapon(opt.type, position),
     }))
     return { id: opt.id, name: opt.name,
-      type: opt.type, ammo: opt.ammo * mounts.length, barrels: mounts[0]?.barrels,
+      type: opt.type, ammo: opt.ammo * mounts.length * PLAYER_AMMO_MULTIPLIER, barrels: mounts[0]?.barrels,
       mount: mounts[0]?.mount, firingArc: mounts[0]?.firingArc, mounts }
   })
 }

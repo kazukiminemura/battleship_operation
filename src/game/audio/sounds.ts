@@ -1,3 +1,4 @@
+import { traceFor } from '../data/extended-weapons'
 import type { CombatEvent, WeaponType } from '../simulation/types'
 import surfaceExplosionUrl from '../../assets/audio/soundeffect-lab/bomb4.mp3?url'
 import heavyExplosionUrl from '../../assets/audio/soundeffect-lab/big-explosion1.mp3?url'
@@ -186,6 +187,15 @@ export class SoundSystem {
       this.lastProcessedTick = currentTick
       return
     }
+    const cue = events.find(ev => ev.tick > this.lastProcessedTick && ev.type.startsWith('rush.'))
+    if (cue) {
+      const ctx = this.getUiContext()
+      if (ctx) {
+        const pitch = cue.type === 'rush.started' ? 330 : cue.type === 'rush.ready' ? 880 : 550
+        pulseTone(ctx, this.dest(), ctx.currentTime, pitch, 0.045, 0.075, 'triangle')
+        pulseTone(ctx, this.dest(), ctx.currentTime + 0.065, pitch * 1.5, 0.036, 0.12, 'sine')
+      }
+    }
     const priority = (event: CombatEvent) => event.type === 'entity.destroyed' ? 0
       : event.type === 'weapon.hit' ? 1 : event.type === 'weapon.fired' ? 2 : 3
     const audible = events.filter(ev => ev.tick > this.lastProcessedTick &&
@@ -226,7 +236,7 @@ export class SoundSystem {
           this.playFired(inferWeaponSoundClass(ev.weaponId), ev.weaponId, ev.salvoCount ?? 1)
         } else if (ev.type === 'weapon.hit') {
           this.playShipHit(ev.damage ?? 30, ev.weaponId ?? 'gun')
-        } else if (ev.type === 'weapon.missed' && ev.weaponId) {
+        } else if (ev.type === 'weapon.missed' && ev.weaponId && traceFor(ev.weaponId) !== 'beam') {
           this.playSplash(inferWeaponType(ev.weaponId))
         } else if (ev.type === 'entity.destroyed') {
           if (ev.sourceId?.includes('.port.')) this.playExplosionSample('heavy', now, .5, .85)
@@ -487,7 +497,10 @@ export class SoundSystem {
     const dst = this.dest()
     const now = ctx.currentTime
 
-    if (type === 'cannon') {
+    if (traceFor(weaponId) === 'rail') {
+      sweepTone(ctx, dst, now, 2300, 110, .16, .16)
+      filteredNoise(ctx, dst, now, .12, 'bandpass', 650, 1.2, .004, .18)
+    } else if (type === 'cannon') {
       this.playNavalGunFired(ctx, dst, now, weaponId, salvoCount)
     } else if (type === 'torpedo') {
       this.playTorpedoLaunch(ctx, dst, now, salvoCount)

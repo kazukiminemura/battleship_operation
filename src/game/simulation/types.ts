@@ -38,6 +38,7 @@ export interface WeaponState {
     mountHeight?: number
   }>
   cooldownTick: number
+  reloadRate?: number
   ammo: number
   maxAmmo: number
   autoFire: boolean
@@ -138,7 +139,19 @@ export interface EnemyContact {
   tick: number  // tick when last detected
 }
 
+export interface RushState {
+  charge: number
+  armed: boolean
+  until: number
+  limit: number
+  chain: number
+  chainUntil: number
+  best: number
+  score: number
+}
+
 export interface CombatState {
+  rush?: RushState
   tick: number
   stage: number
   stageName: string
@@ -155,7 +168,7 @@ export interface CombatState {
 }
 
 export type CommandType =
-  | 'move' | 'rotate' | 'stop'
+  | 'rush' | 'move' | 'rotate' | 'stop'
   | 'speed.up' | 'speed.down'
   | 'fire.slot'
   | 'fire.primary' | 'fire.secondary' | 'fire.torpedo' | 'fire.aa' | 'fire.missile'
@@ -169,6 +182,7 @@ export interface Command {
 }
 
 export type EventType =
+  | 'rush.started' | 'rush.ready' | 'rush.kill'
   | 'weapon.fired'
   | 'weapon.hit'
   | 'weapon.missed'
@@ -188,7 +202,9 @@ export interface CombatEvent {
   weaponId?: string
   damage?: number
   position?: Vec3
+  launchPosition?: Vec3
   targetPosition?: Vec3
+  points?: number
   salvoCount?: number
   muzzlePositions?: Vec3[]
   hitSection?: string

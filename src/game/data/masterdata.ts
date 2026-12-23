@@ -1,3 +1,4 @@
+import { debugBatteries } from './debug-batteries'
 import { portSites } from './port'
 import { campaignStages } from './campaign-stages'
 import { airfield } from './airfield'
@@ -72,6 +73,9 @@ export const ARMOR_WEIGHT_K = 0.004
 const DEBUG_STAGE_NUMBER = 99
 const DEBUG_ENEMY_HP_MULTIPLIER = 4
 const DEBUG_BOSS_HP_MULTIPLIER = 2.5
+const DEBUG_RELOAD_RATE: Record<WeaponType, number> = {
+  gun: 4, secondary: 4, torpedo: 12, missile: 12, aa: 2,
+}
 const DEBUG_PLAYER_SPEED_KNOTS = 200
 const DEBUG_PLAYER_SPEED = DEBUG_PLAYER_SPEED_KNOTS / KNOTS_PER_UNIT
 const DEBUG_PLAYER_DETECTION_RANGE = WORLD_SIZE * 2
@@ -295,6 +299,12 @@ export function createDebugState(playerType: PlayerShipType = 'battleship'): Com
     maxSpeed: DEBUG_PLAYER_SPEED,
     detectionRange: DEBUG_PLAYER_DETECTION_RANGE,
     armor: 9900,
+    weapons: player.weapons.map((w, slot) => {
+      // Preserve sustained firing time with the faster reloads.
+      const reloadRate = DEBUG_RELOAD_RATE[w.type]
+      const upgrade = playerType === 'battleship' ? debugBatteries[slot] : undefined
+      return { ...w, ...upgrade, reloadRate, ammo: w.ammo * reloadRate, maxAmmo: w.maxAmmo * reloadRate }
+    }),
   })
 
   for (const [index, x, y, angle, templateId] of makeDebugEnemySpawns()) {

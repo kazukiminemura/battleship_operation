@@ -18,7 +18,7 @@ describe('createInitialState', () => {
 
     expect(player.templateId).toBe('hull.destroyer.basic')
     expect(player.maxSpeed).toBe(6.25)
-    expect(player.weapons.find(w => w.type === 'gun')?.ammo).toBe(660)
+    expect(player.weapons.find(w => w.type === 'gun')?.ammo).toBe(220 * 3 * 3)
     expect(player.weapons.find(w => w.type === 'gun')?.mounts).toHaveLength(3)
     expect(player.weapons.find(w => w.type === 'gun')?.name).toBe('12.7cm HE 連装砲')
     expect(player.weapons.every(w => w.autoFire)).toBe(true)
@@ -50,7 +50,8 @@ describe('createInitialState', () => {
 
     expect(state.stage).toBe(1)
     expect(state.maxStage).toBe(10)
-    expect(enemies).toHaveLength(3)
+    expect(enemies).toHaveLength(5)
+    expect(enemies.every(e => e.pos.y >= 6000 && e.pos.y < 8200)).toBe(true)
   })
 
   it('places destructible buildings on the airfield and naval station', () => {

@@ -1,3 +1,4 @@
+import { laser, railgun } from '../data/debug-batteries'
 import { MODEL_UNITS_PER_METRE } from '../data/ship-dimensions'
 import * as THREE from 'three'
 import kit from './assets/armament-kit.json'
@@ -12,6 +13,8 @@ const equipmentById: ReadonlyMap<string, Model> = new Map<string, Model>([
   ['weapon.gun.127mm.ap', 'light'],
   ['weapon.gun.203mm', 'medium'],
   ['weapon.gun.460mm', 'heavy'],
+  [railgun.id, 'heavy'],
+  [laser.id, 'heavy'],
   ['weapon.secondary.127mm.twin', 'highAngle'],
   ['weapon.secondary.127mm.bb', 'highAngle'],
   ['weapon.torpedo.610mm.dd', 'launcher'],

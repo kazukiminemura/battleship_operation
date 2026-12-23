@@ -34,7 +34,9 @@ describe('complete standard armament', () => {
         const player = state.entities.get('ship.player') as ShipEntity
         const preset = presets[kind]
         const guns = player.weapons.filter(w => w.type === 'gun')
-        expect(guns.every(w => w.id === `weapon.gun.${preset.gun}`)).toBe(true)
+        if (kind === 'battleship' && state.stage === 99) {
+          expect(guns.map(w => w.id)).toEqual(['weapon.gun.railgun', 'weapon.gun.laser', 'weapon.gun.460mm'])
+        } else expect(guns.every(w => w.id === `weapon.gun.${preset.gun}`)).toBe(true)
         const mounts = guns.flatMap(w => w.mounts ?? [])
         expect(mounts.map(m => m.mountHeight)).toEqual([0, preset.elevation, 0])
         expect(mounts.every(m => m.barrels === preset.barrels)).toBe(true)

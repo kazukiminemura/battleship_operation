@@ -1,3 +1,5 @@
+import { isDebugBattery } from '../data/debug-batteries'
+import { drawRush } from './rush-hud'
 import { MAX_WEAPON_SLOTS, type BuildingEntity, type CombatState, type ShipEntity, type WeaponType, type SpeedLevel } from '../simulation/types'
 import { roundRect } from '../rendering/canvas-utils'
 import { SPEED_LEVEL_LABEL, SPEED_LEVEL_ORDER, KNOTS_PER_UNIT } from '../simulation/movement'
@@ -61,6 +63,7 @@ export class HUD {
   }
 
   containsPanel(x: number, y: number): boolean {
+    if (this.clickRegions.some(r => r.id === 'command:rush' && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) return true
     return x >= 0 && x <= this.canvas.width &&
       (y <= 138 || y >= this.canvas.height - commandLayout(this.canvas.width).height ||
         (y >= this.canvas.height - commandLayout(this.canvas.width).height - RADAR_SIZE - RADAR_PAD - 2 &&
@@ -81,6 +84,7 @@ export class HUD {
 
     this.clickRegions = []
     this.renderTopBar(state, player, weaponMode, bgmEnabled, showAccessKeys, autoPilot)
+    if (state.rush && state.missionResult === 'none') this.clickRegions.push(drawRush(this.ctx, state.rush, state.tick))
     this.renderRadar(state, player, worldSize)
     this.renderGlobalMap(state, player, worldSize)
     this.renderBridgeInstruments(player)
@@ -182,7 +186,7 @@ export class HUD {
       ctx.fillStyle = ready ? '#ffda42' : weapon ? '#94a3b8' : '#475569'
       ctx.fillText(`[${i + 1}] ${wType ? WEAPON_LABELS[wType] : '空'}`, x + 6, slotY + 17)
 
-      ctx.font = '10px monospace'
+      ctx.font = isDebugBattery(weapon?.id) ? 'bold 12px sans-serif' : '10px monospace'
       ctx.fillStyle = ready ? '#ffda42' : weapon ? '#cbd5e1' : '#475569'
       ctx.fillText(fitText(ctx, weapon?.name ?? '未装備', slotW - 12), x + 6, slotY + 31)
 

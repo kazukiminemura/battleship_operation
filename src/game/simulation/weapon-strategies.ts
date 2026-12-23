@@ -1,3 +1,4 @@
+import { extendedWeapons } from '../data/extended-weapons'
 import type { BuildingEntity, ShipEntity, WeaponType } from './types'
 import { TICKS_PER_SECOND } from './ticker'
 
@@ -101,6 +102,10 @@ export const WEAPON_AIM_ERRORS: Record<WeaponType, number> = {
 }
 
 const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
+  ...Object.fromEntries(extendedWeapons.map(w => [w.id, w.config])),
+  'weapon.gun.508mm.long': { speed: 33, damageMin: 139, damageMax: 187, lifetime: 85, cooldown: cooldownSeconds(5.08), maxRange: 2804 },
+  'weapon.gun.610mm.long': { speed: 28, damageMin: 166, damageMax: 224, lifetime: 109, cooldown: cooldownSeconds(6.1), maxRange: 3050 },
+  'weapon.gun.800mm.super': { speed: 28, damageMin: 218, damageMax: 294, lifetime: 130, cooldown: cooldownSeconds(8), maxRange: 3620 },
   // ── 雪村 専用武器 ────────────────────────────────────────────────────
   'weapon.torpedo.yukimura.yukidaru': {
     speed: 5.5, damageMin: 75, damageMax: 115, lifetime: 180, cooldown: cooldownSeconds(60), hitRadius: 34, maxRange: 990, maxHeight: 0,

@@ -1,3 +1,6 @@
+import { specifications } from '../game/data/extended-weapons'
+import { isDebugBattery } from '../game/data/debug-batteries'
+import { TICKS_PER_SECOND } from '../game/simulation/ticker'
 import { galleryRating, gallerySection } from '../game/data/yamato-aa'
 import { SHIP_SHAPES } from '../game/data/ship-dimensions'
 import { DESIGN_CELL_METERS, normalizedMountHeight } from '../game/data/gun-mount-geometry'
@@ -7,7 +10,7 @@ import type { PlayerShipType, WeaponTemplate } from '../game/data/masterdata'
 import { MAX_WEAPON_SLOTS, type WeaponType } from '../game/simulation/types'
 import { WEAPON_SHOP } from '../game/data/weapon-shop'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
-import { getDefaultLoadout } from '../game/data/weapon-catalog'
+import { getDefaultLoadout, PLAYER_AMMO_MULTIPLIER } from '../game/data/weapon-catalog'
 import type { DesignedWeapon, ShipDesignLayout } from '../game/data/ship-design-layout'
 
 export type HLGComponentCategory = 'weapon' | 'bridge' | 'funnel' | 'boiler' | 'turbine' | 'aux' | 'armor'
@@ -18,6 +21,8 @@ export type HLGFootprint = { w: number; h: number }
 export type ArmorDefenseKey = 'none' | '10cm' | '12cm' | '14cm' | '15cm' | '20cm' | '25cm' | '31cm' | '36cm' | '38cm' | '41cm' | '43cm' | '46cm' | '51cm' | '56cm' | '61cm'
 
 export interface HLGPartDefinition {
+  weaponFamily?: string
+  weaponDescription?: string
   partId: string
   name: string
   category: HLGComponentCategory
@@ -582,10 +587,19 @@ export function migrateLegacyDesignerState(hull: HullCatalogEntry, legacy: unkno
 }
 
 function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
-  const meta = WEAPON_META[weapon.id] ?? { weight: Math.max(60, Math.round(weapon.cost * 0.42)), reload: defaultReloadForType(weapon.type), accuracy: 0.75, barrels: defaultBarrelsForType(weapon.type) }
+  const spec = specifications.get(weapon.id)
+  const power = spec ? Math.round((spec.config.damageMin + spec.config.damageMax) / 2) : 0
+  const meta = spec ? {
+    weight: spec.weight, reload: spec.config.cooldown / TICKS_PER_SECOND,
+    accuracy: spec.trace ? .99 : .78, barrels: spec.barrels,
+    firepower: spec.type === 'aa' ? undefined : power,
+    antiAir: spec.type === 'aa' ? power : undefined,
+  } : WEAPON_META[weapon.id] ?? { weight: Math.max(60, Math.round(weapon.cost * 0.42)), reload: defaultReloadForType(weapon.type), accuracy: 0.75, barrels: defaultBarrelsForType(weapon.type) }
   return {
     partId: `part.weapon.${weapon.id}`,
     name: weapon.name,
+    weaponFamily: weapon.family,
+    weaponDescription: weapon.desc,
     category: 'weapon',
     type: weapon.type,
     footprint: weaponFootprintFor(weapon.id, weapon.type),
@@ -594,7 +608,7 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
     allowedShipClasses: shipClassesForWeapon(weapon.id),
     allowedZones: zonesForWeapon(weapon.type),
     barrels: meta.barrels,
-    ammo: weapon.ammo,
+    ammo: weapon.ammo * PLAYER_AMMO_MULTIPLIER,
     firepower: meta.firepower ? meta.firepower * meta.barrels : undefined,
     antiAir: meta.antiAir ? meta.antiAir * meta.barrels : undefined,
     reload: meta.reload,
@@ -604,6 +618,9 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
 
 function weaponFootprintFor(id: string, type: WeaponType): HLGFootprint {
   if (type === 'gun') {
+    if (isDebugBattery(id)) return scaledFootprint(5, 4)
+    const caliber = specifications.get(id)?.profile?.caliber
+    if (caliber) return scaledFootprint(Math.max(2, Math.ceil(caliber / 120)), Math.max(2, Math.ceil(caliber / 190)))
     if (id.includes('wave')) return scaledFootprint(9, 5)
     if (id.includes('1000mm')) return scaledFootprint(8, 5)
     if (id.includes('800mm')) return scaledFootprint(7, 5)
@@ -630,6 +647,9 @@ function zonesForWeapon(type: WeaponType): HLGZone[] {
 }
 
 function shipClassesForWeapon(id: string): PlayerShipType[] {
+  const spec = specifications.get(id)
+  if (isDebugBattery(id) || (spec && spec.weight >= 1000)) return ['battleship']
+  if (spec && spec.weight >= 370) return ['cruiser', 'battleship']
   if (id.includes('.bb') || id.includes('406mm') || id.includes('460mm') || id.includes('508mm') || id.includes('610mm.long') || id.includes('800mm') || id.includes('1000mm') || id.includes('wave') || id.includes('particle') || id.includes('rail') || id.includes('dimension') || id.includes('battleship')) return ['battleship']
   if (id.includes('.cl') || id.includes('cruiser') || id.includes('203mm') || id.includes('155mm') || id.includes('large') || id.includes('multiwarhead') || id.includes('special') || id.includes('neutrino')) return ['cruiser', 'battleship']
   return ['destroyer', 'cruiser', 'battleship']

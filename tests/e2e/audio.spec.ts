@@ -32,24 +32,29 @@ test('combat audio follows speed, pauses with music, and stays silent when muted
       constructor(src?: string) { super(src); media.push(this) }
     }
   })
-  await page.goto('/?debug=map')
-  await page.evaluate(async () => {
+  // Vite may add ?t=... after an edit. Importing the bare path would patch a different prototype.
+  const moduleRequest = (path: string) => page.waitForRequest(request =>
+    request.resourceType() === 'script' && new URL(request.url()).pathname === path)
+  const [ambience, sound] = await Promise.all([
+    moduleRequest('/src/game/audio/naval-ambience.ts'),
+    moduleRequest('/src/game/audio/sounds.ts'),
+    page.goto('/?debug=map'),
+  ])
+  await page.evaluate(async ({ ambienceModule, soundModule }) => {
     // Observe existing production methods; no debug API is shipped in the game.
-    const ambienceModule = '/src/game/audio/naval-ambience.ts'
     const { NavalAmbience } = await import(/* @vite-ignore */ ambienceModule)
     const update = NavalAmbience.prototype.update
     NavalAmbience.prototype.update = function(ship: any, weather: string, active: boolean) {
       ;(window as any).__testPropulsion = { speed: ship?.speed, active }
       return update.call(this, ship, weather, active)
     }
-    const soundModule = '/src/game/audio/sounds.ts'
     const { SoundSystem } = await import(/* @vite-ignore */ soundModule)
     const pause = SoundSystem.prototype.setPaused
     SoundSystem.prototype.setPaused = function(paused: boolean) {
       ;(window as any).__testSound = this
       return pause.call(this, paused)
     }
-  })
+  }, { ambienceModule: ambience.url(), soundModule: sound.url() })
   await page.locator('canvas#game-canvas').click({ position: { x: 600, y: 350 } })
   await expect.poll(() => page.evaluate(() => (window as any).__testPropulsion?.active)).toBe(true)
   await page.keyboard.press('ArrowUp')

@@ -1,10 +1,11 @@
+import { prepareRush, scoreSalvo } from './rush'
 import { stepGalleryDefense } from './gallery-defense'
 import { trainGuns, turretSlot } from './turret-traverse'
 import type { CombatState, Command, ShipEntity, WeaponType, CombatEvent } from './types'
 import type { RngStreams } from './random'
 import type { StaticData } from '../data/masterdata'
 import { stepMovementAndCollisions, applyMoveCommand, applySpeedUpCommand, applySpeedDownCommand, applyRotateCommand, applyStopCommand } from './movement'
-import { stepWeaponCooldowns, fireWeapon, fireWeaponAtSlot } from './weapons'
+import { stepWeaponCooldowns, fireWeaponAtSlot } from './weapons'
 import { stepAircraft } from './aircraft'
 import { stepProjectiles } from './projectiles'
 import { generateAiCommands, generateAutoPilotCommands } from './ai'
@@ -25,6 +26,7 @@ export function combatStep(
 
   // 1.5. update current visibility before command generation
   s = stepDetection(s)
+  s = prepareRush(s, commands)
 
   // Manual helm commands take control regardless of their input source.
   let playerShip = s.entities.get('ship.player') as ShipEntity | undefined
@@ -72,7 +74,7 @@ export function combatStep(
   s = stepWeaponCooldowns(s)
 
   // 7. projectile step
-  s = stepProjectiles(s, rng.combat)
+  s = scoreSalvo(s, stepProjectiles(s, rng.combat))
 
   // 8. mission evaluation
   const missionResult = evaluateMission(s)
@@ -171,25 +173,10 @@ function fireAndTrack(
   team: 'player' | 'enemy',
   rng: RngStreams
 ): CombatState {
-  if (!target) return s
-  const before = countAmmo(s, actorId, weaponType)
-  s = fireWeapon(s, actorId, weaponType, target, rng.combat)
-  const after = countAmmo(s, actorId, weaponType)
-  if (team === 'player' && after < before) {
-    const spent = before - after
-    s = {
-      ...s,
-      metrics: {
-        ...s.metrics,
-        playerAmmoSpent: s.metrics.playerAmmoSpent + spent,
-        shotCountByWeapon: {
-          ...s.metrics.shotCountByWeapon,
-          [weaponType]: (s.metrics.shotCountByWeapon[weaponType] ?? 0) + spent,
-        },
-      },
-    }
-  }
-  return s
+  const actor = s.entities.get(actorId)
+  if (actor?.kind !== 'ship') return s
+  const slot = actor.weapons.findIndex(w => w.type === weaponType)
+  return slot < 0 ? s : fireSlotAndTrack(s, actorId, slot, target, team, rng)
 }
 
 function getWeaponAtSlot(state: CombatState, actorId: string, weaponSlot: number): ShipEntity['weapons'][number] | undefined {
@@ -201,14 +188,6 @@ function getWeaponAtSlot(state: CombatState, actorId: string, weaponSlot: number
 
 function countAmmoAtSlot(state: CombatState, actorId: string, weaponSlot: number): number {
   return getWeaponAtSlot(state, actorId, weaponSlot)?.ammo ?? 0
-}
-
-function countAmmo(state: CombatState, actorId: string, weaponType: string): number {
-  const entity = state.entities.get(actorId)
-  if (!entity || entity.kind !== 'ship') return 0
-  const ship = entity as ShipEntity
-  const w = ship.weapons.find(w => w.type === weaponType)
-  return w?.ammo ?? 0
 }
 
 function updateMetrics(state: CombatState): CombatState {

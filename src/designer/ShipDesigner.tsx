@@ -131,7 +131,10 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage =
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null)
   const [selectedWeaponSlot, setSelectedWeaponSlot] = useState<number | null>(null)
   const [partFilter, setPartFilter] = useState<HLGComponentCategory | 'all'>('all')
-  const [collapsedPaletteGroups, setCollapsedPaletteGroups] = useState<Set<string>>(() => new Set())
+  const [collapsedFamilies, setCollapsedFamilies] = useState(() => new Set(
+    HLG_PARTS.flatMap(part => part.weaponFamily && !Object.values(WEAPON_TYPE_LABEL).includes(part.weaponFamily) ? [part.weaponFamily] : []),
+  ))
+  const [collapsedResults, setCollapsedResults] = useState<Set<string>>(() => new Set())
   const [draggingPartId, setDraggingPartId] = useState<string | null>(null)
   const [paletteDrag, setPaletteDrag] = useState<PaletteDragState | null>(null)
   const [paletteDrop, setPaletteDrop] = useState<PaletteDropState | null>(null)
@@ -143,10 +146,13 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage =
   const hull = hulls[hullIdx] ?? hulls[0]!
   const drawingDesign = useMemo(() => previewDesignMove(design, movePreview), [design, movePreview])
   const stats = useMemo(() => calcStats(design, hull), [design, hull])
+  const query = normalizePartSearch(partSearch)
+  const collapsedPaletteGroups = query ? collapsedResults : collapsedFamilies
   const visibleParts = useMemo(
     () => HLG_PARTS.filter(part => part.allowedShipClasses.includes(shipType) && (partFilter === 'all' || part.category === partFilter) &&
-      WORKSHOP_CATEGORIES[workshop].includes(part.category) && part.name.toLocaleLowerCase().includes(partSearch.trim().toLocaleLowerCase())),
-    [partFilter, shipType, workshop, partSearch],
+      WORKSHOP_CATEGORIES[workshop].includes(part.category) && (!query ||
+        [part.name, part.weaponFamily, partTypeLabel(part)].some(value => value && normalizePartSearch(value).includes(query)))),
+    [partFilter, shipType, workshop, query],
   )
   const paletteGroups = useMemo(() => groupPaletteParts(visibleParts), [visibleParts])
   const selectedPart = selectedPartId ? HLG_PART_BY_ID[selectedPartId] : undefined
@@ -154,6 +160,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage =
   const selectedComponent = design.components.find(component => component.instanceId === selectedComponentId) ?? null
   const selectedPlacementSlot = placementPart?.type ? selectedWeaponSlot ?? availableSlot(design, placementPart) : null
   const togglePaletteGroup = (label: string) => {
+    const setCollapsedPaletteGroups = query ? setCollapsedResults : setCollapsedFamilies
     setCollapsedPaletteGroups(current => {
       const next = new Set(current)
       if (next.has(label)) next.delete(label)
@@ -646,7 +653,10 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage =
           </div>
           <div className="sd-inspector-content" id="sd-inspector-content" role="region" aria-labelledby={`sd-tab-${sideTab}`}>
             {sideTab === 'parts' && (        <div className="sd-parts-pane">
-          <label className="sd-part-search">部品を探す<input type="search" value={partSearch} onChange={event => setPartSearch(event.target.value)} placeholder="主砲・レーダーなど" /></label>
+          <label className="sd-part-search">部品を探す<input type="search" value={partSearch} onChange={event => {
+            setPartSearch(event.target.value)
+            setCollapsedResults(new Set())
+          }} placeholder="部品名・分類名で検索" /></label>
           <div className="sd-hlg-filter">
             {(Object.keys(CATEGORY_LABEL) as Array<HLGComponentCategory | 'all'>).filter(category => category === 'all' || WORKSHOP_CATEGORIES[workshop].includes(category)).map(category => (
               <button key={category} className={`sd-hlg-chip${partFilter === category ? ' sd-hlg-chip--active' : ''}`} onClick={() => setPartFilter(category)}>
@@ -657,7 +667,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage =
           <div className="sd-hlg-part-list">{paletteGroups.length === 0 && <p>該当する部品はありません</p>}
             {paletteGroups.map(group => (
               <div className={`sd-hlg-part-group${collapsedPaletteGroups.has(group.label) ? ' sd-hlg-part-group--collapsed' : ''}`} key={group.label}>
-                <button className="sd-hlg-part-group-title" type="button" onClick={() => togglePaletteGroup(group.label)}>
+                <button className="sd-hlg-part-group-title" type="button" aria-expanded={!collapsedPaletteGroups.has(group.label)} onClick={() => togglePaletteGroup(group.label)}>
                   <span className="sd-hlg-tree-arrow">{collapsedPaletteGroups.has(group.label) ? '▶' : '▼'}</span>
                   <span>{group.label}</span>
                   <span className="sd-hlg-tree-count">{group.parts.length}</span>
@@ -665,12 +675,13 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage =
                 {!collapsedPaletteGroups.has(group.label) && group.parts.map(part => (
                   <button
                     key={part.partId}
+                    title={part.weaponDescription}
                     className={`sd-hlg-part${selectedPartId === part.partId ? ' sd-hlg-part--active' : ''}${draggingPartId === part.partId ? ' sd-hlg-part--dragging' : ''}`}
                     onPointerDown={(event) => handlePartPointerDown(event, part)}
                     onClick={() => { setSelectedPartId(part.partId); setSelectedComponentId(null); setLayer(designerLayerForPart(part)) }}
                   >
                     <PartSymbol part={part} />
-                    <span className="sd-hlg-part-kind">{part.type ? WEAPON_TYPE_LABEL[part.type] : CATEGORY_LABEL[part.category]}</span>
+                    <span className="sd-hlg-part-kind">{partTypeLabel(part)}</span>
                     <span className="sd-hlg-part-name">{part.name}</span>
                     <span className="sd-hlg-part-meta">{part.footprint.w}x{part.footprint.h} / {part.weight}t{partSystemMeta(part)}</span>
                   </button>
@@ -1530,7 +1541,7 @@ interface WeaponSlotItem {
 function groupPaletteParts(parts: HLGPartDefinition[]): PalettePartGroup[] {
   const groups = new Map<string, PalettePartGroup>()
   for (const part of parts) {
-    const label = paletteGroupLabel(part)
+    const label = part.weaponFamily ?? partTypeLabel(part)
     const order = paletteGroupOrder(part)
     const group = groups.get(label)
     if (group) group.parts.push(part)
@@ -1541,7 +1552,11 @@ function groupPaletteParts(parts: HLGPartDefinition[]): PalettePartGroup[] {
     .sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
 }
 
-function paletteGroupLabel(part: HLGPartDefinition): string {
+function normalizePartSearch(value: string): string {
+  return value.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+}
+
+function partTypeLabel(part: HLGPartDefinition): string {
   if (part.type) return WEAPON_TYPE_LABEL[part.type]
   return CATEGORY_LABEL[part.category]
 }

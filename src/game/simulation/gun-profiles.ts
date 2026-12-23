@@ -1,3 +1,4 @@
+import { extendedWeapons } from '../data/extended-weapons'
 export type ShellType = 'AP' | 'HE' | 'SAP'
 
 export interface GunProfile {
@@ -37,6 +38,7 @@ export function calcDispersionHalfAngle(
 
 // 武器ID → 砲諸元（砲身長は実在艦砲を参考にした代表値）
 export const GUN_PROFILES: Record<string, GunProfile> = {
+  ...Object.fromEntries(extendedWeapons.flatMap(w => w.profile ? [[w.id, w.profile]] : [])),
   // 主砲 — 正規ID（位置情報なし）
   'weapon.gun.127mm.twin':  { caliber: 127, barrelLength: 38, shellType: 'HE' },
   'weapon.gun.127mm.ap':    { caliber: 127, barrelLength: 38, shellType: 'AP' },
@@ -45,6 +47,9 @@ export const GUN_PROFILES: Record<string, GunProfile> = {
   'weapon.gun.406mm.twin':  { caliber: 406, barrelLength: 45, shellType: 'AP' },
   'weapon.gun.406mm.he':    { caliber: 406, barrelLength: 45, shellType: 'HE' },
   'weapon.gun.460mm':       { caliber: 460, barrelLength: 45, shellType: 'AP' },
+  'weapon.gun.508mm.long': { caliber: 508, barrelLength: 65, shellType: 'AP' },
+  'weapon.gun.610mm.long': { caliber: 610, barrelLength: 60, shellType: 'AP' },
+  'weapon.gun.800mm.super': { caliber: 800, barrelLength: 60, shellType: 'AP' },
   'weapon.gun.1000mm.hyper': { caliber: 1000, barrelLength: 35, shellType: 'HE' },
   'weapon.gun.rail.ultimate': { caliber: 320, barrelLength: 80, shellType: 'AP' },
   // 副砲 — 正規ID

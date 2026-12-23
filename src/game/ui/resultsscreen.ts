@@ -1,3 +1,4 @@
+import { TICKS_PER_SECOND } from '../simulation/ticker'
 import type { CombatState, Metrics } from '../simulation/types'
 import { displayWeaponName } from '../data/weapon-names'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
@@ -149,7 +150,7 @@ export class ResultsScreen {
     const rightX = W * 0.52
     const colW   = W * 0.36
 
-    this.drawStatsPanel(ctx, leftX, statsY, colW, statsH, m, H)
+    this.drawStatsPanel(ctx, leftX, statsY, colW, statsH, m, H, state.rush)
     this.drawWeaponPanel(ctx, rightX, statsY, colW, statsH, m, H)
 
     // Action buttons
@@ -171,7 +172,7 @@ export class ResultsScreen {
   private drawStatsPanel(
     ctx: CanvasRenderingContext2D,
     x: number, y: number, w: number, h: number,
-    m: Metrics, H: number,
+    m: Metrics, H: number, rush: CombatState['rush'],
   ): void {
     ctx.fillStyle = 'rgba(10,24,46,0.85)'
     roundRect(ctx, x, y, w, h, 12)
@@ -188,8 +189,7 @@ export class ResultsScreen {
     divider(ctx, x + w * 0.06, y + h * 0.165, w * 0.88)
 
     const ticks = m.durationTicks
-    const fps = 60
-    const totalSec = Math.floor(ticks / fps)
+    const totalSec = Math.floor(ticks / TICKS_PER_SECOND)
     const mins = Math.floor(totalSec / 60)
     const secs = totalSec % 60
     const duration = `${mins}分 ${String(secs).padStart(2, '0')}秒`
@@ -199,6 +199,8 @@ export class ResultsScreen {
     const hitRate = totalShots > 0 ? Math.round(totalHits / totalShots * 100) : 0
 
     const rows: [string, string, string][] = [
+      ['スコア', (rush?.score ?? 0).toLocaleString('ja-JP'), '#ffda75'],
+      ['最大連続撃破', String(rush?.best ?? 0), '#ffda75'],
       ['撃破数',   `${m.enemiesDestroyed} 隻`,  '#22c55e'],
       ['作戦時間', duration,                      '#7dd3fc'],
       ['被弾ダメージ', `${Math.round(m.playerDamageTaken)}`, '#f97316'],
@@ -206,7 +208,7 @@ export class ResultsScreen {
       ['総命中率', `${hitRate}%`,                '#38bdf8'],
     ]
 
-    const rowH = h * 0.135
+    const rowH = h * 0.109
     for (let i = 0; i < rows.length; i++) {
       const [label, value, color] = rows[i]!
       const ry = y + h * 0.235 + i * rowH
@@ -240,7 +242,7 @@ export class ResultsScreen {
     ctx.fillText('兵装別戦果', x + w * 0.08, y + h * 0.115)
     divider(ctx, x + w * 0.06, y + h * 0.165, w * 0.88)
 
-    const weaponIds = Object.keys(m.shotCountByWeapon)
+    const weaponIds = Object.keys(m.shotCountByWeapon).sort((a, b) => (m.damageByWeapon[b] ?? 0) - (m.damageByWeapon[a] ?? 0))
     if (weaponIds.length === 0) {
       ctx.textAlign = 'center'
       ctx.fillStyle = '#334155'
@@ -267,7 +269,7 @@ export class ResultsScreen {
       const shots  = m.shotCountByWeapon[wid] ?? 0
       const hits   = m.hitCountByWeapon[wid]  ?? 0
       const damage = Math.round(m.damageByWeapon[wid] ?? 0)
-      const label  = displayWeaponName(wid)
+      const label  = wid === 'aa' ? '高角砲・機銃' : displayWeaponName(wid)
 
       const ry = y + h * 0.295 + i * rowH
 

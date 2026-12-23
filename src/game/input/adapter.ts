@@ -82,6 +82,7 @@ export class InputAdapter {
       }
 
       if (!e.repeat) {
+        if (e.code === 'KeyF') this.performControl('rush')
         if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowRight' || e.code === 'KeyE') {
           // Preserve even a tap that starts and ends between simulation ticks.
           const left = e.code === 'ArrowLeft' || e.code === 'KeyA'
@@ -162,7 +163,9 @@ export class InputAdapter {
 
   performControl(action: string): void {
     if (this.suspended) return
-    if (action === 'speed.up' || action === 'speed.down') {
+    if (action === 'rush') {
+      this.commands.push({ tick: 0, actorId: 'ship.player', type: 'rush' })
+    } else if (action === 'speed.up' || action === 'speed.down') {
       this.commands.push({ tick: 0, actorId: 'ship.player', type: action })
       this.feedback.onSpeedChanged?.(action === 'speed.up' ? 'up' : 'down')
     } else if (action === 'turn.left' || action === 'turn.right') {

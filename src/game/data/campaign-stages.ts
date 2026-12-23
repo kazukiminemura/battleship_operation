@@ -25,13 +25,13 @@ function theatre(stage: number, strip: Site, port: Site, islands: Island[]): Map
 // Airfield, naval station, outlying coasts and patrol leaders in world units.
 export const campaignStages: StageDefinition[] = [
   {
-    stage: 1, name: 'Outer Patrol', destroyers: 3, cruisers: 0, buildings: 1, weather: 'clear',
-    approach: '中央水道を北上。東の軍港と西の小島に注意。',
+    stage: 1, name: 'Outer Patrol', destroyers: 5, cruisers: 0, buildings: 1, weather: 'clear',
+    approach: '正面に敵艦5隻。Fで一斉射撃を予約できます。',
     mapObstacles: theatre(1, [5000,5050], [6550,6750], [
       [2800,7100,920,470], [2250,5650,410,790], [8230,5340,620,970],
       [7900,7880,360,290], [1670,7800,320,210],
     ]),
-    patrols: [[4700,7350], [8050,6800], [2450,3900]],
+    patrols: [[4720,7900], [5650,7510], [4030,6840], [5300,6500], [4780,6070]],
   },
   {
     stage: 2, name: 'Screening Line', destroyers: 5, cruisers: 0, buildings: 1, weather: 'clear',

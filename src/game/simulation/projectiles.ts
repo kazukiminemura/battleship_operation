@@ -1,3 +1,4 @@
+import { traceFor } from '../data/extended-weapons'
 import { firstShoreImpact } from './shore-contact'
 import { isPortSite, onPortSite } from '../data/port'
 import { recordBuildingDestruction, stepPortBlasts } from './port-damage'
@@ -12,7 +13,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
   const entities = new Map(state.entities)
   // An aircraft attack can leave dozens of short-lived tracers each second.
   for (const [id, e] of entities) {
-    if (e.kind === 'projectile' && e.aircraftOnly && e.destroyed) entities.delete(id)
+    if (e.kind === 'projectile' && (e.aircraftOnly || traceFor(e.weaponId)) && e.destroyed) entities.delete(id)
   }
   const events: CombatEvent[] = []
   let metrics = { ...state.metrics }
@@ -45,6 +46,8 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
 
     const strategy = getWeaponStrategy(proj.weaponType)
     const config = getWeaponConfig(proj.weaponId ?? proj.weaponType, proj.weaponType)
+    // Gallery AA reports its shots as a single battery.
+    const metricId = proj.aircraftOnly ? 'aa' : proj.weaponId ?? proj.weaponType
     const owner = entities.get(proj.ownerId)
     const ownerTeam = owner && (owner.kind === 'ship' || owner.kind === 'aircraft') ? owner.team : undefined
     let hit = false
@@ -68,7 +71,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
             makeHitEvent(state.tick, impactProj, currentProjectile.id),
             { tick: state.tick, type: 'entity.destroyed', targetId: currentProjectile.id, position: { ...currentProjectile.pos } },
           )
-          metrics = recordWeaponIntercept(metrics, proj.weaponType)
+          if (ownerTeam === 'player') metrics = recordWeaponIntercept(metrics, metricId)
           entities.set(currentProjectile.id, { ...currentProjectile, destroyed: true })
           proj = { ...proj, pos: impact, destroyed: true }
           hit = true
@@ -89,7 +92,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
           ? { ...plane, hp, destroyed: true, phase: 'crashing', crashTick: state.tick, vel: { ...plane.vel, z: -.4 } }
           : { ...plane, hp })
         events.push(makeHitEvent(state.tick, { ...proj, damage }, plane.id))
-        metrics = recordWeaponHit(metrics, proj.weaponType, damage)
+        if (ownerTeam === 'player') metrics = recordWeaponHit(metrics, metricId, plane.hp - hp)
         if (hp === 0) events.push({ tick: state.tick, type: 'entity.destroyed', targetId: plane.id, position: { ...plane.pos } })
         proj = { ...proj, destroyed: true }
         hit = true
@@ -108,7 +111,11 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       continue
     }
 
-    for (const ship of ships) {
+    // A single beam can cross several ships. Resolve by distance along the shot.
+    const candidates = traceFor(proj.weaponId)
+      ? [...ships].sort((a, b) => (a.pos.x - b.pos.x) * proj.vel.x + (a.pos.y - b.pos.y) * proj.vel.y)
+      : ships
+    for (const ship of candidates) {
       const currentShip = entities.get(ship.id)
       if (!currentShip || currentShip.kind !== 'ship' || currentShip.destroyed) continue
       if (ownerTeam && ownerTeam === currentShip.team) continue
@@ -125,7 +132,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
           makeHitEvent(state.tick, impactProj, currentShip.id),
           makeDamageEvent(state.tick, impactProj, currentShip.id),
         )
-        metrics = recordWeaponHit(metrics, proj.weaponType, proj.damage)
+        if (ownerTeam === 'player') metrics = recordWeaponHit(metrics, metricId, currentShip.hp - updatedShip.hp)
 
         if (currentShip.team === 'player') {
           metrics = { ...metrics, playerDamageTaken: metrics.playerDamageTaken + proj.damage }
@@ -175,7 +182,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
             makeHitEvent(state.tick, impactProj, currentBuilding.id),
             makeDamageEvent(state.tick, impactProj, currentBuilding.id),
           )
-          metrics = recordWeaponHit(metrics, proj.weaponType, proj.damage)
+          if (ownerTeam === 'player') metrics = recordWeaponHit(metrics, metricId, currentBuilding.hp - updatedBuilding.hp)
 
           if (updatedBuilding.destroyed && !currentBuilding.destroyed) {
             updatedBuilding = recordBuildingDestruction(updatedBuilding, state.tick, events)
@@ -207,6 +214,10 @@ function projectilePriority(proj: ProjectileEntity): number {
 }
 
 function advanceProjectile(proj: ProjectileEntity): ProjectileEntity {
+  // The final step of a fast, unscattered shot must stop at the aim point.
+  if (proj.lifetime === 1 && proj.targetPos && traceFor(proj.weaponId)) {
+    return { ...proj, pos: { ...proj.targetPos }, lifetime: 0 }
+  }
   return {
     ...proj,
     pos: { x: proj.pos.x + proj.vel.x, y: proj.pos.y + proj.vel.y, z: proj.aircraftOnly ? proj.pos.z + proj.vel.z : 0 },
@@ -218,6 +229,7 @@ function makeMissEvent(tick: number, proj: ProjectileEntity): CombatEvent {
   return {
     tick,
     type: 'weapon.missed',
+    launchPosition: proj.launchPos,
     sourceId: proj.ownerId,
     weaponId: proj.weaponId ?? proj.weaponType,
     position: { ...proj.pos },
@@ -228,6 +240,7 @@ function makeHitEvent(tick: number, proj: ProjectileEntity, targetId: string): C
   return {
     tick,
     type: 'weapon.hit',
+    launchPosition: proj.launchPos,
     sourceId: proj.ownerId,
     targetId,
     damage: proj.damage,
@@ -248,7 +261,7 @@ function makeDamageEvent(tick: number, proj: ProjectileEntity, targetId: string)
 
 function recordWeaponHit(
   metrics: CombatState['metrics'],
-  weaponType: ProjectileEntity['weaponType'],
+  weaponType: string,
   damage: number,
 ): CombatState['metrics'] {
   return {
@@ -266,7 +279,7 @@ function recordWeaponHit(
 
 function recordWeaponIntercept(
   metrics: CombatState['metrics'],
-  weaponType: ProjectileEntity['weaponType'],
+  weaponType: string,
 ): CombatState['metrics'] {
   return {
     ...metrics,

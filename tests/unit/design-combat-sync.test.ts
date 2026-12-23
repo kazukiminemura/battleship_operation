@@ -42,6 +42,7 @@ describe('designer to combat appearance', () => {
     const state = createInitialState('battleship', 1, loadout, hull.templateId, 25, towerMount, layout)
     const entity = state.entities.get('ship.player') as ShipEntity
     const combat = combatShipPreviewConfig(entity)
+    expect(entity.weapons[0]).toMatchObject({ ammo: 180 * 2 * 3, maxAmmo: 180 * 2 * 3 })
     expect(combat.weapons).toHaveLength(2)
     expect(combat.weapons.map(w => w.barrels)).toEqual([2, 3])
     expect(combat.structures).toEqual(layout.structures)

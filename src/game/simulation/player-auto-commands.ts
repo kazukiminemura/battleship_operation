@@ -8,7 +8,7 @@ import { firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
  * Generates fire commands for all player weapons that have autoFire enabled.
  * Pure function: only reads state, returns commands.
  */
-export function generateAutoFireCommands(state: CombatState): Command[] {
+export function generateAutoFireCommands(state: CombatState, salvo = state.tick < (state.rush?.until ?? 0)): Command[] {
   const cmds: Command[] = []
   const player = state.entities.get('ship.player')
   if (!player || player.kind !== 'ship' || player.destroyed) return cmds
@@ -42,8 +42,11 @@ export function generateAutoFireCommands(state: CombatState): Command[] {
   if (surfaceTargets.length === 0 && projectileTargets.length === 0 && aircraftTargets.length === 0) return cmds
 
   for (const [weaponSlot, weapon] of player.weapons.entries()) {
-    if (!weapon.autoFire || weapon.cooldownTick > 0 || weapon.ammo <= 0) continue
+    if (!weapon.autoFire && !(salvo && weapon.type !== 'aa')) continue
+    if (weapon.cooldownTick > 0 || weapon.ammo <= 0) continue
 
+    const countermeasure = weapon.id.startsWith('weapon.aa.chaff') || weapon.id === 'weapon.aa.decoy'
+    if (countermeasure && !projectileTargets.length) continue
     const candidates = weapon.type === 'torpedo'
       ? surfaceTargets.filter(t => t.kind === 'ship')
       : weapon.type === 'aa' && projectileTargets.length > 0

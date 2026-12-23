@@ -1,3 +1,4 @@
+import { isDebugBattery } from '../data/debug-batteries'
 import { onTarget, turretPivot, type Turret } from './turret-traverse'
 import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent } from './types'
 import type { SeededRandom } from './random'
@@ -30,9 +31,12 @@ export function stepWeaponCooldowns(state: CombatState): CombatState {
   for (const [id, entity] of entities) {
     if (entity.kind !== 'ship' || entity.destroyed) continue
     const ship = entity as ShipEntity
-    const weapons = ship.weapons.map(w =>
-      w.cooldownTick > 0 ? { ...w, cooldownTick: w.cooldownTick - 1 } : w
-    )
+    const rushing = id === 'ship.player' && state.tick < (state.rush?.until ?? 0)
+    const weapons = ship.weapons.map(w => {
+      if (w.cooldownTick <= 0) return w
+      const rate = (w.reloadRate ?? 1) * (rushing && w.type !== 'aa' ? 3 : 1)
+      return { ...w, cooldownTick: Math.max(0, w.cooldownTick - rate) }
+    })
     entities.set(id, { ...ship, weapons })
   }
 
@@ -183,11 +187,11 @@ function rotateDir(x: number, y: number, angle: number): [number, number] {
 }
 
 function barrelMuzzleOffsets(barrels: number, weaponType: WeaponType): number[] {
-  const count = Math.min(4, Math.max(1, Math.round(Number.isFinite(barrels) ? barrels : 1)))
+  const count = Math.min(weaponType === 'missile' ? 30 : 4, Math.max(1, Math.round(Number.isFinite(barrels) ? barrels : 1)))
   const step = weaponType === 'gun' ? 5.2
     : weaponType === 'secondary' ? 3.4
       : weaponType === 'torpedo' ? 4.2
-        : weaponType === 'missile' ? 3.2
+        : weaponType === 'missile' ? Math.min(3.2, 12 / count)
           : 1.1
   return Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * step)
 }
@@ -287,7 +291,7 @@ function weaponMuzzleExtension(type: WeaponType, weaponId: string, dim: { l: num
   if (type === 'torpedo') return dim.w * 0.20
   if (type === 'aa') return dim.w * 0.14
   if (type === 'missile') return dim.w * 0.28
-  if (weaponId.includes('460mm')) return dim.l * 0.10
+  if (isDebugBattery(weaponId) || weaponId.includes('460mm')) return dim.l * 0.10
   if (weaponId.includes('406mm')) return dim.l * 0.085
   if (type === 'secondary') return dim.l * 0.045
   return dim.l * 0.060
