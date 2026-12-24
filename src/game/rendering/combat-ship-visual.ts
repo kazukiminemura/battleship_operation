@@ -1,3 +1,4 @@
+import { fitSuperstructure } from './superweapon-model'
 import { tacticalShip } from './tactical-ship'
 import * as THREE from 'three'
 import type { ShipEntity } from '../simulation/types'
@@ -20,7 +21,7 @@ export interface ShipVisual {
 }
 
 export function shipDesignKey(ship: ShipEntity): string {
-  return JSON.stringify([ship.armorBonus, ship.towerMount, ship.designLayout,
+  return JSON.stringify([ship.superweapon, ship.refits, ship.armorBonus, ship.towerMount, ship.designLayout,
     ship.weapons.map(weapon => [weapon.id, weapon.instanceId, weapon.mount, weapon.mounts, weapon.barrels])])
 }
 
@@ -42,6 +43,7 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
     }
     designerShip = template.clone()
   } else designerShip = buildShip(combatShipPreviewConfig(ship))
+  if (ship.superweapon) fitSuperstructure(designerShip, ship.superweapon)
   const designerScale = scale * combatModelScale(ship.templateId)
   designerShip.rotation.x = Math.PI / 2
   designerShip.scale.setScalar(designerScale)

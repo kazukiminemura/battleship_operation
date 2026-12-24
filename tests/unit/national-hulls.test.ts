@@ -1,0 +1,55 @@
+import { expect, it, vi } from 'vitest'
+import { calculateHLGStats, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout } from '../../src/designer/hlg-system'
+import { availableHulls, developNationalHull, restoreNationalHulls } from '../../src/game/campaign/hull-research'
+import { initialProgress } from '../../src/game/campaign/progress'
+import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
+import { ALL_HULLS, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
+import { createInitialState } from '../../src/game/data/masterdata'
+import { SHIP_SHAPES } from '../../src/game/data/ship-dimensions'
+import { combatShipPreviewConfig } from '../../src/game/rendering/combat-ship-config'
+
+it('registers four national branches with stable dependencies and no grants on legacy saves', () => {
+  expect(new Set(ALL_HULLS.map(h => h.templateId)).size).toBe(274)
+  const counts: Record<string, number> = {}
+  for (const h of NATIONAL_HULLS) counts[h.national.country] = (counts[h.national.country] ?? 0) + 1
+  expect(counts).toEqual({ 日本型: 68, 米国型: 67, 英国型: 65, ドイツ型: 64 })
+  const start = { ...initialProgress(), credits: 1000000 }
+  expect(availableHulls(start, 'destroyer')).toHaveLength(1)
+  const first = 'hull.national.jp.dd.1'
+  const second = 'hull.national.jp.dd.2'
+  expect(developNationalHull(start, second)).toBe(start)
+  expect(developNationalHull(start, 'hull.national.jp.cv.1')).toBe(start)
+  expect(developNationalHull(initialProgress(), first).nationalHulls).toEqual([])
+  const unlocked = developNationalHull(start, first)
+  expect(developNationalHull(unlocked, first)).toBe(unlocked)
+  expect(availableHulls(unlocked, 'destroyer').at(-1)?.templateId).toBe(first)
+  expect(restoreNationalHulls(start, ['bad', second, second])).toEqual([])
+  const all = NATIONAL_HULLS.map(h => h.templateId)
+  expect(restoreNationalHulls({ ...start, shipClass: 'battleship' }, [...all].reverse())).toEqual(all)
+  const store = new Map()
+  vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) })
+  try {
+    const p = developNationalHull(unlocked, second)
+    saveProgress(p)
+    expect(loadProgress()).toEqual(p)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('launches all national designs with their own hull, armament and performance', () => {
+  const failures: string[] = []
+  for (const hull of NATIONAL_HULLS) {
+    const design = defaultHLGDesign(hull)
+    const stats = calculateHLGStats(hull, design)
+    const layout = designLayoutFromHLG(hull, design)
+    const loadout = hlgDesignToLoadout(hull, design)
+    const ship = createInitialState(hull.shipType, 1, loadout, hull.templateId, 0, undefined, layout).entities.get('ship.player')
+    if (!stats.canDeploy || !loadout.length || ship?.kind !== 'ship' || ship.hp !== hull.hp ||
+      ship.maxSpeed !== hull.maxSpeed || ship.armor !== hull.armor || ship.turnRate !== hull.turnRate ||
+      combatShipPreviewConfig(ship).hull !== hull || SHIP_SHAPES[hull.templateId] !== hull.shipType) {
+      failures.push(hull.templateId + ' ' + stats.warnings.join('/'))
+    }
+  }
+  expect(failures).toEqual([])
+}, 90000)

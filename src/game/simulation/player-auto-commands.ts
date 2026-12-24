@@ -9,10 +9,13 @@ import { firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
  * Pure function: only reads state, returns commands.
  */
 export function generateAutoFireCommands(state: CombatState, salvo = state.tick < (state.rush?.until ?? 0)): Command[] {
-  const cmds: Command[] = []
   const player = state.entities.get('ship.player')
-  if (!player || player.kind !== 'ship' || player.destroyed) return cmds
-  const playerShip = player as ShipEntity
+  return player?.kind === 'ship' ? generateShipFireCommands(state, player, salvo) : []
+}
+
+export function generateShipFireCommands(state: CombatState, player: ShipEntity, salvo = false): Command[] {
+  const cmds: Command[] = []
+  if (player.destroyed || player.team !== 'player') return cmds
 
   const enemies = [...state.entities.values()].filter(
     e => e.kind === 'ship' && !(e as ShipEntity).destroyed && (e as ShipEntity).team === 'enemy' &&
@@ -32,7 +35,7 @@ export function generateAutoFireCommands(state: CombatState, salvo = state.tick 
   const projectileTargets: { pos: Vec3; vel: Vec3; kind: 'projectile' }[] = [...state.entities.values()]
     .filter(e => e.kind === 'projectile')
     .map(e => e as ProjectileEntity)
-    .filter(p => isIncomingThreat(p, playerShip, state.entities, state.weather))
+    .filter(p => isIncomingThreat(p, player, state.entities, state.weather))
     .map(p => ({ pos: p.pos, vel: p.vel, kind: 'projectile' as const }))
 
   const aircraftTargets = [...state.entities.values()]
@@ -62,7 +65,7 @@ export function generateAutoFireCommands(state: CombatState, salvo = state.tick 
       const dx = target.pos.x - player.pos.x
       const dy = target.pos.y - player.pos.y
       const d = Math.sqrt(dx * dx + dy * dy)
-      if (!isDirectionWithinFiringArc(Math.atan2(dy, dx) - playerShip.angle, weapon.firingArc ?? firingArcForWeapon(weapon.type, weapon.mount))) continue
+      if (!isDirectionWithinFiringArc(Math.atan2(dy, dx) - player.angle, weapon.firingArc ?? firingArcForWeapon(weapon.type, weapon.mount))) continue
       if (d < minDist) { minDist = d; nearest = target }
     }
 
@@ -73,7 +76,7 @@ export function generateAutoFireCommands(state: CombatState, salvo = state.tick 
       : { ...nearest.pos }
     cmds.push({
       tick: state.tick,
-      actorId: 'ship.player',
+      actorId: player.id,
       type: 'fire.slot',
       value: weaponSlot,
       target: aimPos,

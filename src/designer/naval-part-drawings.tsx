@@ -96,7 +96,7 @@ export function MachineryPlan({ turbine }: { turbine: boolean }) {
     <g className="sd-drawing-detail"><path d="M18 27V73M25 27V73M32 27V73M39 30V70M60 21V79M66 19V81M72 19V81M78 24V76M11 21V30M11 70V79M83 21V30M83 70V79M89 41V59M93 41V59" /></g>
   </> : <>
     <path className="sd-fitting-outline" d="M12 17H87V83H12Z" /><path d="M16 26Q5 26 5 36V64Q5 74 16 74M83 26Q95 26 95 36V64Q95 74 83 74" />
-    {[32, 68].map(y => <g key={y}><path d={`M20 ${y - 10}H78Q86 ${y - 10}86 ${y}T78 ${y + 10}H20Q12 ${y + 10}12 ${y}T20 ${y - 10}Z`} /><path className="sd-drawing-detail" d={`M24 ${y - 8}v16m10-16v16m10-16v16m10-16v16m10-16v16m10-16v16`} /></g>)}
+    {[32, 68].map(y => <g key={y}><path d={`M20 ${y - 10}H78Q86 ${y - 10} 86 ${y}T78 ${y + 10}H20Q12 ${y + 10} 12 ${y}T20 ${y - 10}Z`} /><path className="sd-drawing-detail" d={`M24 ${y - 8}v16m10-16v16m10-16v16m10-16v16m10-16v16m10-16v16`} /></g>)}
     <path d="M20 50H81M30 42V58M68 42V58M30 17V9H65V17M30 83V91H65V83" />
   </>
 }

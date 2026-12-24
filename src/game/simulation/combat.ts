@@ -1,3 +1,6 @@
+import { stepSuperweapon } from './superweapon'
+import { escortCommands } from './escorts'
+import { stepBonusMission } from './bonus-mission'
 import { prepareRush, scoreSalvo } from './rush'
 import { stepGalleryDefense } from './gallery-defense'
 import { trainGuns, turretSlot } from './turret-traverse'
@@ -23,6 +26,8 @@ export function combatStep(
 
   // 1. increment tick
   let s: CombatState = { ...state, tick: state.tick + 1, eventLog: [] }
+
+  s = stepSuperweapon(s)
 
   // 1.5. update current visibility before command generation
   s = stepDetection(s)
@@ -55,7 +60,7 @@ export function combatStep(
   s = applyCommands(s, automatic.filter(direct), rng)
 
   // 4. generate and apply AI commands
-  const aiCmds = generateAiCommands(s, rng.ai)
+  const aiCmds = [...generateAiCommands(s, rng.ai), ...escortCommands(s)]
   s = applyCommands(s, aiCmds.filter(direct), rng)
   const trained = trainGuns(s, effectiveCmds, [...automatic, ...aiCmds])
   s = applyCommands(trained.state, trained.fire, rng)
@@ -78,6 +83,7 @@ export function combatStep(
 
   // 8. mission evaluation
   const missionResult = evaluateMission(s)
+  s = stepBonusMission(s, missionResult)
   if (missionResult !== 'none') {
     const missionEvent: CombatEvent = {
       tick: s.tick,

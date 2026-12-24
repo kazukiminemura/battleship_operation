@@ -1,6 +1,9 @@
 import { TICKS_PER_SECOND } from '../simulation/ticker'
+import type { CampaignReward } from '../campaign/progress'
 import type { CombatState, Metrics } from '../simulation/types'
 import { displayWeaponName } from '../data/weapon-names'
+import { campaignStory } from '../data/campaign-story'
+import { phaseFor } from '../data/campaign-phases'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 import { roundRect } from '../rendering/canvas-utils'
 
@@ -28,6 +31,7 @@ export class ResultsScreen {
 
   detach(): void {
     this.canvas.removeEventListener('mousemove', this.onMoveRef)
+    this.regions = []
     this.hovered = null
     this.selected = null
   }
@@ -44,7 +48,6 @@ export class ResultsScreen {
 
   checkKeyDown(e: KeyboardEvent, state: CombatState): ResultAction | null {
     const actions = this.availableActions(state)
-    if (actions.length === 0) return null
     this.ensureSelected(actions)
 
     if (e.altKey) {
@@ -92,7 +95,7 @@ export class ResultsScreen {
     }
   }
 
-  render(state: CombatState, showAccessKeys = false): void {
+  render(state: CombatState, showAccessKeys = false, reward?: CampaignReward): void {
     const { ctx, canvas } = this
     const W = canvas.width
     const H = canvas.height
@@ -103,6 +106,8 @@ export class ResultsScreen {
     const allClear = completed && state.stage === state.maxStage && state.stage !== 99
     const actions = this.availableActions(state)
     this.ensureSelected(actions)
+    ctx.save()
+    ctx.textBaseline = 'alphabetic'
 
     // Background
     const bg = ctx.createLinearGradient(0, 0, 0, H)
@@ -124,48 +129,146 @@ export class ResultsScreen {
     }
 
     // Result header
-    const headline = allClear ? 'ALL STAGES CLEAR' : completed ? 'MISSION COMPLETE' : 'MISSION FAILED'
-    const headColor = allClear ? '#fbbf24' : completed ? '#22c55e' : '#ef4444'
+    const story = campaignStory[state.stage - 1]
+    const phase = story && phaseFor(state.stage)
+    const phaseClear = completed && phase && state.stage === phase.last
+    const nextPhase = phaseClear && !allClear ? phaseFor(state.stage + 1) : undefined
+    const headline = allClear ? 'ALL STAGES CLEAR' : phaseClear ? `第${phase.number}フェーズ突破`
+      : completed ? 'MISSION COMPLETE' : 'MISSION FAILED'
+    const headColor = phaseClear ? '#fbbf24' : completed ? '#22c55e' : '#ef4444'
+    if (W < 800 || H < 550 || W < H) {
+      const primary = actions[0]
+      const label = primary === 'retry' ? '再挑戦' : allClear ? '次の周回へ'
+        : nextPhase ? `第${nextPhase.number}フェーズ「${nextPhase.name}」へ` : '次の海域へ'
+      this.drawCompact(state, headline, headColor, primary, label, reward)
+      ctx.restore()
+      return
+    }
     ctx.textAlign = 'center'
     ctx.fillStyle = headColor
-    ctx.font = `bold ${Math.round(H * 0.072)}px monospace`
-    ctx.fillText(headline, cx, H * 0.115)
+    ctx.font = `bold ${Math.round(H * 0.063)}px monospace`
+    ctx.fillText(headline, cx, H * 0.082, W * 0.76)
 
-    ctx.fillStyle = '#475569'
+    ctx.fillStyle = '#a4bbcd'
     ctx.font = `${Math.round(H * 0.028)}px sans-serif`
-    ctx.fillText(`STAGE ${state.stage}  ·  ${state.stageName}`, cx, H * 0.17)
-
-    // Divider
-    ctx.strokeStyle = `${headColor}40`
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.moveTo(W * 0.12, H * 0.205)
-    ctx.lineTo(W * 0.88, H * 0.205)
-    ctx.stroke()
+    const area = story && phase ? `${phase.name}  ·  ${story.area}  ·  ` : ''
+    ctx.fillText(`STAGE ${state.stage}  ·  ${area}${state.stageName}`, cx, H * 0.13, W * 0.8)
 
     // Stats
-    const statsY = H * 0.235
+    const statsY = H * (reward ? 0.16 : 0.205)
     const statsH = H * 0.46
-    const leftX  = W * 0.10
-    const rightX = W * 0.52
-    const colW   = W * 0.36
+    const leftX  = W * 0.07
+    const rightX = W * 0.455
+    const rightEdge = W - leftX
 
-    this.drawStatsPanel(ctx, leftX, statsY, colW, statsH, m, H, state.rush)
-    this.drawWeaponPanel(ctx, rightX, statsY, colW, statsH, m, H)
+    this.drawStatsPanel(ctx, leftX, statsY, W * 0.365, statsH, m, H, state.rush)
+    this.drawWeaponPanel(ctx, rightX, statsY, rightEdge - rightX, statsH, m, H)
+    if (reward) this.drawRewards(ctx, leftX, H * 0.645, rightEdge - leftX, H * 0.14, reward)
+    if (completed && story) {
+      ctx.textAlign = 'center'
+      ctx.fillStyle = allClear ? '#fde68a' : '#bae6fd'
+      ctx.font = `${Math.round(H * 0.025)}px sans-serif`
+      const storyY = !reward ? 0.716 : reward.saved ? 0.834 : 0.875
+      ctx.fillText(story.victory, cx, H * storyY, rightEdge - leftX)
+    }
 
     // Action buttons
     this.regions = []
-    const btnY = statsY + statsH + H * 0.048
-    const btnH = H * 0.075
+    const btnY = H * (!reward ? 0.74 : !reward.saved && completed && story ? 0.9 : 0.86)
+    const btnH = H * 0.082
+    const primary = actions[0]
+    const label = primary === 'retry' ? (state.stage === 99 ? 'もう一度演習する' : '設計を見直して再挑戦')
+      : allClear ? '設計画面で強化して次の周回へ'
+      : nextPhase ? `設計を見直して第${nextPhase.number}フェーズ「${nextPhase.name}」へ`
+      : '設計画面で強化して次の海域へ'
+    this.drawBtn(ctx, primary, W * 0.18, btnY, W * 0.40, btnH, H, label, headColor, showAccessKeys)
+    this.drawBtn(ctx, 'title', W * 0.60, btnY, W * 0.22, btnH, H, 'タイトルへ', '#9eb6cc', showAccessKeys)
+    ctx.restore()
+  }
 
-    if (completed && !allClear) {
-      this.drawBtn(ctx, 'next',  cx - W * 0.24, btnY, W * 0.20, btnH, H, '次のステージへ', headColor, showAccessKeys)
-      this.drawBtn(ctx, 'title', cx + W * 0.04,  btnY, W * 0.20, btnH, H, 'タイトルへ',     '#475569', showAccessKeys)
-    } else if (allClear) {
-      this.drawBtn(ctx, 'title', cx - W * 0.10, btnY, W * 0.20, btnH, H, 'タイトルへ', '#fbbf24', showAccessKeys)
-    } else {
-      this.drawBtn(ctx, 'retry', cx - W * 0.24, btnY, W * 0.20, btnH, H, 'リトライ',  headColor, showAccessKeys)
-      this.drawBtn(ctx, 'title', cx + W * 0.04,  btnY, W * 0.20, btnH, H, 'タイトルへ', '#475569', showAccessKeys)
+  private drawCompact(
+    state: CombatState, headline: string, color: string, primary: ResultAction, label: string,
+    reward?: CampaignReward,
+  ) {
+    const { ctx, canvas: { width: w, height: h } } = this
+    const story = campaignStory[state.stage - 1]
+    const portrait = h > w
+    const margin = Math.round(w * .035)
+    const width = w - margin * 2
+    const bottom = h - 60
+    const victory = state.missionResult === 'completed' && story?.victory
+    const rewardHeight = portrait ? 80 : 52
+    const statsY = portrait ? 88 : 50
+    const rewardY = bottom - 10 - (victory ? portrait ? 65 : 23 : 0)
+      - (reward && !reward.saved ? 26 : 0) - (reward ? rewardHeight : 0)
+    const statsHeight = rewardY - statsY - 8
+    const stacked = portrait && statsHeight >= 320
+    const size = stacked ? (statsHeight - 8) / 2 : statsHeight
+    const fontScale = Math.min(660, Math.max(400, size * 3))
+    ctx.fillStyle = color
+    ctx.textAlign = 'left'
+    ctx.font = 'bold 22px sans-serif'
+    ctx.fillText(headline, margin, portrait ? 40 : 33, Math.min(w - margin - 105, width * .72))
+    ctx.font = 'bold 15px sans-serif'
+    ctx.fillStyle = '#bae6fd'
+    ctx.fillText(`第${state.stage}海域　${story?.area ?? state.stageName}`, portrait ? margin : margin + width * .48, portrait ? 68 : 32, width * .39)
+
+    const left = stacked ? width : width * .43
+    this.drawStatsPanel(ctx, margin, statsY, left, size, state.metrics, fontScale, state.rush)
+    this.drawWeaponPanel(ctx, stacked ? margin : margin + left + 8,
+      stacked ? statsY + size + 8 : statsY, stacked ? width : width - left - 8, size, state.metrics, fontScale)
+    if (reward) this.drawRewards(ctx, margin, rewardY, width, rewardHeight, reward)
+    if (victory) {
+      ctx.fillStyle = '#bae6fd'
+      ctx.font = '15px sans-serif'
+      ctx.textAlign = 'center'
+      const chars = portrait ? Math.ceil(victory.length / Math.min(3, Math.ceil(ctx.measureText(victory).width / width))) : victory.length
+      for (let i = 0; i < victory.length; i += chars) {
+        ctx.fillText(victory.slice(i, i + chars), w / 2, bottom - (portrait ? 54 : 12) + i / chars * 20, width)
+      }
+    }
+    this.regions = []
+    const btnW = (width - 10) * .64
+    this.drawBtn(ctx, primary, margin, bottom, btnW, 48, 560, label, color, false)
+    this.drawBtn(ctx, 'title', margin + btnW + 10, bottom, width - btnW - 10, 48, 560, 'タイトルへ', '#bae6fd', false)
+  }
+
+  private drawRewards(
+    ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, reward: CampaignReward,
+  ): void {
+    ctx.fillStyle = '#102a40'
+    ctx.strokeStyle = '#37637c'
+    roundRect(ctx, x, y, w, h, 12)
+    ctx.fill()
+    ctx.stroke()
+    ctx.textAlign = 'center'
+    const cells = [
+      [0.19, reward.bonus === undefined ? '獲得資金' : reward.bonus ? '追加 +' + reward.bonus + ' 込' : '追加報酬なし', `+${reward.credits.toLocaleString('ja-JP')}`, '#ffda75'],
+      [0.19, '保有資金', reward.balance.toLocaleString('ja-JP'), '#f1f5f9'],
+      [0.34, '新パーツ', reward.drop ?? 'なし', reward.drop ? '#65edc4' : '#a4bbcd'],
+      [0.28, w < 550 ? (reward.newRecord ? '新記録' : '最高点') : reward.newRecord ? '海域最高スコア更新！' : '海域最高スコア（更新なし）',
+        reward.best.toLocaleString('ja-JP'), reward.newRecord ? '#ffda75' : '#7dd3fc'],
+    ] as const
+    let left = x
+    for (const [fraction, label, value, color] of cells) {
+      const width = w * fraction
+      const center = left + width / 2
+      if (left > x) {
+        ctx.fillStyle = '#37637c'
+        ctx.fillRect(left, y + h * 0.18, 1, h * 0.64)
+      }
+      ctx.fillStyle = '#bed1e0'
+      ctx.font = `${Math.max(12, Math.round(h * 0.16))}px sans-serif`
+      ctx.fillText(label, center, y + h * 0.36, width * 0.92)
+      ctx.fillStyle = color
+      ctx.font = `bold ${Math.max(14, Math.round(h * 0.21))}px sans-serif`
+      ctx.fillText(value, center, y + h * 0.77, width * 0.91)
+      left += width
+    }
+    if (!reward.saved) {
+      ctx.fillStyle = '#ffaf83'
+      ctx.font = `bold ${Math.max(12, Math.round(h * 0.17))}px sans-serif`
+      ctx.fillText('保存できませんでした。再読み込みすると今回の戦果が失われます。', x + w / 2, y + h + Math.min(19, h * .34), w)
     }
   }
 
@@ -183,7 +286,7 @@ export class ResultsScreen {
     ctx.stroke()
 
     ctx.textAlign = 'left'
-    ctx.fillStyle = '#475569'
+    ctx.fillStyle = '#c2d6e8'
     ctx.font = `${Math.round(H * 0.028)}px sans-serif`
     ctx.fillText('戦果サマリー', x + w * 0.08, y + h * 0.115)
     divider(ctx, x + w * 0.06, y + h * 0.165, w * 0.88)
@@ -213,13 +316,13 @@ export class ResultsScreen {
       const [label, value, color] = rows[i]!
       const ry = y + h * 0.235 + i * rowH
       ctx.textAlign = 'left'
-      ctx.fillStyle = '#64748b'
+      ctx.fillStyle = '#a4bbcd'
       ctx.font = `${Math.round(H * 0.026)}px sans-serif`
-      ctx.fillText(label, x + w * 0.08, ry)
+      ctx.fillText(label, x + w * 0.08, ry, w * 0.43)
       ctx.textAlign = 'right'
       ctx.fillStyle = color
       ctx.font = `bold ${Math.round(H * 0.030)}px monospace`
-      ctx.fillText(value, x + w * 0.92, ry)
+      ctx.fillText(value, x + w * 0.92, ry, w * 0.39)
     }
   }
 
@@ -237,7 +340,7 @@ export class ResultsScreen {
     ctx.stroke()
 
     ctx.textAlign = 'left'
-    ctx.fillStyle = '#475569'
+    ctx.fillStyle = '#c2d6e8'
     ctx.font = `${Math.round(H * 0.028)}px sans-serif`
     ctx.fillText('兵装別戦果', x + w * 0.08, y + h * 0.115)
     divider(ctx, x + w * 0.06, y + h * 0.165, w * 0.88)
@@ -245,24 +348,24 @@ export class ResultsScreen {
     const weaponIds = Object.keys(m.shotCountByWeapon).sort((a, b) => (m.damageByWeapon[b] ?? 0) - (m.damageByWeapon[a] ?? 0))
     if (weaponIds.length === 0) {
       ctx.textAlign = 'center'
-      ctx.fillStyle = '#334155'
+      ctx.fillStyle = '#a4bbcd'
       ctx.font = `${Math.round(H * 0.026)}px sans-serif`
       ctx.fillText('データなし', x + w / 2, y + h * 0.5)
       return
     }
 
     const maxRows = Math.min(weaponIds.length, 5)
-    const rowH = h * (0.76 / maxRows)
+    const rowH = h * (0.70 / maxRows)
     const colShots = x + w * 0.52
-    const colHits  = x + w * 0.72
-    const colDmg   = x + w * 0.92
+    const colHits  = x + w * 0.68
+    const colDmg   = x + w * 0.86
 
     ctx.textAlign = 'center'
-    ctx.fillStyle = '#334155'
+    ctx.fillStyle = '#a4bbcd'
     ctx.font = `${Math.round(H * 0.022)}px sans-serif`
-    ctx.fillText('発数', colShots, y + h * 0.225)
-    ctx.fillText('命中', colHits,  y + h * 0.225)
-    ctx.fillText('ダメージ', colDmg, y + h * 0.225)
+    ctx.fillText('発数', colShots, y + h * 0.25, w * 0.14)
+    ctx.fillText('命中', colHits,  y + h * 0.25, w * 0.14)
+    ctx.fillText('ダメージ', colDmg, y + h * 0.25, w * 0.18)
 
     for (let i = 0; i < maxRows; i++) {
       const wid = weaponIds[i]!
@@ -271,21 +374,21 @@ export class ResultsScreen {
       const damage = Math.round(m.damageByWeapon[wid] ?? 0)
       const label  = wid === 'aa' ? '高角砲・機銃' : displayWeaponName(wid)
 
-      const ry = y + h * 0.295 + i * rowH
+      const ry = y + h * 0.355 + i * rowH
 
       ctx.textAlign = 'left'
-      ctx.fillStyle = '#64748b'
+      ctx.fillStyle = '#a4bbcd'
       ctx.font = `${Math.round(H * 0.026)}px sans-serif`
-      ctx.fillText(fitText(ctx, label, w * 0.40), x + w * 0.08, ry)
+      ctx.fillText(fitText(ctx, label, w * 0.36), x + w * 0.06, ry)
 
       ctx.textAlign = 'center'
       ctx.fillStyle = '#94a3b8'
       ctx.font = `${Math.round(H * 0.026)}px monospace`
-      ctx.fillText(String(shots),  colShots, ry)
-      ctx.fillStyle = hits > 0 ? '#38bdf8' : '#334155'
-      ctx.fillText(String(hits),   colHits,  ry)
-      ctx.fillStyle = damage > 0 ? '#f97316' : '#334155'
-      ctx.fillText(String(damage), colDmg,   ry)
+      ctx.fillText(String(shots),  colShots, ry, w * 0.14)
+      ctx.fillStyle = hits > 0 ? '#38bdf8' : '#8196ab'
+      ctx.fillText(String(hits),   colHits,  ry, w * 0.14)
+      ctx.fillStyle = damage > 0 ? '#f97316' : '#8196ab'
+      ctx.fillText(String(damage), colDmg,   ry, w * 0.18)
     }
   }
 
@@ -309,16 +412,16 @@ export class ResultsScreen {
     ctx.fillStyle = active ? '#ffffff' : accentColor
     ctx.textAlign = 'center'
     ctx.font = `bold ${Math.round(H * 0.030)}px sans-serif`
-    ctx.fillText(label, x + w / 2, y + h * 0.66)
-    if (showAccessKeys) drawAccessKeyHint(ctx, accessKeyForAction(id), x + 8, y + 8)
+    ctx.fillText(label, x + w / 2, y + h * 0.64, w * 0.9)
+    if (showAccessKeys) {
+      const right = id === 'title'
+      drawAccessKeyHint(ctx, accessKeyForAction(id), right ? x + w + 6 : x - 6, y + h / 2 - 10, right ? 'left' : 'right')
+    }
     this.regions.push({ id, x, y, w, h })
   }
 
-  private availableActions(state: CombatState): ResultAction[] {
-    if (state.missionResult === 'completed') {
-      return state.stage >= state.maxStage ? ['title'] : ['next', 'title']
-    }
-    return ['retry', 'title']
+  private availableActions(state: CombatState): ['next' | 'retry', 'title'] {
+    return [state.missionResult === 'completed' && state.stage !== 99 ? 'next' : 'retry', 'title']
   }
 
   private ensureSelected(actions: ResultAction[]): void {

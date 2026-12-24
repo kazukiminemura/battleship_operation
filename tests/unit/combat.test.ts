@@ -14,9 +14,11 @@ describe('combatStep', () => {
     }
 
     const player = entities.get('ship.player') as ShipEntity
+    // Approach the actual quay from open water, independent of island placement.
+    const port = state.mapObstacles.find(o => o.port)!
     entities.set('ship.player', {
       ...player,
-      pos: { x: 5000, y: 6100, z: 0 },
+      pos: { x: port.x, y: port.y + 1000, z: 0 },
       weapons: player.weapons.map(w => w.type === 'gun' ? { ...w, autoFire: true } : w),
     })
 

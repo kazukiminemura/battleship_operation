@@ -78,7 +78,7 @@ function measure(weapon: DesignedWeapon, hull: HullCatalogEntry, spec: HLGGridSp
 }
 
 export function gunClearance(component: HLGComponentInstance, part: HLGPartDefinition, hull: HullCatalogEntry, spec: HLGGridSpec): GunClearance {
-  if (part.category === 'boiler' || part.category === 'turbine' || part.category === 'armor' || part.allowedZones.includes('internal')) return { body: null, barrels: [] }
+  if (part.category === 'aux' || part.category === 'boiler' || part.category === 'turbine' || part.category === 'armor' || part.allowedZones.includes('internal')) return { body: null, barrels: [] }
   const mount = cellToMount(component.cell.c, component.cell.r, spec)
   const x = spec.centerC + .5 + mount.x * spec.beamCells / 2
   const y = spec.topR + (mount.y + 1) * (spec.lengthCells - 1) / 2

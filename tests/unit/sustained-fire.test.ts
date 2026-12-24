@@ -15,7 +15,10 @@ function setup() {
   let cameraOffset = 0
   const input = new InputAdapter(canvas as unknown as HTMLCanvasElement, {
     s2w: (x: number, y: number) => [x + cameraOffset, y],
-  } as CanvasRenderer, { canFireAt: (x, y) => x > 0 && y > 0 })
+  } as CanvasRenderer, {
+    canFireAt: (x, y) => x > 0 && y > 0,
+    touchTurnAt: (x, y) => y > 0 ? undefined : x < 0 ? 'left' : 'right',
+  })
   const pointer = (type: string, clientX = 110, clientY = 220, extra = {}) => {
     const event = Object.assign(new Event(type), { clientX, clientY, button: 0, isPrimary: true, detail: 1, ...extra })
     ;(type === 'pointerup' || type === 'pointercancel' ? windowEvents : canvas).dispatchEvent(event)
@@ -24,6 +27,62 @@ function setup() {
 }
 
 describe('maneuvering while firing', () => {
+  it.each([true, false])('keeps both fingers independent with helm first = %s', helmFirst => {
+    const { input, pointer } = setup()
+    const helm = { pointerType: 'touch', pointerId: 7, isPrimary: helmFirst }
+    const aim = { pointerType: 'touch', pointerId: 8, isPrimary: !helmFirst }
+    const steer = () => pointer('pointerdown', 5, 15, helm)
+    const fire = () => pointer('pointerdown', 110, 220, aim)
+    if (helmFirst) { steer(); fire() } else { fire(); steer() }
+    for (const tick of [1, 2]) {
+      expect(input.pollCommands(tick)).toMatchObject([
+        { type: 'rotate', value: -0.04 },
+        { type: 'fire.slot', target: { x: 100, y: 200 } },
+      ])
+    }
+    pointer('pointermove', 210, 320, aim)
+    pointer('pointermove', 4, 12, helm)
+    expect(input.getAimPoint()).toEqual({ x: 200, y: 300, z: 0 })
+    pointer('pointerup', 5, 15, helm)
+    pointer('pointerleave', 5, 15, helm)
+    expect(input.pollCommands(3)).toMatchObject([{ type: 'fire.slot', target: { x: 200, y: 300 } }])
+    pointer('pointerup', 210, 320, aim)
+    expect(input.pollCommands(4)).toEqual([])
+  })
+
+  it('keeps short steering taps and stops cancelled or drifting helm touches without firing', () => {
+    const { input, pointer } = setup()
+    const helm = { pointerType: 'touch', pointerId: 4 }
+    pointer('pointerdown', 110, 15, helm)
+    pointer('pointerup', 110, 15, helm)
+    expect(input.pollCommands(1)).toMatchObject([{ type: 'rotate', value: 0.04 }])
+    pointer('pointerdown', 110, 15, helm)
+    pointer('pointercancel', 110, 15, helm)
+    expect(input.pollCommands(2)).toEqual([])
+    pointer('pointerdown', 110, 15, helm)
+    pointer('pointermove', 110, 220, helm)
+    expect(input.pollCommands(3)).toEqual([])
+    expect(input.getAimPoint()).toBeNull()
+  })
+
+  it('retains helm after a cancelled shot and clears both fingers on pause or blur', () => {
+    const { input, pointer, windowEvents } = setup()
+    const aim = { pointerType: 'touch', pointerId: 1 }
+    const helm = { pointerType: 'touch', pointerId: 2, isPrimary: false }
+    pointer('pointerdown', 110, 220, aim)
+    pointer('pointerdown', 110, 15, helm)
+    pointer('pointercancel', 110, 220, aim)
+    expect(input.pollCommands(1)).toMatchObject([{ type: 'rotate', value: 0.04 }])
+    pointer('pointerdown', 110, 220, aim)
+    input.setSuspended(true)
+    input.setSuspended(false)
+    expect(input.pollCommands(2)).toEqual([])
+    pointer('pointerdown', 110, 15, helm)
+    pointer('pointerdown', 110, 220, aim)
+    windowEvents.dispatchEvent(new Event('blur'))
+    expect(input.pollCommands(3)).toEqual([])
+  })
+
   it('fires once per tick while held, follows the pointer and camera, and switches weapons', () => {
     const { input, pointer, moveCamera } = setup()
     pointer('pointerdown')

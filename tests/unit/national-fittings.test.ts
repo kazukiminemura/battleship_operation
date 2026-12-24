@@ -1,0 +1,45 @@
+import { Mesh } from 'three'
+import { expect, it } from 'vitest'
+import { drawingFrame, hullDrawing } from '../../src/designer/drawing-frame'
+import { HULL_CATALOG, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
+import { finishedHull } from '../../src/game/rendering/national-fittings'
+import { buildShip } from '../../src/game/rendering/three-ship-designer-renderer'
+import { shipFrame } from '../../src/game/rendering/weapon-model'
+
+function byName(name: string) {
+  const hull = NATIONAL_HULLS.find(h => h.name === name)
+  if (!hull) throw new Error(name)
+  return hull
+}
+
+it('distinguishes national paint and recognition bands without mutating stock models', () => {
+  const stock = HULL_CATALOG.find(h => h.shipType === 'destroyer')!
+  const paint = (hull: typeof stock) => {
+    const mesh = finishedHull(hull, shipFrame(hull)).getObjectByName('blender-surface-hull-paint') as Mesh
+    return mesh.material
+  }
+  const original = paint(stock)
+  const countries = ['日', '米', '英', '独'].map(code => byName('駆逐艦Ⅰ(' + code + ')'))
+  expect(new Set([original, ...countries.map(paint)]).size).toBe(5)
+  expect(paint(stock)).toBe(original)
+  for (const [index, hull] of countries.entries()) {
+    expect(finishedHull(hull, shipFrame(hull)).getObjectsByProperty('name', 'recognition-band')).toHaveLength(index + 1)
+  }
+})
+
+it.each([
+  ['空母Ⅰ(日)', 'flight-deck'], ['潜水空母Ⅰ(日)', 'periscope'], ['航空戦艦Ⅰ(日)', 'landing-guide'],
+  ['双胴戦艦(日)', 'pontoon'], ['潜水艦Ⅰ(日)', 'pressure-hull'], ['ドリル戦艦(日)', 'drill'],
+  ['アヒル駆逐艦(日)', 'bill'],
+])('shows %s fittings on the shell and in orthographic drawings', (name, fitting) => {
+  const hull = byName(name!)
+  const model = buildShip({ hull, armorBonus: 0, weapons: [], structures: [], towerMount: { x: 0, y: 0 } })
+  const shell = model.getObjectByName('blender-hull')!
+  expect(shell.getObjectByName(fitting!)).toBeDefined()
+  if (fitting === 'pontoon') expect(shell.getObjectsByProperty('name', fitting)).toHaveLength(2)
+  const lines = hullDrawing(drawingFrame(hull))
+  for (const path of [lines.plan, lines.side]) {
+    expect(path).toContain('L')
+    expect(path).not.toMatch(/NaN|Infinity/)
+  }
+})

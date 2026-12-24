@@ -1,3 +1,4 @@
+import { designHullSize } from '../game/data/hull-size'
 import { specifications } from '../game/data/extended-weapons'
 import { isDebugBattery } from '../game/data/debug-batteries'
 import { TICKS_PER_SECOND } from '../game/simulation/ticker'
@@ -114,12 +115,6 @@ const GRID_CELL_METERS = DESIGN_CELL_METERS
 const GRID_MARGIN_CELLS = 2
 const HLG_GRID_VERSION = 3
 const FOOTPRINT_SCALE = 2
-const MAX_WEIGHT: Record<PlayerShipType, number> = {
-  destroyer: 3500,
-  cruiser: 10000,
-  battleship: 30000,
-}
-
 export const ARMOR_DEFENSE_OPTIONS: ArmorDefenseOption[] = [
   { key: '61cm', label: '対61cm', armorDefense: 90, underwaterDefense: 65, weightAtFullVp: 30000 },
   { key: '56cm', label: '対56cm', armorDefense: 83, underwaterDefense: 50, weightAtFullVp: 24000 },
@@ -250,7 +245,7 @@ export const HLG_PARTS: HLGPartDefinition[] = [
 export const HLG_PART_BY_ID: Record<string, HLGPartDefinition> = Object.fromEntries(HLG_PARTS.map(part => [part.partId, part]))
 
 export function hlgGridSpec(hull: HullCatalogEntry): HLGGridSpec {
-  const { lengthM, beamM } = hullDimensions(hull)
+  const { lengthM, beamM } = designHullSize(hull.templateId)
   const lengthCells = Math.ceil(lengthM / GRID_CELL_METERS)
   const beamCells = beamM / GRID_CELL_METERS
   const cols = makeOdd(Math.max(9, Math.ceil(beamCells) + GRID_MARGIN_CELLS * 2))
@@ -286,20 +281,53 @@ export function normalizeHLGDesign(hull: HullCatalogEntry, design: HLGDesign): H
   const cloned = cloneHLGDesign(design)
   cloned.components = cloned.components.map(component => component.mountHeight === undefined ? component : ({ ...component, mountHeight: normalizedMountHeight(component.mountHeight) }))
   cloned.armorPlan = normalizeArmorPlan(cloned.armorPlan)
-  if (cloned.gridVersion === HLG_GRID_VERSION) return { ...cloned, components: normalizeWeaponSlots(cloned.components) }
+  if (cloned.gridVersion === HLG_GRID_VERSION) return restoreLayout(hull, cloned)
   const spec = hlgGridSpec(hull)
   const coordinateScale = cloned.gridVersion < 2 ? FOOTPRINT_SCALE : 1
-  return {
+  return restoreLayout(hull, {
     ...cloned,
     gridVersion: HLG_GRID_VERSION,
-    components: normalizeWeaponSlots(cloned.components.map(component => ({
+    components: cloned.components.map(component => ({
       ...component,
       cell: {
         c: clamp(Math.round(component.cell.c * coordinateScale), 0, spec.cols - 1),
         r: clamp(Math.round(component.cell.r * coordinateScale), 0, spec.rows - 1),
       },
-    }))),
+    })),
+  })
+}
+
+export function centerlineOnly(part: HLGPartDefinition) {
+  return part.category === 'bridge' || part.category === 'funnel'
+}
+
+// Keep the component format for old saves. Auxiliary equipment occupies no cell.
+function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
+  const { centerC } = hlgGridSpec(hull)
+  const components = normalizeWeaponSlots(design.components)
+  const shifted = components.filter(c => {
+    const part = HLG_PART_BY_ID[c.partId]
+    return part && centerlineOnly(part) && c.cell.c !== centerC
+  })
+  if (!shifted.length) return { ...design, components }
+  const fixed = components.filter(c => !shifted.includes(c))
+  for (const component of shifted) {
+    const part = HLG_PART_BY_ID[component.partId]!
+    const cell = findNearestValidCell(hull, { ...design, components: fixed }, part, component.cell, component.rotation)
+    // Keep an unplaceable part and its warning for manual repair instead of losing it.
+    if (cell) {
+      component.cell = cell
+      fixed.push(component)
+    }
   }
+  return { ...design, components }
+}
+
+export function equipAuxiliary(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition): HLGDesign {
+  if (part.category !== 'aux' || !part.allowedShipClasses.includes(hull.shipType)) return design
+  const item = makeComponent(part, { c: 0, r: 0 }, 0)
+  const next = { ...design, components: [...design.components, item] }
+  return calculateWeight(hull, next) <= designHullSize(hull.templateId).maxWeight ? next : design
 }
 
 export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HLGStats {
@@ -349,7 +377,7 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
     }
   }
 
-  const maxWeight = MAX_WEIGHT[hull.shipType]
+  const maxWeight = designHullSize(hull.templateId).maxWeight
   const weightRatio = Math.min(1.5, totalWeight / maxWeight)
   const propulsion = Math.max(0, powerProvided - powerRequired)
   const propulsionRatio = Math.min(1.25, propulsion / propulsionTarget(hull.shipType))
@@ -396,6 +424,7 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
 
 export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): string[] {
   const warnings: string[] = []
+  const spec = hlgGridSpec(hull)
   const placements = design.components
     .map(component => ({ component, part: HLG_PART_BY_ID[component.partId] }))
     .filter((item): item is { component: HLGComponentInstance; part: HLGPartDefinition } => !!item.part)
@@ -413,14 +442,15 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
   }
   for (const { component, part } of placements) {
     if (!part.allowedShipClasses.includes(hull.shipType)) warnings.push(`${part.name}はこの艦種に搭載できません`)
+    if (part.category === 'aux') continue
+    if (centerlineOnly(part) && component.cell.c !== spec.centerC) warnings.push(part.name + 'は中心線上に配置してください')
     if (!isPlacementInsideHull(hull, component, part)) warnings.push(`${part.name}が船体外にはみ出しています`)
     if (!isZoneAllowed(hull, component, part)) warnings.push(`${part.name}の配置区画が不正です`)
   }
-  const spec = hlgGridSpec(hull)
-  const checked = placements.map(p => ({ ...p, clearance: gunClearance(p.component, p.part, hull, spec) }))
+  const checked = placements.filter(p => p.part.category !== 'aux').map(p => ({ ...p, clearance: gunClearance(p.component, p.part, hull, spec) }))
   for (const [i, a] of checked.entries()) {
     const aRect = componentRect(a.component, a.part)
-    for (let j = i + 1; j < placements.length; j++) {
+    for (let j = i + 1; j < checked.length; j++) {
       const b = checked[j]
       if (!b) continue
       if (barrelsInterfere(a.clearance, b.clearance)) {
@@ -435,9 +465,10 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
 }
 
 export function canPlaceHLGPart(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mountHeight = 0, barrels = part.barrels): boolean {
+  if (part.category === 'aux' || (centerlineOnly(part) && cell.c !== hlgGridSpec(hull).centerC)) return false
   const component = { ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels }
   const temp = { ...design, components: [...design.components, component] }
-  return validateHLGDesign(hull, temp).length === 0 && calculateWeight(hull, temp) <= MAX_WEIGHT[hull.shipType]
+  return validateHLGDesign(hull, temp).length === 0 && calculateWeight(hull, temp) <= designHullSize(hull.templateId).maxWeight
 }
 
 export function hlgDesignToLoadout(hull: HullCatalogEntry, design: HLGDesign): WeaponTemplate[] {
@@ -490,10 +521,10 @@ export function designLayoutFromHLG(hull: HullCatalogEntry, design: HLGDesign): 
       if (!part || component.category === 'weapon') return []
       return [{
         instanceId: component.instanceId, partId: part.partId, name: part.name,
-        category: component.category, mount: cellToMount(component.cell.c, component.cell.r, spec),
+        category: component.category, mount: part.category === 'aux' ? { x: 0, y: 0 } : cellToMount(component.cell.c, component.cell.r, spec),
         rotation: component.rotation,
         footprint: { length: part.footprint.h / spec.lengthCells, beam: part.footprint.w / spec.beamCells },
-        internal: part.category === 'boiler' || part.category === 'turbine' || part.category === 'armor' || part.allowedZones.includes('internal'),
+        internal: part.category === 'aux' || part.category === 'boiler' || part.category === 'turbine' || part.category === 'armor' || part.allowedZones.includes('internal'),
       }]
     }),
   }
@@ -667,6 +698,17 @@ function defaultPartsForClass(shipClass: PlayerShipType): Array<{ partId: string
 
 export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, preferred: HLGCell, rotation: HLGRotation = 0, weaponSlot = nextAvailableWeaponSlot(design.components), mountHeight = 0, barrels = part.barrels): HLGCell | null {
   const spec = hlgGridSpec(hull)
+  if (part.category === 'aux') return null
+  if (centerlineOnly(part)) {
+    const row = clamp(preferred.r, 0, spec.rows - 1)
+    for (let distance = 0; distance < spec.rows; distance++) {
+      for (const r of distance ? [row - distance, row + distance] : [row]) {
+        const cell = { c: spec.centerC, r }
+        if (r >= 0 && r < spec.rows && canPlaceHLGPart(hull, design, part, cell, rotation)) return cell
+      }
+    }
+    return null
+  }
   const clamped = { c: clamp(preferred.c, 0, spec.cols - 1), r: clamp(preferred.r, 0, spec.rows - 1) }
   const candidates: HLGCell[] = [clamped]
   for (let radius = 1; radius <= 24; radius++) {
@@ -736,24 +778,6 @@ function weaponSlotGroups(design: HLGDesign): Array<{ slot: number; partId: stri
     groups.set(component.weaponSlot, { slot: component.weaponSlot, partId: part.partId, components: [component] })
   }
   return [...groups.values()].sort((a, b) => a.slot - b.slot).slice(0, MAX_WEAPON_SLOTS)
-}
-
-function hullDimensions(hull: HullCatalogEntry): { lengthM: number; beamM: number } {
-  switch (hull.templateId) {
-    case 'hull.destroyer.basic': return { lengthM: 118, beamM: 10.8 }
-    case 'hull.dd.improved': return { lengthM: 126, beamM: 11.4 }
-    case 'hull.dd.elite': return { lengthM: 134, beamM: 12.0 }
-    case 'hull.cruiser.player': return { lengthM: 174, beamM: 16.5 }
-    case 'hull.cl.heavy': return { lengthM: 203, beamM: 20.5 }
-    case 'hull.ca.elite': return { lengthM: 214, beamM: 21.8 }
-    case 'hull.bb.fast': return { lengthM: 247, beamM: 33.0 }
-    case 'hull.bb.super': return { lengthM: 263, beamM: 38.9 }
-    case 'hull.bb.yukimura': return { lengthM: 238, beamM: 34.5 }
-    default:
-      return hull.shipType === 'battleship' ? { lengthM: 242, beamM: 32.0 }
-        : hull.shipType === 'cruiser' ? { lengthM: 190, beamM: 19.0 }
-        : { lengthM: 120, beamM: 11.0 }
-  }
 }
 
 function scaledFootprint(w: number, h: number): HLGFootprint {
@@ -827,7 +851,7 @@ export function calculateVitalPartRatio(hull: HullCatalogEntry, design: HLGDesig
 function isVitalPart(part: HLGPartDefinition): boolean {
   if (part.type === 'aa') return false
   if (part.type) return true
-  return part.category === 'bridge' || part.category === 'funnel' || part.category === 'boiler' || part.category === 'turbine' || part.category === 'aux'
+  return part.category === 'bridge' || part.category === 'funnel' || part.category === 'boiler' || part.category === 'turbine'
 }
 
 function armorOptionFor(value: number | ArmorDefenseKey): ArmorDefenseOption {

@@ -1,0 +1,89 @@
+import type { CombatState, ShipEntity } from '../simulation/types'
+import { KNOTS_PER_UNIT, SPEED_LEVEL_LABEL } from '../simulation/movement'
+import { missionProgress } from '../simulation/mission'
+import { battleViewport } from '../rendering/battle-viewport'
+import type { ClickRegion } from './hud'
+
+export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, ship: ShipEntity,
+  slot: number, subtitle: string, weaponLabel: string): ClickRegion[] {
+  const { width, height } = ctx.canvas
+  const { top, bottom, stacked, radar } = battleViewport(width, height)
+  const bar = height - bottom
+  const regions: ClickRegion[] = []
+  ctx.save()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  function text(value: string, x: number, y: number, max: number, color = '#eaf8ff', size = 13) {
+    ctx.font = 'bold ' + size + 'px sans-serif'
+    ctx.fillStyle = color
+    ctx.fillText(value, x, y, max)
+  }
+  function button(id: string, x: number, y: number, w: number, label: string, detail = '', on = false) {
+    const h = 46
+    regions.push({ id, x, y, w, h })
+    const hot = id === 'command:rush'
+    const accent = hot ? '#ffd37a' : '#68e9e1'
+    ctx.fillStyle = on ? (hot ? '#47341d' : '#0d4045') : '#112b3c'
+    ctx.strokeStyle = on ? accent : '#42667c'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.roundRect(x + .5, y + .5, w - 1, h - 1, 7)
+    ctx.fill()
+    ctx.stroke()
+    text(label, x + w / 2, y + (detail ? 15 : 24), w - 7, on ? accent : '#eaf8ff', detail ? 13 : 15)
+    if (detail) text(detail, x + w / 2, y + 33, w - 6, on ? '#fff6cf' : '#b5cfdd', 12)
+  }
+  ctx.fillStyle = '#051624'
+  ctx.fillRect(0, 0, width, top)
+  ctx.fillRect(0, bar, width, bottom)
+  const hpW = Math.min(182, width * .31)
+  const hp = Math.max(0, ship.hp / ship.maxHp)
+  text('耐久 ' + Math.max(0, Math.ceil(ship.hp)) + ' / ' + Math.ceil(ship.maxHp), 9 + hpW / 2, 16, hpW)
+  ctx.fillStyle = '#304753'
+  ctx.fillRect(9, 30, hpW, 7)
+  ctx.fillStyle = hp > .3 ? '#64e6bb' : '#ff9477'
+  ctx.fillRect(9, 30, hpW * hp, 7)
+  const p = missionProgress(state)
+  const goal = state.flagshipGoal ? '旗艦撃沈' : state.facilityGoal
+    ? '施設 ' + p.percent + '/' + state.facilityGoal + '% または撃沈 ' + p.sunk + '/' + p.ships
+    : '撃沈 ' + p.sunk + ' / ' + p.ships
+  const middle = (hpW + 12 + width - 62) / 2
+  const span = width - hpW - 79
+  text((state.stage === 99 ? '演習' : '第' + state.stage + '海域') + '　' + SPEED_LEVEL_LABEL[ship.speedLevel] + ' ' + Math.round(Math.abs(ship.speed * KNOTS_PER_UNIT)) + 'kt', middle, 15, span, '#91dcff')
+  text(goal, middle, 35, span, '#ffda8e')
+  button('command:pause', width - 58, 3, 54, '一時停止')
+  regions.push({ id: 'switch-map', x: width - radar - 6, y: top + 5, w: radar, h: radar })
+
+  const weapon = ship.weapons[slot]
+  const rush = state.rush
+  const active = rush && rush.until > state.tick
+  const columns = stacked ? 5 : 9
+  const step = (width - 6) / columns
+  let index = 0
+  function control(id: string, label: string, detail = '', on = false) {
+    const row = stacked && index >= 4 ? 1 : 0
+    const pitch = stacked && !row ? (width - 6) / 4 : step
+    button(id, 5 + (index - row * 4) * pitch, bar + 5 + row * 50, pitch - 4, label, detail, on)
+    index++
+  }
+  control('command:turn.left', '◀ 左舵')
+  control('command:turn.right', '右舵 ▶')
+  control('command:speed.down', '− 減速')
+  control('command:speed.up', '＋ 増速')
+  control('toggle-autopilot', '操艦', ship.autoPilot ? '自動' : '手動', ship.autoPilot)
+  control('select:' + ((slot + 1) % Math.max(1, ship.weapons.length)), (slot + 1) + ' ' + weaponLabel + ' ›',
+    !weapon ? '切替' : !weapon.ammo ? '弾切れ' : weapon.cooldownTick > 0 ? '装填中' : '残 ' + weapon.ammo)
+  control('toggle:' + slot, '個別射撃', weapon?.autoFire ? '自動' : '手動', weapon?.autoFire)
+  const all = ship.weapons.length > 0 && ship.weapons.every(w => w.autoFire)
+  control('toggle-all', '全砲自動', all ? 'ON' : 'OFF', all)
+  control('command:rush', '一斉射撃', active ? '発動中' : rush?.armed ? '取消' : rush?.charge === 100 ? '発動' : (rush?.charge ?? 0) + '%', active || rush?.armed || rush?.charge === 100)
+  if (subtitle) {
+    const w = Math.min(width - 16, subtitle.length * 14 + 26)
+    ctx.fillStyle = 'rgba(2,17,30,.85)'
+    ctx.fillRect((width - w) / 2, bar - 32, w, 28)
+    text(subtitle, width / 2, bar - 18, w - 12)
+    regions.push({ id: 'subtitle', x: (width - w) / 2, y: bar - 32, w, h: 28 })
+  }
+  ctx.restore()
+  return regions
+}

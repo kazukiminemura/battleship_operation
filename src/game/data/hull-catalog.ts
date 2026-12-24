@@ -1,3 +1,4 @@
+import { nationalHulls } from './national-hulls'
 import type { WeaponType } from '../simulation/types'
 import type { PlayerShipType } from './masterdata'
 
@@ -19,6 +20,7 @@ export interface HullCatalogEntry {
   armor: number
   maxSpeed: number
   turnRate: number
+  national?: { country: string; family: string; cost: number; requires: string | null }
   slots: HullSlot[]
 }
 
@@ -204,6 +206,11 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
     ],
   },
 ]
+
+// Stage rewards and individually researched designs have separate availability rules.
+export const NATIONAL_HULLS = nationalHulls(HULL_CATALOG)
+export const ALL_HULLS: HullCatalogEntry[] = [...HULL_CATALOG, ...NATIONAL_HULLS]
+export const hullById = new Map(ALL_HULLS.map(h => [h.templateId, h]))
 
 export function getHullsByClass(shipType: PlayerShipType, stage = Infinity): HullCatalogEntry[] {
   return getUnlockedHulls(stage).filter(h => h.shipType === shipType)

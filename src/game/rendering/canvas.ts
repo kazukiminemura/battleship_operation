@@ -10,7 +10,7 @@ import { drawBlast } from './blast-art'
 import { shipInViewport } from './ship-projection'
 import type { AircraftEntity, BuildingEntity, CombatEvent, CombatState, Entity, MapObstacle, ShipEntity, ProjectileEntity, Vec3, WeaponState, WeaponType } from '../simulation/types'
 import { isOnLand, WORLD_SIZE } from '../simulation/movement'
-import { effectiveDetectionRange } from '../simulation/detection'
+import { fleetObservers } from '../simulation/detection'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
 import { renderShipExplosions } from './effects-renderer'
 import { renderProjectile as renderProjectileEntity } from './projectile-renderer'
@@ -30,8 +30,7 @@ interface IsoParams {
   oy: number
 }
 
-const HUD_TOP    = 134
-const HUD_BOTTOM = 32
+import { battleViewport } from './battle-viewport'
 export type WeatherMode = 'clear' | 'storm'
 
 export class CanvasRenderer {
@@ -41,6 +40,7 @@ export class CanvasRenderer {
   private iso: IsoParams = { scale: 0.08, ox: 0, oy: 0, tiltFactor: Math.sin(0.6) }
   private camX = 5000
   private camY = 5000
+  private viewport = battleViewport(0, 0)
   private zoomLevel = 1
   private tiltAngle = 0.6  // カメラ틸ト角度 (ラジアン) - 斜め上から見下ろす角度
   // イベントはシミュレーション毎ティック消去されるためレンダラー側で蓄積
@@ -91,16 +91,17 @@ export class CanvasRenderer {
 
   private recalcIso(cameraScale = 1): void {
     const W = this.canvas.width
-    const contentH = this.canvas.height - HUD_TOP - HUD_BOTTOM
+    this.viewport = battleViewport(W, this.canvas.height)
+    const contentH = this.canvas.height - this.viewport.top - this.viewport.bottom
     // Tactical zoom: keep ships small and show a wider battle area.
-    const baseScale = Math.min(W / 12400, contentH / 7000)
+    const baseScale = this.viewport.compact ? Math.min(W / 6900, contentH / 4400) : Math.min(W / 12400, contentH / 7000)
     // Apply zoom level (zoomLevel > 1 = zoom in, zoomLevel < 1 = zoom out)
     const scale = baseScale * this.zoomLevel * cameraScale
     this.iso = {
       scale,
       tiltFactor: Math.sin(this.tiltAngle),
       ox: W / 2,
-      oy: HUD_TOP + contentH * 0.54,
+      oy: this.viewport.top + contentH * 0.54,
     }
   }
 
@@ -146,9 +147,9 @@ export class CanvasRenderer {
 
     const weather = battlefieldWeather(state)
     const player = state.entities.get('ship.player') as ShipEntity | undefined
-    const playerDetectionRange = player ? effectiveDetectionRange(player.detectionRange, state.weather) : 0
+    const observers = fleetObservers(state)
     const canSeePosition = (pos: Vec3 | undefined): boolean => (
-      !pos || !player || player.destroyed || distanceSq(pos, player.pos) <= playerDetectionRange * playerDetectionRange
+      !pos || !player || player.destroyed || observers.some(o => distanceSq(pos, o.pos) <= o.range ** 2)
     )
     const canSeeEvent = (ev: CombatEvent): boolean => {
       if (ev.position) return canSeePosition(ev.position)
@@ -243,6 +244,26 @@ export class CanvasRenderer {
     for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.w2s.bind(this), state.tick)
 
     this.renderAwards(visibleEffects, state)
+    const target = state.bonus?.target
+    if (state.bonus?.status === 'active' && target) {
+      const [tx, ty] = this.w2s(target.x, target.y)
+      const x = Math.max(32, Math.min(this.canvas.width - 32, tx))
+      const y = Math.max(this.viewport.top + 68, Math.min(this.canvas.height - this.viewport.bottom - 46, ty))
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.strokeStyle = '#ffe57c'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      if (tx === x && ty === y) {
+        ctx.moveTo(0, -11); ctx.lineTo(11, 0); ctx.lineTo(0, 11); ctx.lineTo(-11, 0)
+      } else {
+        ctx.rotate(Math.atan2(ty - y, tx - x))
+        ctx.moveTo(-6, -8); ctx.lineTo(12, 0); ctx.lineTo(-6, 8)
+      }
+      ctx.closePath()
+      ctx.stroke()
+      ctx.restore()
+    }
 
     if (selectedWeapon && aimPoint) {
       const player = state.entities.get('ship.player') as ShipEntity | undefined
@@ -269,7 +290,7 @@ export class CanvasRenderer {
       const [x, base] = this.w2s(ev.position.x, ev.position.y)
       let y = base - 32 - age
       while (labels.some(([a, b]) => Math.abs(x - a) < 134 && Math.abs(y - b) < 24)) y -= 24
-      if (y < 160 || x < 0 || x > this.canvas.width) continue
+      if (y < this.viewport.top + 26 || x < 0 || x > this.canvas.width) continue
       labels.push([x, y])
       const kind = state.entities.get(ev.targetId!)?.kind
       const label = kind === 'ship' ? '撃沈' : kind === 'aircraft' ? '撃墜' : '破壊'
@@ -493,8 +514,8 @@ export class CanvasRenderer {
 
   private renderClearSky(tick: number): void {
     const { ctx, canvas } = this
-    const battleTop = HUD_TOP
-    const battleH = canvas.height - HUD_TOP - HUD_BOTTOM
+    const battleTop = this.viewport.top
+    const battleH = canvas.height - this.viewport.top - this.viewport.bottom
     const skyGrad = ctx.createLinearGradient(0, battleTop, 0, battleTop + battleH * 0.45)
     skyGrad.addColorStop(0, 'rgba(157,215,242,0.88)')
     skyGrad.addColorStop(0.52, 'rgba(106,183,224,0.42)')
@@ -537,8 +558,8 @@ export class CanvasRenderer {
 
   private renderCloudDeck(tick: number): void {
     const { ctx, canvas } = this
-    const battleTop = HUD_TOP
-    const battleH = canvas.height - HUD_TOP - HUD_BOTTOM
+    const battleTop = this.viewport.top
+    const battleH = canvas.height - this.viewport.top - this.viewport.bottom
     const skyGrad = ctx.createLinearGradient(0, battleTop, 0, battleTop + battleH * 0.45)
     skyGrad.addColorStop(0, 'rgba(17,24,32,0.92)')
     skyGrad.addColorStop(0.48, 'rgba(31,39,47,0.54)')
@@ -571,8 +592,8 @@ export class CanvasRenderer {
 
   private renderWaveField(tick: number, weather: WeatherMode): void {
     const { ctx, canvas } = this
-    const battleTop = HUD_TOP
-    const battleBottom = canvas.height - HUD_BOTTOM
+    const battleTop = this.viewport.top
+    const battleBottom = canvas.height - this.viewport.bottom
     const waveCount = Math.round((canvas.width * (battleBottom - battleTop)) / 14500)
 
     ctx.save()
@@ -632,7 +653,7 @@ export class CanvasRenderer {
       const nx = signedNoise(this.camX * 0.013, this.camY * 0.017, i + 500)
       const ny = signedNoise(this.camY * 0.011, this.camX * 0.019, i + 900)
       const x = (nx * 0.5 + 0.5) * this.canvas.width
-      const y = HUD_TOP + (ny * 0.5 + 0.5) * (this.canvas.height - HUD_TOP - HUD_BOTTOM)
+      const y = this.viewport.top + (ny * 0.5 + 0.5) * (this.canvas.height - this.viewport.top - this.viewport.bottom)
       const a = (weather === 'storm' ? 0.025 : 0.018) + Math.abs(signedNoise(this.camX, this.camY, i + 1300)) * (weather === 'storm' ? 0.055 : 0.040)
       ctx.fillStyle = i % 4 === 0 ? `rgba(234,252,255,${a})` : `rgba(128,213,240,${a})`
       ctx.fillRect(x, y, i % 5 === 0 ? 2 : 1, 1)
@@ -1687,7 +1708,7 @@ export class CanvasRenderer {
       const barY = cy - hPx - 12
       const hpRatio = Math.max(0, Math.min(1, ship.hp / ship.maxHp))
       const accent = ship.team === 'player' ? '94,234,212' : '250,204,21'
-      const compact = this.zoomLevel < 1 && ship.team !== 'player'
+      const compact = (this.viewport.compact || this.zoomLevel < 1) && ship.team !== 'player'
 
       ctx.save()
       if (!compact) {
@@ -1713,7 +1734,12 @@ export class CanvasRenderer {
       ctx.font = 'bold 10px monospace'
       ctx.fillStyle = `rgba(${accent},0.72)`
       ctx.textAlign = 'left'
-      if (compact) ctx.fillText('▼', cx + barW / 2 + 3, barY + 5)
+      if (ship.superweapon) {
+        ctx.font = 'bold 13px sans-serif'
+        ctx.fillStyle = '#ffbb96'
+        ctx.fillText(ship.superweapon, cx - 13, barY - 5)
+      } else if (ship.id.startsWith('ship.escort.')) ctx.fillText('僚' + ship.id.slice(-1), cx + barW / 2 + 3, barY + 5)
+      else if (compact) ctx.fillText('▼', cx + barW / 2 + 3, barY + 5)
       else ctx.fillText(ship.team === 'player' ? 'ALLY' : 'CONTACT', cx + barW * 1.07, barY - 14)
       ctx.restore()
     }
@@ -1837,12 +1863,12 @@ export class CanvasRenderer {
   private renderTacticalAtmosphere(weather: WeatherMode): void {
     const { ctx, canvas } = this
     const cx = canvas.width / 2
-    const cy = HUD_TOP + (canvas.height - HUD_TOP - HUD_BOTTOM) / 2
+    const cy = this.viewport.top + (canvas.height - this.viewport.top - this.viewport.bottom) / 2
     const radius = Math.max(canvas.width, canvas.height) * 0.72
 
     ctx.save()
     ctx.globalCompositeOperation = 'multiply'
-    const storm = ctx.createLinearGradient(0, HUD_TOP, 0, canvas.height - HUD_BOTTOM)
+    const storm = ctx.createLinearGradient(0, this.viewport.top, 0, canvas.height - this.viewport.bottom)
     if (weather === 'storm') {
       storm.addColorStop(0, 'rgba(30,36,42,0.44)')
       storm.addColorStop(0.42, 'rgba(20,28,35,0.28)')
@@ -1853,7 +1879,7 @@ export class CanvasRenderer {
       storm.addColorStop(1, 'rgba(5,34,56,0.13)')
     }
     ctx.fillStyle = storm
-    ctx.fillRect(0, HUD_TOP, canvas.width, canvas.height - HUD_TOP - HUD_BOTTOM)
+    ctx.fillRect(0, this.viewport.top, canvas.width, canvas.height - this.viewport.top - this.viewport.bottom)
     ctx.restore()
 
     ctx.save()
@@ -1863,31 +1889,31 @@ export class CanvasRenderer {
     vignette.addColorStop(0.62, weather === 'storm' ? 'rgba(48,55,61,0.16)' : 'rgba(29,70,90,0.07)')
     vignette.addColorStop(1, weather === 'storm' ? 'rgba(0,0,0,0.68)' : 'rgba(0,15,26,0.36)')
     ctx.fillStyle = vignette
-    ctx.fillRect(0, HUD_TOP, canvas.width, canvas.height - HUD_TOP - HUD_BOTTOM)
+    ctx.fillRect(0, this.viewport.top, canvas.width, canvas.height - this.viewport.top - this.viewport.bottom)
     ctx.restore()
 
     ctx.save()
     ctx.globalCompositeOperation = 'screen'
     ctx.globalAlpha = weather === 'storm' ? 0.10 : 0.045
-    ctx.drawImage(canvas, -1, HUD_TOP, canvas.width, canvas.height - HUD_TOP - HUD_BOTTOM, 0, HUD_TOP, canvas.width, canvas.height - HUD_TOP - HUD_BOTTOM)
+    ctx.drawImage(canvas, -1, this.viewport.top, canvas.width, canvas.height - this.viewport.top - this.viewport.bottom, 0, this.viewport.top, canvas.width, canvas.height - this.viewport.top - this.viewport.bottom)
     ctx.globalAlpha = weather === 'storm' ? 0.08 : 0.035
-    ctx.drawImage(canvas, 1, HUD_TOP, canvas.width, canvas.height - HUD_TOP - HUD_BOTTOM, 0, HUD_TOP, canvas.width, canvas.height - HUD_TOP - HUD_BOTTOM)
+    ctx.drawImage(canvas, 1, this.viewport.top, canvas.width, canvas.height - this.viewport.top - this.viewport.bottom, 0, this.viewport.top, canvas.width, canvas.height - this.viewport.top - this.viewport.bottom)
     ctx.restore()
 
     ctx.save()
     ctx.globalCompositeOperation = 'screen'
     ctx.fillStyle = weather === 'storm' ? 'rgba(190,225,235,0.035)' : 'rgba(255,255,255,0.020)'
-    for (let y = HUD_TOP; y < canvas.height - HUD_BOTTOM; y += 3) {
+    for (let y = this.viewport.top; y < canvas.height - this.viewport.bottom; y += 3) {
       ctx.fillRect(0, y, canvas.width, 1)
     }
     ctx.restore()
 
     ctx.save()
     ctx.globalCompositeOperation = 'overlay'
-    const count = Math.round((canvas.width * (canvas.height - HUD_TOP - HUD_BOTTOM)) / (weather === 'storm' ? 7000 : 11500))
+    const count = Math.round((canvas.width * (canvas.height - this.viewport.top - this.viewport.bottom)) / (weather === 'storm' ? 7000 : 11500))
     for (let i = 0; i < count; i++) {
       const x = (signedNoise(this.camX * 0.021, this.camY * 0.019, i + 2500) * 0.5 + 0.5) * canvas.width
-      const y = HUD_TOP + (signedNoise(this.camY * 0.023, this.camX * 0.017, i + 2600) * 0.5 + 0.5) * (canvas.height - HUD_TOP - HUD_BOTTOM)
+      const y = this.viewport.top + (signedNoise(this.camY * 0.023, this.camX * 0.017, i + 2600) * 0.5 + 0.5) * (canvas.height - this.viewport.top - this.viewport.bottom)
       const alpha = (weather === 'storm' ? 0.04 : 0.025) + Math.abs(signedNoise(x, y, i + 2700)) * (weather === 'storm' ? 0.10 : 0.055)
       ctx.fillStyle = i % 2 === 0 ? `rgba(255,255,255,${alpha})` : `rgba(0,0,0,${alpha})`
       ctx.fillRect(x, y, 1, 1)

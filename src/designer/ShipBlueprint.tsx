@@ -4,7 +4,7 @@ import { sideDragCell, type ComponentMovePreview } from './design-preview'
 import { PartElevation } from './PartDrawing'
 import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import { DRAWING_HEIGHT, drawingFrame, deckDrawing, hullDrawing, partDrawing } from './drawing-frame'
-import dimensions from '../game/data/historical-dimensions.json'
+import { hullMetres } from '../game/data/ship-dimensions'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { HLG_PART_BY_ID, rotateFootprint, type HLGDesign, type HLGCell, type HLGComponentInstance } from './hlg-system'
 import { designerLayerForPart } from './design-placement'
@@ -12,7 +12,8 @@ import { designerLayerForPart } from './design-placement'
 export { PartSymbol } from './PartDrawing'
 
 /** A longitudinal projection of the same component cells edited in the plan. */
-export function ShipBlueprint({ hull, design, selectedId, onSelect, onMovePreview, onMove }: {
+export function ShipBlueprint({ hull, design, refitSide, selectedId, onSelect, onMovePreview, onMove }: {
+  refitSide?: string
   hull: HullCatalogEntry; design: HLGDesign; selectedId: string | null; onSelect: (id: string) => void
   onMovePreview?: (preview: ComponentMovePreview | null) => void
   onMove?: (id: string, cell: HLGCell) => boolean
@@ -21,7 +22,7 @@ export function ShipBlueprint({ hull, design, selectedId, onSelect, onMovePrevie
   const dragRef = useRef<{ id: string; x: number; origin: HLGCell; cell: HLGCell } | null>(null)
   const frame = drawingFrame(hull)
   const { spec, waterline, metre, pitch } = frame
-  const size = dimensions[hull.shipType]
+  const size = hullMetres(hull.templateId, hull.shipType)
   const cancelMove = useCallback(() => { dragRef.current = null; onMovePreview?.(null) }, [onMovePreview])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') cancelMove() }
@@ -61,10 +62,11 @@ export function ShipBlueprint({ hull, design, selectedId, onSelect, onMovePrevie
         <path d="M751 -22L931 -28M757 -19L932 -25M120 -4v-14m14 14v-14m14 14v-14m14 14v-14m14 14v-14m14 14v-14" opacity=".65" />
       </g>}
       <path d={deckDrawing(frame, design).side} transform={`translate(500 ${waterline})`} fill="none" stroke="#afd3d7" strokeWidth=".55" />
+      {refitSide && <path data-refit-view="side" d={refitSide} transform={`translate(500 ${waterline})`} fill="none" stroke="#7ce6db" strokeWidth=".85" pointerEvents="none" />}
       <path d={`M10 ${waterline}H990`} stroke="#6ed3fc" strokeDasharray="8 4" />
       {design.components.map(component => {
         const part = HLG_PART_BY_ID[component.partId]
-        if (!part) return null
+        if (!part || part.category === 'aux') return null
         const footprint = rotateFootprint(part.footprint, component.rotation)
         const { x, deck } = frame.origin(component)
         const width = footprint.h * pitch

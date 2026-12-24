@@ -6,6 +6,7 @@ import { isOnLand } from './movement'
 import { shipContactDimensions } from './ship-contact'
 import { enemyCanDetectPlayer } from './detection'
 import { planGunRun } from './naval-tactics'
+import { superweaponRange } from './superweapon'
 
 const RANGE_MARGIN = 0.85
 
@@ -21,32 +22,37 @@ const ENGAGEMENT_RANGES: Record<string, (enemy: ShipEntity) => number> = {
 export function generateAiCommands(state: CombatState, rng: SeededRandom): Command[] {
   const commands: Command[] = []
 
-  const player = [...state.entities.values()].find(
-    e => isShip(e) && e.team === 'player' && !e.destroyed,
-  ) as ShipEntity | undefined
-
+  const fleet: ShipEntity[] = [], enemies: ShipEntity[] = []
+  for (const entity of state.entities.values()) {
+    if (!isShip(entity) || entity.destroyed || entity.hp <= 0) continue
+    if (entity.team === 'player') fleet.push(entity)
+    else enemies.push(entity)
+  }
+  const player = fleet.find(ship => ship.id === 'ship.player') ?? fleet[0]
   if (!player) return commands
 
-  const enemies = [...state.entities.values()].filter(
-    e => isShip(e) && e.team === 'enemy' && !e.destroyed,
-  ) as ShipEntity[]
-
   for (const enemy of enemies) {
-    const dx = player.pos.x - enemy.pos.x
-    const dy = player.pos.y - enemy.pos.y
-    const dist = Math.sqrt(dx * dx + dy * dy)
-
-    if (!enemyCanDetectPlayer(enemy, player, state.weather)) {
+    const distance = (ship: ShipEntity) => Math.hypot(ship.pos.x - enemy.pos.x, ship.pos.y - enemy.pos.y)
+    const flagshipDist = enemyCanDetectPlayer(enemy, player, state.weather) ? distance(player) : Infinity
+    let closest = player, closestDist = flagshipDist
+    for (const escort of fleet) {
+      if (escort === player || !enemyCanDetectPlayer(enemy, escort, state.weather)) continue
+      const d = distance(escort)
+      if (d < closestDist) { closest = escort; closestDist = d }
+    }
+    if (closestDist === Infinity) {
       commands.push({ tick: state.tick, actorId: enemy.id, type: 'stop' })
       continue
     }
 
-    const preferredRange = ENGAGEMENT_RANGES[enemy.templateId]?.(enemy)
+    const preferredRange = superweaponRange(enemy, state) ?? ENGAGEMENT_RANGES[enemy.templateId]?.(enemy)
     if (preferredRange === undefined) {
       commands.push({ tick: state.tick, actorId: enemy.id, type: 'stop' })
       continue
     }
-    const maneuver = planGunRun(enemy, player.pos, preferredRange)
+    // Stay focused on the flagship unless a screening ship is at least 25% closer.
+    const focus = closestDist <= flagshipDist * .75 ? closest : player
+    const maneuver = planGunRun(enemy, focus.pos, preferredRange)
     const avoidance = shipCollisionAvoidance(enemy, state)
     const shore = obstacleSteer(enemy, state.mapObstacles)
     const angleDiff = normalizeAngle(maneuver.heading - enemy.angle)
@@ -57,9 +63,10 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
       const weapon = enemy.weapons[slot]!
       if (weapon.cooldownTick > 0 || weapon.ammo <= 0) continue
       const range = getWeaponConfig(weapon.id, weapon.type).maxRange * RANGE_MARGIN
-      if (dist > range) continue
+      if (closestDist > range) continue
+      const target = flagshipDist > range ? closest : focus
       commands.push({ tick: state.tick, actorId: enemy.id, type: 'fire.slot', value: slot,
-        target: enemyAimTarget(enemy, player, weapon, range, dist, rng),
+        target: enemyAimTarget(enemy, target, weapon, range, target === player ? flagshipDist : closestDist, rng),
       })
     }
   }
@@ -125,7 +132,6 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
 
   const dx = targetPos.x - ship.pos.x
   const dy = targetPos.y - ship.pos.y
-  const dist = Math.sqrt(dx * dx + dy * dy)
   const angleDiff = normalizeAngle(Math.atan2(dy, dx) - ship.angle)
 
   if (Math.abs(angleDiff) > 0.05) {
@@ -155,7 +161,7 @@ function findTarget(state: CombatState, ship: ShipEntity): Vec3 | undefined {
   return undefined
 }
 
-function shipCollisionAvoidance(ship: ShipEntity, state: CombatState): { steer: number; speedFactor: number } | null {
+export function shipCollisionAvoidance(ship: ShipEntity, state: CombatState): { steer: number; speedFactor: number } | null {
   const own = shipContactDimensions(ship)
   const fx = Math.cos(ship.angle), fy = Math.sin(ship.angle)
   let nearest = Infinity, side = -1
@@ -177,7 +183,7 @@ function shipCollisionAvoidance(ship: ShipEntity, state: CombatState): { steer: 
   return nearest < Infinity ? { steer: side, speedFactor: nearest < 80 ? .25 : .6 } : null
 }
 
-function obstacleSteer(ship: ShipEntity, obstacles: readonly MapObstacle[]): number {
+export function obstacleSteer(ship: ShipEntity, obstacles: readonly MapObstacle[]): number {
   const dimensions = shipContactDimensions(ship)
   const lookahead = dimensions.length / 2 + Math.max(180, Math.abs(ship.speed) * 45)
   const margin = dimensions.beam / 2 + 35

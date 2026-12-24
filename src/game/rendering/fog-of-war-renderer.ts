@@ -1,8 +1,7 @@
 import type { CombatState, ShipEntity } from '../simulation/types'
 import { effectiveDetectionRange, CONTACT_PERSIST_TICKS } from '../simulation/detection'
 
-const HUD_TOP    = 134
-const HUD_BOTTOM = 32
+import { battleViewport } from './battle-viewport'
 
 /** Minimal projection context required by the fog renderer. */
 export interface FogRenderContext {
@@ -34,9 +33,21 @@ export class FogOfWarRenderer {
 
     ctx.save()
 
-    // Even-odd fill: the rect minus the ellipse hole = fog outside detection radius.
+    // Clip each escort separately: overlapping detection circles must stay visible.
+    for (const ship of state.entities.values()) {
+      if (ship.kind !== 'ship' || ship.team !== 'player' || ship.destroyed || ship.id === player.id) continue
+      const [x, y] = cx.w2s(ship.pos.x, ship.pos.y)
+      const r = effectiveDetectionRange(ship.detectionRange, state.weather) * isoScale * Math.SQRT2
+      ctx.beginPath()
+      ctx.rect(0, 0, canvasWidth, canvasHeight)
+      ctx.moveTo(x + r, y)
+      ctx.ellipse(x, y, r, r * cx.tiltFactor, 0, 0, Math.PI * 2)
+      ctx.clip('evenodd')
+    }
+
     ctx.beginPath()
-    ctx.rect(0, HUD_TOP, canvasWidth, canvasHeight - HUD_TOP - HUD_BOTTOM)
+    const { top, bottom } = battleViewport(canvasWidth, canvasHeight)
+    ctx.rect(0, top, canvasWidth, canvasHeight - top - bottom)
     ctx.save()
     ctx.translate(px, py)
     ctx.scale(1, cx.tiltFactor)     // isometric: y-axis is compressed

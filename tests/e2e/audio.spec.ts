@@ -57,6 +57,9 @@ test('combat audio follows speed, pauses with music, and stays silent when muted
   }, { ambienceModule: ambience.url(), soundModule: sound.url() })
   await page.locator('canvas#game-canvas').click({ position: { x: 600, y: 350 } })
   await expect.poll(() => page.evaluate(() => (window as any).__testPropulsion?.active)).toBe(true)
+  await expect.poll(() => page.evaluate(() => (window as any).__testMedia.some((audio: HTMLAudioElement) =>
+    audio.src.includes('neorock42.mp3') && audio.loop && !audio.paused && audio.currentTime > 0 && audio.volume > 0,
+  ))).toBe(true)
   await page.keyboard.press('ArrowUp')
   await expect.poll(() => page.evaluate(() => Math.abs((window as any).__testPropulsion?.speed ?? 0))).toBeGreaterThan(0)
   await page.keyboard.press('KeyP')
@@ -74,4 +77,48 @@ test('combat audio follows speed, pauses with music, and stays silent when muted
   await page.keyboard.press('KeyR')
   await expect.poll(() => page.evaluate(() => (window as any).__testPropulsion?.active)).toBe(false)
   expect(errors).toEqual([])
+})
+
+test('button sample plays once per activation and respects mute and effects level', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer && Math.abs(this.buffer.duration - 0.1) < 0.0001 &&
+        this.buffer.getChannelData(0).some(value => Math.abs(value) > 0.1)) {
+        const root = document.documentElement
+        root.dataset.clickCount = String(Number(root.dataset.clickCount ?? 0) + 1)
+      }
+      return start.apply(this, args)
+    }
+  })
+  await page.goto('/')
+  const count = () => page.evaluate(() => Number(document.documentElement.dataset.clickCount ?? 0))
+  const settings = page.getByText('音設定', { exact: true })
+  await settings.click()
+  await expect.poll(count).toBe(1)
+  const mute = page.getByRole('checkbox', { name: 'すべての音を消す' })
+  await mute.check()
+  await settings.click()
+  await settings.click()
+  await mute.uncheck()
+  const volume = page.getByRole('slider', { name: '効果音の音量' })
+  await volume.press('Home')
+  await settings.click()
+  await settings.click()
+  expect(await count()).toBe(1)
+  await volume.press('End')
+  await settings.press('Enter')
+  await expect.poll(count).toBe(2)
+  const canvas = await page.locator('#game-canvas').boundingBox()
+  if (!canvas) throw new Error('Missing start screen')
+  await page.waitForTimeout(500)
+  await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.67)
+  await expect(page.locator('.sd-ship-card').first()).toBeVisible()
+  await expect.poll(count).toBe(3)
+  await page.locator('.sd-ship-card:disabled').first().click({ force: true })
+  expect(await count()).toBe(3)
+  await page.locator('.sd-ship-card-class').first().click()
+  await expect.poll(count).toBe(4)
+  await page.locator('[data-panel="tech"] strong').click()
+  await expect.poll(count).toBe(5)
 })

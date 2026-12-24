@@ -27,6 +27,10 @@ export function naturalCoastline(obstacle: MapObstacle, variant: number, minimum
       y: obstacle.y + Math.sin(angle) * obstacle.ry * radius,
     }
   })
+  return indexCoast(points)
+}
+
+export function indexCoast(points: { x: number; y: number }[]) {
   const xs = points.map(p => p.x), ys = points.map(p => p.y)
   coastBounds.set(points, { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) })
   return points

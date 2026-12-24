@@ -1,5 +1,6 @@
 import { traceFor } from '../data/extended-weapons'
 import type { CombatEvent, WeaponType } from '../simulation/types'
+import buttonUrl from '../../assets/audio/ui/button.wav?url'
 import surfaceExplosionUrl from '../../assets/audio/soundeffect-lab/bomb4.mp3?url'
 import heavyExplosionUrl from '../../assets/audio/soundeffect-lab/big-explosion1.mp3?url'
 import cannon04Url from '../../assets/audio/cannon/cannon-04.mp3?url'
@@ -57,6 +58,8 @@ export class SoundSystem {
   private cannonBuffers: Partial<Record<CannonSample, AudioBuffer>> = {}
   private cannonLoads: Partial<Record<CannonSample, Promise<AudioBuffer | null>>> = {}
   private bgmEnabled = false
+  private buttonBuffer: Promise<AudioBuffer | null> | undefined
+  private lastButtonTime = -Infinity
   private effectsGain: GainNode | null = null
   private eventDestination: AudioNode | null = null
   private activeEvents: { expires: number, node: GainNode, panner: StereoPannerNode }[] = []
@@ -283,6 +286,24 @@ export class SoundSystem {
     pulseTone(ctx, dst, now + 0.190, direction === 'up' ? 410 : 260, 0.026, 0.060, 'triangle')
   }
 
+  playButton(): void {
+    if (this.paused || this.effectsVolume === 0) return
+    const ctx = this.getUiContext()
+    if (!ctx) return
+    const requested = performance.now()
+    void this.buttonBuffer?.then(async buffer => {
+      if (ctx.state === 'suspended') await ctx.resume().catch(() => {})
+      if (!buffer || this.paused || this.effectsVolume === 0 || ctx.state !== 'running') return
+      // Discard stale input after a slow load and coalesce simultaneous activations.
+      if (performance.now() - requested > 250 || ctx.currentTime - this.lastButtonTime < 0.035) return
+      this.lastButtonTime = ctx.currentTime
+      const source = ctx.createBufferSource()
+      source.buffer = buffer
+      source.connect(this.getEffectsDestination())
+      source.start()
+    })
+  }
+
   playDesignSelect(): void {
     const ctx = this.getUiContext()
     if (!ctx) return
@@ -368,6 +389,11 @@ export class SoundSystem {
       this.effectsGain = this.actx.createGain()
       this.effectsGain.gain.value = this.paused ? 0 : this.effectsVolume
       this.effectsGain.connect(this.bus)
+      const context = this.actx
+      this.buttonBuffer = fetch(buttonUrl)
+        .then(response => response.arrayBuffer())
+        .then(data => context.decodeAudioData(data))
+        .catch(() => null)
       this.preloadExplosionSamples(this.actx)
       this.preloadCannonSamples(this.actx)
     }
@@ -402,6 +428,11 @@ export class SoundSystem {
     }
   }
 
+  // Make the boss cue distinct even while the navigator is speaking.
+  private get trackFadeMs(): number {
+    return this.bgmMode === 'boss' ? 150 : 700
+  }
+
   private startBgm(): void {
     if (!this.bgmEnabled || this.paused) return
     const track = BGM_TRACKS[this.bgmMode]
@@ -419,7 +450,7 @@ export class SoundSystem {
     if (!audio.paused) return
     void audio.play().then(() => {
       if (this.bgmAudio === audio && this.bgmEnabled && !this.paused) {
-        this.fadeBgmTo(audio, this.musicTarget(), 700)
+        this.fadeBgmTo(audio, this.musicTarget(), this.trackFadeMs)
       } else {
         // A pending play can resolve after a pause or rapid screen transition.
         audio.pause()
@@ -440,7 +471,7 @@ export class SoundSystem {
     this.bgmAudio = null
     if (previous) {
       previous.onended = null
-      this.fadeBgmTo(previous, 0, 700, () => this.stopBgmAudio(previous))
+      this.fadeBgmTo(previous, 0, this.trackFadeMs, () => this.stopBgmAudio(previous))
     }
     this.startBgm()
   }

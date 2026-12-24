@@ -4,13 +4,15 @@ import { yamatoStern } from '../game/rendering/yamato-stern'
 import { EdgesGeometry, Group, Mesh, Vector3, type Object3D } from 'three'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { BLENDER_REFERENCE_LENGTH, blenderShipPart } from '../game/rendering/blender-battleship'
-import dimensions from '../game/data/historical-dimensions.json'
+import { hullMetres } from '../game/data/ship-dimensions'
 import { buildYukimuraSnowman } from '../game/rendering/yukimura-snowman'
 import { addDesignedStructures } from '../game/rendering/designed-structures'
+import { buildRefitModel } from '../game/rendering/refit-model'
 import { MODEL_UNITS_PER_METRE } from '../game/rendering/metric-armament'
 import { addWeapon, deckRise, MATERIALS, MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE, shipFrame } from '../game/rendering/weapon-model'
+import { finishedHull, hasFlightDeck } from '../game/rendering/national-fittings'
 import { cellToMount, previewWeapon } from './gun-clearance'
-import { designLayoutFromHLG, type HLGDesign, hlgGridSpec, type HLGComponentInstance, type HLGPartDefinition } from './hlg-system'
+import { designLayoutFromHLG, type HLGDesign, hlgGridSpec, type HLGComponentInstance, type HLGPartDefinition, towerMountFromHLG } from './hlg-system'
 
 // The editable grid covers only the mountable part of the ship. Its legacy cells
 // have different metre pitches along and across the deck. Preserve saved indices.
@@ -47,7 +49,12 @@ const drawings = new Map<string, Lines>()
 function outlines(key: string, scale: number, build: () => Object3D, section?: string): Lines {
   const cached = drawings.get(key)
   if (cached) return cached
-  const root = build()
+  const result = projectOutlines(build(), scale, section)
+  drawings.set(key, result)
+  return result
+}
+
+function projectOutlines(root: Object3D, scale: number, section?: string): Lines {
   root.updateMatrixWorld(true)
   const plan = new Set<string>(), side = new Set<string>()
   const battery = { plan: new Set<string>(), side: new Set<string>() }
@@ -101,14 +108,24 @@ function outlines(key: string, scale: number, build: () => Object3D, section?: s
   })
   const result: Lines = { plan: [...plan].join(''), side: [...side].join('') }
   if (battery.plan.size) result.battery = { plan: [...battery.plan].join(''), side: [...battery.side].join('') }
-  drawings.set(key, result)
   return result
+}
+
+// A refit follows the current bridge and weapons, including during a drag.
+// Keep only the active projection in React, never cache every visited cell.
+export function refitDrawing(hull: HullCatalogEntry, design: HLGDesign, refits: readonly string[] = []): Lines {
+  if (!refits.length) return { plan: '', side: '' }
+  const model = buildRefitModel({
+    hull, refits, ...designLayoutFromHLG(hull, design),
+    towerMount: towerMountFromHLG(hull, design), armorBonus: 0,
+  })
+  return projectOutlines(model, drawingFrame(hull).scale)
 }
 
 // Elevation coordinates are relative to midships and the waterline. The
 // weather deck follows the same smoothstep sheer as the dock's loft.
-function hullElevation({ model, scale, metre }: Frame) {
-  const draft = dimensions[model.profile.kind].draft * metre
+function hullElevation({ hull, model, scale, metre }: Frame) {
+  const draft = hullMetres(hull.templateId, model.profile.kind).draft * metre
   const deck = -model.h * .44 * scale
   const stem = deck - model.h * .14 * scale
   const bow = model.shape === 'battleship'
@@ -136,8 +153,8 @@ function hullElevation({ model, scale, metre }: Frame) {
 
 export function hullDrawing(frame: Frame) {
   const { model, scale } = frame
-  const lines = outlines(model.shape, scale, () => model.shape === 'yukimura' ? buildYukimuraSnowman(model.l) : blenderShipPart(model.profile.kind, 'hull', model.l / BLENDER_REFERENCE_LENGTH))
-  if (model.shape === 'yukimura') return lines
+  const lines = outlines(frame.hull.templateId, scale, () => model.shape === 'yukimura' ? buildYukimuraSnowman(model.l) : finishedHull(frame.hull, model))
+  if (model.shape === 'yukimura' || frame.hull.national?.family.startsWith('潜水')) return lines
   const { shell, fittings } = hullElevation(frame)
   return { plan: lines.plan, side: shell + fittings + lines.side }
 }
@@ -167,7 +184,7 @@ export function deckDrawing(frame: Frame, design: HLGDesign) {
   const cached = detailCache.get(design)
   if (cached) return cached
   const { weapons, structures } = designLayoutFromHLG(frame.hull, design)
-  const aircraft = hasAircraftStations(frame.model, weapons, structures)
+  const aircraft = !hasFlightDeck(frame.hull) && hasAircraftStations(frame.model, weapons, structures)
     ? outlines('aviation', frame.scale, () => yamatoStern(frame.model.l))
     : { plan: '', side: '' }
   const rigging = signalRigging(frame.model, structures)

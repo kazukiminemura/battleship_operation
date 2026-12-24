@@ -39,12 +39,14 @@ export interface WeaponState {
   }>
   cooldownTick: number
   reloadRate?: number
+  damageRate?: number
   ammo: number
   maxAmmo: number
   autoFire: boolean
 }
 
 export interface ShipEntity {
+  superweapon?: '疾風' | '天蓋' | '大和城'
   kind: 'ship'
   id: string
   pos: Vec3
@@ -61,6 +63,7 @@ export interface ShipEntity {
   weapons: WeaponState[]
   armor: number
   armorBonus?: number
+  refits?: readonly string[]
   towerMount?: { x: number; y: number }
   designLayout?: ShipDesignLayout
   gallery?: import('./gallery-defense').GalleryMount[]
@@ -151,11 +154,13 @@ export interface RushState {
 }
 
 export interface CombatState {
+  bonus?: import('./bonus-mission').BonusMission
   rush?: RushState
   tick: number
   stage: number
   stageName: string
   facilityGoal?: number
+  flagshipGoal?: boolean
   maxStage: number
   weather: WeatherCondition
   mapObstacles: MapObstacle[]

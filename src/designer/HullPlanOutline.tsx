@@ -8,7 +8,7 @@ import { PartOutline } from './PartOutline'
 import { DRAWING_LENGTH, drawingFrame, deckDrawing, timberLines, hullDrawing, partDrawing } from './drawing-frame'
 
 /** The SVG extends beyond the editable grid to include the bow, stern and deck edges. */
-export function HullPlanOutline({ hull, design, selectedId, showMachinery }: { hull: HullCatalogEntry; design: HLGDesign; selectedId: string | null; showMachinery: boolean }) {
+export function HullPlanOutline({ hull, design, refitPlan, selectedId, showMachinery }: { hull: HullCatalogEntry; design: HLGDesign; refitPlan?: string; selectedId: string | null; showMachinery: boolean }) {
   const frame = drawingFrame(hull)
   const { left, width, height, pitch, across, beam, metre } = frame
   const ruler = 20 * metre
@@ -17,6 +17,7 @@ export function HullPlanOutline({ hull, design, selectedId, showMachinery }: { h
     <path d={hullDrawing(frame).plan} transform="translate(500 0)" stroke="#8abac2" strokeWidth=".55" fill="none" />
     {frame.model.shape === 'battleship' && <path d={timberLines()} transform="translate(500 0)" fill="none" stroke="#89b7c1" opacity=".32" strokeWidth=".48" />}
     <path d={fittings.plan} transform="translate(500 0)" fill="none" stroke="#afd3d7" strokeWidth=".55" />
+    {refitPlan && <path data-refit-view="plan" d={refitPlan} transform="translate(500 0)" fill="none" stroke="#7ce6db" strokeWidth=".85" pointerEvents="none" />}
     {fittings.aviation && <g transform={`translate(500 0) scale(${DRAWING_LENGTH / BLENDER_REFERENCE_LENGTH})`} fill="#0c2b36" stroke="#afd3d7" strokeWidth=".009">
       {aircraftStations.map(({ x, z }) => <g key={x} transform={`translate(${x} ${z})`}>
         <ellipse cx="-.041" rx=".067" ry=".31" />
@@ -32,7 +33,7 @@ export function HullPlanOutline({ hull, design, selectedId, showMachinery }: { h
     </g>
     {design.components.map(component => {
       const part = HLG_PART_BY_ID[component.partId]
-      if (!part || !showMachinery) return null
+      if (!part || part.category === 'aux' || !showMachinery) return null
       const { x, y } = frame.origin(component)
       if (designerLayerForPart(part) !== 'internal') {
         const selected = component.instanceId === selectedId

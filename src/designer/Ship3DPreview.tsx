@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { ThreeShipDesignerRenderer, type ShipDesignerPreviewConfig } from '../game/rendering/three-ship-designer-renderer'
-import dimensions from '../game/data/historical-dimensions.json'
+import { hullMetres } from '../game/data/ship-dimensions'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { HLGDesign } from './hlg-system'
 import { designLayoutFromHLG, towerMountFromHLG } from './hlg-system'
@@ -8,11 +8,12 @@ import { designLayoutFromHLG, towerMountFromHLG } from './hlg-system'
 interface Props {
   hull: HullCatalogEntry
   design: HLGDesign
+  refits?: readonly string[]
   armorBonus: number
 }
 
-export function Ship3DPreview({ hull, design, armorBonus }: Props) {
-  const size = hull.templateId === 'hull.bb.yukimura' ? undefined : dimensions[hull.shipType]
+export function Ship3DPreview({ hull, design, armorBonus, refits }: Props) {
+  const size = hull.templateId === 'hull.bb.yukimura' ? undefined : hullMetres(hull.templateId, hull.shipType)
   const hostRef = useRef<HTMLDivElement | null>(null)
   const rendererRef = useRef<ThreeShipDesignerRenderer | null>(null)
 
@@ -20,8 +21,8 @@ export function Ship3DPreview({ hull, design, armorBonus }: Props) {
     hull,
     ...designLayoutFromHLG(hull, design),
     towerMount: towerMountFromHLG(hull, design),
-    armorBonus,
-  }), [armorBonus, design, hull])
+    armorBonus, refits,
+  }), [armorBonus, design, hull, refits])
 
   useEffect(() => {
     const renderer = new ThreeShipDesignerRenderer()

@@ -24,14 +24,19 @@ export function effectiveDetectionRange(baseRange: number, weather: WeatherCondi
   return baseRange
 }
 
+export function fleetObservers(state: CombatState) {
+  return [...state.entities.values()]
+    .filter((e): e is ShipEntity => e.kind === 'ship' && e.team === 'player' && !e.destroyed)
+    .map(ship => ({ pos: ship.pos, range: effectiveDetectionRange(ship.detectionRange, state.weather) }))
+}
+
 export function stepDetection(state: CombatState): CombatState {
   const player = state.entities.get('ship.player') as ShipEntity | undefined
   if (!player || player.destroyed) {
     return { ...state, detectedByPlayer: new Set(), enemyContacts: new Map(state.enemyContacts) }
   }
 
-  // Calculate effective detection range based on weather
-  const effectiveRange = effectiveDetectionRange(player.detectionRange, state.weather)
+  const observers = fleetObservers(state)
 
   const newDetected = new Set<string>()
   const newContacts = new Map<string, EnemyContact>(state.enemyContacts)
@@ -41,11 +46,8 @@ export function stepDetection(state: CombatState): CombatState {
     const visibleWreck = entity.kind === 'aircraft' && (entity.phase === 'crashing' || entity.phase === 'crashed')
     if (entity.team !== 'enemy' || (entity.destroyed && !visibleWreck)) continue
 
-    const dx = entity.pos.x - player.pos.x
-    const dy = entity.pos.y - player.pos.y
-    const dist = Math.sqrt(dx * dx + dy * dy)
-
-    if (dist <= effectiveRange) {
+    if (observers.some(({ pos, range }) =>
+      (entity.pos.x - pos.x) ** 2 + (entity.pos.y - pos.y) ** 2 <= range ** 2)) {
       newDetected.add(entity.id)
       if (entity.kind === 'ship') {
         newContacts.set(entity.id, { pos: { ...entity.pos }, tick: state.tick })

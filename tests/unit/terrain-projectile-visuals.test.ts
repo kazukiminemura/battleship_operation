@@ -1,9 +1,25 @@
 import { describe, expect, it } from 'vitest'
+import { pointInCoast } from '../../src/game/data/coastlines'
 import { createIslandSurface } from '../../src/game/rendering/island-terrain'
 import { projectileVisualPoint } from '../../src/game/rendering/projectile-renderer'
 import type { ProjectileEntity } from '../../src/game/simulation/types'
 
 describe('terrain and projectile visuals', () => {
+  it('matches collision geometry on both sides of a deep inlet and at its tip', () => {
+    const points = [
+      { x: 0, y: 0 }, { x: 240, y: 0 }, { x: 480, y: 560.5 },
+      { x: 700, y: 0 }, { x: 956, y: 0 }, { x: 956, y: 956 }, { x: 0, y: 956 },
+    ]
+    const tile = createIslandSurface({ id: 'inlet', x: 480, y: 480, rx: 480, ry: 480, points }, 64)
+    for (let row = 1; row < tile.size - 1; row++) {
+      const y = tile.minY + (row + .5) * tile.spanY / tile.size
+      const mask = Array.from({ length: tile.size - 2 }, (_, col) =>
+        tile.pixels[(row * tile.size + col + 1) * 4 + 3] === 255)
+      expect(mask).toEqual(mask.map((_, col) =>
+        pointInCoast(tile.minX + (col + 1.5) * tile.spanX / tile.size, y, points)))
+    }
+  })
+
   it('bakes repeatable, varied terrain while leaving sea transparent', () => {
     const island = { id: 'test', x: 100, y: 100, rx: 80, ry: 60 }
     const a = createIslandSurface(island, 32)

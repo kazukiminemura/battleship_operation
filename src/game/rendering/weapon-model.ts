@@ -5,7 +5,7 @@ import type { HullCatalogEntry } from '../data/hull-catalog'
 import { SHIP_SHAPES, modelDimensions, shipLengthToBeam } from './ship-rendering-data'
 import { historicalProfile } from './historical-ship-profiles'
 import { bowSheer } from './naval-geometry'
-import { blenderShipPart, type FleetKind } from './blender-battleship'
+import { BLENDER_REFERENCE_LENGTH, blenderShipPart, type FleetKind } from './blender-battleship'
 import { metricArmament, MODEL_UNITS_PER_METRE } from './metric-armament'
 
 export const MATERIALS = {
@@ -28,9 +28,16 @@ export function shipFrame(hull: HullCatalogEntry, armorBonus = 0) {
   const dims = modelDimensions(hull.templateId, shape, armorBonus)
   const l = dims.l * MODEL_UNITS_PER_METRE
   const profile = historicalProfile(shape)
-  const w = l / shipLengthToBeam(shape)
+  const w = l / shipLengthToBeam(shape, hull.templateId)
   const h = l * profile.freeboard / 0.44
   return { shape, profile, l, w, h }
+}
+
+// Keep the class kit's vertical profile and independently fit the developed beam.
+export function hullShell({ profile, l, w }: ReturnType<typeof shipFrame>) {
+  const hull = blenderShipPart(profile.kind, 'hull', l / BLENDER_REFERENCE_LENGTH)
+  hull.scale.z *= profile.lengthToBeam / (l / w)
+  return hull
 }
 
 export function deckRise(y: number, h: number) {

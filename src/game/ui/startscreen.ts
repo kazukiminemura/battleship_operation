@@ -1,3 +1,5 @@
+import type { CampaignProgress } from '../campaign/progress'
+import { campaignPhases, phaseFor } from '../data/campaign-phases'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 import { roundRect } from '../rendering/canvas-utils'
 
@@ -54,7 +56,7 @@ export class StartScreen {
     this.hovered = mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h
   }
 
-  render(showAccessKeys = false): void {
+  render(showAccessKeys = false, campaign?: CampaignProgress): void {
     const { ctx, canvas } = this
     const W = canvas.width
     const H = canvas.height
@@ -72,26 +74,33 @@ export class StartScreen {
       ctx.beginPath()
       for (let x = 0; x <= W; x += 8) {
         const wy = y + Math.sin(x * 0.018) * 4
-        x === 0 ? ctx.moveTo(x, wy) : ctx.lineTo(x, wy)
+        if (x === 0) ctx.moveTo(x, wy)
+        else ctx.lineTo(x, wy)
       }
       ctx.stroke()
     }
 
     ctx.textAlign = 'center'
     ctx.fillStyle = '#7dd3fc'
-    ctx.font = `bold ${Math.round(H * 0.088)}px sans-serif`
+    ctx.font = `bold ${Math.round(Math.min(W * .126, H * .088))}px sans-serif`
     ctx.fillText('BATTLESHIP', cx, H * 0.33)
 
     ctx.fillStyle = '#38bdf8'
-    ctx.font = `bold ${Math.round(H * 0.056)}px sans-serif`
+    ctx.font = `bold ${Math.round(Math.min(W * .09, H * .056))}px sans-serif`
     ctx.fillText('OPERATION', cx, H * 0.45)
 
-    ctx.fillStyle = '#334155'
-    ctx.font = `${Math.round(H * 0.026)}px sans-serif`
-    ctx.fillText('海戦シミュレーター', cx, H * 0.535)
+    ctx.font = `${Math.round(Math.min(W * .042, Math.max(14, H * .026)))}px sans-serif`
+    ctx.fillStyle = '#96b5cb'
+    const phase = phaseFor(campaign?.stage ?? 1)
+    const total = campaignPhases[campaignPhases.length - 1]!.last
+    ctx.fillText(`第${phase.number}フェーズ　${phase.name}　／　第${campaign?.stage ?? 1}海域（全${total}海域）`, cx, H * .52, W * .9)
+    const caption = campaign && (campaign.unlocked > 1 || campaign.credits > 0)
+      ? `第${campaign.laps + 1}周　／　資金 ${campaign.credits.toLocaleString('ja-JP')}`
+      : '敵艦を撃沈し、資金と装備を持ち帰れ'
+    ctx.fillText(caption, cx, H * .57, W * .9)
 
-    const btnW = W * 0.26
-    const btnH = H * 0.074
+    const btnW = Math.min(W * .88, Math.max(240, W * .26))
+    const btnH = Math.max(48, Math.min(60, H * .074))
     const btnX = cx - btnW / 2
     const btnY = H * 0.64
     this.btnRegion = { x: btnX, y: btnY, w: btnW, h: btnH }
@@ -106,16 +115,16 @@ export class StartScreen {
     ctx.stroke()
     ctx.fillStyle = active ? '#ffffff' : '#7dd3fc'
     ctx.font = `bold ${Math.round(btnH * 0.50)}px sans-serif`
-    ctx.fillText('BATTLE START', cx, btnY + btnH * 0.67)
+    ctx.fillText('BATTLE START', cx, btnY + btnH * 0.67, btnW * .88)
     if (showAccessKeys) drawAccessKeyHint(ctx, BATTLE_KEY, btnX + 8, btnY + 8)
 
-    ctx.fillStyle = '#1e293b'
-    ctx.font = `${Math.round(H * 0.022)}px sans-serif`
-    ctx.fillText('R キーで戦闘中にタイトルへ戻る', cx, H * 0.97)
+    ctx.fillStyle = '#93acc2'
+    ctx.font = `${Math.round(Math.min(.04 * W, Math.max(12, H * .022)))}px sans-serif`
+    ctx.fillText(W < 800 || H < 550 ? '戦闘中は一時停止からタイトルへ戻れます' : 'R キーで戦闘中にタイトルへ戻る', cx, H * 0.97)
 
     // Music credits - 魔王魂
-    ctx.fillStyle = '#1e3a5f'
-    ctx.font = `${Math.round(H * 0.018)}px sans-serif`
+    ctx.fillStyle = '#6f94ab'
+    ctx.font = `${Math.round(Math.max(12, H * 0.018))}px sans-serif`
     ctx.fillText('Music: 魔王魂 (maoudamashii.com)', cx, H * 0.93)
   }
 }

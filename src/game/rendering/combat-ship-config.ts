@@ -2,13 +2,14 @@ import { gunMountGeometry, DESIGN_CELL_METERS } from '../data/gun-mount-geometry
 import * as THREE from 'three'
 import type { ShipEntity } from '../simulation/types'
 import { SHIP_DIMS } from '../data/ship-dimensions'
-import { HULL_CATALOG, type HullCatalogEntry } from '../data/hull-catalog'
+import { HULL_CATALOG, hullById, type HullCatalogEntry } from '../data/hull-catalog'
 import type { ShipDesignerPreviewConfig } from './three-ship-designer-renderer'
 
 export function combatShipPreviewConfig(ship: ShipEntity): ShipDesignerPreviewConfig {
   const hull = hullEntryForShip(ship)
   return {
     hull,
+    refits: ship.refits,
     armorBonus: ship.armorBonus ?? 0,
     towerMount: ship.towerMount ?? bridgeMountForHull(hull),
     structures: ship.designLayout?.structures,
@@ -40,7 +41,7 @@ export function combatShipPreviewConfig(ship: ShipEntity): ShipDesignerPreviewCo
 }
 
 function hullEntryForShip(ship: ShipEntity): HullCatalogEntry {
-  const exact = HULL_CATALOG.find(hull => hull.templateId === ship.templateId)
+  const exact = hullById.get(ship.templateId)
   if (exact) return exact
 
   const shipType =

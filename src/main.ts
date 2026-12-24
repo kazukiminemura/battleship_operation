@@ -1,6 +1,10 @@
+import { bindButtonFeedback } from './game/audio/button-feedback'
+import { outfitFleet, settleMission, type CampaignProgress, type CampaignReward } from './game/campaign/progress'
+import { loadProgress, saveProgress } from './game/campaign/storage'
 import { BattleSequence } from './game/ui/battle-sequence'
 import { CanvasRenderer } from './game/rendering/canvas'
 import { HUD } from './game/ui/hud'
+import { battleViewport } from './game/rendering/battle-viewport'
 import { InputAdapter } from './game/input/adapter'
 import { FixedTicker } from './game/simulation/ticker'
 import { combatStep } from './game/simulation/combat'
@@ -23,7 +27,7 @@ import type { WeaponTemplate } from './game/data/masterdata'
 import { getDefaultLoadout } from './game/data/weapon-catalog'
 import { isAccessKey } from './game/ui/accesskeys'
 import { designLayoutFromHLG, type HLGDesign } from './designer/hlg-system'
-import { HULL_CATALOG } from './game/data/hull-catalog'
+import { hullById } from './game/data/hull-catalog'
 import type { PrepResult } from './designer/types'
 import {
   renderPauseOverlay,
@@ -69,7 +73,7 @@ function main(): void {
 
   // ── Construct all subsystems ──────────────────────────────────────────────
   const renderer     = new CanvasRenderer(canvas)
-  const hud          = new HUD(canvas)
+  const hud          = new HUD(canvas, (x, y) => renderer.w2s(x, y))
   const start        = new StartScreen(canvas)
   const stageIntro   = new StageIntroScreen(canvas)
   const results      = new ResultsScreen(canvas)
@@ -84,6 +88,7 @@ function main(): void {
     onVoiceVolume: volume => { navigator.setVolume(volume); briefingVoice.setVolume(volume) },
   })
   document.body.append(audioSettings.element)
+  bindButtonFeedback(document, () => sound.playButton())
   // The floating audio panel must not cover a screen's own top-right controls.
   // The designer header is a fixed toolbar, so the panel starts under it.
   const designerHeaderPx = ((): number => {
@@ -116,6 +121,8 @@ function main(): void {
   zoomReset.addEventListener('click', () => setCombatZoom(initialZoom))
   setCombatZoom(initialZoom)
   const input        = new InputAdapter(canvas, renderer, {
+    onTouchTurn: () => sound.playButton(),
+    touchTurnAt: (x, y) => hud.touchTurnAt(x, y),
     canFireAt: (x, y): boolean => screens.mode === 'combat' && !paused && !document.hidden && state.missionResult === 'none' && !hud.containsPanel(x, y),
     onWeaponSelected: (weaponMode) => {
       const weapon = selectedWeapon(state, weaponMode)
@@ -136,7 +143,14 @@ function main(): void {
   let selectedArmorBonus = 0
   let selectedTowerMount: { x: number; y: number } | undefined
   let selectedFreeformDesign: HLGDesign | undefined
-  let currentStage     = 1
+  let campaign = loadProgress()
+  let reward: CampaignReward | undefined
+  let currentStage = campaign.stage
+  const updateCampaign = (next: CampaignProgress) => {
+    campaign = next
+    currentStage = next.stage
+    return saveProgress(next)
+  }
   let normalShip: PlayerShipType = selectedShip
   let normalStage      = currentStage
   let bgmEnabled       = true
@@ -167,6 +181,7 @@ function main(): void {
 
   // ── Screen transition helpers (game-state concerns remain here) ───────────
   const openDesigner = (continueCurrentDesign = false): void => {
+    sound.playButton()
     navigator.reset()
     screens.openDesigner(
       () => screens.closeDesigner(true),
@@ -176,7 +191,7 @@ function main(): void {
         screens.toStageIntro(currentStage, bgmEnabled)
       },
       continueCurrentDesign ? currentPrepResult() : null,
-      currentStage,
+      currentStage, campaign, updateCampaign,
     )
   }
 
@@ -192,11 +207,14 @@ function main(): void {
   }
 
   const beginCombat = (): void => {
+    sound.playButton()
     paused = false
     debugMode = false
-    const designedHull = HULL_CATALOG.find(hull => hull.templateId === selectedTemplateId)
+    const designedHull = selectedTemplateId ? hullById.get(selectedTemplateId) : undefined
     const layout = selectedFreeformDesign && designedHull ? designLayoutFromHLG(designedHull, selectedFreeformDesign) : undefined
-    state = withTurretGeometry(createInitialState(selectedShip, currentStage, selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout))
+    reward = undefined
+    const mission = createInitialState(selectedShip, currentStage, selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout)
+    state = withTurretGeometry(outfitFleet(mission, campaign))
     rng = createRngStreams(BASE_SEED + currentStage * 1009)
     musicDirector.reset()
     setCombatZoom(initialZoom)
@@ -212,6 +230,7 @@ function main(): void {
       normalStage = currentStage >= 1 && currentStage <= STATIC_DATA.stages.length ? currentStage : 1
     }
     debugMode = true
+    reward = undefined
     selectedShip = 'battleship'
     selectedLoadout = getDefaultLoadout('battleship')
     state = withTurretGeometry(createDebugState(selectedShip))
@@ -238,12 +257,10 @@ function main(): void {
   }
 
   const applyResultAction = (action: 'next' | 'retry' | 'title' | null): void => {
+    if (action === 'title' || (debugMode && action === 'retry')) sound.playButton()
     if (debugMode && action === 'retry') {
       beginDebugCombat()
-    } else if (action === 'next') {
-      currentStage++
-      openDesigner(true)
-    } else if (action === 'retry') {
+    } else if (action === 'next' || action === 'retry') {
       openDesigner(true)
     } else if (action === 'title') {
       goToStart()
@@ -277,6 +294,7 @@ function main(): void {
       input.selectWeaponMode(Number(id.slice(7)))
       return true
     }
+    if (!id.startsWith('command:speed.')) sound.playButton()
     if (id.startsWith('command:')) {
       const action = id.slice(8)
       if (action === 'pause') togglePause()
@@ -285,6 +303,7 @@ function main(): void {
       else input.performControl(action)
       return true
     }
+    if (id === 'switch-map') { hud.switchMap(); return true }
     if (id === 'toggle-autopilot') { state = toggleAutoPilot(state); return true }
     if (id === 'toggle-all')       { state = toggleAllAutoFire(state); return true }
     if (id === 'toggle-bgm')       { bgmEnabled = sound.toggleBgm(); return true }
@@ -304,6 +323,10 @@ function main(): void {
   const applyPauseAction = (action: PauseAction | null): void => {
     if (action === 'resume') { paused = false; input.setSuspended(sequence.active) }
     else if (action === 'title') { goToStart() }
+    if (action) {
+      sound.setPaused(false)
+      sound.playButton()
+    }
   }
 
   // ── Keyboard input ────────────────────────────────────────────────────────
@@ -386,9 +409,11 @@ function main(): void {
       return
     }
 
-    if (screens.mode === 'stage-intro' && (e.code === 'Enter' || e.code === 'Space')) {
-      e.preventDefault()
-      if (!e.repeat) beginCombat()
+    if (screens.mode === 'stage-intro' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      const action = stageIntro.checkKeyDown(e)
+      if (action) e.preventDefault()
+      if (!e.repeat && action === 'design') openDesigner(true)
+      if (!e.repeat && action === 'sortie') beginCombat()
       return
     }
 
@@ -428,6 +453,7 @@ function main(): void {
 
     if (screens.mode === 'stage-intro') {
       const action = stageIntro.checkClick(e)
+      if (action === 'design') openDesigner(true)
       if (action === 'sortie') beginCombat()
       e.stopImmediatePropagation()
       return
@@ -445,12 +471,16 @@ function main(): void {
       return
     }
 
-    if (sequence.active) return
+    if (sequence.active) {
+      if (battleViewport(canvas.width, canvas.height).compact) sequence.step(true)
+      return
+    }
     const rect = canvas.getBoundingClientRect()
     const cx = e.clientX - rect.left
     const cy = e.clientY - rect.top
     for (const region of hud.getClickRegions()) {
       if (cx >= region.x && cx <= region.x + region.w && cy >= region.y && cy <= region.y + region.h) {
+        if (e.pointerType === 'touch' && hud.touchTurnAt(cx, cy)) return
         applyHudAction(region.id)
         e.stopImmediatePropagation()
         return
@@ -478,17 +508,23 @@ function main(): void {
       navigator.update(state)
       if (state.missionResult === 'none') sound.setBgmMode(musicDirector.update(state))
       else {
+        const settlement = debugMode ? undefined : settleMission(campaign, state)
+        if (settlement) {
+          reward = { ...settlement.reward, saved: updateCampaign(settlement.progress) }
+        }
         input.setSuspended(true)
         sequence.finish()
       }
     },
     onRender: (_alpha) => {
       const mode = screens.mode
-      const hideZoom = mode !== 'combat' || paused
+      const compact = battleViewport(canvas.width, canvas.height).compact
+      audioSettings.element.hidden = compact && mode !== 'start' && !paused
+      const hideZoom = mode !== 'combat' || paused || (compact && sequence.active)
       if (zoomPanel.hidden !== hideZoom) zoomPanel.hidden = hideZoom
       if (debugMode && mode === 'combat' && !document.hidden) updateFps()
       else if (!fps.hidden) fps.hidden = true
-      audioSettings.element.style.top = `${audioPanelTop(mode)}px`
+      audioSettings.element.style.top = `${compact ? 4 : audioPanelTop(mode)}px`
       const audioPaused = document.hidden || (mode === 'combat' && paused)
       sound.setPaused(audioPaused)
       navigator.setPaused(audioPaused)
@@ -497,13 +533,13 @@ function main(): void {
       const audioPlayer = state.entities.get('ship.player')
       ambience?.update(audioPlayer && isShip(audioPlayer) ? audioPlayer : undefined, state.weather,
         mode === 'combat' && !audioPaused && state.missionResult === 'none')
-      if (mode === 'start')   { start.render(accessKeysVisible); return }
+      if (mode === 'start')   { start.render(accessKeysVisible, campaign); return }
       if (mode === 'designer') return
       if (mode === 'stage-intro') {
-        stageIntro.render(STATIC_DATA.stages[currentStage - 1]!, selectedShip, accessKeysVisible)
+        stageIntro.render(STATIC_DATA.stages[currentStage - 1]!, selectedShip, accessKeysVisible, selectedLoadout)
         return
       }
-      if (mode === 'results') { results.render(state, accessKeysVisible); return }
+      if (mode === 'results') { results.render(state, accessKeysVisible, reward); return }
 
       // combat
       if (sequence.resultsReady) { enterResults(); return }

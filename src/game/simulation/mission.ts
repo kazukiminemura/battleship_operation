@@ -1,5 +1,12 @@
 import type { CombatState, ShipEntity } from './types'
 
+export const FLAGSHIP_ID = 'ship.enemy.boss.dreadnought'
+
+export function flagshipSunk(state: CombatState) {
+  const flagship = state.entities.get(FLAGSHIP_ID)
+  return flagship?.kind === 'ship' && flagship.team === 'enemy' && flagship.destroyed
+}
+
 export function missionProgress(state: CombatState) {
   let ships = 0, sunk = 0, facilities = 0, ruined = 0
   for (const e of state.entities.values()) {
@@ -19,6 +26,8 @@ export function evaluateMission(state: CombatState): 'none' | 'completed' | 'fai
 
   // mission failed if player is destroyed
   if (player && player.destroyed) return 'failed'
+
+  if (state.flagshipGoal) return flagshipSunk(state) ? 'completed' : 'none'
 
   const p = missionProgress(state)
   if (state.facilityGoal && p.percent >= state.facilityGoal) return 'completed'

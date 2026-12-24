@@ -1,0 +1,22 @@
+.sd-tech-mode { display: flex; gap: 6px; margin-bottom: 10px; }
+.sd-tech-mode button { flex: 1; min-height: 42px; }
+.sd-project-types small, .sd-projects small { display: block; margin-top: 2px; font-size: 12px; }
+.sd-projects { margin: 8px auto; text-align: center; }
+.sd-projects button { width: 100%; min-height: 54px; padding: 5px; }
+.sd-projects > button { width: 60%; margin-inline: auto; }
+.sd-projects button[data-owned="true"]:not([aria-pressed="true"]) { border-color: #408674; color: #97f0d4; }
+.sd-project-fork { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 22px; position: relative; }
+.sd-project-fork::before, .sd-project-fork::after { content: ""; position: absolute; }
+.sd-project-fork::before { left: 50%; top: 0; height: 12px; border-left: 2px solid #7099a6; }
+.sd-project-fork::after {
+  inset: 10px calc(25% - 4px) auto;
+  height: 12px;
+  border: 2px solid #7099a6;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+}
+.sd-project-fork > div { display: grid; gap: 12px; background: linear-gradient(#7099a6, #7099a6) center / 2px 100% no-repeat; }
+.sd-project-info { padding: 10px; border: 1px solid #466471; background: #0a1c25; border-radius: 5px; }
+.sd-project-info ul { list-style: none; max-height: 108px; overflow: auto; margin-block: 6px; line-height: 1.7; padding: 0; }
+.sd-project-info button { width: 100%; min-height: 44px; }
+.sd-project-info button:enabled { background: #85511a; color: #fff3cf; border-color: #f6c56b; }

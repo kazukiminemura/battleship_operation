@@ -201,30 +201,6 @@
   margin-right: calc(-1 * var(--sd-browser-center-offset));
 }
 
-.sd-hlg-filter {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 2px;
-  margin-bottom: 4px;
-}
-
-.sd-hlg-chip {
-  height: 28px;
-  background: #07120a;
-  border: 1px solid #17351f;
-  border-radius: 4px;
-  color: var(--sd-dim);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.sd-hlg-chip--active,
-.sd-hlg-chip:hover {
-  border-color: var(--sd-accent);
-  color: #b8e8c0;
-  background: #0d2a14;
-}
-
 .sd-hlg-part-list {
   display: flex;
   flex-direction: column;

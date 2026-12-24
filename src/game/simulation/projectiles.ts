@@ -134,7 +134,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
         )
         if (ownerTeam === 'player') metrics = recordWeaponHit(metrics, metricId, currentShip.hp - updatedShip.hp)
 
-        if (currentShip.team === 'player') {
+        if (currentShip.id === 'ship.player') {
           metrics = { ...metrics, playerDamageTaken: metrics.playerDamageTaken + proj.damage }
         }
 

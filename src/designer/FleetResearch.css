@@ -1,0 +1,11 @@
+.sd-tech .sd-fleet-types { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sd-tech [data-family="frame"] { --research-ink: #9ddcfb; }
+.sd-tech [data-family="forward"] { --research-ink: #ffce73; }
+.sd-tech [data-family="aft"] { --research-ink: #9bedd5; }
+.sd-tech [data-family="support"] { --research-ink: #ffb399; }
+.sd-tech [data-family="escort"] { --research-ink: #d4c2ff; }
+.sd-tech .sd-project-info > button { margin-top: 8px; }
+@media (max-width: 570px) {
+  .sd-tech .sd-fleet-types { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sd-tech .sd-tech-mode { display: grid; grid-template-columns: 1fr 1fr; }
+}

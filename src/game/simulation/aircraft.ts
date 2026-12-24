@@ -3,6 +3,14 @@ import type { AircraftEntity, CombatState, ProjectileEntity } from './types'
 import { TICKS_PER_SECOND } from './ticker'
 import { isOnLand } from './movement'
 
+export function sortie(id: string, homeId: string, bornTick: number, x: number, y: number, angle: number): AircraftEntity {
+  return {
+    kind: 'aircraft', id, homeId, bornTick, pos: { x, y, z: 0 },
+    vel: { x: 0, y: 0, z: 0 }, angle,
+    hp: 28, maxHp: 28, team: 'enemy', destroyed: false, phase: 'takeoff',
+  }
+}
+
 export function stepAircraft(state: CombatState): CombatState {
   if (state.missionResult !== 'none') return state
   const player = state.entities.get('ship.player')
@@ -18,12 +26,7 @@ export function stepAircraft(state: CombatState): CombatState {
     if (entities.has(id)) continue
     const [x, y] = airfieldPoint(base, -airfield.threshold, 0)
     const [fx, fy] = airfieldAxes(base, 1, 0)
-    const plane: AircraftEntity = {
-      kind: 'aircraft', id, homeId: base.id, bornTick: state.tick,
-      pos: { x, y, z: 0 },
-      vel: { x: 0, y: 0, z: 0 }, angle: Math.atan2(fy, fx),
-      hp: 28, maxHp: 28, team: 'enemy', destroyed: false, phase: 'takeoff',
-    }
+    const plane = sortie(id, base.id, state.tick, x, y, Math.atan2(fy, fx))
     entities.set(id, plane)
     events.push({ tick: state.tick, type: 'entity.spawned', sourceId: base.id, targetId: id, position: { ...plane.pos } })
   }
@@ -48,22 +51,26 @@ export function stepAircraft(state: CombatState): CombatState {
     const plane = { ...entity, pos: { ...entity.pos }, vel: { ...entity.vel } }
     const home = entities.get(plane.homeId)
     const age = state.tick - plane.bornTick
+    const carrier = home?.kind === 'ship'
     if (plane.phase === 'takeoff') {
-      const speed = Math.min(8, 1.2 + age * .12)
+      const speed = carrier ? Math.min(12, 2 + age * .3) : Math.min(8, 1.2 + age * .12)
       plane.vel.x = speed * Math.cos(plane.angle)
       plane.vel.y = speed * Math.sin(plane.angle)
       plane.pos.x += plane.vel.x
       plane.pos.y += plane.vel.y
-      plane.pos.z = Math.min(150, Math.max(0, age - 50) * 6)
-      if (age >= 75) plane.phase = 'attack'
+      const roll = carrier ? 22 : 50
+      plane.pos.z = Math.min(150, Math.max(0, age - roll) * 6)
+      if (age >= roll + 25) plane.phase = 'attack'
     } else {
-      const target = plane.phase === 'attack' ? player.pos : home && home.kind === 'building' ? home.pos : { x: plane.pos.x + 2000, y: plane.pos.y }
+      const target = plane.phase === 'attack' ? player.pos : carrier || home?.kind === 'building' ? home.pos : { x: plane.pos.x + 2000, y: plane.pos.y }
       const dx = target.x - plane.pos.x, dy = target.y - plane.pos.y
       const distance = Math.hypot(dx, dy)
       const desired = Math.atan2(dy, dx)
       const turn = Math.atan2(Math.sin(desired - plane.angle), Math.cos(desired - plane.angle))
-      plane.angle += Math.max(-.035, Math.min(.035, turn))
-      plane.vel = { x: Math.cos(plane.angle) * 8, y: Math.sin(plane.angle) * 8, z: 0 }
+      const turnRate = carrier ? .075 : .035
+      const speed = carrier ? 12 : 8
+      plane.angle += Math.max(-turnRate, Math.min(turnRate, turn))
+      plane.vel = { x: Math.cos(plane.angle) * speed, y: Math.sin(plane.angle) * speed, z: 0 }
       plane.pos.x += plane.vel.x
       plane.pos.y += plane.vel.y
       plane.pos.z = 150

@@ -1,3 +1,4 @@
+import type { CampaignProgress } from '../campaign/progress'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { ShipDesigner } from '../../designer/ShipDesigner'
@@ -85,6 +86,8 @@ export class ScreenManager {
     onConfirm: (result: PrepResult) => void,
     initialResult?: PrepResult | null,
     stage = 1,
+    campaign?: CampaignProgress,
+    onCampaignChange?: (progress: CampaignProgress) => boolean,
   ): void {
     const el = document.getElementById('designer-root')!
     el.style.display = 'block'
@@ -95,7 +98,7 @@ export class ScreenManager {
     this.d.briefingVoice.stop()
     this.d.sound.setBgmEnabled(this.d.sound.isBgmEnabled(), 'prep')
     if (!this.designerRoot) this.designerRoot = createRoot(el)
-    this.designerRoot.render(createElement(ShipDesigner, { onClose, onConfirm, initialResult, stage }))
+    this.designerRoot.render(createElement(ShipDesigner, { onClose, onConfirm, initialResult, stage, campaign, onCampaignChange }))
   }
 
   closeDesigner(restoreToStart = true): void {

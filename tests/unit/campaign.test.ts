@@ -1,0 +1,199 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HLG_PART_BY_ID } from '../../src/designer/hlg-system'
+import {
+  initialProgress, invest, investSpecialty, isResearched, MAX_LEVEL, outfitFleet, researchTracks, settleMission,
+  specialtyCost,
+} from '../../src/game/campaign/progress'
+import { campaignKey, loadProgress, saveProgress } from '../../src/game/campaign/storage'
+import { createDebugState, createInitialState } from '../../src/game/data/masterdata'
+import { initialRush } from '../../src/game/simulation/rush'
+import { createRngStreams } from '../../src/game/simulation/random'
+import { fireWeaponAtSlot, stepWeaponCooldowns } from '../../src/game/simulation/weapons'
+import type { CombatState, ProjectileEntity, ShipEntity } from '../../src/game/simulation/types'
+
+const player = (s: CombatState) => s.entities.get('ship.player') as ShipEntity
+function victory(stage = 1): CombatState {
+  const s = createInitialState('battleship', stage)
+  s.missionResult = 'completed'
+  s.metrics.enemiesDestroyed = 5
+  s.rush = { ...initialRush, best: 5, score: 15526 }
+  return s
+}
+describe('campaign settlement', () => {
+  it('pays bounty and first-clear equipment while retaining the best score on replay', () => {
+    const p = initialProgress()
+    const first = settleMission(p, victory())!
+    expect(first.progress).toMatchObject({ stage: 2, unlocked: 2, credits: 1405, owned: ['loader'] })
+    expect(first.reward).toMatchObject({ newRecord: true, drop: '試製自動装填機' })
+    expect(settleMission(first.progress, victory())).toBeUndefined()
+    const replay = settleMission({ ...first.progress, stage: 1 }, victory())!
+    expect(replay.reward.newRecord).toBe(false)
+    expect(replay.reward.drop).toBeUndefined()
+    expect(replay.progress.credits).toBe(2810)
+    expect(p).toEqual(initialProgress())
+  })
+  it('excludes in-progress and debug missions and pays only half the bounty for a defeat', () => {
+    const p = initialProgress()
+    expect(settleMission(p, createInitialState())).toBeUndefined()
+    expect(settleMission(p, { ...createDebugState(), missionResult: 'completed' })).toBeUndefined()
+    const failed = settleMission(p, { ...victory(), missionResult: 'failed' })!
+    expect(failed.progress).toMatchObject({ credits: 452, owned: [], stage: 1, unlocked: 1 })
+  })
+  it.each([
+    { stage: 10, item: 'core', credits: 2305 },
+    { stage: 20, item: 'armored-loader', credits: 3305 },
+  ])('continues past stage $stage without starting a new lap', ({ stage, item, credits }) => {
+    const p = { ...initialProgress(), stage, unlocked: stage }
+    const next = settleMission(p, victory(stage))!
+    expect(next.progress).toMatchObject({ stage: stage + 1, unlocked: stage + 1, laps: 0, owned: [item] })
+    expect(next.reward).toMatchObject({ lapComplete: false, credits })
+  })
+  it('returns to the first area only after stage 30 and strengthens enemy hulls on the next lap', () => {
+    const p = { ...initialProgress(), stage: 30, unlocked: 30, owned: ['loader'], equipped: 'loader' }
+    const failed = settleMission(p, { ...victory(30), missionResult: 'failed' })!
+    expect(failed.progress).toMatchObject({ stage: 30, laps: 0, owned: ['loader'] })
+    const next = settleMission(p, victory(30))!
+    expect(next.reward).toMatchObject({ lapComplete: true, credits: 4305 })
+    expect(next.progress).toMatchObject({ laps: 1, stage: 1, unlocked: 30, owned: ['loader', 'flagship-control'], equipped: 'loader' })
+    const s = createInitialState()
+    const id = 'ship.enemy.destroyer.01'
+    const before = s.entities.get(id) as ShipEntity
+    const after = outfitFleet(s, next.progress).entities.get(id) as ShipEntity
+    expect(after.hp).toBe(Math.round(before.hp * 1.2))
+  })
+})
+
+describe('research and recovered equipment', () => {
+  it.each([
+    { equipped: 'core', hp: 1, reload: 1.25, damage: 1.25 },
+    { equipped: 'armored-loader', hp: 1.2, reload: 1.2, damage: 1 },
+    { equipped: 'flagship-control', hp: 1.15, reload: 1, damage: 1.3 },
+  ])('applies only the equipped milestone part $equipped', ({ equipped, hp, reload, damage }) => {
+    const s = createInitialState('battleship')
+    const owned = ['core', 'armored-loader', 'flagship-control']
+    const ship = player(outfitFleet(s, { ...initialProgress(), owned, equipped }))
+    expect(ship.hp).toBe(Math.round(player(s).maxHp * hp))
+    expect(ship.maxHp).toBe(ship.hp)
+    for (const weapon of ship.weapons) {
+      expect(weapon.reloadRate).toBeCloseTo(reload)
+      expect(weapon.damageRate).toBeCloseTo(damage)
+    }
+  })
+  it('requires funds, unlocks each prototype at level two and caps each track', () => {
+    for (const track of researchTracks) {
+      expect(HLG_PART_BY_ID[track.partId]?.weaponFamily).toBe('研究開発')
+      const empty = initialProgress()
+      expect(invest(empty, track.id)).toBe(empty)
+      let p = { ...empty, credits: 100000 }
+      for (let i = 0; i <= MAX_LEVEL; i++) {
+        expect(isResearched(track.partId, p)).toBe(i >= 2)
+        p = invest(p, track.id)
+      }
+      expect(p.levels[track.id]).toBe(MAX_LEVEL)
+      expect(invest(p, track.id)).toBe(p)
+    }
+  })
+  it('applies the selected effects to live shots and reloads without changing base stats', () => {
+    const s = createInitialState('battleship')
+    const boosted = outfitFleet(s, { ...initialProgress(), levels: { guns: 2, hull: 1, reload: 1 }, owned: ['loader'], equipped: 'loader' })
+    expect(player(boosted).hp).toBe(Math.round(player(s).hp * 1.1))
+    const fire = (input: CombatState) => fireWeaponAtSlot(input, 'ship.player', 0, { x: 5000, y: 8400, z: 0 }, createRngStreams(5).combat)
+    const shot = (input: CombatState) => [...input.entities.values()].find(e => e.kind === 'projectile') as ProjectileEntity
+    const fired = fire(boosted)
+    expect(shot(fired).damage).toBeCloseTo(shot(fire(s)).damage * 1.2)
+    const cooldown = (input: CombatState) => player(input).weapons[0]!.cooldownTick
+    expect(cooldown(stepWeaponCooldowns(fired))).toBeCloseTo(cooldown(fired) - 1.3)
+    expect(player(s).weapons[0]!.damageRate).toBeUndefined()
+  })
+})
+describe('research specialties', () => {
+  it('requires the matching Lv2 track and charges once per independent branch', () => {
+    const start = { ...initialProgress(), credits: 6000, levels: { guns: 1, hull: 5, reload: 5 } }
+    expect(investSpecialty(start, 'main-shell')).toBe(start)
+    const ready = invest(start, 'guns')
+    const poor = { ...ready, credits: specialtyCost - 1 }
+    expect(investSpecialty(poor, 'main-shell')).toBe(poor)
+    expect(investSpecialty(ready, 'unknown')).toBe(ready)
+    const first = investSpecialty(ready, 'main-shell')
+    expect(investSpecialty(first, 'main-shell')).toBe(first)
+    const both = investSpecialty(first, 'secondary-shell')
+    expect(both.specialties).toEqual(['main-shell', 'secondary-shell'])
+    expect(both.credits).toBe(ready.credits - 2600)
+    expect(invest(both, 'guns').levels.guns).toBe(3)
+    expect(ready.specialties).toEqual([])
+  })
+  it.each([
+    ['main-shell', 'gun'], ['secondary-shell', 'secondary'], ['bulkheads', 'hull'],
+    ['aa-shell', 'aa'], ['torpedo-loader', 'torpedo'], ['missile-loader', 'missile'],
+  ] as const)('applies %s only to %s, adding to normal research and equipment', (id, target) => {
+    const s = createInitialState('battleship')
+    const ship = player(s)
+    const types = ['gun', 'secondary', 'torpedo', 'aa', 'missile'] as const
+    ship.weapons = types.map(type => ({ ...ship.weapons[0]!, type }))
+    const p = {
+      ...initialProgress(), levels: { guns: 2, hull: 2, reload: 2 }, credits: specialtyCost, owned: ['core'], equipped: 'core',
+    }
+    const next = investSpecialty(p, id)
+    expect(next.credits).toBe(0)
+    const boosted = player(outfitFleet(s, next))
+    expect(boosted.maxHp).toBe(Math.round(ship.maxHp * (target === 'hull' ? 1.35 : 1.2)))
+    expect(boosted.hp).toBe(boosted.maxHp)
+    for (const w of boosted.weapons) {
+      const base = w.type === 'gun' || w.type === 'secondary' ? 1.45 : 1.25
+      const loader = w.type === 'torpedo' || w.type === 'missile'
+      expect(w.damageRate).toBeCloseTo(base + (target === w.type && !loader ? .15 : 0))
+      expect(w.reloadRate).toBeCloseTo(1.45 + (target === w.type && loader ? .2 : 0))
+    }
+  })
+})
+describe('campaign storage', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  it('retains purchased specialties in order and removes duplicates, unknowns and locked entries', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) })
+    const p = { ...initialProgress(), levels: { guns: 2, hull: 1, reload: 5 }, specialties: ['missile-loader', 'main-shell'] }
+    expect(saveProgress(p)).toBe(true)
+    expect(loadProgress()).toEqual(p)
+    store.set(campaignKey, JSON.stringify({ ...p, specialties: [...p.specialties, 'unknown', 'main-shell', 'bulkheads'] }))
+    expect(loadProgress()).toEqual(p)
+  })
+  it('loads up to three valid escort roles in order, including repeated roles', () => {
+    const data = { escorts: ['guard', 'invalid', null, 'aa', 'aa', 'torpedo'] }
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(data) })
+    expect(loadProgress().escorts).toEqual(['guard', 'aa', 'aa'])
+  })
+  it('opens stage 11 for a legacy winner without changing the selected replay or past rewards', () => {
+    const legacy = {
+      stage: 6, unlocked: 10, laps: 2, credits: 4500, levels: { guns: 4, hull: 2, reload: 3 },
+      owned: ['loader', 'core'], equipped: 'core', bestScores: [1, 2, 3, 4, 5, 6, 7, 8, 9, 5000],
+    }
+    let saved = JSON.stringify(legacy)
+    vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } })
+    const migrated = loadProgress()
+    expect(migrated).toEqual({ ...legacy, nationalHulls: [], escorts: [], specialties: [], equipment: [], refits: [], shipClass: 'destroyer', hullLevels: { destroyer: 3, cruiser: 1, battleship: 1 }, unlocked: 11, bestScores: [...legacy.bestScores, ...Array(20).fill(0)] })
+    expect(saveProgress(migrated)).toBe(true)
+    expect(loadProgress()).toEqual(migrated)
+  })
+  it.each([
+    { laps: 0, owned: [], unlocked: 10 },
+    { laps: 1, owned: [], unlocked: 11 },
+    { laps: 0, owned: ['core'], unlocked: 11 },
+  ])('requires a legacy victory marker beyond a stage 10 score ($laps laps, $owned)', ({ laps, owned, unlocked }) => {
+    const saved = { stage: 10, unlocked: 10, laps, owned, bestScores: Array(10).fill(1000) }
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(saved) })
+    expect(loadProgress()).toMatchObject({ stage: 10, unlocked, laps, owned })
+  })
+  it('round trips progress and ignores invalid references and malformed saves', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) })
+    const p = settleMission(initialProgress(), victory())!.progress
+    expect(saveProgress(p)).toBe(true)
+    expect(loadProgress()).toEqual(p)
+    store.set(campaignKey, JSON.stringify({ stage: 99, unlocked: 3, credits: -1, equipped: 'core', owned: ['unknown'] }))
+    expect(loadProgress()).toMatchObject({ stage: 3, credits: 0, equipped: null, owned: [] })
+    store.set(campaignKey, '{')
+    expect(loadProgress()).toEqual(initialProgress())
+    vi.stubGlobal('localStorage', undefined)
+    expect(saveProgress(p)).toBe(false)
+  })
+})

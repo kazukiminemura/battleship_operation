@@ -1,0 +1,165 @@
+import type { PlayerShipType } from '../data/masterdata'
+import { activeRefits } from './equipment'
+import { applyRefits } from './refits'
+import { deployEscorts, type EscortRole } from '../simulation/escorts'
+import { campaignStages } from '../data/campaign-stages'
+import type { CombatState, WeaponType } from '../simulation/types'
+
+export type Research = 'guns' | 'hull' | 'reload'
+export interface CampaignProgress {
+  escorts: EscortRole[]
+  stage: number
+  unlocked: number
+  credits: number
+  levels: Record<Research, number>
+  specialties: string[]
+  equipment: string[]
+  refits: string[]
+  shipClass: PlayerShipType
+  nationalHulls: string[]
+  hullLevels: Record<PlayerShipType, number>
+  owned: string[]
+  equipped: string | null
+  laps: number
+  bestScores: number[]
+}
+export interface CampaignReward {
+  bonus?: number
+  credits: number
+  balance: number
+  drop?: string
+  best: number
+  newRecord: boolean
+  lapComplete: boolean
+  saved: boolean
+}
+
+export const MAX_LEVEL = 5
+export const researchTracks: {id: Research; name: string; detail: string; partId: string}[] = [
+  { id: 'guns', name: '砲撃', detail: '主砲・副砲威力', partId: 'part.weapon.weapon.gun.research.flash' },
+  { id: 'hull', name: '船体', detail: '最大耐久', partId: 'part.weapon.weapon.aa.research.guard' },
+  { id: 'reload', name: '装填', detail: '装填速度', partId: 'part.weapon.weapon.secondary.research.laser' },
+]
+export const specialtyLevel = 2
+export const specialtyCost = researchCost(specialtyLevel)
+interface Specialty {
+  id: string
+  track: Research
+  name: string
+  detail: string
+  weapon?: WeaponType
+  damage?: number
+  hull?: number
+  reload?: number
+}
+export const specialties: Specialty[] = [
+  { id: 'main-shell', track: 'guns', name: '主砲弾改良', detail: '主砲威力 +15%', weapon: 'gun', damage: .15 },
+  { id: 'secondary-shell', track: 'guns', name: '副砲弾改良', detail: '副砲威力 +15%', weapon: 'secondary', damage: .15 },
+  { id: 'bulkheads', track: 'hull', name: '水密隔壁', detail: '最大耐久 +15%', hull: .15 },
+  { id: 'aa-shell', track: 'hull', name: '対空弾改良', detail: '対空兵装威力 +15%', weapon: 'aa', damage: .15 },
+  { id: 'torpedo-loader', track: 'reload', name: '魚雷装填機', detail: '魚雷装填速度 +20%', weapon: 'torpedo', reload: .2 },
+  { id: 'missile-loader', track: 'reload', name: 'ミサイル給弾機', detail: 'ミサイル系装填速度 +20%', weapon: 'missile', reload: .2 },
+]
+
+export const relics = [
+  { id: 'loader', stage: 1, name: '試製自動装填機', detail: '装填速度 ＋20%', reload: .2 },
+  { id: 'warhead', stage: 3, name: '強化弾頭', detail: '魚雷・ミサイル威力 ＋50%', warhead: .5 },
+  { id: 'bulkhead', stage: 5, name: '多層隔壁', detail: '最大耐久 ＋30%', hull: .3 },
+  { id: 'sight', stage: 7, name: '精密射撃管制盤', detail: '主砲・副砲威力 ＋25%', guns: .25 },
+  { id: 'core', stage: 10, name: '巨艦の動力炉', detail: '全兵装スロットの威力と装填速度 ＋25%', damage: .25, reload: .25 },
+  { id: 'armored-loader', stage: 20, name: '装甲給弾機', detail: '最大耐久と装填速度 ＋20%', hull: .2, reload: .2 },
+  { id: 'flagship-control', stage: 30, name: '旗艦の火器管制装置', detail: '最大耐久 ＋15%・全兵装威力 ＋30%', hull: .15, damage: .3 },
+]
+
+export function initialProgress(): CampaignProgress {
+  return {
+    escorts: [], stage: 1, unlocked: 1, credits: 0, levels: { guns: 0, hull: 0, reload: 0 },
+    nationalHulls: [],
+    hullLevels: { destroyer: 1, cruiser: 1, battleship: 1 },
+    specialties: [], equipment: [], refits: [], shipClass: 'destroyer', owned: [], equipped: null, laps: 0, bestScores: campaignStages.map(() => 0),
+  }
+}
+
+export function researchCost(level: number) {
+  return 500 + level * 400
+}
+
+export function invest(p: CampaignProgress, id: Research): CampaignProgress {
+  const level = p.levels[id]
+  const cost = researchCost(level)
+  if (level >= MAX_LEVEL || p.credits < cost) return p
+  return { ...p, credits: p.credits - cost, levels: { ...p.levels, [id]: level + 1 } }
+}
+
+export function investSpecialty(p: CampaignProgress, id: string): CampaignProgress {
+  const tech = specialties.find(item => item.id === id)
+  if (!tech || p.levels[tech.track] < specialtyLevel || p.credits < specialtyCost || p.specialties.includes(id)) return p
+  return { ...p, credits: p.credits - specialtyCost, specialties: [...p.specialties, id] }
+}
+
+export function isResearched(partId: string, p: CampaignProgress) {
+  const track = researchTracks.find(t => t.partId === partId)
+  return !track || p.levels[track.id] >= 2
+}
+
+// Called only on the transition from a live mission to its terminal tick.
+export function settleMission(p: CampaignProgress, state: CombatState) {
+  const stage = state.stage
+  if (state.missionResult === 'none' || stage !== p.stage || stage > p.unlocked) return
+  const won = state.missionResult === 'completed'
+  const lapComplete = won && stage === campaignStages.length
+  const score = state.rush?.score ?? 0
+  const bestScores = p.bestScores.slice()
+  const previous = bestScores[stage - 1] ?? 0
+  const best = Math.max(score, previous)
+  bestScores[stage - 1] = best
+  const chain = Math.min(10, state.rush?.best ?? 0)
+  const bounty = state.metrics.enemiesDestroyed * 100 + chain * 50 + Math.floor(score / 100)
+  const bonus = won && state.bonus?.status === 'complete' ? state.bonus.reward : 0
+  const credits = won ? bonus + bounty + 400 + stage * 100 + p.laps * 250 : Math.floor(bounty / 2)
+  const stageAfter = won ? (lapComplete ? 1 : stage + 1) : stage
+  // Milestones are guaranteed and replayable without awarding duplicate parts.
+  const drop = won ? relics.find(r => r.stage === stage) : undefined
+  const fresh = drop && !p.owned.includes(drop.id) ? drop : undefined
+  const progress: CampaignProgress = {
+    ...p, stage: stageAfter, unlocked: Math.max(stageAfter, p.unlocked),
+    laps: p.laps + Number(lapComplete), bestScores, credits: p.credits + credits,
+    owned: fresh ? [...p.owned, fresh.id] : p.owned,
+  }
+  const reward: CampaignReward = {
+    bonus: state.bonus ? bonus : undefined, credits, balance: progress.credits, best, newRecord: score > previous,
+    lapComplete, drop: fresh?.name, saved: false,
+  }
+  return { progress, reward }
+}
+
+export function outfitFleet(state: CombatState, p: CampaignProgress): CombatState {
+  if (state.stage !== p.stage || state.stage > p.unlocked) return state
+  const player = state.entities.get('ship.player')
+  if (player?.kind !== 'ship') return state
+  const entities = new Map(state.entities)
+  const part = relics.find(r => r.id === p.equipped && p.owned.includes(r.id))
+  const active = specialties.filter(item => p.specialties.includes(item.id))
+  const hullBonus = active.reduce((sum, item) => sum + (item.hull ?? 0), 0)
+  const hp = Math.round(player.maxHp * (1 + p.levels.hull / 10 + (part?.hull ?? 0) + hullBonus))
+  const baseReload = 1 + p.levels.reload / 10 + (part?.reload ?? 0)
+  const weapons = player.weapons.map(w => {
+    const tech = active.find(item => item.weapon === w.type)
+    const reloadRate = baseReload + (tech?.reload ?? 0)
+    const gun = w.type === 'gun' || w.type === 'secondary'
+    const warhead = w.type === 'torpedo' || w.type === 'missile'
+    const damageRate = 1 + (gun ? p.levels.guns / 10 : 0) + (part?.damage ?? 0) +
+      (gun ? part?.guns ?? 0 : 0) + (warhead ? part?.warhead ?? 0 : 0) + (tech?.damage ?? 0)
+    return { ...w, reloadRate, damageRate }
+  })
+  entities.set(player.id, applyRefits({ ...player, hp, maxHp: hp, weapons }, activeRefits(p.equipment, p.refits)))
+  if (p.laps > 0) {
+    for (const ship of entities.values()) {
+      if (ship.kind !== 'ship' || ship.team !== 'enemy') continue
+      const strength = Math.round(ship.maxHp * (1 + Math.min(p.laps, 5) * .2))
+      entities.set(ship.id, { ...ship, hp: strength, maxHp: strength })
+    }
+  }
+  const escorts = p.escorts.filter(id => !id.startsWith('escort-') || p.equipment.includes(id))
+  return deployEscorts({ ...state, entities }, escorts)
+}

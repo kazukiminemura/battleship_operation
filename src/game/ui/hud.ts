@@ -1,4 +1,5 @@
 import { isDebugBattery } from '../data/debug-batteries'
+import { phaseFor } from '../data/campaign-phases'
 import { drawRush } from './rush-hud'
 import { MAX_WEAPON_SLOTS, type BuildingEntity, type CombatState, type ShipEntity, type WeaponType, type SpeedLevel } from '../simulation/types'
 import { roundRect } from '../rendering/canvas-utils'
@@ -12,6 +13,10 @@ import {
   estimateHullSections,
 } from './hullstatus'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
+import { battleViewport } from '../rendering/battle-viewport'
+import { directionLabel, enemyNavigation, plotEnemies, type Navigation, type Project } from './enemy-navigation'
+import { drawOrders, plotOrders } from './battle-orders'
+import { drawTouchHud } from './touch-hud'
 import { commandLayout } from './command-layout'
 
 export type WeaponMode = number
@@ -49,9 +54,20 @@ export class HUD {
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
   private clickRegions: ClickRegion[] = []
+  private showWorld = false
+
+  switchMap() { this.showWorld = !this.showWorld }
+
+  touchTurnAt(x: number, y: number) {
+    if (!battleViewport(this.canvas.width, this.canvas.height).compact) return
+    const id = this.clickRegions.find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)?.id
+    if (id === 'command:turn.left') return 'left' as const
+    if (id === 'command:turn.right') return 'right' as const
+  }
+
   private radarContacts = new Map<string, RadarContact>()
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, private readonly project?: Project) {
     this.canvas = canvas
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Could not get 2D context')
@@ -63,7 +79,10 @@ export class HUD {
   }
 
   containsPanel(x: number, y: number): boolean {
-    if (this.clickRegions.some(r => r.id === 'command:rush' && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) return true
+    const v = battleViewport(this.canvas.width, this.canvas.height)
+    if (v.compact) return y <= v.top || y >= this.canvas.height - v.bottom ||
+      this.clickRegions.some(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+    if (this.clickRegions.some(r => (r.id === 'command:rush' || r.id === 'orders') && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) return true
     return x >= 0 && x <= this.canvas.width &&
       (y <= 138 || y >= this.canvas.height - commandLayout(this.canvas.width).height ||
         (y >= this.canvas.height - commandLayout(this.canvas.width).height - RADAR_SIZE - RADAR_PAD - 2 &&
@@ -82,13 +101,31 @@ export class HUD {
     const player = state.entities.get('ship.player') as ShipEntity | undefined
     if (!player) return
 
+    const v = battleViewport(this.canvas.width, this.canvas.height)
+    const nav = enemyNavigation(state, player)
+    const guidance = nav.nearest && this.project
+      ? (nav.nearest.lost ? '敵艦 最終位置' : '最寄りの敵艦') + '　' + directionLabel(player, nav.nearest, this.project)
+      : undefined
+    const bossDirection = nav.boss && this.project
+      ? directionLabel(player, nav.boss, this.project) + '　耐久 ' + nav.boss.bossHpPercent + '%'
+      : undefined
+    if (v.compact) {
+      const weapon = player.weapons[weaponMode]
+      this.clickRegions = drawTouchHud(this.ctx, state, player, weaponMode, subtitle, weapon ? WEAPON_LABELS[weapon.type] : '空')
+      drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection)
+      const map = this.clickRegions.find(r => r.id === 'switch-map')!
+      if (this.showWorld) this.renderGlobalMap(state, player, nav, worldSize, map)
+      else this.renderRadar(state, player, worldSize, map)
+      return
+    }
     this.clickRegions = []
     this.renderTopBar(state, player, weaponMode, bgmEnabled, showAccessKeys, autoPilot)
     if (state.rush && state.missionResult === 'none') this.clickRegions.push(drawRush(this.ctx, state.rush, state.tick))
     this.renderRadar(state, player, worldSize)
-    this.renderGlobalMap(state, player, worldSize)
+    this.renderGlobalMap(state, player, nav, worldSize)
     this.renderBridgeInstruments(player)
     this.renderBottomBar(player)
+    drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection)
     if (subtitle) this.renderSubtitle(subtitle)
   }
 
@@ -144,9 +181,10 @@ export class HUD {
 
     ctx.font = 'bold 10px monospace'
     ctx.fillStyle = '#38bdf8'
-    ctx.fillText(`STAGE ${state.stage}/${state.maxStage}`, pad, 65)
+    const operation = state.stage >= 90 ? '' : '　' + phaseFor(state.stage).name
+    ctx.fillText(`STAGE ${state.stage}/${state.maxStage}${operation}`, pad, 65, 140)
     ctx.fillStyle = '#94a3b8'
-    ctx.fillText(state.stageName, pad, 76)
+    ctx.fillText(state.stageName, pad, 76, 140)
 
     if (state.stage >= 90) {
       ctx.font = 'bold 10px monospace'
@@ -441,11 +479,11 @@ export class HUD {
     ctx.fillRect(x + stopIdx * segW - 1, y + 16, 2, barH + 2)
   }
 
-  private renderRadar(state: CombatState, player: ShipEntity, _worldSize: number): void {
+  private renderRadar(state: CombatState, player: ShipEntity, _worldSize: number, map?: ClickRegion): void {
     const { ctx, canvas } = this
-    const rSize = RADAR_SIZE
-    const rX = canvas.width - RADAR_PAD - RADAR_SIZE
-    const rY = canvas.height - rSize - commandLayout(canvas.width).height - 2 - RADAR_PAD
+    const rSize = map?.w ?? RADAR_SIZE
+    const rX = map?.x ?? canvas.width - RADAR_PAD - RADAR_SIZE
+    const rY = map?.y ?? canvas.height - rSize - commandLayout(canvas.width).height - 2 - RADAR_PAD
 
     // background
     ctx.fillStyle = '#020812'
@@ -675,7 +713,7 @@ export class HUD {
       if (entity.kind !== 'ship' && entity.kind !== 'aircraft') continue
       const ship = entity as ShipEntity
       if (ship.destroyed) continue
-      if (ship.team === 'player') continue
+      if (ship.team === 'player' || !state.detectedByPlayer.has(ship.id)) continue
       if (!isInRadarRange(ship.pos.x, ship.pos.y)) continue
 
       const [bx, by] = toRadar(ship.pos.x, ship.pos.y)
@@ -712,6 +750,7 @@ export class HUD {
     }
 
     // player blip
+    plotOrders(ctx, state, toRadar)
     const [px, py] = toRadar(player.pos.x, player.pos.y)
     ctx.beginPath()
     ctx.arc(px, py, 3, 0, Math.PI * 2)
@@ -721,20 +760,20 @@ export class HUD {
 
     // label
     ctx.fillStyle = 'rgba(0,200,80,0.6)'
-    ctx.font = '9px monospace'
+    ctx.font = map ? 'bold 11px sans-serif' : '9px monospace'
     ctx.textAlign = 'right'
-    ctx.fillText('RADAR', rX + rSize - 4, rY + 12)
+    ctx.fillText(map ? '全図へ ›' : 'RADAR', rX + rSize - 4, rY + 12)
     ctx.fillStyle = 'rgba(148,225,180,0.55)'
     ctx.textAlign = 'left'
     ctx.fillText(`${(RADAR_WORLD_RANGE / 1000).toFixed(1)}km`, rX + 5, rY + rSize - 6)
     ctx.textAlign = 'left'
   }
 
-  private renderGlobalMap(state: CombatState, player: ShipEntity, worldSize: number): void {
+  private renderGlobalMap(state: CombatState, player: ShipEntity, nav: Navigation, worldSize: number, map?: ClickRegion): void {
     const { ctx, canvas } = this
-    const mSize = RADAR_SIZE
-    const mX = Math.max(RADAR_PAD, canvas.width - RADAR_PAD * 2 - RADAR_SIZE * 2)
-    const mY = canvas.height - mSize - commandLayout(canvas.width).height - 2 - RADAR_PAD
+    const mSize = map?.w ?? RADAR_SIZE
+    const mX = map?.x ?? Math.max(RADAR_PAD, canvas.width - RADAR_PAD * 2 - RADAR_SIZE * 2)
+    const mY = map?.y ?? canvas.height - mSize - commandLayout(canvas.width).height - 2 - RADAR_PAD
 
     ctx.fillStyle = '#020812'
     ctx.strokeStyle = '#1e4a6a'
@@ -792,6 +831,8 @@ export class HUD {
     }
 
     // player blip
+    plotEnemies(ctx, nav, toMap, mSize)
+    plotOrders(ctx, state, toMap)
     const [px, py] = toMap(player.pos.x, player.pos.y)
     ctx.beginPath()
     ctx.arc(px, py, 3.5, 0, Math.PI * 2)
@@ -810,9 +851,9 @@ export class HUD {
     ctx.restore()
 
     ctx.fillStyle = 'rgba(0,200,80,0.6)'
-    ctx.font = '9px monospace'
+    ctx.font = map ? 'bold 11px sans-serif' : '9px monospace'
     ctx.textAlign = 'right'
-    ctx.fillText('MAP', mX + mSize - 4, mY + 12)
+    ctx.fillText(map ? '索敵へ ›' : 'MAP', mX + mSize - 4, mY + 12)
     ctx.textAlign = 'left'
   }
 

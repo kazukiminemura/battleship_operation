@@ -1,3 +1,5 @@
+import { campaignStory } from '../../src/game/data/campaign-story'
+import coasts from '../../src/game/data/campaign-coasts.json'
 import { shipContact } from '../../src/game/simulation/ship-contact'
 import { hullTouchesLand } from '../../src/game/simulation/shore-contact'
 import { isOnLand } from '../../src/game/simulation/movement'
@@ -49,7 +51,7 @@ describe('createInitialState', () => {
     ) as ShipEntity[]
 
     expect(state.stage).toBe(1)
-    expect(state.maxStage).toBe(10)
+    expect(state.maxStage).toBe(30)
     expect(enemies).toHaveLength(5)
     expect(enemies.every(e => e.pos.y >= 6000 && e.pos.y < 8200)).toBe(true)
   })
@@ -101,26 +103,43 @@ describe('createInitialState', () => {
     expect(catalog?.minStage).toBe(2)
   })
 
-  it('creates ten stages and puts a boss in the final stage', () => {
-    expect(STATIC_DATA.stages).toHaveLength(10)
+  it.each([10, 20, 30])('ends each phase with a fleet battle at stage %i', stage => {
+    expect(STATIC_DATA.stages).toHaveLength(30)
 
-    const finalState = createInitialState('battleship', 10)
+    const finalState = createInitialState('battleship', stage)
     const boss = finalState.entities.get('ship.enemy.boss.dreadnought') as ShipEntity | undefined
     const enemies = [...finalState.entities.values()].filter(
       e => e.kind === 'ship' && (e as ShipEntity).team === 'enemy',
     ) as ShipEntity[]
 
-    expect(finalState.stageName).toBe('Dreadnought Core')
+    expect(finalState.flagshipGoal).toBeFalsy()
+    expect(finalState.facilityGoal).toBeUndefined()
     expect(boss?.templateId).toBe('hull.enemy.boss.dreadnought')
     expect(boss?.weapons).toHaveLength(MAX_WEAPON_SLOTS)
     expect(enemies.length).toBeGreaterThan(1)
+  })
+
+  it('pairs each numbered sortie with one chart and one chapter', () => {
+    expect(campaignStory).toHaveLength(STATIC_DATA.stages.length)
+    expect(coasts).toHaveLength(campaignStory.length)
+    STATIC_DATA.stages.forEach((stage, i) => {
+      expect(stage.stage).toBe(i + 1)
+      expect(campaignStory[i]!.victory).toBeTruthy()
+      expect(stage.mapObstacles.filter(o => o.id.includes('.coast.'))).toHaveLength(coasts[i]!.shores.length)
+    })
   })
 
   it.each(STATIC_DATA.stages)('keeps stage $stage patrols afloat and berths navigable', stage => {
     const state = createInitialState('battleship', stage.stage)
     const islands = state.mapObstacles
     const port = islands.find(o => o.port)!
-    expect(islands.length).toBeGreaterThanOrEqual(7)
+    // Natural coast counts vary from one island to a whole archipelago.
+    const shores = islands.filter(o => o.id.includes('.coast.'))
+    expect(shores.length).toBeGreaterThan(0)
+    for (const shore of shores) {
+      expect(shore.points!.length).toBeGreaterThanOrEqual(3)
+      expect(isOnLand(shore.x, shore.y, [shore])).toBe(true)
+    }
     const ships: ShipEntity[] = []
     for (const e of state.entities.values()) {
       if (e.kind === 'building') expect(isOnLand(e.pos.x, e.pos.y, islands), e.id).toBe(true)
@@ -130,10 +149,53 @@ describe('createInitialState', () => {
       ships.push(e)
     }
     const player = state.entities.get('ship.player') as ShipEntity
+    expect(player.pos).toMatchObject({ x: stage.deployment.x, y: stage.deployment.y })
+    expect(player.angle).toBe(stage.deployment.angle)
+    for (let d = 100; d <= 1000; d += 100) {
+      const x = player.pos.x + Math.cos(player.angle) * d
+      const y = player.pos.y + Math.sin(player.angle) * d
+      expect(hullTouchesLand(player, x, y, islands), 'initial course').toBe(false)
+    }
+    // Berths run north regardless of the fleet's initial heading.
+    const docking = { ...player, angle: -Math.PI / 2 }
     for (const dx of [-310, 310]) {
-      expect(hullTouchesLand(player, port.x + dx, port.y + 560, islands)).toBe(false)
+      expect(hullTouchesLand(docking, port.x + dx, port.y + 560, islands)).toBe(false)
     }
     expect(isOnLand(port.x, port.y + 430, islands)).toBe(true)
+  })
+
+  it('keeps the bends of Hirado Strait open to a battleship', () => {
+    const state = createInitialState('battleship', 8)
+    const player = state.entities.get('ship.player') as ShipEntity
+    const route = [[7400, 10500], [7800, 9700], [8560, 8900], [8580, 8450],
+      [8000, 7400], [8200, 6400]] as const
+    for (let i = 1; i < route.length; i++) {
+      const [x, y] = route[i - 1]!, [x2, y2] = route[i]!
+      const ship = { ...player, angle: Math.atan2(y2 - y, x2 - x) }
+      for (let j = 0; j <= 20; j++) {
+        const px = x + (x2 - x) * j / 20, py = y + (y2 - y) * j / 20
+        expect(hullTouchesLand(ship, px, py, state.mapObstacles), `at ${px},${py}`).toBe(false)
+      }
+    }
+  })
+
+  it('contrasts the ambush with the open-water engagement', () => {
+    const ambush = createInitialState('destroyer', 5)
+    const own = ambush.entities.get('ship.player') as ShipEntity
+    const sides = new Set<number>()
+    for (const e of ambush.entities.values()) {
+      if (e.kind !== 'ship' || e.team !== 'enemy') continue
+      if (Math.abs(e.pos.y - own.pos.y) < 800 && Math.abs(e.pos.x - own.pos.x) < 3000) {
+        sides.add(Math.sign(e.pos.x - own.pos.x))
+      }
+    }
+    expect(sides).toEqual(new Set([-1, 1]))
+    const sea = createInitialState('destroyer', 7)
+    for (let x = 6000; x <= 11000; x += 100) {
+      for (let y = 6000; y <= 11000; y += 100) {
+        if (isOnLand(x, y, sea.mapObstacles)) throw new Error(`Blocked open water at ${x},${y}`)
+      }
+    }
   })
 
   it('creates a dense debug map with many enemies and complex terrain', () => {

@@ -12,6 +12,8 @@
 
 ## 文書構成
 
+- [キャンペーン](./campaign.md) — 全30話の航路と海岸線データの再生成
+
 - [product-brief.md](./product-brief.md): ゲームの体験目標、スコープ、主要ループ
 - [harness-engineering.md](./harness-engineering.md): ハーネスエンジニアリング方針
 - [simulation-contracts.md](./simulation-contracts.md): シミュレーションの決定性、tick、乱数、イベント契約

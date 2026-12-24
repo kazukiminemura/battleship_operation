@@ -8,6 +8,8 @@ export interface InputFeedback {
   onZoomIn?: () => void
   onZoomOut?: () => void
   canFireAt?: (x: number, y: number) => boolean
+  onTouchTurn?: () => void
+  touchTurnAt?: (x: number, y: number) => 'left' | 'right' | undefined
 }
 
 export class InputAdapter {
@@ -20,6 +22,8 @@ export class InputAdapter {
   private feedback: InputFeedback
   private suspended = false
   private fireHeld = false
+  private fireTouch: number | null = null
+  private helmTouch: { id: number; direction: 'left' | 'right'; polled: boolean } | null = null
   private pointer: { x: number; y: number } | null = null
 
   constructor(canvas: HTMLCanvasElement, renderer: CanvasRenderer, feedback: InputFeedback = {}) {
@@ -39,10 +43,43 @@ export class InputAdapter {
 
   setSuspended(suspended: boolean): void {
     this.suspended = suspended
-    if (suspended) {
-      this.keys.clear()
-      this.commands = []
-      this.fireHeld = false
+    if (suspended) this.resetInput()
+  }
+
+  private resetInput(): void {
+    this.keys.clear()
+    this.commands = []
+    this.fireHeld = false
+    this.fireTouch = null
+    this.helmTouch = null
+    this.pointer = null
+    this.aimPoint = null
+  }
+
+  private turnAt(e: PointerEvent) {
+    const rect = this.canvas.getBoundingClientRect()
+    return this.feedback.touchTurnAt?.(e.clientX - rect.left, e.clientY - rect.top)
+  }
+
+  private releasePointer(e: PointerEvent): void {
+    if (e.pointerType === 'touch') {
+      const helm = this.helmTouch
+      if (helm && helm.id === e.pointerId) {
+        if (!helm.polled && e.type === 'pointerup') {
+          this.commands.push({ tick: 0, actorId: 'ship.player', type: 'rotate', value: helm.direction === 'left' ? -0.04 : 0.04 })
+        }
+        this.helmTouch = null
+        return
+      }
+      if (this.fireTouch !== e.pointerId) return
+      this.fireTouch = null
+    } else if (this.fireTouch !== null || e.isPrimary === false || (e.type === 'pointerup' && e.button !== 0)) return
+
+    this.fireHeld = false
+    if (e.type === 'pointercancel') this.commands = this.commands.filter(command => command.type !== 'fire.slot')
+    if (e.pointerType === 'touch' || e.type !== 'pointerup') {
+      this.pointer = null
+      this.aimPoint = null
     }
   }
 
@@ -98,40 +135,43 @@ export class InputAdapter {
       }
     })
     window.addEventListener('keyup', (e) => this.keys.delete(e.code))
-    window.addEventListener('blur', () => {
-      this.keys.clear()
-      this.commands = []
-      this.fireHeld = false
-      this.pointer = null
-      this.aimPoint = null
-    })
+    window.addEventListener('blur', () => this.resetInput())
 
     this.canvas.addEventListener('pointermove', (e) => {
-      if (e.isPrimary === false) return
+      if (e.pointerType === 'touch') {
+        if (this.helmTouch && this.helmTouch.id === e.pointerId && this.turnAt(e) !== this.helmTouch.direction) {
+          this.helmTouch = null
+        }
+        if (e.pointerId !== this.fireTouch) return
+      } else if (e.isPrimary === false || this.fireTouch !== null) return
       this.pointer = { x: e.clientX, y: e.clientY }
       this.updateAim()
     })
 
-    this.canvas.addEventListener('pointerleave', () => {
-      this.aimPoint = null
-      this.pointer = null
-      this.fireHeld = false
-    })
+    this.canvas.addEventListener('pointerleave', e => this.releasePointer(e))
 
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (this.suspended || e.button !== 0 || e.isPrimary === false) return
+      if (this.suspended || e.button !== 0) return
+      // Each finger keeps its original role, regardless of which touched first.
+      if (e.pointerType === 'touch') {
+        const direction = this.turnAt(e)
+        if (direction) {
+          if (!this.helmTouch) this.feedback.onTouchTurn?.()
+          this.helmTouch ??= { id: e.pointerId, direction, polled: false }
+          return
+        }
+        if (this.fireHeld) return
+      } else if (e.isPrimary === false || this.fireTouch !== null) return
       this.pointer = { x: e.clientX, y: e.clientY }
       this.updateAim()
       if (!this.aimPoint) return
+      if (e.pointerType === 'touch') this.fireTouch = e.pointerId
       this.fireHeld = true
       // Preserve a brief tap between simulation ticks.
       this.queueShot()
     })
-    window.addEventListener('pointerup', (e) => { if (e.button === 0 && e.isPrimary !== false) this.fireHeld = false })
-    window.addEventListener('pointercancel', () => {
-      this.fireHeld = false
-      this.commands = this.commands.filter(command => command.type !== 'fire.slot')
-    })
+    window.addEventListener('pointerup', e => this.releasePointer(e))
+    window.addEventListener('pointercancel', e => this.releasePointer(e))
     this.canvas.addEventListener('click', (e) => {
       // Pointer gestures are handled above; keep assistive/synthetic clicks.
       if (this.suspended || e.detail !== 0) return
@@ -182,11 +222,12 @@ export class InputAdapter {
     if (this.fireHeld && !this.commands.some(c => c.type === 'fire.slot')) this.queueShot()
     const cmds: Command[] = []
 
-    if ((this.keys.has('ArrowLeft') || this.keys.has('KeyA')) &&
+    if (this.helmTouch) this.helmTouch.polled = true
+    if ((this.helmTouch?.direction === 'left' || this.keys.has('ArrowLeft') || this.keys.has('KeyA')) &&
       !this.commands.some(c => c.type === 'rotate' && (c.value ?? 0) < 0)) {
       cmds.push({ tick, actorId: 'ship.player', type: 'rotate', value: -0.04 })
     }
-    if ((this.keys.has('ArrowRight') || this.keys.has('KeyE')) &&
+    if ((this.helmTouch?.direction === 'right' || this.keys.has('ArrowRight') || this.keys.has('KeyE')) &&
       !this.commands.some(c => c.type === 'rotate' && (c.value ?? 0) > 0)) {
       cmds.push({ tick, actorId: 'ship.player', type: 'rotate', value: 0.04 })
     }

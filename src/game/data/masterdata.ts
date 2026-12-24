@@ -1,9 +1,12 @@
+import { FLAGSHIP_ID } from '../simulation/mission'
 import { debugBatteries } from './debug-batteries'
+import { equipSuperweapon } from '../simulation/superweapon'
 import { portSites } from './port'
 import { campaignStages } from './campaign-stages'
 import { airfield } from './airfield'
 import { MAX_WEAPON_SLOTS, type BuildingEntity, type ShipEntity, type CombatState, type Entity, type MapObstacle, type Metrics, type WeaponState, type WeaponType, type WeatherCondition } from '../simulation/types'
 import { naturalCoastline } from './coastlines'
+import { NATIONAL_HULLS } from './hull-catalog'
 import shipTemplates from './ships.json'
 import { getDefaultLoadout } from './weapon-catalog'
 import type { ShipDesignLayout } from './ship-design-layout'
@@ -49,7 +52,7 @@ export interface StaticData {
 
 export const STATIC_DATA: StaticData = {
   missionId: 'mission.mvp.open_water',
-  ships: shipTemplates as Record<string, ShipTemplate>,
+  ships: { ...shipTemplates } as Record<string, ShipTemplate>,
   stages: campaignStages,
 }
 
@@ -61,9 +64,12 @@ export interface StageDefinition {
   buildings: number
   mapObstacles: MapObstacle[]
   facilityGoal?: number
+  flagshipGoal?: boolean
   approach: string
+  airfield: { x: number; y: number; ns: boolean }
   patrols: [number, number][]
-  boss?: boolean
+  deployment: { x: number; y: number; angle: number }
+  boss?: { x: number; y: number }
   weather?: WeatherCondition
 }
 
@@ -102,6 +108,11 @@ const PLAYER_TEMPLATE_BY_TYPE: Record<PlayerShipType, string> = {
   battleship: 'hull.battleship.basic',
 }
 
+for (const { templateId, shipType, hp, armor, maxSpeed, turnRate } of NATIONAL_HULLS) {
+  const base = STATIC_DATA.ships[PLAYER_TEMPLATE_BY_TYPE[shipType]]!
+  STATIC_DATA.ships[templateId] = { ...base, id: templateId, hp, armor, maxSpeed, turnRate }
+}
+
 interface ShipSpawn {
   id: string
   templateId: string
@@ -111,14 +122,12 @@ interface ShipSpawn {
   team: ShipEntity['team']
 }
 
-function makePlayerShip(type: PlayerShipType, customTemplateId?: string): ShipEntity {
+function makePlayerShip(type: PlayerShipType, deployment: StageDefinition['deployment'], customTemplateId?: string): ShipEntity {
   return {
     ...makeShipFromTemplate({
     id: 'ship.player',
     templateId: customTemplateId ?? PLAYER_TEMPLATE_BY_TYPE[type],
-    x: 5000,
-    y: 9200,
-    angle: -Math.PI / 2,
+    ...deployment,
     team: 'player',
     }),
     weapons: getDefaultLoadout(type).map(makeWeaponState),
@@ -126,7 +135,7 @@ function makePlayerShip(type: PlayerShipType, customTemplateId?: string): ShipEn
   }
 }
 
-function makeShipFromTemplate(spawn: ShipSpawn): ShipEntity {
+export function makeShipFromTemplate(spawn: ShipSpawn): ShipEntity {
   const template = STATIC_DATA.ships[spawn.templateId]
   if (!template) throw new Error(`Unknown ship template: ${spawn.templateId}`)
 
@@ -210,7 +219,7 @@ export function createInitialState(
 ): CombatState {
   const stage = getStageDefinition(stageNumber)
   const entities = new Map<string, Entity>()
-  const playerShip = makePlayerShip(playerType, customTemplateId)
+  const playerShip = makePlayerShip(playerType, stage.deployment, customTemplateId)
   const armoredShip = armorBonus > 0 ? applyArmorBonus(playerShip, armorBonus) : playerShip
   const finalPlayer = customLoadout
     ? { ...armoredShip, weapons: customLoadout.map(makeWeaponState), towerMount, designLayout: designLayout ? structuredClone(designLayout) : undefined }
@@ -242,11 +251,10 @@ export function createInitialState(
   }
 
   if (stage.boss) {
-    entities.set('ship.enemy.boss.dreadnought', makeShipFromTemplate({
-      id: 'ship.enemy.boss.dreadnought',
+    entities.set(FLAGSHIP_ID, makeShipFromTemplate({
+      id: FLAGSHIP_ID,
       templateId: 'hull.enemy.boss.dreadnought',
-      x: 5000,
-      y: 1550,
+      ...stage.boss,
       angle: Math.PI / 2,
       team: 'enemy',
     }))
@@ -263,11 +271,12 @@ export function createInitialState(
     hitCountByWeapon: {}, shotCountByWeapon: {}, damageByWeapon: {}, enemiesDestroyed: 0,
   }
 
-  return {
+  return equipSuperweapon({
     tick: 0,
     stage: stage.stage,
     stageName: stage.name,
     facilityGoal: stage.facilityGoal,
+    flagshipGoal: stage.flagshipGoal,
     maxStage: STATIC_DATA.stages.length,
     weather: stage.weather ?? 'clear',
     mapObstacles: stage.mapObstacles.map(obstacle => ({ ...obstacle })),
@@ -277,7 +286,7 @@ export function createInitialState(
     metrics,
     detectedByPlayer: new Set<string>(),
     enemyContacts: new Map(),
-  }
+  })
 }
 
 function clearSpawnPositions(entities: Map<string, Entity>, islands: MapObstacle[]) {
@@ -288,11 +297,9 @@ function clearSpawnPositions(entities: Map<string, Entity>, islands: MapObstacle
 
 export function createDebugState(playerType: PlayerShipType = 'battleship'): CombatState {
   const entities = new Map<string, Entity>()
-  const player = makePlayerShip(playerType)
+  const player = makePlayerShip(playerType, { x: 8000, y: 15000, angle: -Math.PI / 2 })
   entities.set('ship.player', {
     ...player,
-    pos: { x: 8000, y: 15000, z: 0 },
-    angle: -Math.PI / 2,
     speed: DEBUG_PLAYER_SPEED,
     targetSpeed: DEBUG_PLAYER_SPEED,
     speedLevel: 'full',
@@ -366,11 +373,6 @@ function shapeIsland(island: MapObstacle, variant: number, axis?: 'x' | 'y') {
   island.points = naturalCoastline(island, variant, axis ? .84 : 0)
 }
 
-for (const stage of STATIC_DATA.stages) {
-  stage.mapObstacles.forEach((obstacle, i) => {
-    if (!obstacle.points) shapeIsland(obstacle, stage.stage + i, i === 0 ? 'x' : undefined)
-  })
-}
 DEBUG_MAP_OBSTACLES.forEach((obstacle, i) => shapeIsland(obstacle, i, obstacle.id === 'debug.island.mid-spine-a' ? 'y' : undefined))
 
 function hardenDebugEnemy(ship: ShipEntity): ShipEntity {
@@ -387,25 +389,26 @@ function makeStageBuildings(stage: StageDefinition): [string, number, number, nu
     ['radar', 95, 34, 'building.radar.tower'],
     ['depot', 130, 40, 'building.supply.depot'],
   ]
+  const port = stage.mapObstacles.find(o => o.port)!
   const buildings: [string, number, number, number, number, string][] = []
   for (let i = 0; i < Math.min(stage.buildings, templates.length); i++) {
-    const obstacle = stage.mapObstacles[i + 1]!
+    const obstacle = i === 0 ? port : stage.mapObstacles[i - 1]!
     const [name, hp, radius, templateId] = templates[i]!
-    const angle = -Math.PI / 2 + i * 2.2
+    // Imported shores use an interior point so facilities stay on dry ground.
     buildings.push([
       `building.stage${stage.stage}.${name}`,
-      i === 0 ? obstacle.x : obstacle.x + Math.cos(angle) * obstacle.rx * 0.16,
-      i === 0 ? obstacle.y - 120 : obstacle.y + Math.sin(angle) * obstacle.ry * 0.16,
+      obstacle.x,
+      obstacle.y - (i === 0 ? 120 : 0),
       hp,
       radius,
       templateId,
     ])
   }
-  const airfieldIsland = stage.mapObstacles[0]
-  if (airfieldIsland) buildings.push([
-    `building.stage${stage.stage}.airfield`, airfieldIsland.x, airfieldIsland.y, 240, 85, 'building.airfield.base',
+  const strip = stage.airfield
+  buildings.push([
+    `building.stage${stage.stage}.airfield`, strip.x, strip.y, 240, 85,
+    strip.ns ? 'building.airfield.ns' : 'building.airfield.base',
   ])
-  const port = stage.mapObstacles.find(o => o.port)!
   portSites.forEach((site, i) => {
     buildings.push([`building.stage${stage.stage}.port.${i}`, port.x + site.x, port.y + site.y,
       site.hp, site.radius, site.templateId])
@@ -436,7 +439,13 @@ function makeEnemyFormation(stage: StageDefinition, start: number, count: number
     const [x, y] = stage.patrols[slot % stage.patrols.length]!
     const rank = Math.floor(slot / stage.patrols.length)
     const offset = Math.ceil(rank / 2) * (rank % 2 ? -390 : 390)
-    return [i, x + offset, y - Math.abs(offset) * .55, Math.PI / 2]
+    const heading = Math.atan2(stage.deployment.y - y, stage.deployment.x - x)
+    const aft = Math.abs(offset) * .55
+    return [i,
+      x + offset * Math.sin(heading) - aft * Math.cos(heading),
+      y - offset * Math.cos(heading) - aft * Math.sin(heading),
+      heading,
+    ]
   })
 }
 

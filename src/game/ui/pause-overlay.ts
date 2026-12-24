@@ -40,8 +40,9 @@ export function renderPauseOverlay(
   const H = canvas.height
   const cx = W / 2
   const cy = H / 2
-  const panelW = Math.min(520, W * 0.48)
-  const panelH = Math.min(300, H * 0.42)
+  const compact = W < 800 || H < 550
+  const panelW = compact ? Math.min(520, W * .92, Math.max(380, W * .48)) : Math.min(520, W * .48)
+  const panelH = compact ? Math.min(300, H * .86, Math.max(250, H * .42)) : Math.min(300, H * .42)
   const panelX = cx - panelW / 2
   const panelY = cy - panelH / 2
 
@@ -66,10 +67,10 @@ export function renderPauseOverlay(
   ctx.font = `${Math.round(panelH * 0.072)}px sans-serif`
   ctx.fillText('戦闘を一時停止中', cx, panelY + panelH * 0.39)
 
-  const btnW = panelW * 0.36
+  const btnW = panelW * (compact ? .41 : .36)
   const btnH = panelH * 0.18
   const gap = panelW * 0.06
-  const btnY = panelY + panelH * 0.64
+  const btnY = panelY + panelH * (compact ? .62 : .64)
   const resumeX = cx - btnW - gap / 2
   const titleX = cx + gap / 2
 
@@ -80,9 +81,9 @@ export function renderPauseOverlay(
     drawAccessKeyHint(ctx, pauseAccessKey('title'), titleX + 8, btnY + 8)
   }
 
-  ctx.fillStyle = '#64748b'
+  ctx.fillStyle = compact ? '#aec4d8' : '#64748b'
   ctx.font = `${Math.round(panelH * 0.052)}px sans-serif`
-  ctx.fillText('P / Esc で再開', cx, panelY + panelH * 0.90)
+  ctx.fillText(compact ? 'タイトルへ戻ると今回の戦闘は終了します' : 'P / Esc で再開', cx, panelY + panelH * 0.92, panelW * .94)
   ctx.restore()
 
   return [
@@ -110,5 +111,5 @@ function drawPauseButton(
   ctx.fillStyle = '#f8fafc'
   ctx.textAlign = 'center'
   ctx.font = `bold ${Math.round(h * 0.45)}px sans-serif`
-  ctx.fillText(label, x + w / 2, y + h * 0.65)
+  ctx.fillText(label, x + w / 2, y + h * 0.65, w * .94)
 }

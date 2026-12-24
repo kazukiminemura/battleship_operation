@@ -170,6 +170,13 @@ series('missile', '特殊投射兵装', {'balloon': '風船爆弾', 'balloon.ii'
 series('secondary', '特殊投射兵装', {'arrow.heavy': '重弩砲', 'signal': '電波投射砲', 'signal.ii': '広域電波投射砲'},
   {speed: 48, power: 36, range: 1150, reload: .72, mass: 180, usage: '直撃ダメージ型'})
 
+register('gun', '研究開発', 'research.flash', '閃光レールガン',
+  {speed: 310, power: 148, range: 3850, reload: 2.2, mass: 340, trace: 'rail'})
+register('aa', '研究開発', 'research.guard', '防空速射砲',
+  {speed: 74, power: 17, range: 1720, reload: .35, mass: 145, barrels: 2})
+register('secondary', '研究開発', 'research.laser', '連射レーザー',
+  {speed: 2150, power: 28, range: 2150, reload: .52, mass: 180, trace: 'beam'})
+
 export const extendedWeapons: readonly Specification[] = entries
 export const specifications = new Map(entries.map(w => [w.id, w]))
 

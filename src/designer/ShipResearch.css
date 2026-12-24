@@ -1,0 +1,37 @@
+.sd-ship-select .sd-ship-choice { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sd-ship-choice .sd-ship-card { width: 100%; flex: 1; }
+.sd-root .sd-ship-choice .sd-ship-card:disabled {
+  background: #102129; border-color: #3d5461; color: #b9cbd4; opacity: 1; box-shadow: none; cursor: default;
+}
+.sd-ship-card:disabled .sd-ship-card-class { color: #afc6cf; }
+.sd-ship-card:disabled .sd-ship-card-desc { color: #9eb4be; }
+.sd-ship-locked { color: #e2c395; font-size: 13px; }
+.sd-root .sd-buy-ship, .sd-ship-path > div {
+  padding: 9px 6px; font: bold 14px/1.45 sans-serif; border-radius: 5px;
+  text-align: center; min-height: 44px; border: 1px solid #e9bc69; background: #754917; color: #fff3cf;
+}
+.sd-root .sd-buy-ship:enabled { cursor: pointer; }
+.sd-root .sd-buy-ship:enabled:hover { background: #925c20; }
+.sd-root .sd-buy-ship:disabled { background: #132630; border-color: #435d68; color: #c0d1d6; opacity: 1; }
+.sd-buy-ship small { display: block; color: #f0c18d; font-weight: normal; }
+.sd-ship-path > div { background: #103734; color: #97f0d4; border-color: #408674; }
+.sd-root .sd-ship-select { grid-template-rows: auto auto; align-content: safe center; }
+.sd-ship-select-title [role="alert"] { color: #ffb39c; }
+@media (max-width: 760px) and (min-height: 500px) {
+  .sd-ship-select .sd-ship-choice { gap: 4px; }
+  .sd-ship-choice .sd-ship-card { min-height: 110px; gap: 6px; padding: 10px; }
+  .sd-ship-choice .sd-ship-card-desc { white-space: normal; }
+}
+
+.sd-root .sd-ship-path > .sd-hull-branch { text-align: left; padding: 10px; background: #0d2430; }
+.sd-hull-level {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  border-top: 1px solid #36535e; padding-top: 6px; margin-top: 6px; font-size: 13px;
+}
+.sd-hull-level > span { color: #dce9ef; }
+.sd-hull-level small { display: block; font-size: 12px; font-weight: normal; }
+.sd-hull-level > span small { color: #bad1de; }
+.sd-hull-level > b { padding: 6px; font-size: 12px; }
+.sd-root .sd-hull-level button { flex-shrink: 0; min-height: 42px; padding: 4px 7px; font-size: 12px; }
+.sd-root .sd-hull-level button:enabled { background: #754917; border-color: #e9bc69; color: #fff4cf; }
+.sd-root .sd-hull-level button:disabled small { color: #f0c18d; }

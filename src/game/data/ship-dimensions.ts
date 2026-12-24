@@ -1,3 +1,5 @@
+import { ALL_HULLS, HULL_CATALOG } from './hull-catalog'
+import { designHullSize } from './hull-size'
 import historicalDimensions from './historical-dimensions.json'
 
 export const SHIP_DIMS: Record<string, { l: number; w: number; h: number }> = {
@@ -41,10 +43,34 @@ export const SHIP_SHAPES: Record<string, ShipShapeClass> = {
   'hull.enemy.boss.dreadnought': 'boss',
 }
 
+// Saved placement grids use legacy coordinates. Project their size ratios onto
+// each class's historical reference hull, including draft along the vertical axis.
+type HistoricShape = keyof typeof historicalDimensions
+const enlarged = new Map<string, typeof historicalDimensions[HistoricShape]>()
+for (const hull of ALL_HULLS) {
+  if (hull.national) SHIP_SHAPES[hull.templateId] = hull.shipType
+  if (hull.minStage === 1 || SHIP_SHAPES[hull.templateId] !== hull.shipType) continue
+  const base = HULL_CATALOG.find(h => h.shipType === hull.shipType && h.minStage === 1)!
+  const grid = designHullSize(hull.templateId)
+  const reference = designHullSize(base.templateId)
+  const size = historicalDimensions[hull.shipType]
+  const length = Math.round(size.length * grid.lengthM / reference.lengthM * 10) / 10
+  const beam = Math.round(size.beam * grid.beamM / reference.beamM * 10) / 10
+  if (hull.national) SHIP_DIMS[hull.templateId] = { l: length, w: beam, h: length * size.freeboard }
+  enlarged.set(hull.templateId, {
+    length, beam,
+    draft: Math.round(size.draft * length / size.length * 100) / 100, freeboard: size.freeboard,
+  })
+}
+
+export function hullMetres(templateId: string, type: HistoricShape) {
+  return enlarged.get(templateId) ?? historicalDimensions[type]
+}
+
 /** Hull metres, with freeboard measured above the waterline. Fictional hulls retain their armor scaling. */
 export function modelDimensions(templateId: string, shape: ShipShapeClass, armorBonus = 0): { l: number; w: number; h: number } {
   if (shape === 'boss' || shape === 'yukimura') return scaledShipDims(templateId, armorBonus)
-  const { length, beam, freeboard } = historicalDimensions[shape]
+  const { length, beam, freeboard } = hullMetres(templateId, shape)
   return { l: length, w: beam, h: length * freeboard }
 }
 
@@ -54,9 +80,9 @@ export function visualScaleForShip(shape: ShipShapeClass): number {
   return 2.72
 }
 
-export function shipLengthToBeam(shape: ShipShapeClass): number {
+export function shipLengthToBeam(shape: ShipShapeClass, templateId = ''): number {
   if (shape === 'boss' || shape === 'yukimura') return 7.3
-  const { length, beam } = historicalDimensions[shape]
+  const { length, beam } = hullMetres(templateId, shape)
   return length / beam
 }
 
@@ -65,6 +91,15 @@ const MODEL_UNIT_SCALE = .04725
 
 export function worldUnitsPerMetre(shape: ShipShapeClass): number {
   return visualScaleForShip(shape) * (MODEL_UNITS_PER_METRE / MODEL_UNIT_SCALE)
+}
+
+/** Keep legacy weapon origins on the original ships. The enlarged models use
+ * their actual waterline footprint for launchers without a traversing turret. */
+export function weaponMountDimensions(templateId: string): { l: number; w: number } {
+  const size = enlarged.get(templateId)
+  if (!size) return SHIP_DIMS[templateId] ?? { l: 100, w: 22 }
+  const scale = worldUnitsPerMetre(SHIP_SHAPES[templateId]!)
+  return { l: size.length * scale, w: size.beam * scale }
 }
 
 /** Converts unscaled, ship-local kit positions to combat world distances. */

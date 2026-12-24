@@ -1,3 +1,4 @@
+import { buildRefitModel } from './refit-model'
 import { hasAircraftStations, signalRigging } from './yamato-deck'
 import { yamatoStern } from './yamato-stern'
 import * as THREE from 'three'
@@ -5,19 +6,19 @@ import { Water } from 'three/examples/jsm/objects/Water.js'
 import { seaNormals } from './naval-finish'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { buildYukimuraSnowman } from './yukimura-snowman'
-import { blenderShipPart, BLENDER_REFERENCE_LENGTH } from './blender-battleship'
 import { addHistoricalSuperstructure } from './historical-superstructure'
 import { addDesignedStructures } from './designed-structures'
 import type { DesignedStructure } from '../data/ship-design-layout'
 import type { HullCatalogEntry } from '../data/hull-catalog'
-import { shipLengthToBeam } from './ship-rendering-data'
 import { addWeapon, shipFrame, MATERIALS, MOUNT_LENGTH_SCALE, MOUNT_BEAM_SCALE } from './weapon-model'
+import { finishedHull, hasFlightDeck } from './national-fittings'
 import type { DesignedWeapon as ShipDesignerPreviewWeapon } from '../data/ship-design-layout'
 
 export type { ShipDesignerPreviewWeapon }
 
 export interface ShipDesignerPreviewConfig {
   hull: HullCatalogEntry
+  refits?: readonly string[]
   weapons: ShipDesignerPreviewWeapon[]
   towerMount: { x: number; y: number }
   armorBonus: number
@@ -248,8 +249,7 @@ export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
 
   if (shape === 'yukimura') ship.add(buildYukimuraSnowman(l))
   else {
-    const hull = blenderShipPart(profile.kind, 'hull', l / BLENDER_REFERENCE_LENGTH)
-    if (shape === 'boss') hull.scale.z *= profile.lengthToBeam / shipLengthToBeam(shape)
+    const hull = finishedHull(config.hull, frame)
     ship.userData.shellScale = hull.scale.toArray()
     ship.add(hull)
   }
@@ -267,11 +267,15 @@ export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
     })), shape === 'battleship' ? 'yamato' : 'standard')
 
   if (shape === 'battleship') {
-    if (hasAircraftStations(frame, config.weapons, config.structures ?? [])) ship.add(yamatoStern(l))
+    if (!hasFlightDeck(config.hull) && hasAircraftStations(frame, config.weapons, config.structures ?? [])) ship.add(yamatoStern(l))
     if (config.structures) ship.add(signalRigging(frame, config.structures))
   }
   for (const weapon of config.weapons) addWeapon(ship, weapon, frame)
 
+  if (config.refits?.length) {
+    const fittings = buildRefitModel(config)
+    if (fittings.children.length) ship.add(fittings)
+  }
   ship.scale.setScalar(1.05)
   return ship
 }
@@ -280,6 +284,7 @@ function previewKey(config: ShipDesignerPreviewConfig): string {
   return JSON.stringify({
     hull: config.hull.templateId,
     armor: config.armorBonus,
+    refits: config.refits,
     tower: config.towerMount,
     weapons: config.weapons.map(w => [w.id, w.instanceId, w.type, w.mount.x, w.mount.y, w.rotation, w.mountHeight, w.gunGeometry, w.designDimensions, w.barrels, w.selected]),
     structures: config.structures,

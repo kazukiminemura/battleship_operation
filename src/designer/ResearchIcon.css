@@ -1,0 +1,52 @@
+.sd-research-icon {
+  width: 1.45em;
+  height: 1.45em;
+  margin-inline-end: 5px;
+  vertical-align: middle;
+  pointer-events: none;
+  flex: none;
+}
+.sd-tech .sd-tech-mode button { padding-inline: 2px; }
+.sd-root .sd-tech .sd-tech-mode button[aria-pressed="true"] {
+  border-color: #8bd5cb;
+  background: #184946;
+  color: #cbfff4;
+}
+.sd-tech .sd-tech-types button, .sd-tech .sd-tech-mode button { font-size: 13px; }
+.sd-tech .sd-project-types button, .sd-tech .sd-projects button {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-content: center;
+  align-items: center;
+  column-gap: 7px;
+  padding: 5px 3px;
+}
+.sd-tech .sd-project-types .sd-research-icon, .sd-projects .sd-research-icon {
+  grid-row: 1 / 3;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  color: var(--research-ink);
+}
+.sd-tech [data-family="artillery"] { --research-ink: #ffcf79; }
+.sd-tech [data-family="defense"] { --research-ink: #8fe2ba; }
+.sd-tech [data-family="torpedo"] { --research-ink: #7cdbff; }
+.sd-tech [data-family="missile"] { --research-ink: #ffb09a; }
+.sd-tech [data-family="special"] { --research-ink: #d9b6ff; }
+.sd-tech [data-family="systems"] { --research-ink: #96f0e6; }
+.sd-tech .sd-tech-fork .sd-research-icon { display: block; margin: 0 auto 3px; }
+.sd-hull-level .sd-research-icon { margin-top: -3px; }
+.sd-buy-ship .sd-research-icon, .sd-hull-branch strong .sd-research-icon { width: 24px; height: 24px; }
+@media (max-width: 520px) {
+  .sd-tech .sd-project-types button, .sd-tech .sd-projects button { column-gap: 3px; }
+  .sd-tech .sd-project-types .sd-research-icon, .sd-projects .sd-research-icon { width: 21px; height: 21px; }
+  .sd-tech .sd-tech-types button, .sd-tech .sd-tech-mode button { font-size: 12px; }
+  .sd-tech .sd-tech-types button { padding-inline: 1px; }
+  .sd-tech .sd-research-icon { margin-inline-end: 3px; }
+}
+@media (max-width: 375px) {
+  .sd-tech .sd-project-types button { display: block; }
+  .sd-tech .sd-tech-types .sd-research-icon { display: block; margin: 0 auto 2px; }
+  .sd-tech .sd-projects button { font-size: 12px; }
+}

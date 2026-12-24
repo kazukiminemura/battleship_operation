@@ -1,3 +1,4 @@
+import { weaponMountDimensions, SHIP_DIMS } from '../data/ship-dimensions'
 import { isDebugBattery } from '../data/debug-batteries'
 import { onTarget, turretPivot, type Turret } from './turret-traverse'
 import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent } from './types'
@@ -9,22 +10,6 @@ export { WEAPON_CONFIGS } from './weapon-strategies'
 
 let projectileCounter = 0
 
-const SHIP_MOUNT_DIMS: Record<string, { l: number; w: number }> = {
-  'hull.destroyer.basic':        { l: 145, w: 30 },
-  'hull.dd.improved':            { l: 155, w: 32 },
-  'hull.dd.elite':               { l: 165, w: 34 },
-  'hull.enemy.destroyer.basic':  { l: 90,  w: 20 },
-  'hull.cruiser.player':         { l: 205, w: 48 },
-  'hull.cl.heavy':               { l: 240, w: 58 },
-  'hull.ca.elite':               { l: 250, w: 62 },
-  'hull.cruiser.basic':          { l: 165, w: 36 },
-  'hull.battleship.basic':       { l: 285, w: 68 },
-  'hull.bb.fast':                { l: 290, w: 70 },
-  'hull.bb.super':               { l: 310, w: 82 },
-  'hull.bb.yukimura':            { l: 278, w: 74 },
-  'hull.enemy.boss.dreadnought': { l: 340, w: 82 },
-}
-
 export function stepWeaponCooldowns(state: CombatState): CombatState {
   const entities = new Map(state.entities)
 
@@ -35,7 +20,7 @@ export function stepWeaponCooldowns(state: CombatState): CombatState {
     const weapons = ship.weapons.map(w => {
       if (w.cooldownTick <= 0) return w
       const rate = (w.reloadRate ?? 1) * (rushing && w.type !== 'aa' ? 3 : 1)
-      return { ...w, cooldownTick: Math.max(0, w.cooldownTick - rate) }
+      return { ...w, cooldownTick: Math.max(0, Math.round((w.cooldownTick - rate) * 100) / 100) }
     })
     entities.set(id, { ...ship, weapons })
   }
@@ -124,7 +109,7 @@ export function fireWeaponAtSlot(
       const launchPos = offsetMuzzleByBarrel(muzzle, baseDirX, baseDirY, barrelOffset)
       firstMuzzle ??= muzzle
       muzzlePositions.push(launchPos)
-      const damage = rng.nextFloat(cfg.damageMin, cfg.damageMax)
+      const damage = rng.nextFloat(cfg.damageMin, cfg.damageMax) * (weapon.damageRate ?? 1)
       const projId = `proj.${actorId}.${weaponType}.${projectileCounter++}`
 
       const projectile: ProjectileEntity = {
@@ -238,7 +223,7 @@ function weaponMuzzlePosition(
   target?: { x: number; y: number; z: number },
   turret?: Turret,
 ): { x: number; y: number; z: number } {
-  const dim = SHIP_MOUNT_DIMS[ship.templateId] ?? { l: 100, w: 22 }
+  const dim = weaponMountDimensions(ship.templateId)
   const offset = weapon.mount
     ? weaponMountOffset(weapon.mount, dim)
     : weaponLocalOffset(weapon.id, weaponIdx, dim)
@@ -251,7 +236,7 @@ function weaponMuzzlePosition(
   }
   if (!target) return mountWorld
 
-  const barrel = weaponMuzzleExtension(weapon.type, weapon.id, dim)
+  const barrel = weaponMuzzleExtension(weapon.type, weapon.id, SHIP_DIMS[ship.templateId] ?? dim)
   if (barrel <= 0) return mountWorld
 
   const dx = target.x - mountWorld.x

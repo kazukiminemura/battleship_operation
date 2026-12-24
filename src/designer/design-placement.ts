@@ -3,7 +3,7 @@ import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { canPlaceHLGPart, hlgGridSpec, makeComponent, type HLGCell, type HLGDesign, type HLGPartDefinition, type HLGRotation } from './hlg-system'
 
 export function designerLayerForPart(part: HLGPartDefinition): 'internal' | 'deck' {
-  return part.category === 'boiler' || part.category === 'turbine' ? 'internal' : 'deck'
+  return part.category === 'aux' || part.category === 'boiler' || part.category === 'turbine' ? 'internal' : 'deck'
 }
 
 export function mirroredPlacementCell(hull: HullCatalogEntry, cell: HLGCell): HLGCell | null {

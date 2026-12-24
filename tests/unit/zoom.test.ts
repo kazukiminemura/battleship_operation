@@ -22,3 +22,22 @@ it('uses the previous half-scale view at 1x and preserves aim at the zoom limits
   view.setZoom(5)
   expect(view.getZoom()).toBe(4)
 })
+
+it.each([[390, 844], [844, 390], [568, 320]])('keeps touch aim aligned at %i x %i', (width, height) => {
+  const view: CanvasRenderer = Object.assign(Object.create(CanvasRenderer.prototype), {
+    canvas: { width, height },
+  })
+  view.setCamera(8000, 8000)
+  view.setTilt(.6)
+  for (const zoom of [.5, 1, 4]) {
+    view.setZoom(zoom)
+    const [cx, cy] = view.w2s(8000, 8000)
+    expect(cx).toBeCloseTo(width / 2)
+    expect(cy).toBeGreaterThan(100)
+    expect(cy).toBeLessThan(height - 106)
+    const point = [width * .68, height * .43] as const
+    const [x, y] = view.w2s(...view.s2w(...point))
+    expect(x).toBeCloseTo(point[0])
+    expect(y).toBeCloseTo(point[1])
+  }
+})

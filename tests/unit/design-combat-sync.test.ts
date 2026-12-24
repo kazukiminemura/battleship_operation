@@ -1,3 +1,6 @@
+import { initialProgress, outfitFleet } from '../../src/game/campaign/progress'
+import { shipDesignKey } from '../../src/game/rendering/combat-ship-visual'
+import { measureTurrets } from '../../src/game/rendering/turret-geometry'
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
@@ -48,6 +51,23 @@ describe('designer to combat appearance', () => {
     expect(combat.structures).toEqual(layout.structures)
     expect(signature(buildShip(combat))).toEqual(signature(buildShip({ hull, armorBonus: 25, towerMount, ...layout })))
     expect(signature(buildShip(combat))).toHaveLength(design.components.length)
+  })
+
+  it('transfers only equipped research to the combat model without changing firing arcs', () => {
+    const design = defaultHLGDesign(hull)
+    const layout = designLayoutFromHLG(hull, design)
+    const state = createInitialState('battleship', 1, hlgDesignToLoadout(hull, design), hull.templateId, 0,
+      towerMountFromHLG(hull, design), layout)
+    const refits = ['frame-1', 'forward-1', 'aft-1']
+    const owned = { ...initialProgress(), equipment: refits }
+    const launch = (ids: string[]) => outfitFleet(state, { ...owned, refits: ids }).entities.get('ship.player') as ShipEntity
+    const stock = launch([])
+    const refitted = launch(refits)
+    expect(combatShipPreviewConfig(stock).refits).toBeUndefined()
+    expect(combatShipPreviewConfig(refitted).refits).toEqual(refits)
+    expect(shipDesignKey(stock)).not.toEqual(shipDesignKey(refitted))
+    expect(measureTurrets(refitted)).toEqual(measureTurrets(stock))
+    expect(refitted.designLayout).toEqual(stock.designLayout)
   })
 
   it('does not retain mutable references to the designer after departure', () => {

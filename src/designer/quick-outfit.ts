@@ -1,0 +1,82 @@
+import { GUN_MOUNT_HEIGHTS } from '../game/data/gun-mount-geometry'
+import type { HullCatalogEntry } from '../game/data/hull-catalog'
+import { MAX_WEAPON_SLOTS } from '../game/simulation/types'
+import { designerLayerForPart } from './design-placement'
+import { barrelsInterfere, bodiesInterfere, gunClearance } from './gun-clearance'
+import {
+  calculateHLGStats, componentRect, HLG_PART_BY_ID, hlgCellIsInsideHull, hlgDesignToLoadout, hlgGridSpec,
+  type HLGComponentInstance, type HLGDesign, type HLGPartDefinition,
+} from './hlg-system'
+
+const standard = {
+  gun: 'part.weapon.weapon.gun.127mm.twin',
+  aa: 'part.weapon.weapon.aa.20mm.dd',
+  torpedo: 'part.weapon.weapon.torpedo.533mm.basic',
+}
+type Role = keyof typeof standard
+type Result = { design: HLGDesign; added: HLGComponentInstance } | { reason: string }
+
+/** Match an installed weapon group first. New groups use only starting equipment. */
+export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: Role): Result {
+  const stats = calculateHLGStats(hull, design)
+  if (!stats.canDeploy) return { reason: stats.warnings[0] ?? '設計を確認してください' }
+  const groups = new Map<string, number>()
+  const occupied = new Set<number>()
+  for (const component of design.components) {
+    if (component.weaponSlot == null) continue
+    occupied.add(component.weaponSlot)
+    if (HLG_PART_BY_ID[component.partId]?.type === role && !groups.has(component.partId)) {
+      groups.set(component.partId, component.weaponSlot)
+    }
+  }
+  let free = 0
+  while (occupied.has(free)) free++
+  if (free < MAX_WEAPON_SLOTS && !groups.has(standard[role])) groups.set(standard[role], free)
+  if (!groups.size) return { reason: '兵装枠が満杯です。使わない兵装を外してください' }
+
+  let serial = design.components.length + 1
+  while (design.components.some(c => c.instanceId === `quick.${serial}`)) serial++
+  let reason = '重量に余裕がありません'
+  for (const [partId, slot] of groups) {
+    const part = HLG_PART_BY_ID[partId]!
+    if (stats.totalWeight + part.weight > stats.maxWeight) continue
+    const result = place(hull, design, part, slot, `quick.${serial}`)
+    if (result) return result
+    reason = '干渉せずに設置できる空きがありません'
+  }
+  return { reason }
+}
+
+function place(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, slot: number, instanceId: string) {
+  const spec = hlgGridSpec(hull)
+  const deck = design.components.flatMap(component => {
+    const p = HLG_PART_BY_ID[component.partId]
+    if (!p || designerLayerForPart(p) === 'internal') return []
+    return [{ rect: componentRect(component, p), clearance: gunClearance(component, p, hull, spec) }]
+  })
+  // Guns favour the centreline. AA and launchers start near the sides amidships.
+  const offset = part.type === 'gun' ? 0 : Math.max(0, Math.floor((spec.beamCells - part.footprint.w) / 2))
+  const priority = (c: number) => Math.abs(Math.abs(c - spec.centerC) - offset)
+  const columns = Array.from({ length: spec.cols }, (_, i) => i).sort((a, b) => priority(a) - priority(b))
+  const preferred = spec.topR + Math.round(spec.lengthCells * (part.type === 'gun' ? .2 : .5))
+  const rows = Array.from({ length: spec.rows }, (_, i) => i).sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred))
+  const heights = part.type === 'gun' ? GUN_MOUNT_HEIGHTS : [0]
+  for (const mountHeight of heights) for (const c of columns) for (const r of rows) {
+    const cell = { c, r }
+    if (!hlgCellIsInsideHull(hull, cell)) continue
+    const added: HLGComponentInstance = {
+      instanceId, partId: part.partId, category: 'weapon', cell, rotation: 0, barrels: part.barrels, weaponSlot: slot, mountHeight,
+    }
+    // Reject obvious collisions before validating every pair on the whole ship.
+    const { left, top, w, h } = componentRect(added, part)
+    if (deck.some(({ rect }) => left < rect.left + rect.w && left + w > rect.left &&
+      top < rect.top + rect.h && top + h > rect.top)) continue
+    const gun = gunClearance(added, part, hull, spec)
+    if (deck.some(({ clearance }) => bodiesInterfere(gun, clearance) || barrelsInterfere(gun, clearance))) continue
+    const next = { ...design, components: [...design.components, added] }
+    if (!calculateHLGStats(hull, next).canDeploy) continue
+    const weapon = hlgDesignToLoadout(hull, next).find(w => w.mounts?.some(m =>
+      m.instanceId === instanceId && m.firingArc && m.firingArc.width > 0))
+    if (weapon && weapon.ammo > 0) return { design: next, added }
+  }
+}

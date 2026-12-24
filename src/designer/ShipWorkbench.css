@@ -54,8 +54,6 @@
 .sd-part-symbol { width: 52px; height: 46px; color: #d7ca8f; }
 .sd-hlg-part > .sd-part-symbol { position: absolute; left: 6px; top: 14px; }
 .sd-workbench .sd-hlg-part-group-title { color: #a9bfc4; background: #26383e; }
-.sd-workbench .sd-hlg-chip { height: 25px; color: #a4b6b5; background: #182a31; border-color: #3a5159; }
-.sd-workbench .sd-hlg-chip--active { color: #f2d583; border-color: #aa965a; background: #3a3c2c; }
 .sd-equipment-dock { grid-area: equipment; min-width: 0; overflow: auto; padding: 8px 12px; background: #121c21; border-top: 3px ridge #677375; }
 .sd-equipment-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 0 0 8px; color: #b9c9c4; font-size: 11px; }
 .sd-equipment-heading strong { color: #e8d392; font-size: 13px; }

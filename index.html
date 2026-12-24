@@ -19,8 +19,11 @@
     }
     #combat-zoom button:hover { background: #365356; }
     #combat-zoom #zoom-reset { width: 62px; font-size: 13px; }
-    @media (max-width: 999px) {
-      #combat-zoom { left: 8px; top: 146px; bottom: auto; }
+    @media (max-width: 999px), (max-height: 499px) {
+      #combat-zoom { left: 6px; top: 57px; bottom: auto; touch-action: manipulation; }
+      #combat-zoom button { min-width: 44px; height: 44px; background: #081e30df; }
+      #combat-zoom #zoom-reset { width: 54px; }
+      body #debug-fps { bottom: auto; top: 103px; }
     }
     #debug-fps {
       position: fixed; z-index: 2; left: 8px; bottom: 2px; pointer-events: none;
