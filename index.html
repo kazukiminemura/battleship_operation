@@ -34,6 +34,16 @@
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
+  <button id="game-reset" hidden>ゲームデータ初期化</button>
+  <dialog id="game-reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-details">
+    <h2 id="reset-title">ゲームデータを初期化しますか？</h2>
+    <p id="reset-details">このブラウザに保存した進行状況・戦績・資金・研究・艦隊編成・艦船設計（全4枠）・音設定を削除します。<br><strong>削除したデータは元に戻せません。</strong></p>
+    <p role="alert" hidden>初期化を完了できませんでした。ブラウザの保存設定を確認してください。</p>
+    <form method="dialog">
+      <button autofocus>キャンセル</button>
+      <button type="button" data-confirm>初期化する</button>
+    </form>
+  </dialog>
   <span id="debug-fps" hidden></span>
   <div id="combat-zoom" role="group" aria-label="戦場ズーム" hidden>
     <button id="zoom-out" aria-label="戦場を縮小">−</button>

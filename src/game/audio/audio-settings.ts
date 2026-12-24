@@ -1,10 +1,11 @@
+import { audioSettingsKey } from '../storage/save-keys'
+
 interface AudioSettingsCallbacks {
   onMusicVolume: (volume: number) => void
   onEffectsVolume: (volume: number) => void
   onVoiceVolume: (volume: number) => void
 }
 
-const STORAGE_KEY = 'battleship.audio-settings.v1'
 const DEFAULTS = { music: 0.7, effects: 0.8, voice: 0.9, muted: false }
 
 /** Independent channel levels; mute preserves each slider's previous setting. */
@@ -14,7 +15,7 @@ export function createAudioSettings(callbacks: AudioSettingsCallbacks): {
 } {
   const settings = { ...DEFAULTS }
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
+    const saved: unknown = JSON.parse(localStorage.getItem(audioSettingsKey) ?? 'null')
     if (saved && typeof saved === 'object') {
       for (const key of ['music', 'effects', 'voice'] as const) {
         const value = (saved as Record<string, unknown>)[key]
@@ -40,7 +41,7 @@ export function createAudioSettings(callbacks: AudioSettingsCallbacks): {
     callbacks.onVoiceVolume(settings.muted ? 0 : settings.voice)
   }
   const save = (): void => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)) } catch { /* Keep session settings. */ }
+    try { localStorage.setItem(audioSettingsKey, JSON.stringify(settings)) } catch { /* Keep session settings. */ }
     notify()
   }
   for (const [key, title] of [['music', 'BGM'], ['effects', '効果音'], ['voice', '音声']] as const) {

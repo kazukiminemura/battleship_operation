@@ -15,18 +15,20 @@ export class StartScreen {
   private keyboardFocused = false
   private onMoveRef: (e: MouseEvent) => void
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, private readonly resetControl: { show(): void; hide(): void }) {
     this.canvas = canvas
     this.ctx = canvas.getContext('2d')!
     this.onMoveRef = (e) => this.onMouseMove(e)
   }
 
   attach(): void {
+    this.resetControl.show()
     this.canvas.addEventListener('mousemove', this.onMoveRef)
     this.keyboardFocused = true
   }
 
   detach(): void {
+    this.resetControl.hide()
     this.canvas.removeEventListener('mousemove', this.onMoveRef)
     this.hovered = false
     this.keyboardFocused = false

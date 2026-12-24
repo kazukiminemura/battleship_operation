@@ -1,0 +1,16 @@
+#game-reset, #game-reset-dialog button {
+  color: #edf6ff; background: #102232; border: 1px solid #63839a;
+  border-radius: 8px; padding: 0 14px; min-height: 44px; cursor: pointer; font: 14px sans-serif;
+}
+#game-reset { position: fixed; z-index: 2; top: 12px; left: 12px; color: #ffcebf; }
+#game-reset:hover, #game-reset-dialog button:hover { filter: brightness(1.3); }
+#game-reset-dialog {
+  margin: auto; padding: 22px; width: min(420px, 92vw); color: #edf6ff;
+  background: #0b2136; border: 1px solid #527996; border-radius: 14px;
+  font: 15px/1.65 sans-serif;
+}
+#game-reset-dialog::backdrop { background: #000a; }
+#game-reset-dialog h2 { font-size: 19px; margin-bottom: 10px; }
+#game-reset-dialog strong, #game-reset-dialog [role=alert] { color: #ffb6a5; }
+#game-reset-dialog form { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
+#game-reset-dialog [data-confirm] { background: #a03129; border-color: #fa978b; }

@@ -18,14 +18,15 @@ import {
 } from './hlg-system'
 import type { PrepResult, SavedDesignerState } from './types'
 
-export { getHullsByClass }
+import {
+  legacyDesignKey, oldLayoutKey, previousDesignKey, storageKeyForSlot, type DesignSaveSlot,
+} from '../game/storage/save-keys'
 
-export const STORAGE_KEY = 'battleship-freeform-designer-v1'
-export const PREVIOUS_STORAGE_KEY = 'battleship-freeform-designer-legacy-v1'
-const OLD_LAYOUT_STORAGE_KEY = 'battleship-hlg-designer-v1'
-export const LEGACY_STORAGE_KEY = 'battleship-designer-v1'
-export const DESIGN_SAVE_SLOTS = [1, 2, 3, 4] as const
-export type DesignSaveSlot = typeof DESIGN_SAVE_SLOTS[number]
+export { getHullsByClass }
+export {
+  DESIGN_SAVE_SLOTS, type DesignSaveSlot, designKey as STORAGE_KEY,
+  previousDesignKey as PREVIOUS_STORAGE_KEY, legacyDesignKey as LEGACY_STORAGE_KEY,
+} from '../game/storage/save-keys'
 
 /** Preserve relative spacing and centre the existing layout on a larger grid. */
 export function enlargeDesign(from: HullCatalogEntry, to: HullCatalogEntry, design: HLGDesign) {
@@ -125,7 +126,7 @@ export function loadDesignerState(hull: HullCatalogEntry, slot: DesignSaveSlot =
       if (parsed.design?.hullTemplateId === hull.templateId) return { design: normalizeHLGDesign(hull, parsed.design) }
     }
 
-    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY)
+    const legacyRaw = localStorage.getItem(legacyDesignKey)
     if (legacyRaw) return { design: migrateLegacyDesignerState(hull, JSON.parse(legacyRaw)) }
   } catch {
     // Fall back below.
@@ -133,12 +134,8 @@ export function loadDesignerState(hull: HullCatalogEntry, slot: DesignSaveSlot =
   return { design: defaultHLGDesign(hull) }
 }
 
-function storageKeyForSlot(slot: DesignSaveSlot): string {
-  return slot === 1 ? STORAGE_KEY : `${STORAGE_KEY}:slot-${slot}`
-}
-
 function readRawDesignSlot(slot: DesignSaveSlot): string | null {
   const current = localStorage.getItem(storageKeyForSlot(slot))
   if (current || slot !== 1) return current
-  return localStorage.getItem(PREVIOUS_STORAGE_KEY) ?? localStorage.getItem(OLD_LAYOUT_STORAGE_KEY)
+  return localStorage.getItem(previousDesignKey) ?? localStorage.getItem(oldLayoutKey)
 }

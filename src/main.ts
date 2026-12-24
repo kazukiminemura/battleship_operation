@@ -1,6 +1,8 @@
 import { bindButtonFeedback } from './game/audio/button-feedback'
 import { outfitFleet, settleMission, type CampaignProgress, type CampaignReward } from './game/campaign/progress'
 import { loadProgress, saveProgress } from './game/campaign/storage'
+import { resetGameData } from './game/storage/reset-game-data'
+import { createResetControl } from './game/ui/reset-control'
 import { BattleSequence } from './game/ui/battle-sequence'
 import { CanvasRenderer } from './game/rendering/canvas'
 import { HUD } from './game/ui/hud'
@@ -74,7 +76,11 @@ function main(): void {
   // ── Construct all subsystems ──────────────────────────────────────────────
   const renderer     = new CanvasRenderer(canvas)
   const hud          = new HUD(canvas, (x, y) => renderer.w2s(x, y))
-  const start        = new StartScreen(canvas)
+  const resetControl = createResetControl(() => {
+    resetGameData(localStorage)
+    location.reload()
+  })
+  const start = new StartScreen(canvas, resetControl)
   const stageIntro   = new StageIntroScreen(canvas)
   const results      = new ResultsScreen(canvas)
   const sound        = new SoundSystem()

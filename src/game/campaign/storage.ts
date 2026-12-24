@@ -2,8 +2,9 @@ import { initialProgress, MAX_LEVEL, relics, specialties, specialtyLevel, type C
 import { restoreHullLevels, restoreNationalHulls } from './hull-research'
 import { escortProjects } from '../simulation/escorts'
 import { activeRefits, restoreEquipment } from './equipment'
+import { campaignKey } from '../storage/save-keys'
 
-export const campaignKey = 'battleship-campaign-v1'
+export { campaignKey }
 
 function integer(value: unknown, max = Number.MAX_SAFE_INTEGER) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? Math.min(value, max) : 0
