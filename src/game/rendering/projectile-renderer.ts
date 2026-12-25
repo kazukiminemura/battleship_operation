@@ -1,5 +1,6 @@
 import type { ProjectileEntity } from '../simulation/types'
-import { drawMunition, drawExhaust, drawBubbleWake } from './munition-art'
+import { worldUnitsPerMetre, type ShipShapeClass } from '../data/ship-dimensions'
+import { drawMunition, drawExhaust, drawBubbleWake, munitionDimensions } from './munition-art'
 
 export interface ProjectionContext { scale: number }
 export type WorldToScreen = (wx: number, wy: number) => [number, number]
@@ -43,8 +44,17 @@ export function projectileVisualPoint(iso: ProjectionContext, w2s: WorldToScreen
   return { sx, sy, hx: sx, hy: sy - heightPx, heightPx }
 }
 
+export function projectilePixelSize(proj: ProjectileEntity, shape: ShipShapeClass, scale: number, forwardScale: number) {
+  const metres = munitionDimensions(proj)
+  const units = worldUnitsPerMetre(shape)
+  return {
+    length: metres.length * units * forwardScale,
+    diameter: metres.diameter * units * scale * Math.SQRT2,
+  }
+}
+
 export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionContext, w2s: WorldToScreen,
-  proj: ProjectileEntity): void {
+  proj: ProjectileEntity, shape: ShipShapeClass = 'destroyer'): void {
   const life = Math.max(1, proj.initialLifetime)
   const age = Math.max(0, life - proj.lifetime)
   const p = clamp01(age / life)
@@ -63,22 +73,26 @@ export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionC
     if (id.includes('yukidaru')) return renderYukidaru(ctx, hx, hy, angle)
   }
 
-  const size = Math.max(.74, Math.min(2.45, Math.sqrt(iso.scale / .105)))
-  if (proj.weaponType === 'missile') {
-    drawExhaust(ctx, age, size, (tick) => projectileVisualPoint(iso, w2s, proj, tick / life))
+  // Use the same projected forward axis as the hull, even at launch and impact.
+  const velocity = Math.hypot(proj.vel.x, proj.vel.y)
+  const travel = velocity * (Math.min(life, age + 1) - Math.max(0, age - 1))
+  const scale = travel > 0 ? Math.hypot(next.sx - prev.sx, next.sy - prev.sy) / travel : iso.scale
+  const { length, diameter } = projectilePixelSize(proj, shape, iso.scale, scale)
+  if (proj.weaponType === 'missile' || id.includes('.sam.')) {
+    drawExhaust(ctx, age, Math.max(.8, diameter / 2), (tick) => projectileVisualPoint(iso, w2s, proj, tick / life))
   }
   ctx.save()
   if (heightPx > 3 && proj.weaponType !== 'aa') {
     ctx.fillStyle = 'rgba(7,20,23,.24)'
     ctx.beginPath()
-    ctx.ellipse(sx, sy, (proj.weaponType === 'missile' ? 7 : 3) * size, size, angle, 0, Math.PI * 2)
+    ctx.ellipse(sx, sy, length / 2, diameter / 2, angle, 0, Math.PI * 2)
     ctx.fill()
   }
   ctx.translate(hx, hy)
   ctx.rotate(angle)
   const speed = Math.hypot(hx - prev.hx, hy - prev.hy)
-  if (proj.weaponType === 'torpedo') drawBubbleWake(ctx, speed, age, size)
-  drawMunition(ctx, proj, size, speed, age)
+  if (proj.weaponType === 'torpedo') drawBubbleWake(ctx, speed, age, Math.max(.5, diameter / 2), length / 2)
+  drawMunition(ctx, proj, length, diameter, speed, age)
   ctx.restore()
 }
 

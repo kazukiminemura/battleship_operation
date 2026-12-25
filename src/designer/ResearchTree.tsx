@@ -56,13 +56,7 @@ export function ResearchTree({ progress, onChange, shipType }: Props) {
   const level = progress.levels[id]
   const branches = specialties.filter(s => s.track === id)
   const weapon = HLG_PART_BY_ID[track.partId]!.name
-  const base = (target: number) => <TechNode key={target} icon={baseIcons[id]}
-    name={`Lv.${target}　+${target * 10}%`}
-    effect={target === 2 ? weapon + ' 解禁' : track.detail}
-    cost={researchCost(target - 1)} credits={progress.credits} done={target <= level}
-    requires={level < target - 1 ? target - 1 : undefined}
-    research={target === Math.min(level + 1, MAX_LEVEL) ? id : undefined}
-    onBuy={() => onChange(invest(progress, id))} />
+  const next = Math.min(level + 1, MAX_LEVEL)
   const branch = (item: typeof specialties[number]) => <TechNode icon={specialtyIcons[item.id] ?? baseIcons[id]} name={item.name} effect={item.detail}
     specialty={item.id} cost={specialtyCost} credits={progress.credits}
     done={progress.specialties.includes(item.id)} requires={level < specialtyLevel ? specialtyLevel : undefined}
@@ -70,10 +64,10 @@ export function ResearchTree({ progress, onChange, shipType }: Props) {
 
   return <section className="sd-tech" aria-label="研究分野">
     <div className="sd-tech-mode">
-      <button type="button" aria-pressed={mode === 'equipment'} onClick={() => setMode('equipment')}><ResearchIcon name="equipment" />装備開発</button>
+      <button type="button" aria-pressed={mode === 'equipment'} onClick={() => setMode('equipment')}><ResearchIcon name="equipment" />設計部品</button>
       <button type="button" aria-pressed={mode === 'ships'} onClick={() => setMode('ships')}><ResearchIcon name="ships" />艦種開発</button>
       <button type="button" aria-pressed={mode === 'base'} onClick={() => setMode('base')}><ResearchIcon name="base" />基礎研究</button>
-      <button type="button" aria-pressed={mode === 'fleet'} onClick={() => setMode('fleet')}><ResearchIcon name="cruiser" />艦隊研究</button>
+      <button type="button" aria-pressed={mode === 'fleet'} onClick={() => setMode('fleet')}><ResearchIcon name="cruiser" />改装・僚艦</button>
     </div>
     {mode === 'fleet' ? <FleetResearch progress={progress} onChange={onChange} />
       : mode === 'ships' ? <ShipResearch progress={progress} onChange={onChange} />
@@ -82,20 +76,22 @@ export function ResearchTree({ progress, onChange, shipType }: Props) {
       {researchTracks.map(t => <button type="button" key={t.id} aria-pressed={t.id === id}
         onClick={() => setId(t.id)}><ResearchIcon name={baseIcons[t.id]} />{t.name} Lv.{progress.levels[t.id]}</button>)}
     </div>
-    <p aria-live="polite">{track.detail} +{level * 10}%（基礎）　専門 {branches.filter(b => progress.specialties.includes(b.id)).length}/2</p>
-    <div className="sd-tech-path">
-      {base(1)}
-      {base(2)}
+    <div className="sd-base-progress">
+      <div className="sd-level-meter" aria-hidden="true">
+        {Array.from({ length: MAX_LEVEL }, (_, i) =>
+          <span key={i} data-earned={i < level} data-next={i === level}>Lv.{i + 1}</span>)}
+      </div>
+      <TechNode icon={baseIcons[id]} name={level === MAX_LEVEL ? '最大レベル' : 'Lv.' + next + ' に強化'}
+        effect={track.detail + '　+' + level * 10 + '%' + (level < MAX_LEVEL ? ' → +' + next * 10 + '%' : '')}
+        cost={researchCost(next - 1)} credits={progress.credits} done={level === MAX_LEVEL}
+        research={id} onBuy={() => onChange(invest(progress, id))} />
+      <p>{level >= 2 ? '✓ 解禁済み' : 'Lv.2 で解禁'}　{weapon}</p>
     </div>
     <div className="sd-tech-fork">
       {branch(branches[0]!)}
-      <div className="sd-tech-path">
-        {Array.from({ length: MAX_LEVEL - 2 }, (_, i) => base(i + 3))}
-      </div>
       {branch(branches[1]!)}
     </div>
-    <p>中央は基礎強化。左右の専門技術は両方取得できます。</p>
-    {level >= 2 && <p>「{weapon}」は手動設計の「全部品」で「研究開発」と検索。</p>}
+    <p>両方の専門技術を取得できます。強化は出撃時に自動で反映されます。</p>
     </>}
   </section>
 }

@@ -3,6 +3,9 @@ export type Vec3 = { x: number; y: number; z: number }
 
 export const MAX_WEAPON_SLOTS = 8
 
+/** Model measurements from the pivot to the muzzle, above the waterline. */
+export type MuzzleGeometry = Readonly<{ extensionM: number; heightM: number }>
+
 export interface MapObstacle {
   port?: boolean
   id: string
@@ -22,6 +25,7 @@ export type SpeedLevel = 'full' | 'cruise' | 'slow' | 'stop' | 'reverse'
 export type WeatherCondition = 'clear' | 'rain' | 'night'
 
 export interface WeaponState {
+  muzzle?: MuzzleGeometry
   id: string
   instanceId?: string
   name: string
@@ -31,6 +35,7 @@ export interface WeaponState {
   barrels?: number
   mountHeight?: number
   mounts?: Array<{
+    muzzle?: MuzzleGeometry
     instanceId?: string
     mount?: { x: number; y: number }
     firingArc?: { center: number; width: number }
@@ -191,6 +196,7 @@ export type EventType =
   | 'weapon.fired'
   | 'weapon.hit'
   | 'weapon.missed'
+  | 'tank.exploded'
   | 'entity.spawned'
   | 'entity.destroyed'
   | 'damage.taken'
@@ -206,6 +212,7 @@ export interface CombatEvent {
   targetId?: string
   weaponId?: string
   damage?: number
+  blastRadius?: number
   position?: Vec3
   launchPosition?: Vec3
   targetPosition?: Vec3

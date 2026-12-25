@@ -13,6 +13,7 @@ import { combatStep } from './game/simulation/combat'
 import { createRngStreams } from './game/simulation/random'
 import { withTurretGeometry } from './game/rendering/turret-geometry'
 import { createDebugState, createInitialState, STATIC_DATA, type PlayerShipType } from './game/data/masterdata'
+import { HAYATE_ID, HAYATE_WEAPONS } from './game/data/hayate'
 import { isShip, type CombatState } from './game/simulation/types'
 import { WORLD_SIZE } from './game/simulation/movement'
 import { SoundSystem } from './game/audio/sounds'
@@ -28,7 +29,7 @@ import { ScreenManager, type GameMode } from './game/ui/screen-manager'
 import type { WeaponTemplate } from './game/data/masterdata'
 import { getDefaultLoadout } from './game/data/weapon-catalog'
 import { isAccessKey } from './game/ui/accesskeys'
-import { designLayoutFromHLG, type HLGDesign } from './designer/hlg-system'
+import { calculateHLGStats, designLayoutFromHLG, type HLGDesign } from './designer/hlg-system'
 import { hullById } from './game/data/hull-catalog'
 import type { PrepResult } from './designer/types'
 import {
@@ -51,7 +52,9 @@ function main(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement
   if (!canvas) throw new Error('canvas#game-canvas not found')
 
-  const debugMapEnabled = new URLSearchParams(window.location.search).get('debug') === 'map'
+  const params = new URLSearchParams(window.location.search)
+  const debugMapEnabled = params.get('debug') === 'map'
+  const debugHayate = debugMapEnabled && params.get('ship') === 'hayate'
   let debugMode = debugMapEnabled
   const fps = document.getElementById('debug-fps')!
   let sampleStart = 0
@@ -75,7 +78,7 @@ function main(): void {
 
   // ── Construct all subsystems ──────────────────────────────────────────────
   const renderer     = new CanvasRenderer(canvas)
-  const hud          = new HUD(canvas, (x, y) => renderer.w2s(x, y))
+  const hud          = new HUD(canvas, (x, y) => renderer.w2s(x, y), (x, y) => renderer.s2w(x, y))
   const resetControl = createResetControl(() => {
     resetGameData(localStorage)
     location.reload()
@@ -130,6 +133,7 @@ function main(): void {
     onTouchTurn: () => sound.playButton(),
     touchTurnAt: (x, y) => hud.touchTurnAt(x, y),
     canFireAt: (x, y): boolean => screens.mode === 'combat' && !paused && !document.hidden && state.missionResult === 'none' && !hud.containsPanel(x, y),
+    hasWeapon: slot => !!selectedWeapon(state, slot),
     onWeaponSelected: (weaponMode) => {
       const weapon = selectedWeapon(state, weaponMode)
       if (screens.mode === 'combat' && weapon) sound.playWeaponSelected(weapon.type)
@@ -165,7 +169,7 @@ function main(): void {
   let paused           = false
   let pauseRegions: PauseRegion[] = []
   let state: CombatState = debugMode
-    ? withTurretGeometry(createDebugState('battleship'))
+    ? withTurretGeometry(debugHayate ? createDebugState('destroyer', HAYATE_ID) : createDebugState('battleship'))
     : createInitialState(selectedShip, currentStage)
 
   // ── Screen manager (owns mode state machine + screen lifecycle) ───────────
@@ -179,7 +183,10 @@ function main(): void {
     start.attach()
     sound.setBgmEnabled(bgmEnabled, 'title')
   } else {
-    selectedShip = 'battleship'
+    if (debugHayate) {
+      selectedTemplateId = HAYATE_ID
+      selectedLoadout = HAYATE_WEAPONS
+    } else selectedShip = 'battleship'
     currentStage = state.stage
     rng = createRngStreams(BASE_SEED + 99099)
     sound.setBgmEnabled(bgmEnabled, 'cruise')
@@ -219,8 +226,10 @@ function main(): void {
     const designedHull = selectedTemplateId ? hullById.get(selectedTemplateId) : undefined
     const layout = selectedFreeformDesign && designedHull ? designLayoutFromHLG(designedHull, selectedFreeformDesign) : undefined
     reward = undefined
-    const mission = createInitialState(selectedShip, currentStage, selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout)
+    const speedKnots = selectedFreeformDesign && designedHull ? calculateHLGStats(designedHull, selectedFreeformDesign).speed : undefined
+    const mission = createInitialState(selectedShip, currentStage, selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout, speedKnots)
     state = withTurretGeometry(outfitFleet(mission, campaign))
+    if (selectedTemplateId === HAYATE_ID) input.selectWeaponMode(0)
     rng = createRngStreams(BASE_SEED + currentStage * 1009)
     musicDirector.reset()
     setCombatZoom(initialZoom)
@@ -237,9 +246,10 @@ function main(): void {
     }
     debugMode = true
     reward = undefined
-    selectedShip = 'battleship'
-    selectedLoadout = getDefaultLoadout('battleship')
-    state = withTurretGeometry(createDebugState(selectedShip))
+    const hayate = selectedTemplateId === HAYATE_ID
+    selectedShip = hayate ? 'destroyer' : 'battleship'
+    state = withTurretGeometry(createDebugState(selectedShip, hayate ? HAYATE_ID : undefined))
+    if (hayate) input.selectWeaponMode(0)
     currentStage = state.stage
     rng = createRngStreams(BASE_SEED + 99099)
     musicDirector.reset()
@@ -305,7 +315,6 @@ function main(): void {
       const action = id.slice(8)
       if (action === 'pause') togglePause()
       else if (action === 'sim') toggleDebugMap()
-      else if (action === 'return') goToStart()
       else input.performControl(action)
       return true
     }
@@ -345,9 +354,11 @@ function main(): void {
 
     if (document.hidden) return
 
-    if (screens.mode === 'combat' && sequence.active && !paused && e.code === 'Space') {
+    if (screens.mode === 'combat' && !paused && e.code === 'Space' && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault()
-      if (!e.repeat) sequence.step(true)
+      if (e.repeat) return
+      if (sequence.active) sequence.step(true)
+      else input.performControl('weapon.next')
       return
     }
 
@@ -542,7 +553,7 @@ function main(): void {
       if (mode === 'start')   { start.render(accessKeysVisible, campaign); return }
       if (mode === 'designer') return
       if (mode === 'stage-intro') {
-        stageIntro.render(STATIC_DATA.stages[currentStage - 1]!, selectedShip, accessKeysVisible, selectedLoadout)
+        stageIntro.render(STATIC_DATA.stages[currentStage - 1]!, selectedShip, accessKeysVisible, selectedLoadout, selectedTemplateId)
         return
       }
       if (mode === 'results') { results.render(state, accessKeysVisible, reward); return }

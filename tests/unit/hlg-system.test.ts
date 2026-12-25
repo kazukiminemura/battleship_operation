@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { gunObstructions } from '../../src/designer/gun-obstructions'
 import { MAX_WEAPON_SLOTS } from '../../src/game/simulation/types'
 import {
   HLG_PART_BY_ID,
@@ -51,15 +52,41 @@ describe('freeform ship design system', () => {
     expect(canPlaceHLGPart(battleship, design, part, { c: hlgGridSpec(battleship).centerC, r: 16 }, 0)).toBe(false)
   })
 
-  it('allows deck equipment to be placed above internal machinery', () => {
+  it('reserves the main and secondary turret rings below deck even on raised mounts', () => {
     const spec = hlgGridSpec(battleship)
-    const boiler = HLG_PART_BY_ID['part.boiler.heavy']!
-    const gun = HLG_PART_BY_ID['part.weapon.weapon.gun.406mm.twin']!
-    const design = {
-      ...defaultHLGDesign(battleship),
-      components: [makeComponent(boiler, { c: spec.centerC, r: spec.topR + 90 }, 0)],
+    const cell = { c: spec.centerC, r: spec.topR + 90 }
+    const base = defaultHLGDesign(battleship)
+    for (const id of ['part.boiler.heavy', 'part.turbine.heavy']) {
+      const machine = HLG_PART_BY_ID[id]!
+      const design = { ...base, components: [makeComponent(machine, cell, 0)] }
+      for (const weapon of ['gun.406mm.twin', 'secondary.127mm.bb']) {
+        const gun = HLG_PART_BY_ID['part.weapon.weapon.' + weapon]!
+        expect(canPlaceHLGPart(battleship, design, gun, cell, 90, 0, 8)).toBe(false)
+        const turret = makeComponent(gun, cell, 0, 0)
+        expect(canPlaceHLGPart(battleship, { ...base, components: [turret] }, machine, cell, 0)).toBe(false)
+        expect(validateHLGDesign(battleship, { ...base, components: [...design.components, turret] }).join()).toContain('旋回部')
+      }
+      expect(canPlaceHLGPart(battleship, design, HLG_PART_BY_ID['part.weapon.weapon.aa.20mm.dd']!, cell, 0, 0)).toBe(true)
     }
-    expect(canPlaceHLGPart(battleship, design, gun, { c: spec.centerC, r: spec.topR + 90 }, 0)).toBe(true)
+  })
+
+  it('shows both directions on a side secondary, excluding lower turrets and directions outside the arc', () => {
+    const spec = hlgGridSpec(battleship)
+    const part = HLG_PART_BY_ID['part.weapon.weapon.secondary.127mm.bb']!
+    const components = [40, 90, 130, 165].map(r =>
+      makeComponent(part, { c: spec.centerC + 9, r: spec.topR + r }, 90, 0))
+    const design = { ...defaultHLGDesign(battleship), components }
+    const middle = components[1]!
+    const blockers = () => gunObstructions(battleship, design).get(middle.instanceId)?.blockers
+    expect(blockers()?.map(b => b.direction)).toEqual(['前方', '後方'])
+    expect(blockers()?.[1]?.target.component).toBe(components[2])
+    middle.mountHeight = 2
+    expect(blockers()).toBeUndefined()
+    components[3]!.mountHeight = 4
+    expect(blockers()?.map(b => b.direction)).toEqual(['後方'])
+    for (const item of components) item.cell.c = spec.centerC
+    middle.cell.r = spec.topR + 24
+    expect(blockers()).toBeUndefined()
   })
 
   it('still rejects overlapping internal machinery', () => {

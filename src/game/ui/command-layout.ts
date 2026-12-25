@@ -1,12 +1,12 @@
 export const COMMAND_BUTTONS = [
   ['speed.up', '増速 W'], ['speed.down', '減速 S'],
   ['turn.left', '左旋回 ←'], ['turn.right', '右旋回 →'],
-  ['weapon.next', '兵装切替'], ['pause', '一時停止'],
-  ['sim', '演習 D'], ['return', '帰還 R'],
+  ['weapon.next', '兵装切替 Space'], ['pause', '一時停止 P'],
+  ['sim', '演習 D'],
 ] as const
 
 export function commandLayout(width: number) {
-  const columns = Math.max(1, Math.min(8, Math.floor(width / 90)))
+  const columns = Math.max(1, Math.min(COMMAND_BUTTONS.length, Math.floor(width / 90)))
   const height = Math.ceil(COMMAND_BUTTONS.length / columns) * 36 + (width >= 1000 ? 44 : 22)
   const cellWidth = width / columns
   return {

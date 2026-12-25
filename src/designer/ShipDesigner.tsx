@@ -1,6 +1,7 @@
 import { previewDesignMove, COPY_PREVIEW_ID, type ComponentMovePreview } from './design-preview'
 import { drawingFrame, partDrawing, refitDrawing } from './drawing-frame'
 import { cellToMount } from './gun-clearance'
+import { gunObstructions } from './gun-obstructions'
 import { HullPlanOutline } from './HullPlanOutline'
 import { PartPlanDrawing } from './PartDrawing'
 import { GUN_MOUNT_HEIGHTS, isGunMount, normalizedMountHeight } from '../game/data/gun-mount-geometry'
@@ -8,6 +9,8 @@ import { GunBarrelOverlay } from './GunBarrelOverlay'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Ship3DPreview } from './Ship3DPreview'
+import { HayateDock } from './HayateDock'
+import { HAYATE_HULL, HAYATE_ID } from '../game/data/hayate'
 import { availableHulls, canUseHull } from '../game/campaign/hull-research'
 import { hasShip } from '../game/campaign/ship-research'
 import { ShipPurchase } from './ShipResearch'
@@ -17,7 +20,7 @@ import { initialProgress, type CampaignProgress } from '../game/campaign/progres
 import { WeightGauge } from './WeightGauge'
 import { ShipBlueprint, PartSymbol } from './ShipBlueprint'
 import { useDesignHistory } from './design-history'
-import { designerLayerForPart, makePlacementComponents, mirroredPlacementCell } from './design-placement'
+import { designerLayerForPart, makePlacementComponents, mirroredPlacementCell, mirroredRotation, mirrorWeaponEdit, oppositeWeapon } from './design-placement'
 import {
   calcStats,
   enlargeDesign,
@@ -36,6 +39,7 @@ import {
   HLG_PARTS,
   HLG_PART_BY_ID,
   ARMOR_DEFENSE_OPTIONS,
+  blankDesign,
   canPlaceHLGPart,
   centerlineOnly,
   equipAuxiliary,
@@ -67,6 +71,7 @@ import './CompactWorkbench.css'
 import './ShipPicker.css'
 import { QuickDesign } from './QuickDesign'
 import { quickOutfit } from './quick-outfit'
+import { optimalOutfit } from './optimal-outfit'
 
 interface Props {
   onClose?: () => void
@@ -77,7 +82,7 @@ interface Props {
   onCampaignChange?: (progress: CampaignProgress) => boolean
 }
 
-type Step = 'ship-select' | 'design'
+type Step = 'ship-select' | 'design' | 'hayate'
 type PaletteDragState = { partId: string; x: number; y: number }
 type PaletteDropState = PaletteDragState & { id: number }
 
@@ -126,15 +131,17 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
   }
   // Replaying an earlier stage keeps all earned hulls and the current design.
   const { stage, unlocked } = progress
-  const initialShipType = initialResult && hasShip(progress, initialResult.shipType) ? initialResult.shipType : 'destroyer'
-  const initialHulls = availableHulls(progress, initialShipType)
-  const initialIndex = Math.max(0, initialHulls.findIndex(item => item.templateId === initialResult?.templateId))
-  const initialHull = initialHulls[initialIndex]!
+  const [initialHull] = useState(() => {
+    const options = SHIP_OPTIONS.flatMap(({ type }) => availableHulls(progress, type))
+    return options.find(h => h.templateId === initialResult?.templateId && h.shipType === initialResult.shipType)
+      ?? options[savedHullIndex(options, 1)] ?? options[0]!
+  })
+  const initialShipType = initialHull.shipType
   const canResume = initialHull.templateId === initialResult?.templateId && initialResult.shipType === initialShipType
   const initialDesign = canResume
     ? createDesignFromPrepResult(initialResult) : loadDesignerState(initialHull).design
 
-  const [step, setStep] = useState<Step>(() => canResume ? 'design' : 'ship-select')
+  const [step, setStep] = useState<Step>(initialResult?.templateId === HAYATE_ID ? 'hayate' : 'design')
   const [shipType, setShipType] = useState<PlayerShipType>(initialShipType)
   const hullDrafts = useRef(new Map<string, HLGDesign>())
   const { design, setDesign, resetDesign, undo, redo, canUndo, canRedo } = useDesignHistory(createDesignForHull(initialHull, initialDesign))
@@ -176,8 +183,6 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
   }), [progress])
   const hulls = shipChoices.find(option => option.type === shipType)!.hulls
   const hull = hulls.find(h => h.templateId === design.hullTemplateId) ?? hulls[0]!
-  const drawingDesign = useMemo(() => previewDesignMove(design, movePreview), [design, movePreview])
-  const refitLines = useMemo(() => refitDrawing(hull, drawingDesign, progress.refits), [hull, drawingDesign, progress.refits])
   const stats = useMemo(() => {
     const base = calcStats(design, hull)
     const locked = [...new Set(design.components.map(c => c.partId))].flatMap(id => {
@@ -192,6 +197,29 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     () => HLG_PARTS.filter(part => part.allowedShipClasses.includes(shipType) && !neededResearch(part.partId, shipType, progress)),
     [shipType, progress],
   )
+  const canMirror = useCallback((component: HLGComponentInstance) => {
+    const part = HLG_PART_BY_ID[component.partId]
+    return !!part?.type && availableParts.includes(part)
+  }, [availableParts])
+  const mirrorMove = useCallback((source: HLGComponentInstance, cell: HLGCell) =>
+    mirrorPlacement && canMirror(source) &&
+    (source.cell.c !== cell.c || !!oppositeWeapon(hull, design, source)),
+  [mirrorPlacement, canMirror, hull, design])
+  const drawingDesign = useMemo(() => {
+    if (movePreview && !movePreview.copying) {
+      const source = design.components.find(c => c.instanceId === movePreview.instanceId)
+      if (source && mirrorMove(source, movePreview.cell)) {
+        return mirrorWeaponEdit(hull, design, source, movePreview.cell, true).design
+      }
+    }
+    return previewDesignMove(design, movePreview)
+  }, [design, movePreview, hull, mirrorMove])
+  const refitLines = useMemo(() => refitDrawing(hull, drawingDesign, progress.refits), [hull, drawingDesign, progress.refits])
+  const blocked = useMemo(() => gunObstructions(hull, drawingDesign), [hull, drawingDesign])
+  const blockedIds = [...blocked.keys()]
+  const activeId = movePreview?.copying ? COPY_PREVIEW_ID : selectedComponentId
+  const blockedIndex = blockedIds.indexOf(activeId ?? '')
+  const obstruction = blocked.get(blockedIds[Math.max(0, blockedIndex)] ?? '')
   const visibleParts = useMemo(
     () => availableParts.filter(part => (partFilter === 'all' || part.category === partFilter) &&
       (!query ||
@@ -303,6 +331,19 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
       setPartFilter('all')
       setLayer('deck')
     }
+  }
+
+  const autoOutfit = () => {
+    const next = optimalOutfit(hull, design, availableParts)
+    if (!next) {
+      setNotice('配置できませんでした。装甲と補助兵装の重量・配置・開発状況を確認してください。')
+      return
+    }
+    replaceDesign(next)
+    setDrawingView('plan')
+    setLayer('deck')
+    const after = calcStats(next, hull)
+    setNotice(`おまかせ配置完了。火力 ${after.totalFirepower} ／ 対空力 ${after.totalAntiAir} ／ 速力 ${after.speed.toFixed(1)} kt`)
   }
 
   const addQuick = (role: Parameters<typeof quickOutfit>[2]) => {
@@ -540,23 +581,15 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     showToast('船体外へ移動したパーツを削除しました')
   }
 
-  const handleNudge = (dc: number, dr: number) => {
-    if (!selectedComponent) return
-    setDesign(prev => {
-      const next = cloneHLGDesign(prev)
-      const index = next.components.findIndex(component => component.instanceId === selectedComponent.instanceId)
-      const component = next.components[index]
-      const part = component ? HLG_PART_BY_ID[component.partId] : undefined
-      if (!component || !part) return prev
-      const moved = { ...component, cell: { c: component.cell.c + dc, r: component.cell.r + dr } }
-      const without = { ...next, components: next.components.filter(c => c.instanceId !== component.instanceId) }
-      if (!canPlaceHLGPart(hull, without, part, moved.cell, moved.rotation, component.weaponSlot, component.mountHeight, component.barrels)) {
-        showToast('移動先には配置できません')
-        return prev
-      }
-      next.components[index] = moved
-      return next
-    })
+  const applyMirror = (source: HLGComponentInstance, cell: HLGCell) => {
+    const result = mirrorWeaponEdit(hull, design, source, cell)
+    if (result.status === 'blocked') {
+      showToast('反対舷に配置できません。空き・干渉・重量を確認してください')
+      if (result.design === design) return false
+    }
+    if (result.status === 'added') showToast('反対舷に同じ兵装を1基複製しました')
+    setDesign(result.design)
+    return true
   }
 
   const handleMoveComponent = (instanceId: string, cell: HLGCell): boolean => {
@@ -564,15 +597,24 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     const part = component ? HLG_PART_BY_ID[component.partId] : undefined
     if (!component || !part) return false
     const without = { ...design, components: design.components.filter(item => item.instanceId !== instanceId) }
-    if (!canPlaceHLGPart(hull, without, part, cell, component.rotation, component.weaponSlot, component.mountHeight, component.barrels)) return false
-    setDesign(prev => ({
-      ...prev,
-      components: prev.components.map(item => item.instanceId === instanceId ? { ...item, cell } : item),
-    }))
+    if (!canPlaceHLGPart(hull, without, part, cell, component.rotation, component.weaponSlot, component.mountHeight, component.barrels)) {
+      showToast('移動先には配置できません')
+      return false
+    }
+    if (mirrorMove(component, cell)) {
+      if (!applyMirror(component, cell)) return false
+    } else {
+      setDesign({ ...design, components: design.components.map(item => item === component ? { ...item, cell } : item) })
+    }
     selectComponent(instanceId)
     return true
   }
 
+  const handleNudge = (dc: number, dr: number) => {
+    if (!selectedComponent) return
+    const { c, r } = selectedComponent.cell
+    handleMoveComponent(selectedComponent.instanceId, { c: c + dc, r: r + dr })
+  }
   const handleCopyComponent = (instanceId: string, cell: HLGCell): boolean => {
     const component = design.components.find(item => item.instanceId === instanceId)
     const part = component ? HLG_PART_BY_ID[component.partId] : undefined
@@ -632,7 +674,14 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     setSelectedComponentId(slot?.components.at(-1)?.instanceId ?? null)
   }
 
-  const handleReset = () => replaceDesign(defaultHLGDesign(hull))
+  const handleReset = () => {
+    replaceDesign(defaultHLGDesign(hull))
+    showToast(`${hull.name}の設計を初期化しました。「取り消し」で戻せます`)
+  }
+  const handleRemoveAll = () => {
+    replaceDesign(blankDesign(hull))
+    showToast('全装備を外しました。「取り消し」で戻せます')
+  }
   const handleArmorChange = (field: 'belt' | 'deck', value: ArmorDefenseKey) => {
     setDesign(prev => ({ ...prev, armorPlan: { ...prev.armorPlan, [field]: value } }))
   }
@@ -704,6 +753,10 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [handleDeploy, onConfirm, step, undo, redo, clearSelection])
 
+  if (step === 'hayate') {
+    return <HayateDock onBack={() => setStep('design')} onConfirm={onConfirm} />
+  }
+
   if (step === 'ship-select') {
     return (
       <div className="sd-root">
@@ -732,6 +785,9 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
               </div>
             ))}
           </div>
+          <button type="button" className="sd-btn sd-hayate-choice" onClick={() => setStep('hayate')}>
+            {HAYATE_HULL.name}　固定装備で出撃
+          </button>
         </div>
       </div>
     )
@@ -759,8 +815,9 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
           <button className="sd-btn" onClick={handleLoad}>読込</button>
           <details className="sd-design-menu"><summary className="sd-btn">操作 ▾</summary><div>
             <button className="sd-btn sd-btn-danger" onClick={handleResetWeapons}>兵装リセット</button>
-            {(!quick || stats.canDeploy) && <button className="sd-btn sd-btn-auto" onClick={handleReset}>標準配置に戻す</button>}
+            {onClose && <button className="sd-btn sd-btn-back" onClick={onClose}>タイトルへ</button>}
             <button className="sd-btn sd-btn-back" onClick={() => setStep('ship-select')}>艦種選択画面へ</button>
+            <button className="sd-btn" onClick={() => setStep('hayate')}>{HAYATE_HULL.name}</button>
           </div></details>
           {onConfirm && <button className="sd-btn sd-btn-deploy" data-ready={stats.canDeploy} onClick={handleDeploy}>{stats.canDeploy ? '出撃' : '要修正'}</button>}
         </div>
@@ -770,8 +827,12 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
         <button type="button" className={quick ? 'is-active' : ''} aria-pressed={quick} onClick={() => changeMode('quick')}>かんたん設計</button>
         <button type="button" className={!quick ? 'is-active' : ''} aria-pressed={!quick} onClick={() => changeMode('parts')}>手動設計</button>
         <span className="sd-workshop-nav-spacer" />
-        <button type="button" onClick={() => { clearSelection(); undo() }} disabled={!canUndo}>↶ 取り消し</button>
-        <button type="button" onClick={() => { clearSelection(); redo() }} disabled={!canRedo}>↷ やり直し</button>
+        <button type="button" onClick={handleReset} title="選択中の艦の兵装・機関・装甲を標準設計に戻す">初期化</button>
+        <button type="button" onClick={handleRemoveAll} title="兵装・機関・艦橋・煙突・装甲をすべて外して船体だけにする"
+          disabled={!design.components.length && armorSelectValue(design.armorPlan.belt) === 'none' &&
+            armorSelectValue(design.armorPlan.deck) === 'none' && !design.armorPlan.bulkhead}>全装備を外す</button>
+        <button type="button" onClick={() => { clearSelection(); undo() }} disabled={!canUndo}><span aria-hidden="true">↶ </span>取り消し</button>
+        <button type="button" onClick={() => { clearSelection(); redo() }} disabled={!canRedo}><span aria-hidden="true">↷ </span>やり直し</button>
       </nav>
       <div className="sd-body sd-workbench">
 
@@ -795,7 +856,10 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
               <button type="button" aria-pressed={layer === 'internal'} onClick={() => { setLayer('internal'); setSelectedPartId(null); setSelectedComponentId(null) }}>船内機関</button>
             </div>}
             {selectedPart && isGunMount(selectedPart.type) && <label>新規砲台高 <select aria-label="新規砲台高" value={placementHeight} onChange={event => setPlacementHeight(Number(event.target.value))}>{GUN_MOUNT_HEIGHTS.map(height => <option key={height} value={height}>{height} m</option>)}</select></label>}
-            {selectedPart && !centerlineOnly(selectedPart) && <label><input type="checkbox" checked={mirrorPlacement} onChange={event => setMirrorPlacement(event.target.checked)} /> 左右対称配置</label>}
+            {((selectedPart && !centerlineOnly(selectedPart)) || (selectedComponent && canMirror(selectedComponent))) && <label><input type="checkbox" checked={mirrorPlacement} onChange={event => setMirrorPlacement(event.target.checked)} /> 左右対称配置</label>}
+            {selectedComponent && canMirror(selectedComponent) && mirroredPlacementCell(hull, selectedComponent.cell) &&
+              !oppositeWeapon(hull, design, selectedComponent) &&
+              <button type="button" onClick={() => applyMirror(selectedComponent, selectedComponent.cell)}>反対舷に複製</button>}
           </div>
           <div className={selectedPart && !selectedComponent ? "sd-selection-toolbar sd-placing" : "sd-selection-toolbar"} aria-label="選択部品の調整">
             {selectedComponent ? <>
@@ -813,15 +877,24 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
               </div>
             </> : selectedPart ? <><strong>{selectedPart.name}　{placementHint}</strong>{legalCells.size > 0 && <button type="button" onClick={placeSuggested}>候補に置く</button>}<button type="button" onClick={clearSelection}>配置を終了</button></> : <><strong className="sd-context">{quick ? '図の部品を選ぶと、移動・回転・削除ができます' : sideTab === 'parts' && auxiliaryOnly ? '補助兵装は選ぶだけで装備できます。配置は不要です' : '① 部品を選ぶ　② 上面図の緑のマスに置く'}</strong></>}
           </div>
+          <div className="sd-fire-status" role="status">
+          {obstruction ? <div className="sd-fire-warning">
+            <button type="button" onClick={() => selectComponent(blockedIds[(blockedIndex + 1) % blocked.size]!)}>
+              射線遮蔽 × {blocked.size}基　{blockedIndex < 0 ? '選択' : blocked.size > 1 ? '次の砲' : '選択中'}
+            </button>
+            <span>{obstruction.gun.name}（{obstruction.gun.height}m）　{obstruction.blockers.map(({ direction, target }) => direction + "を" + target.name + "（" + target.height + "m）が遮蔽").join(" ／ ")}　砲台高・位置を調整</span>
+          </div> : "主砲・副砲　前方・後方の射線遮蔽なし"}
+          </div>
           <div className="sd-hlg-stage">
             {drawingView === 'dock'
               ? <Ship3DPreview hull={hull} design={drawingDesign} refits={progress.refits} armorBonus={stats.armorDefense} />
               : <ShipBlueprint hull={hull} design={drawingDesign} refitSide={refitLines.side} selectedId={movePreview?.copying ? COPY_PREVIEW_ID : selectedComponentId} onSelect={selectComponent} onMovePreview={setMovePreview} onMove={handleMoveComponent} />}
-            <div className="sd-drawing-caption"><span>PLAN / {layer === 'deck' ? '上面・上部構造' : '上面・船内機関'}</span><span>← 艦尾　左舷 ↑ / 右舷 ↓　艦首 →</span></div>
+            <div className="sd-drawing-caption"><span>PLAN / {layer === 'deck' ? '上面・上部構造' : '船内機関　◎ 砲塔旋回部'}</span><span>← 艦尾　左舷 ↑ / 右舷 ↓　艦首 →</span></div>
             <div className="sd-plan-viewport"><HLGGrid
               hull={hull}
               design={design}
               drawingDesign={drawingDesign}
+              blocked={blocked}
               refitPlan={refitLines.plan}
               layer={layer}
               mirrorPlacement={mirrorPlacement}
@@ -847,7 +920,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
         </main>
 
         <aside className="sd-inspector" aria-label="設計パネル">
-          {quick ? <QuickDesign stats={stats} feedback={notice} onAdd={addQuick} onReset={handleReset} /> : <>
+          {quick ? <QuickDesign stats={stats} feedback={notice || (design.components.length ? '' : '「おまかせ」で一括配置するか、「手動設計」で部品を選んでください。')} onAdd={addQuick} onAuto={autoOutfit} onReset={handleReset} /> : <>
           <div className="sd-inspector-tabs" role="group" aria-label="設計パネル切替">
             {([['parts', '部品'], ['loadout', '搭載'], ['stats', '性能'], ['armor', '防御']] as const).map(([key, label]) => <button type="button" key={key} id={`sd-tab-${key}`} aria-pressed={sideTab === key} aria-controls="sd-inspector-content" onClick={() => { clearSelection(); setSideTab(key) }}>{label}{key === 'stats' && stats.warnings.length > 0 ? ` (${stats.warnings.length})` : ''}</button>)}
           </div>
@@ -926,6 +999,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
 }
 
 function HLGGrid({
+  blocked,
   legalCells,
   hull,
   design,
@@ -951,6 +1025,7 @@ function HLGGrid({
   hull: ReturnType<typeof getHullsByClass>[number]
   design: HLGDesign
   drawingDesign: HLGDesign
+  blocked: ReturnType<typeof gunObstructions>
   refitPlan: string
   layer: 'deck' | 'internal'
   mirrorPlacement: boolean
@@ -1258,8 +1333,9 @@ function HLGGrid({
           const mirroredCell = mirrorPlacement ? mirroredPlacementCell(hull, placementPreviewCell) : null
           const mirrorPreview = mirroredCell && valid ? (() => {
             const withOriginal = { ...design, components: [...design.components, previewComponent] }
-            const mirrorValid = canPlaceHLGPart(hull, withOriginal, selectedPart, mirroredCell, rotation, selectedWeaponSlot ?? undefined, placementHeight)
-            const mirroredComponent = { ...previewComponent, instanceId: 'placement-preview-mirror', cell: mirroredCell }
+            const opposite = mirroredRotation(selectedPart, rotation)
+            const mirrorValid = canPlaceHLGPart(hull, withOriginal, selectedPart, mirroredCell, opposite, selectedWeaponSlot ?? undefined, placementHeight)
+            const mirroredComponent = { ...previewComponent, instanceId: 'placement-preview-mirror', cell: mirroredCell, rotation: opposite }
             return { rect: componentRect(mirroredComponent, selectedPart), valid: mirrorValid, component: mirroredComponent }
           })() : null
           const ghost = (item: HLGComponentInstance, legal: boolean) => {
@@ -1322,7 +1398,8 @@ function HLGGrid({
                 onSelectComponent(component.instanceId)
               }}
               type="button"
-              aria-label={`${part.name}、砲台高${normalizedMountHeight(component.mountHeight)}m、${component.rotation}度`}
+              data-blocked={blocked.has(component.instanceId) || undefined}
+              aria-label={`${part.name}、砲台高${normalizedMountHeight(component.mountHeight)}m、${component.rotation}度${blocked.has(component.instanceId) ? '、' + blocked.get(component.instanceId)!.blockers.map(b => b.direction).join('・') + '射線が遮られています' : ''}`}
               title={`${part.name} / ${component.rotation}°${isGunMount(part.type) ? ` / 砲台高 ${normalizedMountHeight(component.mountHeight)}m` : ''}`}
             >
               {layer === 'internal' && <PartPlanDrawing part={part} rotation={component.rotation} barrels={component.barrels} />}<span className="sd-plan-part-label">{shortPartName(part)}</span>
@@ -1351,7 +1428,7 @@ function HLGGrid({
           const component = drawingDesign.components.find(item => item.instanceId === selectedComponentId)
           const part = component ? HLG_PART_BY_ID[component.partId] : undefined
           return component && part?.type
-            ? <FiringArcOverlay component={component} part={part} frame={frame} />
+            ? <FiringArcOverlay component={component} part={part} frame={frame} blockers={blocked.get(component.instanceId)?.blockers.map(b => b.target.component)} />
             : null
         })()}
         {(ctrlCopyMode || drag?.copying) && <div className="sd-hlg-copy-mode">COPY MODE</div>}
@@ -1364,7 +1441,9 @@ function FiringArcOverlay({
   component,
   part,
   frame,
+  blockers,
 }: {
+  blockers?: HLGComponentInstance[]
   component: HLGComponentInstance
   part: HLGPartDefinition
   frame: ReturnType<typeof drawingFrame>
@@ -1381,6 +1460,7 @@ function FiringArcOverlay({
       <path d={dangerPath} className="sd-hlg-arc-danger" />
       <path d={safePath} className="sd-hlg-arc-safe" />
       <path d={safePath} className="sd-hlg-arc-line" />
+      {blockers?.map(blocker => <path key={blocker.instanceId} data-blocked-line="" d={`M${cx} ${cy} H${frame.origin(blocker).x}`} stroke="#ff8467" strokeWidth="2.5" strokeDasharray="5 3" />)}
       <circle cx={cx} cy={cy} r="2" className="sd-hlg-arc-origin" />
       <text x={cx + 8} y={cy - 10} className="sd-hlg-arc-label">{firingArcLabel(arc)}</text>
     </svg>

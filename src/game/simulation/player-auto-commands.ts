@@ -61,11 +61,14 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
 
     let nearest = candidates[0]!
     let minDist = Infinity
+    const mounts = (weapon.type === 'torpedo' || weapon.type === 'secondary') && weapon.mounts?.length
+      ? weapon.mounts : [weapon]
     for (const target of candidates) {
       const dx = target.pos.x - player.pos.x
       const dy = target.pos.y - player.pos.y
       const d = Math.sqrt(dx * dx + dy * dy)
-      if (!isDirectionWithinFiringArc(Math.atan2(dy, dx) - player.angle, weapon.firingArc ?? firingArcForWeapon(weapon.type, weapon.mount))) continue
+      const bearing = Math.atan2(dy, dx) - player.angle
+      if (!mounts.some(m => isDirectionWithinFiringArc(bearing, m.firingArc ?? firingArcForWeapon(weapon.type, m.mount)))) continue
       if (d < minDist) { minDist = d; nearest = target }
     }
 

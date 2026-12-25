@@ -139,6 +139,11 @@ export function targetSpeedForLevel(ship: ShipEntity, level: SpeedLevel): number
 
 const COLLISION_DAMAGE_SCALE = 80
 
+function impactDamage(ship: ShipEntity, raw: number): number {
+  // Enemy hulls take only chip damage, capped at 1% of maximum HP.
+  return ship.team === 'enemy' ? Math.min(raw, ship.maxHp) * .01 : raw
+}
+
 export function stepCollisions(state: CombatState): CombatState {
   const entities = new Map(state.entities)
   let metrics = { ...state.metrics }
@@ -167,8 +172,8 @@ export function stepCollisions(state: CombatState): CombatState {
       const closing = Math.max(0, -((b.vel.x - a.vel.x) * nx + (b.vel.y - a.vel.y) * ny))
       const pair = `${i}:${j}`
       const damaging = a.team !== b.team && !damagedPairs.has(pair) && closing > 0.1
-      const damageA = damaging ? closing * massB / total * COLLISION_DAMAGE_SCALE : 0
-      const damageB = damaging ? closing * massA / total * COLLISION_DAMAGE_SCALE : 0
+      const damageA = damaging ? impactDamage(a, closing * massB / total * COLLISION_DAMAGE_SCALE) : 0
+      const damageB = damaging ? impactDamage(b, closing * massA / total * COLLISION_DAMAGE_SCALE) : 0
       let updatedA = checkDestroyed(applyDamage(a, damageA))
       let updatedB = checkDestroyed(applyDamage(b, damageB))
       const position = (ship: ShipEntity, sign: number, ratio: number) => {

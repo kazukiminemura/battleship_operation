@@ -13,16 +13,21 @@ interface Props {
 }
 
 export function Ship3DPreview({ hull, design, armorBonus, refits }: Props) {
-  const size = hull.templateId === 'hull.bb.yukimura' ? undefined : hullMetres(hull.templateId, hull.shipType)
-  const hostRef = useRef<HTMLDivElement | null>(null)
-  const rendererRef = useRef<ThreeShipDesignerRenderer | null>(null)
-
   const config = useMemo<ShipDesignerPreviewConfig>(() => ({
     hull,
     ...designLayoutFromHLG(hull, design),
     towerMount: towerMountFromHLG(hull, design),
     armorBonus, refits,
   }), [armorBonus, design, hull, refits])
+
+  return <ShipModelPreview config={config} subtitle="自由配置反映" />
+}
+
+export function ShipModelPreview({ config, subtitle }: { config: ShipDesignerPreviewConfig; subtitle: string }) {
+  const { hull } = config
+  const size = hull.templateId === 'hull.bb.yukimura' ? undefined : hullMetres(hull.templateId, hull.shipType)
+  const hostRef = useRef<HTMLDivElement | null>(null)
+  const rendererRef = useRef<ThreeShipDesignerRenderer | null>(null)
 
   useEffect(() => {
     const renderer = new ThreeShipDesignerRenderer()
@@ -59,7 +64,7 @@ export function Ship3DPreview({ hull, design, armorBonus, refits }: Props) {
           <div className="sd-3d-preview-title">3D艦船プレビュー
             {size && `　全長 ${size.length} m ／ 全幅 ${size.beam} m ／ 喫水 ${size.draft} m`}
           </div>
-          <div className="sd-3d-preview-subtitle">{hull.name} / 自由配置反映</div>
+          <div className="sd-3d-preview-subtitle">{hull.name} / {subtitle}</div>
         </div>
         <div className="sd-3d-preview-help">左ドラッグで回転 / 右ドラッグで移動 / ホイールでズーム / ダブルクリックでリセット</div>
       </div>

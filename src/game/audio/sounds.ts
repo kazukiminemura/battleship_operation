@@ -12,7 +12,7 @@ import titleBgmUrl from '../../../music/maou_bgm_neorock01.mp3?url'
 import prepAltBgmUrl from '../../../music/maou_bgm_neorock05.mp3?url'
 import prepBgmUrl from '../../../music/maou_bgm_neorock25.mp3?url'
 import introBgmUrl from '../../../music/maou_bgm_neorock14.mp3?url'
-import normalAlt3BgmUrl from '../../../music/maou_bgm_neorock29.mp3?url'
+import bossBattleBgmUrl from '../../../music/maou_bgm_neorock29.mp3?url'
 import normalBgmUrl from '../../../music/maou_bgm_neorock35.mp3?url'
 import normalAltBgmUrl from '../../../music/maou_bgm_neorock36.mp3?url'
 import normalAlt2BgmUrl from '../../../music/maou_bgm_neorock37.mp3?url'
@@ -23,7 +23,7 @@ import { inferWeaponSoundClass, inferWeaponType, type WeaponSoundClass } from '.
 type ExplosionSample = keyof typeof EXPLOSION_SAMPLE_URLS
 type CannonSample = keyof typeof CANNON_SAMPLE_URLS
 type SpeedDirection = 'up' | 'down'
-type BgmMode = 'title' | 'prep' | 'intro' | 'cruise' | 'normal' | 'boss' | 'results' | 'defeat'
+type BgmMode = 'title' | 'prep' | 'intro' | 'cruise' | 'normal' | 'boss' | 'bossBattle' | 'results' | 'defeat'
 
 const EXPLOSION_SAMPLE_URLS = {
   surface: surfaceExplosionUrl,
@@ -43,8 +43,9 @@ const BGM_TRACKS: Record<BgmMode, { urls: string[], volume: number }> = {
   prep:    { urls: [prepBgmUrl, prepAltBgmUrl],                                  volume: 0.30 },
   intro:   { urls: [introBgmUrl],                                                volume: 0.36 },
   cruise:  { urls: [introBgmUrl], volume: 0.24 },
-  normal:  { urls: [normalBgmUrl, normalAltBgmUrl, normalAlt2BgmUrl, normalAlt3BgmUrl], volume: 0.44 },
+  normal:  { urls: [normalBgmUrl, normalAltBgmUrl, normalAlt2BgmUrl], volume: 0.44 },
   boss:    { urls: [bossBgmUrl],                                                 volume: 0.52 },
+  bossBattle: { urls: [bossBattleBgmUrl], volume: 0.52 },
   defeat:  { urls: [prepAltBgmUrl], volume: 0.24 },
   results: { urls: [resultsBgmUrl],                                              volume: 0.36 },
 }
@@ -79,6 +80,7 @@ export class SoundSystem {
     cruise: 0,
     normal: 0,
     boss: 0,
+    bossBattle: 0,
     results: 0,
     defeat: 0,
   }
@@ -430,7 +432,7 @@ export class SoundSystem {
 
   // Make the boss cue distinct even while the navigator is speaking.
   private get trackFadeMs(): number {
-    return this.bgmMode === 'boss' ? 150 : 700
+    return this.bgmMode === 'boss' || this.bgmMode === 'bossBattle' ? 150 : 700
   }
 
   private startBgm(): void {

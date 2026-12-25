@@ -87,6 +87,35 @@
 .sd-root--design .sd-hlg-cell--inside:hover { background: #9aca8d44; }
 .sd-hull-plan-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 1; }
 .sd-machinery-underlay { opacity: .5; overflow: visible; }
+.sd-root--design .sd-drawing-toolbar, .sd-root--design .sd-selection-toolbar, .sd-selection-actions {
+  flex-wrap: nowrap; white-space: nowrap;
+}
+.sd-root--design .sd-drawing-toolbar, .sd-root--design .sd-selection-toolbar {
+  box-sizing: border-box; flex: 0 0 44px; overflow-x: auto; scrollbar-width: thin;
+}
+.sd-selection-toolbar > *, .sd-root--design .sd-drawing-toolbar > * { flex: none; }
+.sd-fire-status {
+  display: flex; align-items: center; flex: 0 0 36px; color: #9fbfc5; font: 12px sans-serif;
+}
+.sd-fire-warning span { max-height: 2.8em; overflow: auto; }
+.sd-fire-warning {
+  display: flex; align-items: center; flex: none; gap: 8px; padding: 0 6px; width: 100%; height: 100%; box-sizing: border-box;
+  background: #382719; color: #ffdfaf; border-left: 3px solid #ffaf58; font: 12px/1.4 sans-serif;
+}
+.sd-fire-warning button {
+  flex: none; padding: 5px 8px; background: #65371d; color: #fff1cd; cursor: pointer;
+  border: 1px solid #f6ab5f; border-radius: 4px; font: bold 12px sans-serif;
+}
+.sd-root--design .sd-hlg-component[data-blocked] { overflow: visible; outline: 1px dashed #ff986c; }
+.sd-hlg-component[data-blocked]::after {
+  content: '×'; position: absolute; pointer-events: none; bottom: 100%; left: 50%; transform: translateX(-50%);
+  border: 1px solid #ffb684; border-radius: 50%; color: #fff; background: #a4341d;
+  width: 15px; height: 15px; font: bold 15px/15px sans-serif;
+}
+@media (max-width: 760px), (max-height: 500px) {
+  .sd-fire-warning { font-size: 11px; gap: 5px; padding: 2px 4px; }
+  .sd-fire-warning button { font-size: 11px; padding: 5px; }
+}
 .sd-design-menu { position: relative; }
 .sd-design-menu summary { list-style: none; cursor: pointer; }
 .sd-design-menu summary::-webkit-details-marker { display: none; }
@@ -143,7 +172,7 @@
 }
 @media (max-width: 760px) and (min-height: 500px) {
   .sd-root--design .sd-header-actions { width: 100%; justify-content: space-between; }
-  .sd-root--design .sd-drawing-toolbar { flex-wrap: wrap; }
+  .sd-root--design .sd-drawing-toolbar { flex-wrap: wrap; flex-basis: 80px; align-content: start; }
   .sd-selection-toolbar { gap: 4px; }
   .sd-selection-actions { gap: 2px; }
   .sd-selection-actions button, .sd-selection-actions select { padding-inline: 3px; }

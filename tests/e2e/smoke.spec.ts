@@ -75,3 +75,97 @@ test('D toggles the debug map and FPS counter, while Ctrl+Shift+D and Ctrl+D lea
   await page.keyboard.press('Enter')
   await expect(page.locator('.sd-root')).toBeVisible()
 })
+
+test('battle HUD shows one set of instruments and one direction per target', async ({ page }) => {
+  await page.goto('/')
+  const labels = await page.evaluate(async () => {
+    const { HUD } = await import('/src/game/ui/hud.ts')
+    const { createInitialState } = await import('/src/game/data/masterdata.ts')
+    const { stepDetection } = await import('/src/game/simulation/detection.ts')
+    const { FLAGSHIP_ID } = await import('/src/game/simulation/mission.ts')
+    const canvas = document.createElement('canvas')
+    canvas.width = 3840
+    canvas.height = 2160
+    const ctx = canvas.getContext('2d')!
+    const text: string[] = []
+    const draw = ctx.fillText.bind(ctx)
+    ctx.fillText = (label, x, y, width) => {
+      text.push(label)
+      draw(label, x, y, width)
+    }
+    const hud = new HUD(canvas, (x: number, y: number) => [x, y])
+    const state = createInitialState('destroyer', 10)
+    const player = state.entities.get('ship.player')
+    player.angle = 359.9 * Math.PI / 180
+    const boss = state.entities.get(FLAGSHIP_ID)
+    boss.pos = { ...player.pos, x: player.pos.x + 1 }
+    hud.render(stepDetection(state), 0, 16000, true)
+    return text
+  })
+  expect(labels.filter(label => label.includes('ボス出現'))).toHaveLength(1)
+  expect(labels.some(label => label.includes('最寄りの敵艦'))).toBe(false)
+  expect(labels.filter(label => label === '船首')).toHaveLength(1)
+  expect(labels).toContain('針路 000')
+  expect(labels.some(label => label.includes(' kt → '))).toBe(true)
+})
+
+test('world chart view follows the camera and zoom inside the sea border', async ({ page }) => {
+  await page.goto('/')
+  const frames = await page.evaluate(async () => {
+    const { HUD } = await import('/src/game/ui/hud.ts')
+    const { createInitialState } = await import('/src/game/data/masterdata.ts')
+    const canvas = document.createElement('canvas')
+    canvas.width = 1280
+    canvas.height = 720
+    const ctx = canvas.getContext('2d')!
+    const state = createInitialState()
+    let zoom = 1
+    let cameraX = 8000
+    const hud = new HUD(canvas, undefined, (x: number, y: number) =>
+      [cameraX + (x - 640) * 5 / zoom, 8000 + (y - 389) * 5 / zoom])
+    const frames: number[][] = []
+    for (const [scale, x] of [[1, 8000], [2, 8000], [2, 9000]]) {
+      zoom = scale
+      cameraX = x
+      hud.render(state, 0, 16000, true)
+      const pixels = ctx.getImageData(936, 546, 160, 1).data
+      const edges = []
+      for (let i = 0; i < 160; i++) {
+        if (pixels[i * 4]! > 150 && pixels[i * 4 + 2]! > 160) edges.push(i)
+      }
+      frames.push(edges)
+    }
+    return frames
+  })
+  expect(frames[0]).toEqual(expect.arrayContaining([48, 112]))
+  expect(frames[1]).toEqual(expect.arrayContaining([64, 96]))
+  expect(frames[2]).toEqual(expect.arrayContaining([74, 106]))
+})
+
+test('Space cycles once per press and P freezes weapon selection until resumed', async ({ page }) => {
+  const hud = page.waitForResponse(r => r.url().split('?')[0]?.endsWith('/game/ui/hud.ts') === true)
+  await page.goto('/?debug=map')
+  await page.evaluate(async url => {
+    const { HUD } = await import(/* @vite-ignore */ url)
+    const render = HUD.prototype.render
+    HUD.prototype.render = function (state: unknown, slot: number, ...args: unknown[]) {
+      document.documentElement.dataset.weapon = String(slot)
+      return render.call(this, state, slot, ...args)
+    }
+  }, (await hud).url())
+  const slot = (n: number) => expect(page.locator('html')).toHaveAttribute('data-weapon', String(n))
+  const zoom = page.locator('#combat-zoom')
+  await slot(0)
+  await page.keyboard.down('Space')
+  await slot(1)
+  await page.keyboard.down('Space')
+  await page.keyboard.up('Space')
+  await page.keyboard.press('p')
+  await expect(zoom).toBeHidden()
+  await page.keyboard.press('Space')
+  await page.keyboard.press('p')
+  await expect(zoom).toBeVisible()
+  await slot(1)
+  await page.keyboard.press('Space')
+  await slot(2)
+})

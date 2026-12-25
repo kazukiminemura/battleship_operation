@@ -11,6 +11,12 @@
   border: 1px solid #486a7c; border-radius: 5px; padding: 8px; width: 100%;
 }
 .sd-quick button:hover, .sd-quick button:focus-visible { background: #20495e; border-color: #72c6de; }
+.sd-quick .sd-quick-auto {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 2px 10px; margin-top: 10px; background: #144759; border-color: #59b5ca;
+}
+.sd-quick-auto b { color: #ffe29c; font-size: 16px; }
+.sd-quick-auto span { font-size: 12px; }
 .sd-quick-ready { color: #ffce8d; background: #392a1f; border-left: 3px solid; padding: 12px; }
 .sd-quick-ready[data-ready=true] { color: #80ecca; background: #103733; }
 .sd-quick-ready strong { font-size: 15px; }
@@ -58,6 +64,10 @@
   .sd-quick-choices b { font-size: 13px; }
 }
 .sd-root--design .sd-placing strong { flex: 1; min-width: 0; white-space: normal; }
+@media (max-width: 440px) {
+  .sd-root--design .sd-mode-nav button { padding-inline: 2px; }
+  .sd-mode-nav button span[aria-hidden] { display: none; }
+}
 .sd-quick-info[data-feedback=true] { color: #ffe3a2; }
 @media (max-width: 760px) and (min-height: 500px) {
   .sd-root--design .sd-selection-actions { gap: 2px; }

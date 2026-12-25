@@ -67,7 +67,7 @@ export class HUD {
 
   private radarContacts = new Map<string, RadarContact>()
 
-  constructor(canvas: HTMLCanvasElement, private readonly project?: Project) {
+  constructor(canvas: HTMLCanvasElement, private readonly project?: Project, private readonly unproject?: Project) {
     this.canvas = canvas
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Could not get 2D context')
@@ -86,7 +86,7 @@ export class HUD {
     return x >= 0 && x <= this.canvas.width &&
       (y <= 138 || y >= this.canvas.height - commandLayout(this.canvas.width).height ||
         (y >= this.canvas.height - commandLayout(this.canvas.width).height - RADAR_SIZE - RADAR_PAD - 2 &&
-          (x >= this.canvas.width - 2 * RADAR_SIZE - 2 * RADAR_PAD || (this.canvas.width >= 1000 && this.canvas.height >= 500 && x <= 352))))
+          x >= this.canvas.width - 2 * RADAR_SIZE - 2 * RADAR_PAD))
   }
 
   checkAccessKey(e: KeyboardEvent): string | null {
@@ -103,7 +103,7 @@ export class HUD {
 
     const v = battleViewport(this.canvas.width, this.canvas.height)
     const nav = enemyNavigation(state, player)
-    const guidance = nav.nearest && this.project
+    const guidance = nav.nearest && nav.nearest !== nav.boss && this.project
       ? (nav.nearest.lost ? '敵艦 最終位置' : '最寄りの敵艦') + '　' + directionLabel(player, nav.nearest, this.project)
       : undefined
     const bossDirection = nav.boss && this.project
@@ -123,7 +123,6 @@ export class HUD {
     if (state.rush && state.missionResult === 'none') this.clickRegions.push(drawRush(this.ctx, state.rush, state.tick))
     this.renderRadar(state, player, worldSize)
     this.renderGlobalMap(state, player, nav, worldSize)
-    this.renderBridgeInstruments(player)
     this.renderBottomBar(player)
     drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection)
     if (subtitle) this.renderSubtitle(subtitle)
@@ -182,19 +181,19 @@ export class HUD {
     ctx.font = 'bold 10px monospace'
     ctx.fillStyle = '#38bdf8'
     const operation = state.stage >= 90 ? '' : '　' + phaseFor(state.stage).name
-    ctx.fillText(`STAGE ${state.stage}/${state.maxStage}${operation}`, pad, 65, 140)
+    ctx.fillText(`STAGE ${state.stage}/${state.maxStage}${operation}`, pad, 55, 140)
     ctx.fillStyle = '#94a3b8'
-    ctx.fillText(state.stageName, pad, 76, 140)
+    ctx.fillText(state.stageName, pad, 68, 140)
 
     if (state.stage >= 90) {
       ctx.font = 'bold 10px monospace'
       ctx.fillStyle = '#fbbf24'
-      ctx.fillText('DEBUG MAP', pad + 84, 65)
+      ctx.fillText('DEBUG MAP', pad + 84, 55)
     }
 
     // speed level + knots
-    this.renderSpeedIndicator(player, pad, 86)
-    this.renderHullSectionStatus(player, pad, 111)
+    this.renderSpeedIndicator(player, pad, 84)
+    this.renderHullSectionStatus(player, pad, 109)
     // weapon slots
     const slotGap = 5
     const allBtnW = 80
@@ -377,12 +376,12 @@ export class HUD {
       ctx.moveTo(px, y + (major ? 8 : 13))
       ctx.lineTo(px, y + h - 8)
       ctx.stroke()
-      if (major) {
+      if (major && offset !== 0) {
         const value = (heading + offset + 360) % 360
         ctx.font = 'bold 9px monospace'
         ctx.fillStyle = 'rgba(203,213,225,0.78)'
         ctx.textAlign = 'center'
-        ctx.fillText(`${Math.round(value).toString().padStart(3, '0')}`, px, y + 15)
+        ctx.fillText(`${(Math.round(value) % 360).toString().padStart(3, '0')}`, px, y + 15)
       }
     }
     ctx.restore()
@@ -398,7 +397,7 @@ export class HUD {
     ctx.font = 'bold 12px monospace'
     ctx.fillStyle = '#e2e8f0'
     ctx.textAlign = 'center'
-    ctx.fillText(`HDG ${Math.round(heading).toString().padStart(3, '0')}`, center, y + h - 8)
+    ctx.fillText(`針路 ${(Math.round(heading) % 360).toString().padStart(3, '0')}`, center, y + h - 8)
     ctx.restore()
     ctx.textAlign = 'left'
   }
@@ -453,13 +452,11 @@ export class HUD {
     ctx.fillStyle = levelColor[level]
     ctx.fillText(label, x, y)
 
-    // knots
+    const barW = 140
     ctx.font = '11px monospace'
     ctx.fillStyle = '#94a3b8'
-    ctx.fillText(`${knots.toFixed(0)} kt → ${targetKnots.toFixed(0)} kt`, x, y + 13)
+    ctx.fillText(`${knots.toFixed(1)} kt → ${targetKnots.toFixed(0)} kt`, x, y + 13, barW)
 
-    // mini speed bar (10 segments for 5 levels × 2 directions)
-    const barW = 140
     const barH = 4
     const totalLevels = SPEED_LEVEL_ORDER.length
     const levelIdx = SPEED_LEVEL_ORDER.indexOf(level)
@@ -479,7 +476,7 @@ export class HUD {
     ctx.fillRect(x + stopIdx * segW - 1, y + 16, 2, barH + 2)
   }
 
-  private renderRadar(state: CombatState, player: ShipEntity, _worldSize: number, map?: ClickRegion): void {
+  private renderRadar(state: CombatState, player: ShipEntity, worldSize: number, map?: ClickRegion): void {
     const { ctx, canvas } = this
     const rSize = map?.w ?? RADAR_SIZE
     const rX = map?.x ?? canvas.width - RADAR_PAD - RADAR_SIZE
@@ -569,6 +566,15 @@ export class HUD {
         ctx.stroke()
       }
     }
+
+    const [left, top] = toRadar(0, 0)
+    const [right, bottom] = toRadar(worldSize, worldSize)
+    ctx.save()
+    ctx.strokeStyle = '#ffbd62'
+    ctx.lineWidth = 2
+    ctx.setLineDash([5, 3])
+    ctx.strokeRect(left, top, right - left, bottom - top)
+    ctx.restore()
 
     // sweep rings
     ctx.strokeStyle = 'rgba(0,200,80,0.15)'
@@ -776,7 +782,7 @@ export class HUD {
     const mY = map?.y ?? canvas.height - mSize - commandLayout(canvas.width).height - 2 - RADAR_PAD
 
     ctx.fillStyle = '#020812'
-    ctx.strokeStyle = '#1e4a6a'
+    ctx.strokeStyle = '#ffbd62'
     ctx.lineWidth = 1.5
     roundRect(ctx, mX, mY, mSize, mSize, 6)
     ctx.fill(); ctx.stroke()
@@ -830,7 +836,33 @@ export class HUD {
       }
     }
 
-    // player blip
+    if (this.unproject) {
+      const { width, height } = canvas
+      const viewport = battleViewport(width, height)
+      const top = viewport.compact ? viewport.top : 138
+      const bottom = height - (viewport.compact ? viewport.bottom : commandLayout(width).height)
+      const projectCorner = (x: number, y: number) => toMap(...this.unproject!(x, y))
+      ctx.save()
+      ctx.beginPath()
+      ctx.moveTo(...projectCorner(0, top))
+      ctx.lineTo(...projectCorner(width, top))
+      ctx.lineTo(...projectCorner(width, bottom))
+      ctx.lineTo(...projectCorner(0, bottom))
+      ctx.closePath()
+      ctx.fillStyle = 'rgba(165,225,255,.16)'
+      ctx.fill()
+      ctx.strokeStyle = '#021727'
+      ctx.lineWidth = 3.5
+      ctx.stroke()
+      ctx.strokeStyle = '#f1fbff'
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+      // Close the footprint along the chart edges when the camera looks beyond the sea.
+      ctx.clip()
+      ctx.strokeRect(mX + 1, mY + 1, mSize - 2, mSize - 2)
+      ctx.restore()
+    }
+
     plotEnemies(ctx, nav, toMap, mSize)
     plotOrders(ctx, state, toMap)
     const [px, py] = toMap(player.pos.x, player.pos.y)
@@ -877,64 +909,6 @@ export class HUD {
         ctx.fillRect(bx, by + 1, 3, 1)
       }
     }
-  }
-
-  private renderBridgeInstruments(player: ShipEntity): void {
-    const { ctx, canvas } = this
-    if (canvas.width < 1000 || canvas.height < 500) return
-    const y = canvas.height - commandLayout(canvas.width).height - RADAR_SIZE - RADAR_PAD - 2
-    this.renderSteelPanel(12, y, 340, RADAR_SIZE)
-    ctx.save()
-    ctx.textAlign = 'left'
-    ctx.font = 'bold 10px monospace'
-    ctx.fillStyle = '#d0b46f'
-    ctx.fillText('操艦計器 / BRIDGE', 26, y + 19)
-    const cx = 88
-    const cy = y + 90
-    const radius = 51
-    ctx.beginPath()
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-    ctx.fillStyle = '#0b1513'
-    ctx.fill()
-    ctx.strokeStyle = '#889181'
-    ctx.lineWidth = 2
-    ctx.stroke()
-    const speedRatio = Math.min(1, Math.abs(player.speed) / Math.max(0.001, player.maxSpeed))
-    for (let i = 0; i <= 10; i++) {
-      const a = Math.PI * (0.75 + i * 0.15)
-      ctx.beginPath()
-      ctx.moveTo(cx + Math.cos(a) * 41, cy + Math.sin(a) * 41)
-      ctx.lineTo(cx + Math.cos(a) * 47, cy + Math.sin(a) * 47)
-      ctx.strokeStyle = i > 8 ? '#df9b75' : '#a0b49e'
-      ctx.lineWidth = 1
-      ctx.stroke()
-    }
-    const a = Math.PI * (0.75 + speedRatio * 1.5)
-    ctx.beginPath()
-    ctx.moveTo(cx, cy)
-    ctx.lineTo(cx + Math.cos(a) * 37, cy + Math.sin(a) * 37)
-    ctx.strokeStyle = '#e4c275'
-    ctx.lineWidth = 2
-    ctx.stroke()
-    ctx.textAlign = 'center'
-    ctx.fillStyle = '#e3e9cf'
-    ctx.font = 'bold 18px monospace'
-    ctx.fillText(`${Math.abs(player.speed * KNOTS_PER_UNIT).toFixed(1)}`, cx, cy + 20)
-    ctx.font = '9px monospace'
-    ctx.fillText('KNOTS', cx, cy + 33)
-    ctx.textAlign = 'left'
-    const heading = ((player.angle * 180 / Math.PI) % 360 + 360) % 360
-    ctx.fillStyle = '#e4c275'
-    ctx.font = 'bold 22px monospace'
-    ctx.fillText(`${Math.round(heading) % 360}°`, 164, y + 52)
-    ctx.font = '10px monospace'
-    ctx.fillStyle = '#a6b5a5'
-    ctx.fillText('針路 / HEADING', 164, y + 69)
-    ctx.fillStyle = '#dce5d0'
-    ctx.font = 'bold 12px sans-serif'
-    ctx.fillText(SPEED_LEVEL_LABEL[player.speedLevel], 164, y + 92)
-    this.renderHullSectionStatus(player, 164, y + 108)
-    ctx.restore()
   }
 
   private renderBottomBar(player: ShipEntity): void {

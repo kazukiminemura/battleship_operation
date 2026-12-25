@@ -117,7 +117,7 @@ export class StartScreen {
     ctx.stroke()
     ctx.fillStyle = active ? '#ffffff' : '#7dd3fc'
     ctx.font = `bold ${Math.round(btnH * 0.50)}px sans-serif`
-    ctx.fillText('BATTLE START', cx, btnY + btnH * 0.67, btnW * .88)
+    ctx.fillText('スタート', cx, btnY + btnH * 0.67, btnW * .88)
     if (showAccessKeys) drawAccessKeyHint(ctx, BATTLE_KEY, btnX + 8, btnY + 8)
 
     ctx.fillStyle = '#93acc2'

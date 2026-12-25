@@ -10,7 +10,7 @@ export const airfield = {
 }
 
 export const airfieldSites = [
-  ...[-110, -67, -24, 24, 67, 110].map(x => ({ kind: 'hangar' as const, x: x * metre, y: airfield.row })),
+  ...[-116, -72, -29, 29, 72, 116].map(x => ({ kind: 'hangar' as const, x: x * metre, y: airfield.row })),
   { kind: 'tower' as const, x: 0, y: airfield.row },
 ]
 

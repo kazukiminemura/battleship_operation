@@ -3,6 +3,7 @@ import type { WeaponMode } from '../ui/hud'
 import type { CanvasRenderer } from '../rendering/canvas'
 
 export interface InputFeedback {
+  hasWeapon?: (slot: number) => boolean
   onWeaponSelected?: (weaponMode: WeaponMode) => void
   onSpeedChanged?: (direction: 'up' | 'down') => void
   onZoomIn?: () => void
@@ -211,7 +212,13 @@ export class InputAdapter {
     } else if (action === 'turn.left' || action === 'turn.right') {
       this.commands.push({ tick: 0, actorId: 'ship.player', type: 'rotate', value: action === 'turn.left' ? -0.12 : 0.12 })
     } else if (action === 'weapon.next') {
-      this.selectWeaponMode((this.weaponMode + 1) % MAX_WEAPON_SLOTS)
+      for (let offset = 1; offset < MAX_WEAPON_SLOTS; offset++) {
+        const slot = (this.weaponMode + offset) % MAX_WEAPON_SLOTS
+        if (!this.feedback.hasWeapon || this.feedback.hasWeapon(slot)) {
+          this.selectWeaponMode(slot)
+          break
+        }
+      }
     }
   }
 

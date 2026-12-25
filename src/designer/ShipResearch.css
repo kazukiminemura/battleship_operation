@@ -28,6 +28,7 @@
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
   border-top: 1px solid #36535e; padding-top: 6px; margin-top: 6px; font-size: 13px;
 }
+.sd-hull-level:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .sd-hull-level > span { color: #dce9ef; }
 .sd-hull-level small { display: block; font-size: 12px; font-weight: normal; }
 .sd-hull-level > span small { color: #bad1de; }

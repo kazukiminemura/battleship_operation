@@ -381,13 +381,17 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
   const weightRatio = Math.min(1.5, totalWeight / maxWeight)
   const propulsion = Math.max(0, powerProvided - powerRequired)
   const propulsionRatio = Math.min(1.25, propulsion / propulsionTarget(hull.shipType))
-  const speed = Math.max(4, hull.maxSpeed * 10 * (0.42 + propulsionRatio * 0.72) * (1 - Math.min(0.45, weightRatio * 0.28)))
+  const hasBoiler = design.components.some(c => c.category === 'boiler')
+  const hasTurbine = design.components.some(c => c.category === 'turbine')
+  const speed = hasBoiler && hasTurbine
+    ? Math.max(4, hull.maxSpeed * 10 * (0.42 + propulsionRatio * 0.72) * (1 - Math.min(0.45, weightRatio * 0.28)))
+    : 0
   const turnRate = Math.max(0.4, hull.turnRate * 1000 * (1 - Math.min(0.55, weightRatio * 0.34)))
   const systemWarnings = [
     command <= 0 ? '艦橋がありません' : null,
     smokeProvided < smokeRequired ? '排煙能力が不足しています' : null,
-    !design.components.some(c => c.category === 'boiler') ? '主缶がありません' : null,
-    !design.components.some(c => c.category === 'turbine') ? '主機がありません' : null,
+    !hasBoiler ? '主缶がありません' : null,
+    !hasTurbine ? '主機がありません' : null,
     totalWeight > maxWeight ? '重量超過です' : null,
   ].filter((value): value is string => !!value)
 
@@ -447,16 +451,25 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
     if (!isPlacementInsideHull(hull, component, part)) warnings.push(`${part.name}が船体外にはみ出しています`)
     if (!isZoneAllowed(hull, component, part)) warnings.push(`${part.name}の配置区画が不正です`)
   }
-  const checked = placements.filter(p => p.part.category !== 'aux').map(p => ({ ...p, clearance: gunClearance(p.component, p.part, hull, spec) }))
+  const checked = placements.filter(p => p.part.category !== 'aux').map(p => ({
+    ...p, clearance: gunClearance(p.component, p.part, hull, spec),
+    rect: componentRect(p.component, p.part), ring: turretRing(p.component, p.part),
+  }))
   for (const [i, a] of checked.entries()) {
-    const aRect = componentRect(a.component, a.part)
     for (let j = i + 1; j < checked.length; j++) {
       const b = checked[j]
       if (!b) continue
+      if (!componentsBlockEachOther(a.component, b.component)) {
+        const [gun, machine] = a.ring ? [a, b] : [b, a]
+        if (gun.ring && rectsOverlap(gun.ring, machine.rect)) {
+          warnings.push(`${gun.part.name}の旋回部が${machine.part.name}と干渉しています（位置を変更）`)
+        }
+        continue
+      }
       if (barrelsInterfere(a.clearance, b.clearance)) {
         warnings.push(`${a.part.name}と${b.part.name}の砲身・発射管が干渉しています（砲台高・向き・位置を変更）`)
       }
-      if (componentsBlockEachOther(a.component, b.component) && (rectsOverlap(aRect, componentRect(b.component, b.part)) || bodiesInterfere(a.clearance, b.clearance))) {
+      if (rectsOverlap(a.rect, b.rect) || bodiesInterfere(a.clearance, b.clearance)) {
         warnings.push(`${a.part.name}と${b.part.name}が重なっています`)
       }
     }
@@ -582,6 +595,13 @@ export function componentRect(component: HLGComponentInstance, part: HLGPartDefi
     w: footprint.w,
     h: footprint.h,
   }
+}
+
+/** The below-deck ring stays centred on the pivot even on a raised or turned mount. */
+export function turretRing(component: HLGComponentInstance, part: HLGPartDefinition) {
+  if (part.type !== 'gun' && part.type !== 'secondary') return null
+  const size = Math.min(part.footprint.w, part.footprint.h)
+  return { left: component.cell.c + .5 - size / 2, top: component.cell.r + .5 - size / 2, w: size, h: size }
 }
 
 export function makeComponent(part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number): HLGComponentInstance {
@@ -722,7 +742,7 @@ export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, 
   return candidates.find(cell => canPlaceHLGPart(hull, design, part, cell, rotation, weaponSlot, mountHeight, barrels)) ?? null
 }
 
-function blankDesign(hull: HullCatalogEntry): HLGDesign {
+export function blankDesign(hull: HullCatalogEntry): HLGDesign {
   return {
     hullTemplateId: hull.templateId,
     shipClass: hull.shipType,

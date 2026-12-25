@@ -78,3 +78,22 @@ describe('combat music director', () => {
     expect(director.update(state)).toBe('cruise')
   })
 })
+
+it('plays the discovery cue before sustained boss combat and releases it on sinking', () => {
+  const state = createInitialState('destroyer', 21)
+  const boss = state.entities.get('ship.enemy.boss.dreadnought') as ShipEntity
+  const director = new CombatMusicDirector()
+  state.detectedByPlayer.add(boss.id)
+  expect(director.update(state)).toBe('boss')
+  state.eventLog = [{ type: 'weapon.fired', sourceId: boss.id, tick: 1 }]
+  state.tick = 1
+  expect(director.update(state)).toBe('boss')
+  state.eventLog = []
+  state.tick = 120
+  expect(director.update(state)).toBe('bossBattle')
+  state.detectedByPlayer.clear()
+  state.tick += 30
+  expect(director.update(state)).toBe('bossBattle')
+  boss.destroyed = true
+  expect(director.update(state)).toBe('normal')
+})

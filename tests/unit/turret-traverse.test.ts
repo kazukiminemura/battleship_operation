@@ -100,7 +100,8 @@ describe('fixed tick turret traverse', () => {
       ship.autoPilot = false
       ship.weapons = ship.weapons.slice(0, 1).map(w => ({ ...w, autoFire: false }))
       ship.traverse = { mounts: [{ ...turret, obstacles: blocked ? [wall] : [] }], orders: [] }
-      const target = { ...ship.pos, y: ship.pos.y + 1000 }
+      // The wall is on deck -Z (port), which projects to world -Y at heading zero.
+      const target = { ...ship.pos, y: ship.pos.y - 1000 }
       const rng = createRngStreams(53)
       for (let i = 0; i < 36; i++) {
         state = combatStep(state, i ? [] : [{ tick: 0, actorId: ship.id, type: 'fire.slot', value: 0, target }], rng, STATIC_DATA)

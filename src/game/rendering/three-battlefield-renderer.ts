@@ -139,7 +139,7 @@ export class ThreeBattlefieldRenderer {
       for (const [index, mount] of visual.gallery.entries()) {
         const trained = ship.gallery?.[index]
         if (!trained) continue
-        mount.axis.rotation.y = mount.home + trained.yaw
+        mount.axis.rotation.y = mount.home - trained.yaw
         mount.pitch.rotation.x = trained.pitch
       }
     }

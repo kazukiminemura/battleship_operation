@@ -102,6 +102,15 @@ export const WEAPON_AIM_ERRORS: Record<WeaponType, number> = {
 }
 
 const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
+  'weapon.gun.hayate.forward': {
+    speed: 32, damageMin: 27, damageMax: 39, lifetime: 50, cooldown: cooldownSeconds(.7), maxRange: 1600,
+  },
+  'weapon.missile.hayate': {
+    speed: 26, damageMin: 50, damageMax: 75, lifetime: 100, cooldown: cooldownSeconds(8), maxRange: 2600,
+  },
+  'weapon.secondary.hayate.aft': {
+    speed: 29, damageMin: 13, damageMax: 21, lifetime: 35, cooldown: cooldownSeconds(.4), maxRange: 1000,
+  },
   ...Object.fromEntries(extendedWeapons.map(w => [w.id, w.config])),
   'weapon.gun.508mm.long': { speed: 33, damageMin: 139, damageMax: 187, lifetime: 85, cooldown: cooldownSeconds(5.08), maxRange: 2804 },
   'weapon.gun.610mm.long': { speed: 28, damageMin: 166, damageMax: 224, lifetime: 109, cooldown: cooldownSeconds(6.1), maxRange: 3050 },

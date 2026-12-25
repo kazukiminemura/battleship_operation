@@ -1,7 +1,10 @@
 import { FLAGSHIP_ID } from '../simulation/mission'
 import { debugBatteries } from './debug-batteries'
+import { HAYATE_HULL, HAYATE_ID, HAYATE_WEAPONS } from './hayate'
+import type { MuzzleGeometry } from '../simulation/types'
 import { equipSuperweapon } from '../simulation/superweapon'
-import { portSites } from './port'
+import { buildingScale, buildingSite } from './facilities'
+import { isPortSite, portSites } from './port'
 import { campaignStages } from './campaign-stages'
 import { airfield } from './airfield'
 import { MAX_WEAPON_SLOTS, type BuildingEntity, type ShipEntity, type CombatState, type Entity, type MapObstacle, type Metrics, type WeaponState, type WeaponType, type WeatherCondition } from '../simulation/types'
@@ -26,6 +29,7 @@ export interface ShipTemplate {
 }
 
 export interface WeaponTemplate {
+  muzzle?: MuzzleGeometry
   id: string
   instanceId?: string
   name?: string
@@ -36,6 +40,7 @@ export interface WeaponTemplate {
   mount?: { x: number; y: number }
   firingArc?: { center: number; width: number }
   mounts?: Array<{
+    muzzle?: MuzzleGeometry
     instanceId?: string
     mount?: { x: number; y: number }
     firingArc?: { center: number; width: number }
@@ -108,6 +113,12 @@ const PLAYER_TEMPLATE_BY_TYPE: Record<PlayerShipType, string> = {
   battleship: 'hull.battleship.basic',
 }
 
+STATIC_DATA.ships[HAYATE_ID] = {
+  id: HAYATE_ID, hp: HAYATE_HULL.hp, armor: HAYATE_HULL.armor,
+  maxSpeed: HAYATE_HULL.maxSpeed, turnRate: HAYATE_HULL.turnRate,
+  detectionRange: 2600, weapons: HAYATE_WEAPONS,
+}
+
 for (const { templateId, shipType, hp, armor, maxSpeed, turnRate } of NATIONAL_HULLS) {
   const base = STATIC_DATA.ships[PLAYER_TEMPLATE_BY_TYPE[shipType]]!
   STATIC_DATA.ships[templateId] = { ...base, id: templateId, hp, armor, maxSpeed, turnRate }
@@ -130,7 +141,7 @@ function makePlayerShip(type: PlayerShipType, deployment: StageDefinition['deplo
     ...deployment,
     team: 'player',
     }),
-    weapons: getDefaultLoadout(type).map(makeWeaponState),
+    weapons: (customTemplateId === HAYATE_ID ? HAYATE_WEAPONS : getDefaultLoadout(type)).map(makeWeaponState),
     autoPilot: true,
   }
 }
@@ -175,6 +186,7 @@ function applyArmorBonus(ship: ShipEntity, bonus: number): ShipEntity {
 function makeWeaponState(template: WeaponTemplate): WeaponState {
   return {
     id: template.id,
+    ...(template.muzzle && { muzzle: template.muzzle }),
     instanceId: template.instanceId,
     name: template.name ?? template.id,
     type: template.type,
@@ -201,7 +213,7 @@ function makeBuilding(id: string, x: number, y: number, hp: number, radius: numb
     pos: { x, y, z: 0 },
     hp,
     maxHp: hp,
-    radius,
+    radius: isPortSite({ templateId }) || buildingSite(templateId) === 'airfield' ? radius : radius * buildingScale,
     team: 'enemy',
     destroyed: false,
     templateId,
@@ -216,13 +228,19 @@ export function createInitialState(
   armorBonus = 0,
   towerMount?: { x: number; y: number },
   designLayout?: ShipDesignLayout,
+  designedSpeedKnots?: number,
 ): CombatState {
   const stage = getStageDefinition(stageNumber)
   const entities = new Map<string, Entity>()
   const playerShip = makePlayerShip(playerType, stage.deployment, customTemplateId)
   const armoredShip = armorBonus > 0 ? applyArmorBonus(playerShip, armorBonus) : playerShip
   const finalPlayer = customLoadout
-    ? { ...armoredShip, weapons: customLoadout.map(makeWeaponState), towerMount, designLayout: designLayout ? structuredClone(designLayout) : undefined }
+    ? {
+      ...armoredShip, weapons: customLoadout.map(makeWeaponState), towerMount,
+      designLayout: designLayout ? structuredClone(designLayout) : undefined,
+      // The designer already accounts for armor weight in its propulsion calculation.
+      maxSpeed: designedSpeedKnots == null ? armoredShip.maxSpeed : designedSpeedKnots / KNOTS_PER_UNIT,
+    }
     : armoredShip
   entities.set('ship.player', finalPlayer)
 
@@ -295,9 +313,9 @@ function clearSpawnPositions(entities: Map<string, Entity>, islands: MapObstacle
   }
 }
 
-export function createDebugState(playerType: PlayerShipType = 'battleship'): CombatState {
+export function createDebugState(playerType: PlayerShipType = 'battleship', customTemplateId?: string): CombatState {
   const entities = new Map<string, Entity>()
-  const player = makePlayerShip(playerType, { x: 8000, y: 15000, angle: -Math.PI / 2 })
+  const player = makePlayerShip(playerType, { x: 8000, y: 15000, angle: -Math.PI / 2 }, customTemplateId)
   entities.set('ship.player', {
     ...player,
     speed: DEBUG_PLAYER_SPEED,
@@ -309,7 +327,7 @@ export function createDebugState(playerType: PlayerShipType = 'battleship'): Com
     weapons: player.weapons.map((w, slot) => {
       // Preserve sustained firing time with the faster reloads.
       const reloadRate = DEBUG_RELOAD_RATE[w.type]
-      const upgrade = playerType === 'battleship' ? debugBatteries[slot] : undefined
+      const upgrade = playerType === 'battleship' && player.templateId !== HAYATE_ID ? debugBatteries[slot] : undefined
       return { ...w, ...upgrade, reloadRate, ammo: w.ammo * reloadRate, maxAmmo: w.maxAmmo * reloadRate }
     }),
   })

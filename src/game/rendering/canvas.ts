@@ -177,7 +177,7 @@ export class CanvasRenderer {
 
     const buildings = ([...state.entities.values()]
       .filter(e => e.kind === 'building' && canSeeEntity(e, state, canSeePosition)) as BuildingEntity[])
-      .sort((a, b) => a.pos.y - b.pos.y)
+      .sort((a, b) => (a.pos.x + a.pos.y) - (b.pos.x + b.pos.y))
 
     this.threeRenderer.render(state, ships, weather, this.iso, this.w2s.bind(this), this.s2w.bind(this))
     if (state.stage >= 90) this.renderGrid()
@@ -189,6 +189,8 @@ export class CanvasRenderer {
       ctx.restore()
     }
 
+    this.renderSeaBoundary()
+
     // Range ellipse for selected weapon
     if (selectedWeapon) {
       const player = state.entities.get('ship.player') as ShipEntity | undefined
@@ -197,7 +199,6 @@ export class CanvasRenderer {
 
     this.renderWaterSplashes(visibleEffects, state.tick, state.mapObstacles)
     for (const b of buildings)   this.renderBuilding(b, state.tick)
-    for (const p of projectiles) this.renderProjectile(p)
     renderEnergyImpacts(ctx, this.w2s.bind(this), visibleEffects, state.tick)
     this.renderMuzzleBursts(visibleEffects, state.tick)
     this.renderShipFires(ships, state.tick)
@@ -214,7 +215,7 @@ export class CanvasRenderer {
       const [x, y] = this.w2s(building.pos.x, building.pos.y)
       if (isPortSite(building)) {
         const tank = building.templateId === fuelTank
-        this.damageSmoke.render(ctx, x, y, Math.max(3, this.iso.scale * (tank ? 34 : 22)),
+        this.damageSmoke.render(ctx, x, y, Math.max(4, this.iso.scale * (tank ? 72 : 34)),
           damageSmokeLevel(building.hp, building.maxHp, building.destroyed), state.tick, building.pos.x)
         continue
       }
@@ -224,9 +225,10 @@ export class CanvasRenderer {
       this.damageSmoke.render(ctx, x, y - (building.destroyed ? 0 : model.roof * this.iso.scale),
         Math.max(6, model.length * this.iso.scale * .4), damageSmokeLevel(building.hp, building.maxHp, building.destroyed), state.tick, building.id.length)
     }
-    this.renderShipStatusOverlays(ships)
     this.renderLandDust(visibleEffects, state.tick, state.entities, state.mapObstacles)
     renderShipExplosions(this.ctx, this.iso, this.w2s.bind(this), visibleEffects, state.tick, state.entities)
+    for (const p of projectiles) this.renderProjectile(p, state)
+    this.renderShipStatusOverlays(ships)
     // Avoid full-screen canvas copies and blend passes on the debug fleet map.
     if (state.stage < 90) this.renderTacticalAtmosphere(weather)
 
@@ -321,9 +323,8 @@ export class CanvasRenderer {
       const s   = this.iso.scale
       const [cx, cy] = this.w2s(pos.x, pos.y)
 
-      // Weapon-specific sizing (world units)
       const maxR = wtype === 'torpedo' ? 190 : wtype === 'missile' ? 150 : wtype === 'gun' ? 85 : wtype === 'secondary' ? 65 : 42
-      const radius = maxR * s
+      const radius = (ev.blastRadius ? ev.blastRadius * 1.5 : maxR) * s
       const margin = radius * 3
       if (cx < -margin || cx > ctx.canvas.width + margin || cy < -margin || cy > ctx.canvas.height + margin) continue
       drawWaterImpact(ctx, cx, cy, radius, t, Math.floor(pos.x + pos.y * 11 + ev.tick))
@@ -353,7 +354,7 @@ export class CanvasRenderer {
       const s = this.iso.scale
       const [cx, cy] = this.w2s(pos.x, pos.y)
       const wtype = weaponTypeFromId(ev.weaponId)
-      const maxR = impactWorldRadius(wtype) * 0.82
+      const maxR = ev.blastRadius ?? impactWorldRadius(wtype) * 0.82
 
       if (t < 0.18) {
         const ft = t / 0.18
@@ -468,6 +469,29 @@ export class CanvasRenderer {
   }
 
   // ── ocean ──────────────────────────────────────────────────────────────────
+
+  private renderSeaBoundary(): void {
+    const { ctx, canvas } = this
+    const area = new Path2D()
+    area.moveTo(...this.w2s(0, 0))
+    area.lineTo(...this.w2s(WORLD_SIZE, 0))
+    area.lineTo(...this.w2s(WORLD_SIZE, WORLD_SIZE))
+    area.lineTo(...this.w2s(0, WORLD_SIZE))
+    area.closePath()
+    const outside = new Path2D(area)
+    outside.rect(0, 0, canvas.width, canvas.height)
+    ctx.save()
+    ctx.fillStyle = 'rgba(4, 11, 24, .68)'
+    ctx.fill(outside, 'evenodd')
+    ctx.strokeStyle = '#241908'
+    ctx.lineWidth = 5
+    ctx.stroke(area)
+    ctx.setLineDash([14, 8])
+    ctx.strokeStyle = '#ffbd62'
+    ctx.lineWidth = 3
+    ctx.stroke(area)
+    ctx.restore()
+  }
 
   private renderOcean(tick: number, weather: WeatherMode): void {
     const { ctx } = this
@@ -1647,12 +1671,14 @@ export class CanvasRenderer {
 
   // ── projectile ─────────────────────────────────────────────────────────────
 
-  private renderProjectile(proj: ProjectileEntity): void {
+  private renderProjectile(proj: ProjectileEntity, state: CombatState): void {
     if (traceFor(proj.weaponId) === 'rail' && proj.launchPos) {
       drawEnergyTrace(this.ctx, this.w2s.bind(this), proj.launchPos, proj.pos, false, .8)
       return
     }
-    renderProjectileEntity(this.ctx, this.iso, this.w2s.bind(this), proj)
+    const owner = state.entities.get(proj.ownerId)
+    const shape = owner?.kind === 'ship' ? SHIP_SHAPES[owner.templateId] : undefined
+    renderProjectileEntity(this.ctx, this.iso, this.w2s.bind(this), proj, shape)
   }
 
   private renderShipFires(ships: readonly ShipEntity[], tick: number): void {

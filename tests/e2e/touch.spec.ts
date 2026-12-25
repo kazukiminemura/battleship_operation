@@ -10,7 +10,7 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
       const draw = CanvasRenderingContext2D.prototype.fillText
       CanvasRenderingContext2D.prototype.fillText = function (label, x, y, maxWidth) {
         if (this.canvas.id === 'game-canvas') {
-          if (label === 'BATTLE START' || label === '出撃' || label === '一時停止' || label === '再開') this.canvas.dataset.action = label
+          if (label === 'スタート' || label === '出撃' || label === '一時停止' || label === '再開') this.canvas.dataset.action = label
           if (label === '自動' || label === '手動') {
             if (x < innerWidth * (innerWidth < 620 ? .2 : .55)) this.canvas.dataset.helm = label
           }
@@ -24,9 +24,9 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     const canvas = page.locator('#game-canvas')
     const tap = (x: number, y: number) => page.touchscreen.tap(x, y)
     const zoom = page.locator('#combat-zoom')
-    await expect(canvas).toHaveAttribute('data-action', 'BATTLE START')
+    await expect(canvas).toHaveAttribute('data-action', 'スタート')
     await tap(width / 2, height * .67)
-    await page.locator('.sd-ship-card').first().tap()
+    await expect(page.locator('.sd-root--design')).toBeVisible()
     await page.getByRole('button', { name: '出撃', exact: true }).tap()
     await expect(canvas).toHaveAttribute('data-action', '出撃')
     await tap(width * .78, height - 48)

@@ -1,4 +1,5 @@
 import { portSites } from '../data/port'
+import { HAYATE_ID, HAYATE_HULL } from '../data/hayate'
 import { OperationChart } from './operation-chart'
 import { campaignStory } from '../data/campaign-story'
 import { phaseFor } from '../data/campaign-phases'
@@ -92,7 +93,8 @@ export class StageIntroScreen {
     }
   }
 
-  render(stage: StageDefinition, shipType: PlayerShipType, showAccessKeys = false, loadout: WeaponTemplate[] = []): void {
+  render(stage: StageDefinition, shipType: PlayerShipType, showAccessKeys = false, loadout: WeaponTemplate[] = [], templateId?: string): void {
+    const shipName = templateId === HAYATE_ID ? HAYATE_HULL.name : SHIP_NAME[shipType]
     const { ctx, canvas } = this
     const W = canvas.width
     const H = canvas.height
@@ -121,7 +123,7 @@ export class StageIntroScreen {
     const cx = W / 2
 
     if (W < 800 || H < 550 || W < H) {
-      this.drawCompact(stage, shipType, briefing, loadout)
+      this.drawCompact(stage, shipName, briefing, loadout)
       return
     }
 
@@ -215,10 +217,10 @@ export class StageIntroScreen {
     ctx.fillText('出撃艦', midX + midW / 2, shipY)
     ctx.fillStyle = '#38bdf8'
     ctx.font = `bold ${Math.round(H * 0.038)}px sans-serif`
-    ctx.fillText(SHIP_NAME[shipType], midX + midW / 2, shipY + H * 0.048)
+    ctx.fillText(shipName, midX + midW / 2, shipY + H * 0.048, midW * .94)
     ctx.fillStyle = '#99b6cd'
     ctx.font = `${Math.round(H * 0.019)}px sans-serif`
-    ctx.fillText(shipType.toUpperCase(), midX + midW / 2, shipY + H * 0.080)
+    ctx.fillText(templateId === HAYATE_ID ? 'MISSILE BOAT' : shipType.toUpperCase(), midX + midW / 2, shipY + H * 0.080)
 
     this.drawPanel(ctx, rightX, panelY, rightW, panelH, '作戦海域')
     ctx.textAlign = 'right'
@@ -266,7 +268,7 @@ export class StageIntroScreen {
     if (showAccessKeys) drawAccessKeyHint(ctx, SORTIE_KEY, btnX + 8, btnY + 8)
   }
 
-  private drawCompact(stage: StageDefinition, ship: PlayerShipType, copy: BriefingCopy, loadout: WeaponTemplate[]) {
+  private drawCompact(stage: StageDefinition, shipName: string, copy: BriefingCopy, loadout: WeaponTemplate[]) {
     const { ctx, canvas: { width: w, height: h } } = this
     const phase = phaseFor(stage.stage)
     const area = campaignStory[stage.stage - 1]!.area
@@ -327,7 +329,7 @@ export class StageIntroScreen {
       text(copy.objective, y, '#ffdc83')
       text(`駆逐艦 ${stage.destroyers}　巡洋艦 ${stage.cruisers}　施設 ${stage.buildings + 1 + portSites.length}${stage.boss ? '　旗艦 1' : ''}`, y + line * 1.3, '#ffad99')
       text(stage.stage === 1 ? '舵を押しながら、別の指で海面を長押しして射撃。' : copy.intel[stage.boss && !stage.flagshipGoal ? 0 : 1]!, y + line * 2.5)
-      text(`${SHIP_NAME[ship]}　${copy.tactics[0]}`, y + line * 3.5, '#88e6d9')
+      text(`${shipName}　${copy.tactics[0]}`, y + line * 3.5, '#88e6d9')
       if (portrait || bottom > y + line * 4.5 + 8) text(copy.tactics[1]!, y + line * 4.5)
     }
     if (mapH >= 70) {

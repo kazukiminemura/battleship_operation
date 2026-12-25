@@ -4,7 +4,6 @@
   white-space: nowrap; background: #18333f; border-color: #668591;
 }
 .sd-campaign-nav .sd-campaign-open:hover { background: #294956; border-color: #ffe4a1; }
-.sd-campaign .sd-campaign-effects { padding: 8px 10px; text-align: center; background: #0a1820; margin: 0; }
 .sd-operation { margin-top: 14px; padding: 14px; border-left: 3px solid #5dd7c1; background: #0c1b24; }
 .sd-operation h3 { color: #ffe4a1; }
 .sd-campaign .sd-operation p { margin-top: 8px; font-size: 14px; color: #deebed; line-height: 1.7; }

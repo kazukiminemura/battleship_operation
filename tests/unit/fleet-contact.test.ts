@@ -13,6 +13,24 @@ function state(ships: ShipEntity[]): CombatState { return { ...initial(), mapObs
 function remaining(s: CombatState) { return [...s.entities.values()].filter(e => e.kind === 'ship' && !e.destroyed) as ShipEntity[] }
 
 describe('fleet hull contact', () => {
+  it.each([
+    [1, 200, 199.36, false, 'enemy'],
+    [5, 200, 198, false, 'enemy'],
+    [5, 200, 198, false, 'z-enemy'],
+    [5, 50, 48, false, 'enemy'],
+    [5, 2, 0, true, 'enemy'],
+  ] as const)('limits ram damage at speed %s and HP %s to leave %s HP (sunk=%s, id=%s)', (closing, hp, expectedHp, sunk, id) => {
+    const player = ship('player', { hp: 800, maxHp: 800, armor: 0, vel: { x: 0, y: closing, z: 0 } })
+    const enemy = ship(id, {
+      team: 'enemy', hp, maxHp: 200, armor: 0, pos: { x: 1000, y: 1002, z: 0 },
+    })
+    const result = stepCollisions(state([player, enemy]))
+    expect(result.entities.get(enemy.id)).toMatchObject({ hp: expectedHp, destroyed: sunk })
+    expect(result.entities.get(player.id)).toMatchObject({ hp: 800 - closing * 16 })
+    expect(result.metrics.enemiesDestroyed).toBe(Number(sunk))
+    expect(result.eventLog.filter(e => e.type === 'entity.destroyed')).toHaveLength(Number(sunk))
+  })
+
   it('separates coincident friendly hulls without friendly damage or input mutation', () => {
     const a = ship('a'), b = ship('b')
     const next = stepCollisions(state([a, b]))

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { createInitialState, createDebugState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { airfield, airfieldSites, airfieldPoint } from '../../src/game/data/airfield'
+import { portSites, fuelTank, shedHalfWidth, shedHalfDepth, tankRadius } from '../../src/game/data/port'
 import { facilities } from '../../src/game/rendering/facility-art'
 import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
 import { isOnLand } from '../../src/game/simulation/movement'
@@ -12,10 +13,11 @@ import type { BuildingEntity, ProjectileEntity, ShipEntity } from '../../src/gam
 it('projects facility foundations and the island strip at the scale of the 263 m battleship', () => {
   const player = createInitialState('battleship').entities.get('ship.player') as ShipEntity
   const metre = shipContactDimensions(player).length / 263
-  expect(facilities.command.length / metre).toBeCloseTo(29.25)
-  expect(facilities.depot.length / metre).toBeCloseTo(36.9)
-  expect(facilities.radar.top / metre).toBeCloseTo(34.5)
-  expect(facilities.tower.top / metre).toBeCloseTo(22)
+  expect(facilities.command.length / metre).toBeCloseTo(29.25 * 1.65)
+  expect(facilities.depot.length / metre).toBeCloseTo(36.9 * 1.65)
+  expect(facilities.radar.top / metre).toBeCloseTo(34.5 * 1.65)
+  expect(facilities.tower.top / metre).toBeCloseTo(22 * 1.65)
+  expect(facilities.hangar.length / metre).toBeCloseTo(28.5 * 1.4)
   expect(airfield.runway / metre).toBeCloseTo(1200)
   expect(airfield.width / metre).toBeCloseTo(40)
   for (const site of airfieldSites) {
@@ -68,4 +70,16 @@ it.each([false, true])('registers threshold hits and stops launches after destru
   const destroyed = stepProjectiles(after, rng)
   expect(destroyed.entities.get(base.id)).toMatchObject({ destroyed: true })
   expect(stepAircraft({ ...destroyed, tick: 90 }).eventLog.some(e => e.sourceId === base.id && e.type === 'entity.spawned')).toBe(false)
+})
+
+it('keeps enlarged warehouse corners and tank rims on the quay', () => {
+  const port = createInitialState().mapObstacles.find(o => o.port)!
+  for (const site of portSites) {
+    const points = site.templateId === fuelTank
+      ? Array.from({ length: 32 }, (_, i) => [tankRadius * Math.cos(i * Math.PI / 16), tankRadius * Math.sin(i * Math.PI / 16)] as const)
+      : [-1, 1].flatMap(x => [-1, 1].map(y => [x * shedHalfWidth, y * shedHalfDepth] as const))
+    for (const [dx, dy] of points) {
+      expect(isOnLand(port.x + site.x + dx, port.y + site.y + dy, [port])).toBe(true)
+    }
+  }
 })

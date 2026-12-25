@@ -54,7 +54,7 @@ function CampaignDialog({ id, title, summary, status, children, saveFailed }: Di
 }
 
 export function CampaignPanel({ shipType, progress, onChange, saveFailed }: Props) {
-  const { stage, unlocked, levels, bestScores, equipped, escorts } = progress
+  const { stage, unlocked, bestScores, equipped, escorts } = progress
   const phase = phaseFor(stage)
   const story = campaignStory[stage - 1]!
   const credits = progress.credits.toLocaleString('ja-JP')
@@ -93,7 +93,7 @@ export function CampaignPanel({ shipType, progress, onChange, saveFailed }: Prop
           <h3 id="sd-escort-heading">僚艦</h3>
           <span aria-live="polite">自艦 1隻 ＋ 僚艦 {escorts.length} / {escortStations.length}隻</span>
         </div>
-        <p>技術開発 → 艦隊研究 → 従属艦　{developed.length} / {escortProjects.length} 開発済み</p>
+        <p>技術開発 → 改装・僚艦 → 僚艦　{developed.length} / {escortProjects.length} 開発済み</p>
         <div className="sd-escort-grid sd-escort-options">
           {escortOptions.map(role => (
             <button key={role.id} type="button" data-escort={role.id} disabled={escorts.length >= escortStations.length}
@@ -135,7 +135,6 @@ export function CampaignPanel({ shipType, progress, onChange, saveFailed }: Prop
     <CampaignDialog id="tech" title="技術開発" saveFailed={saveFailed}
       summary={<strong>資金 {credits}</strong>} status={<>資金 <strong>{credits}</strong></>}>
       <ResearchTree shipType={shipType} progress={progress} onChange={onChange} />
-      <p className="sd-campaign-effects">基礎研究　砲撃 +{levels.guns * 10}%　耐久 +{levels.hull * 10}%　装填 +{levels.reload * 10}%</p>
     </CampaignDialog>
   </nav>
 }

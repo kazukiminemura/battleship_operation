@@ -1,7 +1,7 @@
 import { aircraftStations } from '../game/rendering/yamato-stern'
 import { BLENDER_REFERENCE_LENGTH } from '../game/rendering/blender-battleship'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import { HLG_PART_BY_ID, componentRect, type HLGDesign } from './hlg-system'
+import { HLG_PART_BY_ID, componentRect, turretRing, type HLGDesign } from './hlg-system'
 import { designerLayerForPart } from './design-placement'
 import { PartPlanDrawing } from './PartDrawing'
 import { PartOutline } from './PartOutline'
@@ -33,8 +33,19 @@ export function HullPlanOutline({ hull, design, refitPlan, selectedId, showMachi
     </g>
     {design.components.map(component => {
       const part = HLG_PART_BY_ID[component.partId]
-      if (!part || part.category === 'aux' || !showMachinery) return null
+      if (!part || part.category === 'aux') return null
       const { x, y } = frame.origin(component)
+      if (!showMachinery) {
+        const ring = turretRing(component, part)
+        if (!ring) return null
+        const rx = ring.h * pitch / 2, ry = ring.w * across / 2
+        return <g key={component.instanceId} data-turret-ring="plan" transform={`translate(${x} ${y})`}
+          stroke="#ffbd70" strokeWidth="1" fill="#d98c302b">
+          <rect x={-rx} y={-ry} width={2 * rx} height={2 * ry} strokeDasharray="3 2" />
+          <ellipse rx={rx} ry={ry} />
+          <ellipse rx={rx * .55} ry={ry * .55} />
+        </g>
+      }
       if (designerLayerForPart(part) !== 'internal') {
         const selected = component.instanceId === selectedId
         return <PartOutline key={component.instanceId} lines={partDrawing(frame, component, part)} view="plan"

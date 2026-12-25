@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { calculateHLGStats, defaultHLGDesign, hlgDesignToLoadout, HLG_PARTS, hlgGridSpec, canPlaceHLGPart, type HLGCell } from '../../src/designer/hlg-system'
 import { initialDesignHistory, reduceDesignHistory } from '../../src/designer/design-history'
-import { makePlacementComponents, mirroredPlacementCell } from '../../src/designer/design-placement'
+import { makePlacementComponents, mirroredPlacementCell, mirroredRotation, mirrorWeaponEdit } from '../../src/designer/design-placement'
 
 const hull = HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
 const part = HLG_PARTS.find(p => p.type === 'aa' && p.allowedShipClasses.includes('battleship'))!
@@ -19,6 +19,39 @@ function placementFixture() {
 }
 
 describe('drafting workbench edits', () => {
+  it('mirrors an existing mount and reuses its partner on the next move', () => {
+    const { design, cell, pair } = placementFixture()
+    const source = { ...pair[0]!, cell: { ...cell, c: hlgGridSpec(hull).centerC }, mountHeight: 4, barrels: 2, rotation: 270 as const }
+    const original = { ...design, components: [source] }
+    const preview = mirrorWeaponEdit(hull, original, source, cell, true)
+    expect(preview.design.components[1]?.instanceId).toBe('mirror-preview')
+    expect(original.components).toHaveLength(1)
+    const edit = mirrorWeaponEdit(hull, original, source, cell)
+    expect(edit.status).toBe('added')
+    const [left, right] = edit.design.components
+    expect(right).toMatchObject({ cell: mirroredPlacementCell(hull, cell), rotation: 90, mountHeight: 4, barrels: 2, weaponSlot: 0 })
+    expect(right!.instanceId).not.toBe(source.instanceId)
+    const next = mirrorWeaponEdit(hull, edit.design, left!, { ...cell, r: cell.r + 1 })
+    expect(next.status).toBe('paired')
+    expect(next.design.components.map(c => c.instanceId)).toEqual([left!.instanceId, right!.instanceId])
+    expect(next.design.components.map(c => c.cell.r)).toEqual([cell.r + 1, cell.r + 1])
+    expect(hlgDesignToLoadout(hull, next.design)[0]!.mounts).toHaveLength(2)
+  })
+
+  it('keeps a blocked opposite cell intact and never copies a centreline mount', () => {
+    const { design, cell, pair } = placementFixture()
+    const source = pair[0]!
+    const occupied = { ...design, components: [source, { ...pair[1]!, weaponSlot: 1 }] }
+    expect(mirrorWeaponEdit(hull, occupied, source, cell)).toEqual({ design: occupied, status: 'blocked' })
+    const single = { ...design, components: [source] }
+    const centered = mirrorWeaponEdit(hull, single, source, { ...cell, c: hlgGridSpec(hull).centerC })
+    expect(centered.status).toBe('single')
+    expect(centered.design.components).toHaveLength(1)
+    const rack = HLG_PARTS.find(p => p.partId.endsWith('torpedo.610mm.dd'))!
+    expect(mirroredRotation(rack, 90)).toBe(90)
+    expect(mirroredRotation(rack, 0)).toBe(180)
+  })
+
   it('toggles symmetric placement and keeps both mounts in the same combat slot', () => {
     const { design, cell, pair } = placementFixture()
     expect(pair[1]!.cell).toEqual(mirroredPlacementCell(hull, cell))

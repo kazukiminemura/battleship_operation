@@ -3,7 +3,9 @@
 Original project artwork. No third-party meshes or image textures. Materials use procedural object-space noise.
 Run `blender --background --factory-startup --python scripts/blender/build_facilities.py` from the repository root with Blender 4.5 to rebuild the editable collection library in `assets/blender/facilities.blend` and five RGBA sprites in this folder. This overwrites prior generated files. Cycles uses a fixed orthographic view matching the default battlefield tilt. Ground anchors are at 70% of image height for low buildings and 80% for towers.
 
-## Combat dimensions
+## Source dimensions and combat scale
+
+The table lists source dimensions. For visibility in battle, `src/game/data/facilities.ts` scales the hangars by 1.4 and the other buildings by 1.65. Runway dimensions stay fixed. Port warehouses and fuel tanks use separate footprints shared by rendering and hit detection in `src/game/data/port.ts`.
 
 The five buildings are fictional. Their design dimensions use the same world units per metre as the 263 m battleship. They are not measurements of a particular historical base. The tower uses a 3.25 m spacing between balcony levels. The hangar has a 16.125 m sliding door. The depot has 10.2 m diameter tanks. The sprite framing includes transparent margins, so the calibration uses the orthographic camera width in the Blender script.
 

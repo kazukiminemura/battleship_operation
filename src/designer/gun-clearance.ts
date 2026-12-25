@@ -10,7 +10,7 @@ import { DESIGN_CELL_METERS, gunMountGeometry, isGunMount, normalizedMountHeight
 import type { HLGComponentInstance, HLGPartDefinition, HLGGridSpec } from './hlg-system'
 
 interface Box { x: number; y: number; z: number; w: number; l: number; h: number }
-export interface GunClearance { body: Box | null; barrels: Box[]; decks?: Box[] }
+export interface GunClearance { body: Box | null; housing?: Box; barrels: Box[]; decks?: Box[] }
 const measured = new Map<string, GunClearance>()
 
 export function componentGunGeometry(part: HLGPartDefinition) {
@@ -74,7 +74,9 @@ function measure(weapon: DesignedWeapon, hull: HullCatalogEntry, spec: HLGGridSp
     x: min.z / beam, y: -max.x / length, z: (min.y - frame.h * .44) / MODEL_UNITS_PER_METRE,
     w: (max.z - min.z) / beam, l: (max.x - min.x) / length, h: (max.y - min.y) / MODEL_UNITS_PER_METRE,
   })
-  return { body: project(body), barrels: Array.from(tubes.values(), project) }
+  const turret = root.getObjectByName('gun-turret-housing')
+  const housing = turret && project(new Box3().setFromObject(turret, true))
+  return { body: project(body), housing, barrels: Array.from(tubes.values(), project) }
 }
 
 export function gunClearance(component: HLGComponentInstance, part: HLGPartDefinition, hull: HullCatalogEntry, spec: HLGGridSpec): GunClearance {
@@ -119,7 +121,7 @@ export function gunClearance(component: HLGComponentInstance, part: HLGPartDefin
     measured.set(key, local)
   }
   const translate = (box: Box) => ({ ...box, x: box.x + x, y: box.y + y, z: box.z + z })
-  return { body: local.body && translate(local.body), barrels: local.barrels.map(translate) }
+  return { body: local.body && translate(local.body), housing: local.housing && translate(local.housing), barrels: local.barrels.map(translate) }
 }
 
 export function bodiesInterfere(a: GunClearance, b: GunClearance): boolean {

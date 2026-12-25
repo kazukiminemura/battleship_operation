@@ -1,7 +1,9 @@
 import { WEAPON_CATALOG } from './weapon-catalog'
 import { WEAPON_SHOP } from './weapon-shop'
+import { HAYATE_WEAPONS } from './hayate'
 
 const WEAPON_NAME_BY_ID = new Map<string, string>([
+  ...HAYATE_WEAPONS.map(w => [w.id, w.name] as const),
   ...WEAPON_SHOP.map(w => [w.id, w.name] as const),
   ...Object.values(WEAPON_CATALOG).flatMap(slots =>
     slots.flatMap(slot => slot.options.map(opt => [opt.id, opt.name] as const))

@@ -8,7 +8,9 @@ afterEach(() => { vi.unstubAllGlobals() })
 describe('clickable command controls', () => {
   it.each([320, 375, 640, 900, 1440])('keeps every button in bounds at width %i', width => {
     const layout = commandLayout(width)
-    expect(layout.buttons).toHaveLength(8)
+    expect(layout.buttons).toHaveLength(7)
+    expect(layout.buttons.map(b => b.id)).not.toContain('command:return')
+    if (width >= 630) expect(layout.buttons[6]!.x + layout.buttons[6]!.w).toBeCloseTo(width - 4)
     for (const button of layout.buttons) {
       expect(button.x).toBeGreaterThanOrEqual(0)
       expect(button.x + button.w).toBeLessThanOrEqual(width)
@@ -16,11 +18,23 @@ describe('clickable command controls', () => {
     }
   })
 
-  function makeInput() {
+  function makeInput(hasWeapon?: (slot: number) => boolean) {
     vi.stubGlobal('window', { addEventListener: vi.fn() })
     const canvas = { addEventListener: vi.fn() } as unknown as HTMLCanvasElement
-    return new InputAdapter(canvas, {} as CanvasRenderer)
+    return new InputAdapter(canvas, {} as CanvasRenderer, { hasWeapon })
   }
+
+  it('skips empty slots, wraps and stays put when unequipped', () => {
+    const slots = new Set([0, 4])
+    const input = makeInput(slot => slots.has(slot))
+    input.performControl('weapon.next')
+    expect(input.getWeaponMode()).toBe(4)
+    input.performControl('weapon.next')
+    expect(input.getWeaponMode()).toBe(0)
+    slots.clear()
+    input.performControl('weapon.next')
+    expect(input.getWeaponMode()).toBe(0)
+  })
 
   it('queues speed and steering commands, never accidental shots', () => {
     const input = makeInput()

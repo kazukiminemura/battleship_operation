@@ -21,7 +21,9 @@ export function projectBow(model: Object3D, direction: number): BowProfile | und
   const angle = Math.atan2(direction * m[1], -direction * m[0])
   const cos = Math.cos(angle), sin = Math.sin(angle)
   const length = model.userData.waterlineLength * Math.hypot(m[0], m[1])
-  const points = shellEnd(model.userData.historicalClass, direction).map(v => {
+  const vertices: { x: number; y: number; z: number }[] =
+    model.userData.shellEnds?.[direction] ?? shellEnd(model.userData.historicalClass, direction)
+  const points = vertices.map(v => {
     const x = v.x * scale[0] - direction * model.userData.waterlineLength / 2
     const y = v.y * scale[1], z = v.z * scale[2]
     const dx = x * m[0] + y * m[4] + z * m[8]

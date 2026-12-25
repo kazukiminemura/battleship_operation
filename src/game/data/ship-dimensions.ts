@@ -1,8 +1,10 @@
 import { ALL_HULLS, HULL_CATALOG } from './hull-catalog'
 import { designHullSize } from './hull-size'
 import historicalDimensions from './historical-dimensions.json'
+import { HAYATE_ID, HAYATE_SIZE } from './hayate'
 
 export const SHIP_DIMS: Record<string, { l: number; w: number; h: number }> = {
+  [HAYATE_ID]: { l: HAYATE_SIZE.length, w: HAYATE_SIZE.beam, h: HAYATE_SIZE.length * HAYATE_SIZE.freeboard },
   'hull.destroyer.basic':       { l: 145, w: 30, h: 16 },
   'hull.dd.improved':           { l: 155, w: 32, h: 18 },
   'hull.dd.elite':              { l: 165, w: 34, h: 20 },
@@ -28,6 +30,7 @@ export function scaledShipDims(templateId: string, armorBonus = 0): { l: number;
 export type ShipShapeClass = 'destroyer' | 'cruiser' | 'battleship' | 'yukimura' | 'boss'
 
 export const SHIP_SHAPES: Record<string, ShipShapeClass> = {
+  [HAYATE_ID]: 'destroyer',
   'hull.destroyer.basic': 'destroyer',
   'hull.dd.improved': 'destroyer',
   'hull.dd.elite': 'destroyer',
@@ -46,7 +49,7 @@ export const SHIP_SHAPES: Record<string, ShipShapeClass> = {
 // Saved placement grids use legacy coordinates. Project their size ratios onto
 // each class's historical reference hull, including draft along the vertical axis.
 type HistoricShape = keyof typeof historicalDimensions
-const enlarged = new Map<string, typeof historicalDimensions[HistoricShape]>()
+const enlarged = new Map<string, typeof historicalDimensions[HistoricShape]>([[HAYATE_ID, HAYATE_SIZE]])
 for (const hull of ALL_HULLS) {
   if (hull.national) SHIP_SHAPES[hull.templateId] = hull.shipType
   if (hull.minStage === 1 || SHIP_SHAPES[hull.templateId] !== hull.shipType) continue

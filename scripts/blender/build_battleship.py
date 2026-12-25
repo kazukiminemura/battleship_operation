@@ -132,7 +132,12 @@ for i in range(stations+1):
             rake = max(0, (u-.78)/.22)**3 * max(0, .44-z) * .52
             # Continuous sheer avoids a kink between adjacent shell strakes.
             raised = sheer(u) * max(0, min(1, (z+.12)/.56))
-            vertices.append(((u-.5)*L-rake,side*half(u)*width,(z*H if z >= 0 else z*draft/.48)+raised))
+            # Lift the run aft of the machinery spaces to clear the screws.
+            # Smoothstep leaves the waterline and midships draft unchanged.
+            t = min(1, u/.19)
+            immersion = .12 + .88*t*t*(3-2*t)
+            keel_z = z*draft/.48*immersion
+            vertices.append(((u-.5)*L-rake,side*half(u)*width,(z*H if z >= 0 else keel_z)+raised))
 faces=[]
 for i in range(stations):
     for j in range(ring):
@@ -186,22 +191,42 @@ for side in [-1,1]:
              [(0,1,2),(0,3,1),(1,3,2),(2,3,0)], 'dark')
 
 for side in [-1,1]:
-    for tier in [.055, .105] if bb else [.095]:
+    rail_height = 1.05 / unit
+    for tier in [rail_height*.5, rail_height]:
         for i in range(62):
             u=.025+.95*i/62
             t=.025+.95*(i+1)/62
-            rod('Safety rail',((u-.5)*L,side*half(u)*.975,D+sheer(u)+tier),((t-.5)*L,side*half(t)*.975,D+sheer(t)+tier),.0045)
+            rod('Safety rail',((u-.5)*L,side*half(u)*.975,D+sheer(u)+tier),((t-.5)*L,side*half(t)*.975,D+sheer(t)+tier),.035/unit,'edge',5)
     for i in range(63):
         u=.025+.95*i/62
         x=(u-.5)*L
         y=side*half(u)*.975
         z=D+sheer(u)
-        rod('Rail stanchion',(x,y,z),(x,y,z+.11),.005)
+        rod('Rail stanchion',(x,y,z),(x,y,z+rail_height),.05/unit,'edge',5)
     # Thin longitudinal strake outlines and subtle scupper apertures.
     for i in range(34):
         u=.12+i*.022
         x=(u-.5)*L
-        box('Scupper',(x,side*half(u)*.986,H*.31+sheer(u)),(.042,.009,.012),'dark',.002)
+        box('Scupper',(x,side*(half(u)-.0045),H*.395+sheer(u)),(.042,.009,.012),'dark',0)
+    # Recessed scuttles, projected on the same flared sections as the shell.
+    for i in range(48):
+        u = .07 + .018*i
+        if i % 8 == 7 or .38 < u < .56:
+            continue
+        x = (u-.5)*L - max(0, (u-.78)/.22)**3*.104
+        z = H*.24 + sheer(u)*.36/.56
+        y = side*half(u)*.981
+        rod('Side light', (x,y-side*.009,z), (x,y+side*.006,z), .19/unit, 'dark', 8)
+    for level in [.16, .347]:
+        strip = []
+        for i in range(69):
+            u = .16+i*.01
+            x = (u-.5)*L - max(0,(u-.78)/.22)**3*(.44-level)*.52
+            y = side*half(u)*(.974 if level < .2 else .996)
+            z = H*level + sheer(u)*(level+.12)/.56
+            ridge = side*min(W*.5,abs(y)+.006)
+            strip.extend([(x,y,z-.004),(x,ridge,z),(x,y,z+.004)])
+        mesh('Shell strake',strip,[(j,j+1,j+4,j+3) for j in range(204) if j%3!=2],'edge')
     for u in [.12,.25,.76,.87]:
         x=(u-.5)*L
         y=side*half(u)*.77
@@ -229,15 +254,27 @@ for side in [-1,1]:
     for y in [.122,.255]:
         rod('Cable lifter', (x,side*y,z+.075), (x,side*(y+.022),z+.075), .067, 'edge', 12)
     pipe_x = L*(.452 if bb else .444)
-    rod('Chain pipe lip', (pipe_x,side*chain_y,z+.004), (pipe_x,side*chain_y,z+.024), .055, 'edge', 12)
-    rod('Chain pipe', (pipe_x,side*chain_y,z+.024), (pipe_x,side*chain_y,z+.026), .043, 'dark', 12)
+    pipe_z = D+sheer(pipe_x/L+.5)
+    rod('Chain pipe lip', (pipe_x,side*chain_y,pipe_z+.004), (pipe_x,side*chain_y,pipe_z+.024), .055, 'edge', 12)
+    rod('Chain pipe', (pipe_x,side*chain_y,pipe_z+.024), (pipe_x,side*chain_y,pipe_z+.026), .043, 'dark', 12)
     rod('Windlass shaft',(x,side*.11,z+.075),(x,side*.28,z+.075),.04,'paint',12)
     # Stern propeller shafts and rudders are visible when orbiting below deck.
-    rod('Propeller shaft',(-L*.32,side*W*.18,-draft*.55),(-L*.45,side*W*.20,-draft*.59),.028,'edge',12)
-    for angle in [0,math.pi/2,math.pi,3*math.pi/2]:
-        blade=box('Propeller blade',(-L*.44,side*W*.20+math.cos(angle)*draft*.21,-draft*.59+math.sin(angle)*draft*.21),(.026,draft*.39,.055),'edge',.013)
-        blade.rotation_euler.x=angle
-    box('Rudder',(-L*.47,side*.15,-draft*.61),(.18,.022,draft*.56),'red',.016)
+    for station, offset in ([(.45,.21)] if dd else [(.455,.125),(.425,.30)]):
+        x, y, z = -L*station, side*W*offset, -draft*.706
+        rod('Propeller shaft',(-L*.32,y*.75,-draft*.55),(x,y,z),.016,'edge',10)
+        rod('Screw hub',(x-.04,y,z),(x+.05,y,z),.027,'edge',12)
+        rod('Shaft bracket',(x+.12,y,z),(x+.14,y*.58,-draft*.15),.013,'red')
+        for i in range(3):
+            blade = []
+            for r, sweep, chord in [(.04,0,.036),(.18,.035,.087),(.255,.09,.064),(.28,.125,.01)]:
+                for sign in [-1,1]:
+                    angle = i*math.tau/3 + side*(sweep+sign*chord)/r
+                    blade.append((x+sign*chord*draft*.66,y+r*draft*math.cos(angle),z+r*draft*math.sin(angle)))
+            screw = mesh('Swept screw',blade,[(j,j+1,j+3,j+2) for j in (0,2,4)],'edge',True)
+            screw.modifiers.new('Blade thickness','SOLIDIFY').thickness = .005
+for station in ([.477,.435] if bb else [.475]):
+    rod('Rudder stock',(-L*station,0,-draft*.03),(-L*station,0,-draft*.42),.024,'red')
+    box('Rudder',(-L*station,0,-draft*.61),(.18,.022,draft*.56),'red',.016)
 
 # A modular pagoda bridge: all coordinates relative to its deck seat.
 active='bridge'
@@ -432,6 +469,50 @@ else:
 
 # Gun housing only. Gameplay creates the requested number of barrels separately.
 # Blender +Y front becomes Three.js -Z front.
+# An open signal deck with sheltered instruments and braced cantilevers.
+wing_z = .96 if bb else levels[-1][1]
+wing_x = -.19 if bb else -.145
+wing_y = .445 if bb else (.373 if dd else .43)
+for side in [-1,1]:
+    y = side*wing_y
+    box('Signal deck extension',(wing_x,y*.78,wing_z),(.23,.26,.032),'edge')
+    for dx in [-.085,.085]:
+        rod('Wing gusset',(wing_x+dx,y*.49,wing_z-.235),(wing_x+dx,y,wing_z),.014,'paint')
+    for height, radius, mat in [(0,.106,'paint'),(.082,.109,'edge'),(.094,.095,'dark')]:
+        rod('Signal shield',(wing_x,y,wing_z+height),(wing_x,y,wing_z+height+(.084 if not height else .012)),radius,mat,20)
+    rod('Optical pedestal',(wing_x,y,wing_z+.10),(wing_x,y,wing_z+.18),.024,'edge')
+    for dx, radius, mat in [(-.059,.059,'paint'),(.035,.064,'edge'),(.05,.052,'glass')]:
+        rod('Signal lamp',(wing_x+dx,y,wing_z+.199),(wing_x+dx+(.095 if dx<0 else .016),y,wing_z+.199),radius,mat,16)
+    for dy in [-.067,.067]:
+        rod('Lamp yoke',(wing_x,y,wing_z+.134),(wing_x,y+dy,wing_z+.195),.009)
+    # Slit louvers and access doors break up the exposed lower storeys.
+    if not bb:
+        for i,(base,top,length,beam) in enumerate(levels[:-1]):
+            x = -.085+i*.045
+            for j in range(4):
+                box('Air register',(x-.025,side*beam*.498,base+.055+j*.026),(.233,.01,.014),'dark',0)
+            box('Dogged door',(x+.212,side*beam*.488,base+.114),(.088,.022,.21),'edge',.009)
+            rod('Door port',(x+.212,side*beam*.49,base+.159),(x+.212,side*(beam*.49+.014),base+.159),.023,'glass',10)
+            for dx in [-.26,.16]:
+                rod('Deck knee',(x+dx,side*beam*.479,base+.03),(x+dx,side*(beam*.50+.06),top-.012),.012,'edge')
+    else:
+        for x in [.134,.23]:
+            rod('Bearing stand',(x,side*.348,.96),(x,side*.348,1.075),.014)
+            for dy in [-.014,.014]:
+                rod('Binocular',(x-.028,side*.348+dy,1.075),(x+.035,side*.348+dy,1.09),.012,'dark')
+
+# Trussed masthead platform, lookout cage and radio whips.
+mast_x, mast_z = (-.34,1.64) if bb else (-.4,peak-.33)
+box('Masthead platform',(mast_x,0,mast_z),(.19,.355,.025),'paint')
+for side in [-1,1]:
+    rod('Platform brace',(mast_x,0,mast_z-.17),(mast_x,side*.161,mast_z),.011)
+    rod('Yard truss',(mast_x,side*.165,mast_z),(mast_x,side*(.56 if bb else .54),mast_z+(.20 if bb else .08)),.006)
+    rod('Whip aerial',(mast_x,side*.16,mast_z),(mast_x-.026,side*.16,mast_z+(.24 if dd else .32)),.004,'dark',5)
+    for x in [mast_x-.084,mast_x+.084]:
+        rod('Cage stanchion',(x,side*.162,mast_z),(x,side*.162,mast_z+.075),.005)
+        rod('Cage rail',(x,0,mast_z+.075),(x,side*.162,mast_z+.075),.005)
+    rod('Return rail',(mast_x-.084,side*.162,mast_z+.075),(mast_x+.084,side*.162,mast_z+.075),.005)
+
 active='turret'
 outline=[(-.35,-.29),(.35,-.29),(.40,.10),(.28,.35),(-.28,.35),(-.40,.10)]
 if dd:
@@ -539,6 +620,44 @@ for side in [-1, 1]:
 for i in range(15):
     x, z = .45-i*.0145, .14+i*.055
     rod('Ladder step', (x,-.051,z), (x,.051,z), .005, 'edge', 6)
+
+# Paired steam lines and a service gallery below the soot-black cap.
+gallery_z = .71 if bb else (.45 if dd else .59)
+for side in [-1,1]:
+    for x in ([-.21,-.145,.13] if bb else [-.165,.135]):
+        rod('Relief pipe',(x,side*.26,.14),(x-.137,side*.237,.866),.021,'paint',10)
+        rod('Pipe collar',(x-.132,side*.238,.84),(x-.138,side*.237,.868),.027,'edge',10)
+        rod('Pipe bore',(x-.138,side*.237,.868),(x-.138,side*.237,.872),.016,'dark')
+    mid = -.16*gallery_z
+    box('Maintenance walk',(mid,side*.26,gallery_z),(.59,.124,.019),'edge',.004)
+    for j in range(5):
+        x = mid-.272+j*.136
+        rod('Catwalk support',(x+.021,side*.15,gallery_z-.134),(x,side*.31,gallery_z),.01,'paint')
+        rod('Safety post',(x,side*.312,gallery_z),(x,side*.312,gallery_z+.078),.005)
+    for dz in [.04,.078]:
+        rod('Guard wire',(mid-.272,side*.312,gallery_z+dz),(mid+.272,side*.312,gallery_z+dz),.005)
+    if bb:
+        continue
+    # Suspended cutters taper to a raised stem. Keep davits above the casing.
+    y = side*(.544 if dd else .608)
+    height = .19 if dd else .247
+    for x in [-.315,.265]:
+        rod('Davit foot',(x,side*.242,.102),(x,side*.36,height+.215),.022,'paint')
+        rod('Davit arm',(x,side*.36,height+.215),(x,y,height+.235),.02,'edge')
+        rod('Boat fall',(x,y,height+.235),(x,y,height+.04),.005,'dark')
+        rod('Davit stay',(x,side*.29,height+.009),(x,y,height+.235),.006)
+    stations_boat = [(-.46,.075,.019),(-.29,.121,0),(.11,.127,0),(.322,.083,.017),(.47,.005,.049)]
+    planks = []
+    for x,b,rise in stations_boat:
+        for width,up in [(-1,.096),(-.75,.022),(0,0),(.75,.022),(1,.096)]:
+            planks.append((x,y+width*b,height+rise+up))
+    mesh('Cutter hull',planks,[(i,i+1,i+6,i+5) for i in range(20) if i%5!=4]+[(4,3,2,1,0),(20,21,22,23,24)],'paint')
+    mesh('Open cockpit',[planks[i] for i in [0,5,10,15,20,24,19,14,9,4]], [tuple(range(10))],'dark')
+    for x in [-.29,-.14,.01,.16,.29]:
+        box('Thwart',(x,y,height+.101),(.043,.185,.012),'edge',0)
+    for sign in [-1,1]:
+        for a,b in zip(stations_boat,stations_boat[1:]):
+            rod('Gunwale',(a[0],y+sign*a[1],height+.096+a[2]),(b[0],y+sign*b[1],height+.096+b[2]),.009)
 
 # Export evaluated Blender meshes, grouped by material to bound runtime draw calls.
 sys.path.insert(0, str(Path(__file__).resolve().parent))

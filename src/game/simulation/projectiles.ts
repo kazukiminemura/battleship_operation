@@ -1,3 +1,4 @@
+import { applyBlast } from './projectile-blast'
 import { traceFor } from '../data/extended-weapons'
 import { firstShoreImpact } from './shore-contact'
 import { isPortSite, onPortSite } from '../data/port'
@@ -111,6 +112,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       continue
     }
 
+    let detonation: CombatEvent | undefined
     // A single beam can cross several ships. Resolve by distance along the shot.
     const candidates = traceFor(proj.weaponId)
       ? [...ships].sort((a, b) => (a.pos.x - b.pos.x) * proj.vel.x + (a.pos.y - b.pos.y) * proj.vel.y)
@@ -128,10 +130,8 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
         let updatedShip = applyDamage(currentShip, proj.damage)
         updatedShip = checkDestroyed(updatedShip)
 
-        events.push(
-          makeHitEvent(state.tick, impactProj, currentShip.id),
-          makeDamageEvent(state.tick, impactProj, currentShip.id),
-        )
+        detonation = makeHitEvent(state.tick, impactProj, currentShip.id)
+        events.push(detonation, makeDamageEvent(state.tick, impactProj, currentShip.id))
         if (ownerTeam === 'player') metrics = recordWeaponHit(metrics, metricId, currentShip.hp - updatedShip.hp)
 
         if (currentShip.id === 'ship.player') {
@@ -178,10 +178,8 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
             updatedBuilding.runwayHits = [...(currentBuilding.runwayHits ?? []).slice(-15), { along, across, tick: state.tick }]
           }
 
-          events.push(
-            makeHitEvent(state.tick, impactProj, currentBuilding.id),
-            makeDamageEvent(state.tick, impactProj, currentBuilding.id),
-          )
+          detonation = makeHitEvent(state.tick, impactProj, currentBuilding.id)
+          events.push(detonation, makeDamageEvent(state.tick, impactProj, currentBuilding.id))
           if (ownerTeam === 'player') metrics = recordWeaponHit(metrics, metricId, currentBuilding.hp - updatedBuilding.hp)
 
           if (updatedBuilding.destroyed && !currentBuilding.destroyed) {
@@ -197,15 +195,19 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     }
 
     if (!hit && proj.lifetime <= 0) {
-      events.push(makeMissEvent(state.tick, proj))
-      entities.set(id, { ...proj, destroyed: true })
-      continue
+      detonation = makeMissEvent(state.tick, proj)
+      events.push(detonation)
+      proj = { ...proj, destroyed: true }
     }
-
+    if (detonation && ownerTeam) {
+      metrics = applyBlast(detonation, proj, ownerTeam, entities, state.mapObstacles, events, metrics)
+    }
     entities.set(id, proj)
   }
 
-  stepPortBlasts(entities, state.tick, events)
+  const blasts = stepPortBlasts(entities, state.tick, events)
+  metrics.playerDamageTaken += blasts.playerDamage
+  metrics.enemiesDestroyed += blasts.enemiesDestroyed
   return { ...state, entities, eventLog: [...state.eventLog, ...events], metrics }
 }
 

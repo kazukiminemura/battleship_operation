@@ -75,7 +75,7 @@ function burst(
 }
 
 export function renderShipExplosions(
-  ctx: CanvasRenderingContext2D, iso: { scale: number }, w2s: WorldToScreen,
+  ctx: CanvasRenderingContext2D, iso: { scale: number; tiltFactor?: number }, w2s: WorldToScreen,
   events: CombatEvent[], tick: number, entities: Map<string, Entity>,
 ) {
   const destruction = new Map<string, number>()
@@ -83,17 +83,60 @@ export function renderShipExplosions(
     if (ev.type === 'entity.destroyed' && ev.targetId) destruction.set(ev.targetId, ev.tick)
   }
   for (const ev of events) {
-    if (!ev.position || !ev.targetId || (ev.type !== 'weapon.hit' && ev.type !== 'entity.destroyed')) continue
+    if (!ev.position) continue
+    const age = tick - ev.tick
+    if (age < 0) continue
+    if (ev.type === 'tank.exploded' && ev.blastRadius) {
+      const [x, y] = w2s(ev.position.x, ev.position.y)
+      const seed = ev.position.x + ev.position.y * 11
+      const size = Math.max(38, Math.min(280, ev.blastRadius * iso.scale * 1.6))
+      if (age < 24) {
+        const r = ev.blastRadius * iso.scale * Math.SQRT2 * (1 - (1 - Math.min(1, age / 18)) ** 3)
+        ctx.save()
+        ctx.globalAlpha = .75 * (1 - age / 24)
+        ctx.strokeStyle = '#ffcb77'
+        ctx.lineWidth = Math.max(1.5, size * .026 * (1 - age / 24))
+        ctx.beginPath()
+        ctx.ellipse(x, y, r, r * (iso.tiltFactor ?? 1), 0, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.restore()
+      }
+      burst(ctx, x, y, size, age / 76, seed, false)
+      for (const side of [-1, 1]) {
+        const t = (age - (side < 0 ? 5 : 9)) / 55
+        burst(ctx, x + side * size * .19, y - size * (.09 + t * .24), size * .61, t, seed + side, false)
+      }
+      continue
+    }
+    // Project the same horizontal radius used by the simulation onto the sea plane.
+    if (ev.blastRadius && age < 14 && (ev.type === 'weapon.hit' || ev.type === 'weapon.missed')) {
+      const [x, y] = w2s(ev.position.x, ev.position.y)
+      const r = ev.blastRadius * iso.scale * Math.SQRT2 * Math.min(1, (age + 1) / 8)
+      ctx.save()
+      ctx.globalAlpha = .75 * (1 - age / 14)
+      ctx.strokeStyle = ev.type === 'weapon.hit' ? '#ffda88' : '#cef4ff'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.ellipse(x, y, r, r * (iso.tiltFactor ?? 1), 0, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.restore()
+    }
+    if (!ev.targetId || (ev.type !== 'weapon.hit' && ev.type !== 'entity.destroyed')) continue
     const target = entities.get(ev.targetId)
     if (target?.kind !== 'ship' && target?.kind !== 'building') continue
-    const age = tick - ev.tick
     const pos = ev.position
     const seed = Math.floor(pos.x + pos.y * 11 + ev.tick)
     const [x, y] = w2s(pos.x, pos.y)
     const water = target.kind === 'ship'
     const runway = target.kind === 'building' && target.templateId.includes('airfield')
     if (ev.type === 'weapon.hit') {
-      if (age >= 42 || (!runway && destruction.get(target.id) === ev.tick)) continue
+      const duration = ev.blastRadius ? 22 + ev.blastRadius * .18 : 42
+      if (age >= duration || (!runway && destruction.get(target.id) === ev.tick)) continue
+      if (ev.blastRadius) {
+        const diameter = ev.blastRadius * (3.2 * iso.scale + .05)
+        burst(ctx, x, y, Math.min(170, diameter), age / duration, seed, water)
+        continue
+      }
       const id = ev.weaponId ?? ''
       const type = id.includes('torpedo') ? 'torpedo' : id.includes('missile') ? 'missile'
         : id.includes('secondary') ? 'secondary' : id.includes('aa') ? 'aa' : 'gun'

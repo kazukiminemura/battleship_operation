@@ -17,7 +17,8 @@ export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, re
   const narrow = stacked && width < 460
   const w = narrow ? Math.min(300, width - radar - 16) : compact ? Math.min(330, width - radar - 176) : 342
   const x = narrow ? 6 : compact ? 162 + (width - radar - 176 - w) / 2 : (width - w) / 2
-  let y = narrow ? 125 : compact ? 56 : 141
+  // BattleSequence reserves y=139..165 for the campaign objective on desktop.
+  let y = narrow ? 125 : compact ? 56 : state.stage === 99 ? 141 : 167
   ctx.save()
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'

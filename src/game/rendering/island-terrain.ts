@@ -119,7 +119,7 @@ export class IslandTerrainRenderer {
 function drawNavalStation(ctx: CanvasRenderingContext2D, scale: number) {
   ctx.fillStyle = '#626963'
   ctx.fillRect(-820, -190, 1640, 890)
-  ctx.fillRect(-600, -286, 1200, 130)
+  ctx.fillRect(-685, -286, 1370, 130)
   ctx.fillStyle = '#3b4443'
   ctx.fillRect(-820, 14, 1640, 57)
   ctx.fillRect(-25, -286, 50, 300)

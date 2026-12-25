@@ -8,8 +8,21 @@ const CLEARANCE = 3
 export function hullTouchesLand(ship: ShipEntity, x: number, y: number, islands: readonly MapObstacle[]): boolean {
   if (!islands.length) return false
   const { length, beam } = shipContactDimensions(ship)
-  const l = length / 2 + CLEARANCE, w = beam / 2 + CLEARANCE
-  const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
+  return touchesCoast(x, y, ship.angle, length / 2 + CLEARANCE, beam / 2 + CLEARANCE, islands)
+}
+
+// The swept area of a hull moving along its axis is one longer rectangle.
+// A negative distance checks the stern when backing away from shore.
+export function courseBlocked(ship: ShipEntity, angle: number, distance: number, islands: readonly MapObstacle[]): boolean {
+  const { length, beam } = shipContactDimensions(ship)
+  return touchesCoast(
+    ship.pos.x + Math.cos(angle) * distance / 2, ship.pos.y + Math.sin(angle) * distance / 2, angle,
+    (length + Math.abs(distance)) / 2 + CLEARANCE, beam / 2 + CLEARANCE, islands,
+  )
+}
+
+function touchesCoast(x: number, y: number, angle: number, l: number, w: number, islands: readonly MapObstacle[]) {
+  const c = Math.cos(angle), s = Math.sin(angle)
   const halfX = Math.abs(c) * l + Math.abs(s) * w
   const halfY = Math.abs(s) * l + Math.abs(c) * w
   for (const land of islands) {

@@ -8,34 +8,25 @@ export interface FiringArc {
 export function firingArcForWeapon(type: WeaponType, mount?: { x: number; y: number }): FiringArc {
   const x = mount?.x ?? 0
   const y = mount?.y ?? 0
-  const side = sideFromMount(x, type)
 
   if (type === 'aa' || type === 'missile') return fullArc()
 
   if (type === 'torpedo') {
-    if (side < 0) return degreesArc(-90, 86)
-    if (side > 0) return degreesArc(90, 86)
+    // The plan and world both put port above a right-facing bow.
+    if (Math.abs(x) > .18) return degreesArc(Math.sign(x) * 90, 86)
     return y > 0.50 ? degreesArc(180, 70) : degreesArc(0, 70)
   }
 
   if (type === 'secondary') {
-    if (side < 0) return degreesArc(-90, 220)
-    if (side > 0) return degreesArc(90, 220)
+    if (Math.abs(x) > .48) return degreesArc(Math.sign(x) * 90, 220)
     return y > 0.56 ? degreesArc(180, 300) : y < -0.56 ? degreesArc(0, 300) : fullArc()
   }
 
   if (y < -0.48) return degreesArc(0, 270)
   if (y > 0.48) return degreesArc(180, 270)
-  if (side < 0) return degreesArc(-65, 250)
-  if (side > 0) return degreesArc(65, 250)
+  if (x > .18) return degreesArc(-65, 250)
+  if (x < -.18) return degreesArc(65, 250)
   return degreesArc(0, 320)
-}
-
-function sideFromMount(x: number, type: WeaponType): -1 | 0 | 1 {
-  const threshold = type === 'secondary' || type === 'aa' ? 0.48 : 0.18
-  if (x < -threshold) return 1
-  if (x > threshold) return -1
-  return 0
 }
 
 export function isDirectionWithinFiringArc(relativeAngle: number, arc: FiringArc): boolean {

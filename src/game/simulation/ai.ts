@@ -2,7 +2,8 @@ import type { CombatState, ShipEntity, BuildingEntity, Command, Vec3, MapObstacl
 import { isShip, isBuilding } from './types'
 import type { SeededRandom } from './random'
 import { getWeaponConfig, WEAPON_CONFIGS, WEAPON_AIM_ERRORS } from './weapon-strategies'
-import { isOnLand } from './movement'
+import { isOnLand, MOVEMENT_SCALE, WORLD_SIZE } from './movement'
+import { courseBlocked } from './shore-contact'
 import { shipContactDimensions } from './ship-contact'
 import { enemyCanDetectPlayer } from './detection'
 import { planGunRun } from './naval-tactics'
@@ -113,27 +114,18 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
   const tick = state.tick
   const cmds: Command[] = []
 
-  const collisionAvoidance = shipCollisionAvoidance(ship, state)
-  if (collisionAvoidance) {
-    cmds.push({ tick, actorId, type: 'rotate', value: collisionAvoidance.steer * ship.turnRate })
-    cmds.push({ tick, actorId, type: 'move', value: ship.maxSpeed * collisionAvoidance.speedFactor })
+  const target = findTarget(state, ship) ?? SEARCH_WAYPOINT
+  const bearing = Math.atan2(target.y - ship.pos.y, target.x - ship.pos.x)
+  const avoidance = shipCollisionAvoidance(ship, state)
+  const desired = avoidance ? ship.angle + avoidance.steer * ship.turnRate : bearing
+  const maneuver = coastalManeuver(ship, state.mapObstacles, desired) ?? avoidance
+  if (maneuver) {
+    if (maneuver.steer) cmds.push({ tick, actorId, type: 'rotate', value: maneuver.steer * ship.turnRate })
+    cmds.push({ tick, actorId, type: 'move', value: ship.maxSpeed * maneuver.speedFactor })
     return cmds
   }
 
-  // Obstacle avoidance has top priority
-  const steer = obstacleSteer(ship, state.mapObstacles)
-  if (steer !== 0) {
-    cmds.push({ tick, actorId, type: 'rotate', value: steer * ship.turnRate })
-    cmds.push({ tick, actorId, type: 'move', value: ship.maxSpeed })
-    return cmds
-  }
-
-  const targetPos = findTarget(state, ship) ?? SEARCH_WAYPOINT
-
-  const dx = targetPos.x - ship.pos.x
-  const dy = targetPos.y - ship.pos.y
-  const angleDiff = normalizeAngle(Math.atan2(dy, dx) - ship.angle)
-
+  const angleDiff = normalizeAngle(bearing - ship.angle)
   if (Math.abs(angleDiff) > 0.05) {
     cmds.push({ tick, actorId, type: 'rotate', value: Math.sign(angleDiff) * ship.turnRate })
   }
@@ -143,6 +135,47 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
   cmds.push({ tick, actorId, type: 'move', value: ship.maxSpeed * factor })
 
   return cmds
+}
+
+function coastalManeuver(ship: ShipEntity, islands: readonly MapObstacle[], desired: number) {
+  if (!islands.length || ship.turnRate <= 0) return
+  const { length, beam } = shipContactDimensions(ship)
+  const turnRadius = ship.maxSpeed * MOVEMENT_SCALE / ship.turnRate
+  const ahead = Math.max(length, 2 * turnRadius)
+  const delta = normalizeAngle(desired - ship.angle)
+  const next = ship.angle + Math.sign(delta) * ship.turnRate
+  if (!courseBlocked(ship, ship.angle, ahead, islands)) {
+    if (!courseBlocked(ship, next, ahead, islands)) return
+    return { steer: 0, speedFactor: .7 }
+  }
+
+  const sternX = ship.pos.x - Math.cos(ship.angle) * beam
+  const sternY = ship.pos.y - Math.sin(ship.angle) * beam
+  const canReverse = sternX >= 0 && sternX <= WORLD_SIZE && sternY >= 0 && sternY <= WORLD_SIZE &&
+    !courseBlocked(ship, ship.angle, -beam, islands)
+  // Use a wider release threshold so forward/reverse cannot alternate at the bow.
+  if (canReverse && ship.speedLevel === 'reverse' && courseBlocked(ship, ship.angle, beam + turnRadius * .6, islands)) {
+    return { steer: 0, speedFactor: -.3 }
+  }
+
+  // Search both sides of the bow, favouring the current turn over a U-turn.
+  let best = Infinity, steer = 0
+  for (const side of [-1, 1]) {
+    for (let i = 1; i <= 12; i++) {
+      const turn = side * i * Math.PI / 12
+      if (courseBlocked(ship, ship.angle + turn, ahead, islands)) continue
+      const cost = Math.abs(turn) + .75 * Math.abs(normalizeAngle(delta - turn))
+      if (cost < best) { best = cost; steer = side }
+      break
+    }
+  }
+
+  // A grounded bow can pin both corners. Make room before swinging the stern.
+  const angle = ship.angle + (steer || 1) * ship.turnRate
+  if (canReverse && (!steer || courseBlocked(ship, angle, beam, islands))) {
+    return { steer: 0, speedFactor: -.3 }
+  }
+  return { steer: steer || 1, speedFactor: courseBlocked(ship, angle, turnRadius, islands) ? .3 : .7 }
 }
 
 function findTarget(state: CombatState, ship: ShipEntity): Vec3 | undefined {

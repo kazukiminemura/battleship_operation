@@ -38,8 +38,8 @@ export function stepGalleryDefense(state: CombatState, rng: SeededRandom): Comba
   const gallery = ship.gallery.map((g, index) => {
     const gun = galleryGuns[g.type]
     const pivot = {
-      x: ship.pos.x + scale * (c * g.x + s * g.z),
-      y: ship.pos.y + scale * (s * g.x - c * g.z),
+      x: ship.pos.x + scale * (c * g.x - s * g.z),
+      y: ship.pos.y + scale * (s * g.x + c * g.z),
       z: ship.pos.z + scale * g.height,
     }
     const home = ship.angle + g.bearing

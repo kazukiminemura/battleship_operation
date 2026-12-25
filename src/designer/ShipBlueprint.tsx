@@ -6,7 +6,7 @@ import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import { DRAWING_HEIGHT, drawingFrame, deckDrawing, hullDrawing, partDrawing } from './drawing-frame'
 import { hullMetres } from '../game/data/ship-dimensions'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import { HLG_PART_BY_ID, rotateFootprint, type HLGDesign, type HLGCell, type HLGComponentInstance } from './hlg-system'
+import { HLG_PART_BY_ID, rotateFootprint, turretRing, type HLGDesign, type HLGCell, type HLGComponentInstance } from './hlg-system'
 import { designerLayerForPart } from './design-placement'
 
 export { PartSymbol } from './PartDrawing'
@@ -70,6 +70,7 @@ export function ShipBlueprint({ hull, design, refitSide, selectedId, onSelect, o
         const footprint = rotateFootprint(part.footprint, component.rotation)
         const { x, deck } = frame.origin(component)
         const width = footprint.h * pitch
+        const ring = turretRing(component, part)
         const internal = designerLayerForPart(part) === 'internal'
         const mountHeight = normalizedMountHeight(component.mountHeight)
         const height = internal ? 5 * metre : Math.max(12, 4 * metre)
@@ -79,6 +80,11 @@ export function ShipBlueprint({ hull, design, refitSide, selectedId, onSelect, o
           stroke={selected ? '#fff6b2' : internal ? '#cd8375' : '#d7bf62'} strokeWidth={selected ? 2.2 : 1}>
           <rect className="sd-blueprint-hitbox" x={x - width / 2} y={y} width={width} height={height} fill="transparent" stroke={selected ? '#fff0a1' : 'none'} strokeDasharray="3 2" strokeWidth=".7" pointerEvents="all" />
           <title>{`${part.name} / ${part.weight}t / 砲台高 ${mountHeight}m`}</title>
+          {ring && <g data-turret-ring="side" transform={`translate(${x} ${deck})`} pointerEvents="none"
+            stroke={selected ? '#fff5be' : '#e3ad60'} strokeWidth=".85" fill="#d4933826">
+            <rect x={-ring.h * pitch / 2} width={ring.h * pitch} height={waterline - deck + metre} />
+            <path d={`M0 0V${waterline - deck + metre} M${-ring.h * pitch / 2} 3h${ring.h * pitch}`} strokeDasharray="3 2" />
+          </g>}
           {internal ? <g transform={`translate(${x - width / 2} ${y}) scale(${width / 100} ${height / 100})`} className="sd-part-elevation" data-category={part.category}>
             <PartElevation part={part} />
           </g> : <PartOutline lines={partDrawing(frame, component, part)} view="side"

@@ -1,0 +1,35 @@
+.sd-ship-select .sd-hayate-choice,
+.sd-hayate .sd-header .sd-btn {
+  min-height: 38px;
+  padding-inline: 14px;
+  font-size: 14px;
+}
+.sd-ship-select .sd-hayate-choice { width: min(100%, 460px); color: #ffdfa0; }
+.sd-hayate .sd-header strong { color: #ffdfa0; font-size: clamp(13px, 3vw, 18px); }
+.sd-hayate .sd-header { padding-block: 3px; }
+.sd-hayate .sd-3d-preview { flex: 1; display: flex; flex-direction: column; }
+.sd-hayate .sd-3d-preview-header { display: flex; }
+.sd-hayate .sd-3d-preview-stage { flex: 1; }
+.sd-hayate .sd-3d-preview-help { color: #adc6cc; margin-right: 96px; }
+.sd-hayate .sd-3d-preview-subtitle { display: none; }
+.sd-hayate footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 24px;
+  padding: 14px;
+  background: #11232c;
+}
+.sd-hayate footer strong { color: #ffdfa0; }
+.sd-hayate kbd { border: 1px solid #67797b; padding: 2px 5px; background: #243d4d; }
+.sd-hayate p { width: 100%; margin: 0; text-align: center; color: #adc6cc; }
+@media (max-width: 760px), (max-height: 500px) {
+  .sd-hayate footer { padding: 8px; gap: 6px 10px; font-size: 12px; }
+  .sd-hayate .sd-3d-preview-help { display: none; }
+  .sd-hayate .sd-3d-preview-title { letter-spacing: 0; }
+}
+@media (max-width: 520px) {
+  .sd-hayate footer { flex-direction: column; align-items: start; padding-inline: 16px; }
+  .sd-hayate p { text-align: left; }
+}

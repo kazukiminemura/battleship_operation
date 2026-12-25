@@ -12,20 +12,86 @@ async function openDesigner(page: Page, shipClass?: 'cruiser' | 'battleship'): P
   await page.goto('/')
   const canvas = page.locator('canvas#game-canvas')
   await expect(canvas).toBeVisible()
-  // The start screen publishes its BATTLE START region on the first rendered frame.
+  // The start screen publishes its スタート region on the first rendered frame.
   await page.waitForTimeout(500)
   const box = await canvas.boundingBox()
   if (!box) throw new Error('Start canvas has no bounds')
   await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.67)
-  await expect(page.locator('.sd-root')).toBeVisible()
+  await expect(page.locator('.sd-root--design')).toBeVisible()
+  await expect(page.locator('.sd-ship-select')).toHaveCount(0)
 }
+
+async function openShipSelection(page: Page) {
+  await page.locator('.sd-design-menu summary').click()
+  await page.getByRole('button', { name: '艦種選択画面へ' }).click()
+}
+
+test('initialise restores only the current hull and supports undo in both design modes', async ({ page }, testInfo) => {
+  await openDesigner(page, 'cruiser')
+  const picker = page.getByLabel('艦船選択')
+  await picker.selectOption('hull.cruiser.player')
+  const reset = page.getByRole('button', { name: '初期化', exact: true })
+  await expect(reset).toBeInViewport()
+  await page.getByRole('button', { name: '手動設計' }).click()
+  await page.getByRole('button', { name: '船内機関' }).click()
+  const turbine = page.locator('button.sd-hlg-component--turbine')
+  await turbine.click()
+  await page.locator('.sd-selection-delete').click()
+  await expect(turbine).toHaveCount(0)
+  await reset.click()
+  await expect(turbine).toBeVisible()
+  await expect(picker).toHaveValue('hull.cruiser.player')
+  await page.getByRole('button', { name: /取り消し/ }).click()
+  await expect(turbine).toHaveCount(0)
+  await page.getByRole('button', { name: 'かんたん設計', exact: true }).click()
+  const ready = page.locator('.sd-quick-ready')
+  await expect(ready).toContainText('主機がありません')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(reset).toBeInViewport()
+  await reset.click()
+  await expect(ready).toHaveAttribute('data-ready', 'true')
+  await page.screenshot({ path: testInfo.outputPath('initialise.png') })
+  await page.getByRole('button', { name: /取り消し/ }).click()
+  await expect(ready).toContainText('主機がありません')
+})
+
+test('remove all equipment leaves a bare hull and supports undo and automatic refit', async ({ page }, testInfo) => {
+  await openDesigner(page)
+  const clear = page.getByRole('button', { name: '全装備を外す' })
+  const deck = page.locator('button.sd-hlg-component')
+  const installed = await deck.count()
+  expect(installed).toBeGreaterThan(0)
+  await page.getByRole('button', { name: '手動設計' }).click()
+  await page.locator('#sd-tab-armor').click()
+  const belt = page.getByLabel('舷側防御')
+  await belt.selectOption('10cm')
+  await clear.click()
+  await expect(belt).toHaveValue('none')
+  await expect(deck).toHaveCount(0)
+  await expect(clear).toBeDisabled()
+  await expect(page.locator('.sd-btn-deploy')).toHaveText('要修正')
+  await page.getByRole('button', { name: '取り消し' }).click()
+  await expect(belt).toHaveValue('10cm')
+  await expect(deck).toHaveCount(installed)
+  await page.getByRole('button', { name: 'やり直し' }).click()
+  await page.getByRole('button', { name: '船内機関' }).click()
+  await expect(deck).toHaveCount(0)
+  await page.getByRole('button', { name: 'かんたん設計', exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(clear).toBeInViewport()
+  await expect(page.locator('.sd-quick-capacity b').last()).toHaveText('0.0 kt')
+  await expect(page.getByRole('button', { name: 'やり直し' })).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: testInfo.outputPath('bare-hull.png') })
+  await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
+  await expect(page.locator('.sd-quick-ready')).toHaveAttribute('data-ready', 'true')
+  await clear.click()
+  await expect(deck).toHaveCount(0)
+  await page.getByRole('button', { name: '初期化', exact: true }).click()
+  await expect(deck).toHaveCount(installed)
+})
 
 test('deploy stays clickable while the audio panel is present', async ({ page }) => {
   await openDesigner(page)
-  await expect(page.locator('.sd-ship-card:enabled')).toHaveCount(1)
-  await expect(page.locator('.sd-ship-card:enabled')).toContainText('駆逐艦')
-  await expect(page.locator('.sd-ship-card-class')).toHaveText(['駆逐艦 I型', '巡洋艦 I型', '戦艦 I型'])
-  await page.locator('.sd-ship-card').first().click()
   const picker = page.getByRole('combobox', { name: '艦船選択' })
   await expect(picker).toHaveValue('hull.destroyer.basic')
   await expect(picker.locator('option:enabled')).toHaveCount(1)
@@ -41,6 +107,10 @@ test('deploy stays clickable while the audio panel is present', async ({ page })
 
 test('title button on the ship select step stays clickable', async ({ page }) => {
   await openDesigner(page)
+  await openShipSelection(page)
+  await expect(page.locator('.sd-ship-card:enabled')).toHaveCount(1)
+  await expect(page.locator('.sd-ship-card:enabled')).toContainText('駆逐艦')
+  await expect(page.locator('.sd-ship-card-class')).toHaveText(['駆逐艦 I型', '巡洋艦 I型', '戦艦 I型'])
   await page.getByRole('button', { name: 'タイトルへ' }).click()
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
@@ -48,6 +118,7 @@ test('title button on the ship select step stays clickable', async ({ page }) =>
 for (const name of ['駆逐艦 I型', '巡洋艦 I型', '戦艦 I型']) {
   test(`${name} elevation has a raised stern and a continuous underwater bow`, async ({ page }) => {
     await openDesigner(page, name === '駆逐艦 I型' ? undefined : name === '巡洋艦 I型' ? 'cruiser' : 'battleship')
+    await openShipSelection(page)
     await page.locator('.sd-ship-card').filter({ hasText: name }).click()
     const profile = await page.locator('.sd-blueprint svg > path').first().evaluate(node => {
       const path = node as SVGPathElement
@@ -69,6 +140,7 @@ for (const name of ['駆逐艦 I型', '巡洋艦 I型', '戦艦 I型']) {
 
 test('automatic AA uses the weapon colour in both battleship drawings', async ({ page }) => {
   await openDesigner(page, 'battleship')
+  await openShipSelection(page)
   await page.locator('.sd-ship-card').filter({ hasText: '戦艦 I型' }).click()
   for (const view of ['.sd-blueprint', '.sd-hull-plan-outline']) {
     const batteries = page.locator(view + ' path[data-battery="auto-aa"]')
@@ -82,6 +154,7 @@ test('automatic AA uses the weapon colour in both battleship drawings', async ({
 
 test('battleship rejects a new turret between the two forward guns', async ({ page }) => {
   await openDesigner(page, 'battleship')
+  await openShipSelection(page)
   await page.locator('.sd-ship-card').filter({ hasText: '戦艦 I型' }).click()
   await expect(page.getByRole('combobox', { name: '艦船選択' })).toHaveValue('hull.battleship.basic')
   const mounts = page.locator('button.sd-hlg-component--weapon')
@@ -115,6 +188,7 @@ test('weapon family search accepts full-width input and reveals matching mounts'
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 1900, shipClass: 'battleship' })))
   await openDesigner(page)
+  await openShipSelection(page)
   await page.locator('.sd-ship-card').last().click()
   await page.getByRole('button', { name: '手動設計' }).click()
   const search = page.getByRole('searchbox')
@@ -153,6 +227,7 @@ test('research unlocks one battery and preserves the selected sea and recovered 
     stage: 2, unlocked: 2, shipClass: 'battleship', credits: 1405, owned: ['loader'],
   })))
   await openDesigner(page)
+  await openShipSelection(page)
   await page.locator('.sd-ship-card').last().click()
   await page.getByRole('button', { name: '手動設計' }).click()
   const search = page.getByRole('searchbox')
@@ -182,6 +257,7 @@ test('research unlocks one battery and preserves the selected sea and recovered 
   await page.getByRole('button', { name: '閉じる', exact: true }).click()
   await expect(names).toHaveText(['閃光レールガン'])
   await openDesigner(page)
+  await openShipSelection(page)
   await page.locator('.sd-ship-card').last().click()
   await page.locator('[data-panel="sea"]').click()
   await expect(area).toHaveValue('1')
@@ -203,7 +279,6 @@ test('inspect mounted ranges and return to the same design before sortie', async
     }
   })
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   const deploy = page.getByRole('button', { name: '出撃', exact: true })
   await deploy.click()
   const canvas = page.locator('#game-canvas')
@@ -230,7 +305,6 @@ test('a cleared ten-stage save unlocks the first coastal mission only', async ({
     stage: 1, unlocked: 10, laps: 1, owned: ['core'], bestScores: Array(10).fill(100),
   })))
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await page.locator('[data-panel="sea"]').click()
   const area = page.getByRole('combobox', { name: '出撃海域' })
   await expect(area.locator('optgroup')).toHaveCount(2)
@@ -255,12 +329,10 @@ test('a saved three-ship escort joins the stage 20 battle against the carrier', 
     }
   })
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await page.locator('[data-panel="fleet"]').click()
   for (const role of ['guard', 'aa', 'torpedo']) await page.locator('[data-escort="' + role + '"]').click()
   await expect(page.locator('[data-escort="guard"]')).toBeDisabled()
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await expect(page.locator('[data-panel="fleet"]')).toContainText('艦隊編成 3/3')
   await page.getByRole('button', { name: '出撃', exact: true }).click()
   await page.keyboard.press('Space')
@@ -271,7 +343,6 @@ test('a saved three-ship escort joins the stage 20 battle against the carrier', 
 
 test('quick design starts ready and a single undo removes only the added gun', async ({ page }) => {
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await expect(page.getByText('✓ このまま出撃できます')).toBeVisible()
   const mounts = page.locator('button.sd-hlg-component--weapon')
   const count = await mounts.count()
@@ -292,7 +363,6 @@ test('quick design starts ready and a single undo removes only the added gun', a
 
 test('manual design explains unavailable locations and offers valid ones at a higher mount', async ({ page }) => {
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await page.getByRole('button', { name: '手動設計' }).click()
   await page.getByRole('searchbox').fill('12.7cm HE')
   await page.locator('button.sd-hlg-part').first().click()
@@ -308,7 +378,6 @@ test('manual design explains unavailable locations and offers valid ones at a hi
 
 test('manual filters live in one place and controls follow the selected part', async ({ page }) => {
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await page.getByRole('button', { name: '手動設計' }).click()
   await expect(page.getByLabel('新規砲台高')).toHaveCount(0)
   await expect(page.getByLabel('左右対称配置')).toHaveCount(0)
@@ -335,7 +404,6 @@ test('mobile research tree branches independently and retains both upgrades', as
   })))
   const openTree = async () => {
     await openDesigner(page)
-    await page.locator('.sd-ship-card').first().click()
     await page.locator('[data-panel="tech"]').click()
     await page.getByRole('button', { name: '基礎研究' }).click()
   }
@@ -344,11 +412,14 @@ test('mobile research tree branches independently and retains both upgrades', as
   const main = tree.locator('[data-specialty="main-shell"]')
   const secondary = tree.locator('[data-specialty="secondary-shell"]')
   const guns = tree.locator('[data-research="guns"]')
-  await tree.getByRole('button', { name: '船体 Lv.5' }).click()
+  await tree.getByRole('button', { name: '耐久 Lv.5' }).click()
+  await expect(tree.locator('[data-research="hull"]')).toBeDisabled()
+  await expect(tree.locator('[data-research="hull"]')).toContainText('最大レベル')
   await expect(tree.locator('[data-specialty="bulkheads"]')).toBeEnabled()
   await tree.getByRole('button', { name: '砲撃 Lv.0' }).click()
   await guns.click()
   await expect(main).toBeDisabled()
+  await expect(guns).toContainText('+10% → +20%')
   await guns.click()
   await main.click()
   await expect(main).toBeDisabled()
@@ -368,6 +439,7 @@ test('ship research requires cruiser first and persists both classes across relo
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 4000, unlocked: 7 })))
   await openDesigner(page)
+  await openShipSelection(page)
   const cards = page.locator('.sd-ship-card')
   await expect(cards.nth(1)).toBeDisabled()
   await expect(cards.last()).toBeDisabled()
@@ -388,6 +460,7 @@ test('ship research requires cruiser first and persists both classes across relo
   await page.getByRole('button', { name: /戦艦を開発/ }).click()
   await expect(page.locator('.sd-ship-select-title')).toContainText('資金 0')
   await openDesigner(page)
+  await openShipSelection(page)
   await expect(page.locator('.sd-ship-card:enabled')).toHaveCount(3)
   await cards.last().click()
   await expect(page.locator('.sd-design-status')).toContainText('戦艦 I型')
@@ -399,8 +472,6 @@ test('larger hull research expands the active design, preserves weapons and relo
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 1800 })))
   await openDesigner(page)
-  const destroyer = page.locator('.sd-ship-card').first()
-  await destroyer.click()
   await page.getByRole('button', { name: '主砲を1基追加' }).click()
   const status = page.locator('.sd-design-status')
   await expect(status).toContainText('15基')
@@ -426,7 +497,6 @@ test('larger hull research expands the active design, preserves weapons and relo
   await page.locator('.sd-btn-deploy').click()
   await expect(page.locator('.sd-root')).toHaveCount(0)
   await openDesigner(page)
-  await destroyer.click()
   await expect(status).toContainText('駆逐艦 III型')
   await expect(status).toContainText('15基')
 })
@@ -434,7 +504,6 @@ test('larger hull research expands the active design, preserves weapons and relo
 test('direct ship selection restores drafts and deploys the selected class', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await openDesigner(page, 'battleship')
-  await page.locator('.sd-ship-card').first().click()
   const picker = page.getByRole('combobox', { name: '艦船選択' })
   const status = page.locator('.sd-design-status')
   await page.getByRole('button', { name: '主砲を1基追加' }).click()
@@ -452,9 +521,14 @@ test('direct ship selection restores drafts and deploys the selected class', asy
 test('research icons keep labels and costs readable on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await page.locator('[data-panel="tech"]').click()
   const dialog = page.getByRole('dialog', { name: '技術開発' })
+  await expect(dialog.locator('.sd-tech-mode button')).toHaveText(['設計部品', '艦種開発', '基礎研究', '改装・僚艦'])
+  const info = dialog.locator('.sd-project-info')
+  const ownParts = info.locator(':scope > ul > li')
+  await expect(info.locator('strong')).toContainText('自艦用 ' + await ownParts.count() + '種')
+  await expect(info.locator('details')).not.toHaveAttribute('open')
+  await expect(dialog.locator('[data-develop]')).toHaveCount(1)
   const families = dialog.locator('.sd-project-types button')
   await expect(families).toHaveCount(6)
   for (const family of await families.all()) {
@@ -466,7 +540,9 @@ test('research icons keep labels and costs readable on a narrow screen', async (
   await dialog.getByRole('button', { name: '艦種開発', exact: true }).click()
   await expect(dialog.locator('.sd-hull-level svg')).toHaveCount(3)
   await dialog.getByRole('button', { name: '基礎研究', exact: true }).click()
-  await expect(dialog.locator('.sd-tech-node svg')).toHaveCount(7)
+  await expect(dialog.locator('.sd-level-meter span')).toHaveCount(5)
+  await expect(dialog.locator('.sd-base-progress button')).toHaveCount(1)
+  await expect(dialog.locator('.sd-tech-node svg')).toHaveCount(3)
   await expect(dialog.getByRole('button', { name: '砲撃 Lv.0', exact: true })).toBeVisible()
 })
 
@@ -474,10 +550,9 @@ test('fleet research unlocks refits and escort selection on a narrow screen', as
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 3400 })))
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('[data-panel="tech"]').click()
-  await page.getByRole('button', { name: '艦隊研究', exact: true }).click()
+  await page.getByRole('button', { name: '改装・僚艦', exact: true }).click()
   await page.locator('[data-project="frame-2"]').click()
   await expect(page.locator('[data-develop="frame-2"]')).toBeDisabled()
   for (const id of ['frame-1', 'frame-2', 'forward-1', 'aft-1', 'support-1', 'escort-1']) {
@@ -506,7 +581,6 @@ test('fleet research unlocks refits and escort selection on a narrow screen', as
 
 test('centreline placement and auxiliary equipment without grid placement', async ({ page }) => {
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await page.getByRole('button', { name: '手動設計' }).click()
   const search = page.getByRole('searchbox')
   const status = page.locator('.sd-design-status')
@@ -541,7 +615,6 @@ test('national research is filtered, gated and saved with the deployed design', 
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 5000 })))
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('[data-panel="tech"]').click()
   await page.getByRole('button', { name: '艦種開発', exact: true }).click()
@@ -564,6 +637,195 @@ test('national research is filtered, gated and saved with the deployed design', 
   await page.locator('.sd-btn-deploy').click()
   await expect(page.locator('.sd-root')).toHaveCount(0)
   await openDesigner(page)
-  await page.locator('.sd-ship-card').first().click()
   await expect(page.getByLabel('艦船選択')).toHaveValue('hull.national.jp.dd.2')
+})
+
+test('おまかせ restores propulsion on the selected hull in one undoable edit', async ({ page }, testInfo) => {
+  // Reuse the same module instance even when Vite adds an HMR timestamp.
+  const hudModule = page.waitForResponse(r => new URL(r.url()).pathname === '/src/game/ui/hud.ts')
+  await openDesigner(page, 'battleship')
+  const picker = page.getByLabel('艦船選択')
+  await picker.selectOption('hull.battleship.basic')
+  await page.getByRole('button', { name: '手動設計' }).click()
+  await page.getByRole('button', { name: '船内機関' }).click()
+  await page.locator('button.sd-hlg-component--turbine').click()
+  await page.locator('.sd-selection-delete').click()
+  await page.getByRole('button', { name: 'かんたん設計', exact: true }).click()
+  await expect(page.locator('.sd-quick-ready')).toContainText('主機がありません')
+  const auto = page.getByRole('button', { name: 'おまかせ', exact: true })
+  await auto.click()
+  await expect(picker).toHaveValue('hull.battleship.basic')
+  await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
+  await expect(page.locator('.sd-quick-ready')).toHaveAttribute('data-ready', 'true')
+  await page.screenshot({ path: testInfo.outputPath('auto.png') })
+  await page.getByRole('button', { name: /取り消し/ }).click()
+  await expect(page.locator('.sd-quick-ready')).toContainText('主機がありません')
+  await page.getByRole('button', { name: /やり直し/ }).click()
+  const speed = await page.locator('.sd-quick-capacity b').last().innerText()
+  await page.evaluate(async url => {
+    const { HUD } = await import(url)
+    const { KNOTS_PER_UNIT } = await import('/src/game/simulation/movement.ts')
+    const render = HUD.prototype.render
+    HUD.prototype.render = function (state, ...args) {
+      const player = state.entities.get('ship.player')
+      document.body.dataset.maxKnots = (player.maxSpeed * KNOTS_PER_UNIT).toFixed(1) + ' kt'
+      return render.call(this, state, ...args)
+    }
+  }, (await hudModule).url())
+  await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await expect(page.locator('.sd-root')).toHaveCount(0)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design)
+  await page.keyboard.press('Space')
+  await expect(page.locator('body')).toHaveAttribute('data-max-knots', speed)
+  expect(saved.hullTemplateId).toBe('hull.battleship.basic')
+  expect(saved.components).toEqual(expect.arrayContaining(['weapon', 'boiler', 'turbine', 'funnel'].map(category =>
+    expect.objectContaining({ category }))))
+})
+
+test('pulse gun sectors point outboard on both sides of the design', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1',
+    JSON.stringify({ shipClass: 'cruiser', equipment: ['defense-1', 'defense-2'] })))
+  await openDesigner(page)
+  await page.getByLabel('艦船選択').selectOption('hull.cruiser.player')
+  await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.evaluate(() => {
+    const key = 'battleship-freeform-designer-v1'
+    const saved = JSON.parse(localStorage.getItem(key)!)
+    for (const part of saved.design.components) {
+      if (!part.partId.includes('.secondary.')) continue
+      part.partId = 'part.weapon.weapon.secondary.pulse.30mm'
+      part.barrels = 4
+    }
+    localStorage.setItem(key, JSON.stringify(saved))
+  })
+  await page.getByRole('button', { name: '読込', exact: true }).click()
+  const guns = page.locator('button.sd-hlg-component[aria-label*="パルス機銃"]')
+  await expect(guns).toHaveCount(2)
+  const top = await guns.evaluateAll(nodes => Number(nodes[0]!.getBoundingClientRect().y > nodes[1]!.getBoundingClientRect().y))
+  for (const [index, side, sign] of [[top, '左舷', -1], [1 - top, '右舷', 1]] as const) {
+    await guns.nth(index).click()
+    await expect(page.locator('.sd-hlg-arc-label')).toHaveText(side + ' 220°')
+    const direction = await page.locator('.sd-hlg-arc-safe').evaluate(node => {
+      const path = node as SVGPathElement
+      return path.getPointAtLength(path.getTotalLength() / 2).y - path.getPointAtLength(0).y
+    })
+    expect(direction * sign).toBeGreaterThan(0)
+    await page.screenshot({ path: testInfo.outputPath('pulse-' + side + '.png') })
+  }
+  await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await expect(page.locator('.sd-root')).toHaveCount(0)
+})
+
+test('おまかせ mirrors matching launchers on the starting destroyer', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1800, height: 960 })
+  await openDesigner(page)
+  await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
+  await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
+  await page.screenshot({ path: testInfo.outputPath('destroyer.png') })
+  const racks = page.locator('button.sd-hlg-component--weapon[aria-label^="61cm 重魚雷"]')
+  const positions = await racks.evaluateAll(nodes => nodes.map((node, index) =>
+    ({ index, y: node.getBoundingClientRect().top })).sort((a, b) => a.y - b.y))
+  for (const [rack, side] of [[positions[0]!, '左舷'], [positions.at(-1)!, '右舷']] as const) {
+    await racks.nth(rack.index).click()
+    await expect(page.locator('.sd-hlg-arc-label')).toHaveText(side + ' 86°')
+    await page.screenshot({ path: testInfo.outputPath(side + '.png') })
+  }
+  await page.locator('.sd-btn-deploy').click()
+  await expect(page.locator('.sd-root')).toHaveCount(0)
+  const parts = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design.components)
+  const center = parts.find(p => p.category === 'bridge').cell.c
+  const launchers = parts.filter(p => p.partId.includes('.torpedo.'))
+  expect(launchers).toHaveLength(4)
+  expect(launchers.filter(p => p.cell.c !== center)).toHaveLength(2)
+  for (const p of launchers) {
+    if (p.cell.c === center) continue
+    expect(p.rotation).toBe(90)
+    expect(launchers).toContainEqual(expect.objectContaining({
+      partId: p.partId, barrels: p.barrels, cell: { c: 2 * center - p.cell.c, r: p.cell.r },
+    }))
+  }
+})
+
+test('a weapon moved off centre can be mirrored automatically or on demand', async ({ page }, testInfo) => {
+  await openDesigner(page)
+  const guns = page.locator('button.sd-hlg-component--weapon[aria-label^="20mm"]')
+  const mirror = page.getByRole('button', { name: '反対舷に複製' })
+  const toggle = page.getByLabel('左右対称配置')
+  await expect(guns).toHaveCount(4)
+  await guns.nth(1).click()
+  await page.locator('.sd-selection-delete').click()
+  await guns.first().click()
+  await expect(mirror).toBeVisible()
+  await toggle.uncheck()
+  const right = page.getByRole('button', { name: '右舷へ移動' })
+  await right.click()
+  await right.click()
+  await expect(mirror).toHaveCount(0)
+  await toggle.check()
+  const left = page.getByRole('button', { name: '左舷へ移動' })
+  await left.click()
+  await expect(guns).toHaveCount(4)
+  await expect(mirror).toHaveCount(0)
+  await page.getByRole('button', { name: /取り消し/ }).click()
+  await expect(guns).toHaveCount(3)
+  await guns.first().click()
+  const box = await guns.first().boundingBox()
+  if (!box) throw new Error('Missing centreline gun')
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y - box.height * 1.5, { steps: 5 })
+  await page.mouse.up()
+  await expect(guns).toHaveCount(4)
+  await page.getByRole('button', { name: /取り消し/ }).click()
+  await expect(guns).toHaveCount(3)
+  await guns.first().click()
+  await toggle.uncheck()
+  await left.click()
+  await expect(guns).toHaveCount(3)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(mirror).toBeInViewport()
+  await page.screenshot({ path: testInfo.outputPath('mirror-mobile.png') })
+  await mirror.click()
+  await expect(guns).toHaveCount(4)
+  await expect(mirror).toHaveCount(0)
+  await page.locator('.sd-btn-deploy').click()
+  await expect(page.locator('.sd-root')).toHaveCount(0)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design)
+  const mounts = saved.components.filter(c => c.partId.endsWith('aa.20mm.dd'))
+  expect(mounts.at(-1)).toMatchObject({ weaponSlot: mounts[0].weaponSlot, rotation: 90, cell: { c: 7, r: mounts[0].cell.r } })
+})
+
+test('gun warnings keep both drawings stationary when selecting and changing height', async ({ page }, testInfo) => {
+  await openDesigner(page, 'cruiser')
+  await page.getByLabel('艦船選択').selectOption('hull.cruiser.player')
+  await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
+  await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
+  const drawings = () => page.locator('.sd-blueprint, .sd-hlg-grid-wrap').evaluateAll(nodes =>
+    nodes.map(node => node.getBoundingClientRect().toJSON()))
+  const original = await drawings()
+  expect(original).toHaveLength(2)
+  await page.locator('button.sd-hlg-component--weapon[aria-label*="砲台高2m、180度"]').click()
+  const height = page.getByLabel('選択砲台の高さ')
+  await expect(height).toHaveValue('2')
+  expect(await drawings()).toEqual(original)
+  await height.selectOption('0')
+  await expect(page.locator('.sd-fire-warning')).toContainText('後方')
+  await expect(page.locator('[data-blocked-line]')).toHaveCount(1)
+  await expect(page.locator('.sd-quick-ready')).toHaveAttribute('data-ready', 'true')
+  expect(await drawings()).toEqual(original)
+  await page.screenshot({ path: testInfo.outputPath('blocked.png') })
+  await height.selectOption('2')
+  await expect(page.locator('.sd-fire-warning')).toHaveCount(0)
+  expect(await drawings()).toEqual(original)
+  await page.getByRole('button', { name: '手動設計' }).click()
+  await page.getByRole('button', { name: '船内機関' }).click()
+  await expect(page.locator('[data-turret-ring="plan"]').first()).toBeVisible()
+  await expect(page.locator('[data-turret-ring="side"]').first()).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('rings.png') })
+  await page.getByRole('button', { name: '上部構造', exact: true }).click()
+  await page.locator('button.sd-hlg-component--weapon[aria-label*="砲台高4m、0度"]').click()
+  await height.selectOption('2')
+  await expect(page.locator('.sd-fire-warning')).toContainText('前方')
+  await page.screenshot({ path: testInfo.outputPath('forward.png') })
 })

@@ -74,3 +74,20 @@ describe('battlefield effects', () => {
     expect(render(events, 125)).toHaveLength(0)
   })
 })
+
+it('scales the fireball and its lifetime from the simulation blast radius', () => {
+  const small = { ...hit, blastRadius: 45 }
+  const large = { ...hit, blastRadius: 135 }
+  const diameter = render([small], 25)[0]![3]
+  expect(render([large], 25)[0]![3]).toBeCloseTo(diameter * 3)
+  expect(render([small], 55)).toHaveLength(0)
+  expect(render([large], 55)).toHaveLength(1)
+})
+
+it('shows a large tank fireball and two delayed bursts for one fuel explosion', () => {
+  const pulse: CombatEvent = { ...hit, type: 'tank.exploded', targetId: undefined, blastRadius: 600 }
+  const calls = render([pulse], 30)
+  expect(calls).toHaveLength(3)
+  expect(calls[0]?.[3]).toBeCloseTo(240)
+  expect(render([pulse], 96)).toHaveLength(0)
+})

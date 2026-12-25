@@ -46,7 +46,8 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
   if (ship.superweapon) fitSuperstructure(designerShip, ship.superweapon)
   const designerScale = scale * combatModelScale(ship.templateId)
   designerShip.rotation.x = Math.PI / 2
-  designerShip.scale.setScalar(designerScale)
+  // Rotation about X maps deck +Z to -Y. Keep starboard on world +Y at heading zero.
+  designerShip.scale.set(designerScale, designerScale, -designerScale)
   // The model origin is its waterline centre. Local Z also moves it on screen.
   designerShip.position.set(0, 0, 0)
   group.add(designerShip)

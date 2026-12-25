@@ -37,7 +37,7 @@ export interface CampaignReward {
 export const MAX_LEVEL = 5
 export const researchTracks: {id: Research; name: string; detail: string; partId: string}[] = [
   { id: 'guns', name: '砲撃', detail: '主砲・副砲威力', partId: 'part.weapon.weapon.gun.research.flash' },
-  { id: 'hull', name: '船体', detail: '最大耐久', partId: 'part.weapon.weapon.aa.research.guard' },
+  { id: 'hull', name: '耐久', detail: '最大耐久', partId: 'part.weapon.weapon.aa.research.guard' },
   { id: 'reload', name: '装填', detail: '装填速度', partId: 'part.weapon.weapon.secondary.research.laser' },
 ]
 export const specialtyLevel = 2

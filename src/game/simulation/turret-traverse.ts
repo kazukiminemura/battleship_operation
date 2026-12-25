@@ -5,6 +5,7 @@ import { TICKS_PER_SECOND } from './ticker'
 // Ship-local X toward the bow, Z to starboard. All lengths share the kit's units.
 export interface DeckBox {
   x: number; z: number; halfX: number; halfZ: number; bottom: number; top: number
+  housing?: boolean
 }
 export interface Turret {
   slot: number
@@ -27,6 +28,11 @@ function pose(t: Turret, box: DeckBox, yaw: number): OrientedBox {
   const c = Math.cos(yaw - t.home), s = Math.sin(yaw - t.home)
   const dx = box.x - t.x, dz = box.z - t.z
   return { ...box, x: t.x + dx * c + dz * s, z: t.z - dx * s + dz * c, c, s }
+}
+
+export function turretHousing(t: Turret) {
+  const housing = t.boxes.find(box => box.housing)
+  return housing && pose(t, housing, t.yaw)
 }
 
 // Separating axes of both oriented rectangles. Padding encloses the swept motion.
@@ -75,12 +81,12 @@ function delta(from: number, to: number) {
 export function turretPivot(ship: ShipEntity, t: Turret) {
   const scale = combatModelScale(ship.templateId)
   const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
-  return { x: ship.pos.x + (c * t.x + s * t.z) * scale, y: ship.pos.y + (s * t.x - c * t.z) * scale }
+  return { x: ship.pos.x + (c * t.x - s * t.z) * scale, y: ship.pos.y + (s * t.x + c * t.z) * scale }
 }
 
 function bearing(ship: ShipEntity, t: Turret, target: Vec3) {
   const pivot = turretPivot(ship, t)
-  return Math.atan2(target.y - pivot.y, target.x - pivot.x) - ship.angle - Math.PI / 2
+  return ship.angle - Math.atan2(target.y - pivot.y, target.x - pivot.x) - Math.PI / 2
 }
 
 export function onTarget(ship: ShipEntity, t: Turret, target: Vec3) {

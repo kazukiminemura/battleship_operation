@@ -37,7 +37,9 @@ function mountBoxes(root: Object3D): DeckBox[] {
   const boxes: DeckBox[] = []
   function visit(node: Object3D) {
     if (node instanceof Mesh || node.name.startsWith('gun-barrel-') || node.name === 'gun-turret-housing') {
-      boxes.push(bounds(new Box3().setFromObject(node, true)))
+      const box = bounds(new Box3().setFromObject(node, true))
+      if (node.name === 'gun-turret-housing') box.housing = true
+      boxes.push(box)
     } else node.children.forEach(visit)
   }
   visit(root)
@@ -62,7 +64,7 @@ export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = []): 
     const spacing = (node.userData.aaType === 'twin' ? .08 : .023) * scale
     gallery.push({
       type: node.userData.aaType, x: pivot.x, z: pivot.z, height: pivot.y + tubes.position.y * scale,
-      bearing: Math.atan2(-forward.z, forward.x), forward: -tubes.position.z * scale, length: length * scale, spacing,
+      bearing: Math.atan2(forward.z, forward.x), forward: -tubes.position.z * scale, length: length * scale, spacing,
       rest: tubes.rotation.x, pitch: tubes.rotation.x, yaw: 0, ready: 0, spent: 0,
     })
   })

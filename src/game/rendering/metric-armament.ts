@@ -22,6 +22,10 @@ const equipmentById: ReadonlyMap<string, Model> = new Map<string, Model>([
   ['weapon.torpedo.610mm.bb', 'launcher'],
 ])
 
+export function isMetricLauncher(id: string) {
+  return equipmentById.get(id) === 'launcher'
+}
+
 const templates = new Map<Part, THREE.Group>()
 function component(part: Part): THREE.Group {
   let template = templates.get(part)

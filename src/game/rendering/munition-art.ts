@@ -1,4 +1,5 @@
 import type { ProjectileEntity } from '../simulation/types'
+import { GUN_PROFILES } from '../simulation/gun-profiles'
 
 type Pen = CanvasRenderingContext2D
 const tau = Math.PI * 2
@@ -36,11 +37,25 @@ function streak(ctx: Pen, length: number, width: number, color: string) {
   ctx.fill()
 }
 
-function shell(ctx: Pen, id: string, secondary: boolean, speed: number) {
-  const caliber = Number(id.match(/(\d+)mm/)?.[1] ?? (secondary ? 100 : 203))
-  const factor = Math.min(1.22, .57 + caliber / 850)
-  ctx.scale(factor, factor)
-  streak(ctx, 10 + speed * 2.1, 1.45, 'rgba(255,197,100,.87)')
+// Nominal game dimensions in metres. The artwork below uses local canvas units.
+export function munitionDimensions({ weaponType, weaponId: id = '' }: Pick<ProjectileEntity, 'weaponType' | 'weaponId'>) {
+  if (id.includes('.sam.')) return { length: 4, diameter: .25 }
+  if (weaponType === 'missile') {
+    if (id.includes('rocket')) return { length: 2, diameter: Number(id.match(/(\d+)cm/)?.[1] ?? 20) / 100 }
+    return { length: 6, diameter: .45 }
+  }
+  if (id === 'weapon.aircraft.bomb') return { length: 2, diameter: .4 }
+  const mm = GUN_PROFILES[id]?.caliber ?? Number(id.match(/(\d+)mm/)?.[1])
+  if (weaponType === 'torpedo') {
+    const diameter = (mm || 610) / 1000
+    return { length: diameter * 15, diameter }
+  }
+  const fallback = id === 'weapon.gun.hayate.forward' ? 76 : weaponType === 'aa' ? 40 : 127
+  const diameter = (mm || fallback) / 1000
+  return { length: diameter * 4, diameter }
+}
+
+function shell(ctx: Pen) {
   ctx.fillStyle = metal(ctx, 1.35, '#e7ede4', '#77837d', '#182429')
   ctx.beginPath()
   ctx.moveTo(-3.7, -1.35)
@@ -88,15 +103,18 @@ export function drawExhaust(ctx: Pen, age: number, size: number, point: (tick: n
   ctx.restore()
 }
 
-function missile(ctx: Pen, age: number, rocket: boolean) {
-  if (rocket) ctx.scale(.7, .7)
+function missile(ctx: Pen, age: number, rocket: boolean, length: number, diameter: number) {
   const boost = Math.max(0, 1 - age / 18)
   ctx.save()
-  ctx.translate(-8, 0)
+  ctx.translate(-length * .47, 0)
+  ctx.scale(Math.max(.36, length / 16.98), Math.max(.55, diameter / 2.9))
   ctx.globalCompositeOperation = 'lighter'
+  ctx.fillStyle = '#ffdf90'
+  ctx.fillRect(-2, -1, 3, 2)
   streak(ctx, 9 + 9 * boost + 2 * Math.cos(age * 2), 2.35, '#ff7018')
   streak(ctx, 5 + 4 * boost, 1.25, '#fff9bb')
   ctx.restore()
+  ctx.scale(length / 16.98, diameter / 2.9)
   fins(ctx, -7.6, 3.7, 4.4, '#849297')
   if (!rocket) fins(ctx, -2, 5, 5, '#a5aeab')
   ctx.fillStyle = metal(ctx, 1.45, '#ffffff', '#c8c8bb', '#384651')
@@ -112,9 +130,8 @@ function missile(ctx: Pen, age: number, rocket: boolean) {
   ctx.fill()
 }
 
-export function drawBubbleWake(ctx: Pen, speed: number, age: number, size: number) {
+export function drawBubbleWake(ctx: Pen, speed: number, age: number, size: number, shaft: number) {
   const length = Math.min(58, age) * speed
-  const shaft = 7 * size
   if (length <= shaft) return
   ctx.save()
   const wake = ctx.createLinearGradient(-length, 0, -shaft, 0)
@@ -148,18 +165,21 @@ export function drawBubbleWake(ctx: Pen, speed: number, age: number, size: numbe
   ctx.restore()
 }
 
-export function drawMunition(ctx: Pen, proj: ProjectileEntity, size: number, speed: number, age: number) {
+export function drawMunition(ctx: Pen, proj: ProjectileEntity, length: number, diameter: number, speed: number, age: number) {
   const id = proj.weaponId ?? ''
+  if (proj.weaponType === 'missile' || id.includes('.sam.')) {
+    return missile(ctx, age, id.includes('rocket'), length, diameter)
+  }
   if (proj.weaponType === 'aa') {
     ctx.globalCompositeOperation = 'lighter'
-    streak(ctx, Math.max(4, speed * 1.7), Math.min(1.25, .8 * size), '#ffba52')
+    streak(ctx, Math.max(3, speed * 1.7), Math.max(.55, diameter / 2), '#ffba52')
+    ctx.scale(length / 2.4, diameter / 1.2)
     ctx.fillStyle = '#ffefbb'
     ctx.fillRect(-1.4, -.6, 2.4, 1.2)
     return
   }
-  ctx.scale(size, size)
   if (proj.weaponType === 'torpedo') {
-    if (id.includes('533mm')) ctx.scale(.89, .89)
+    ctx.scale(length / 13.72, diameter / 2.24)
     ctx.globalAlpha = .82
     fins(ctx, -6, 2.1, 2.8, '#243d40')
     ctx.fillStyle = metal(ctx, 1.12, '#739491', '#374f50', '#0c222c')
@@ -172,9 +192,8 @@ export function drawMunition(ctx: Pen, proj: ProjectileEntity, size: number, spe
     ctx.fill()
     ctx.fillStyle = '#aba47e'
     ctx.fillRect(3.5, -1.12, .65, 2.24)
-  } else if (proj.weaponType === 'missile') {
-    missile(ctx, age, id.includes('rocket'))
   } else if (id === 'weapon.aircraft.bomb') {
+    ctx.scale(length / 9.7, diameter / 3.4)
     fins(ctx, -4.5, 2.6, 3, '#36443e')
     ctx.fillStyle = metal(ctx, 1.7, '#aba990', '#596044', '#202c29')
     ctx.beginPath()
@@ -182,5 +201,9 @@ export function drawMunition(ctx: Pen, proj: ProjectileEntity, size: number, spe
     ctx.fill()
     ctx.fillStyle = '#dfb34c'
     ctx.fillRect(2.4, -1.4, .65, 2.8)
-  } else shell(ctx, id, proj.weaponType === 'secondary', speed / size)
+  } else {
+    streak(ctx, Math.max(4, speed * 2.1), Math.max(.8, diameter / 2), 'rgba(255,197,100,.95)')
+    ctx.scale(length / 8.9, diameter / 2.7)
+    shell(ctx)
+  }
 }

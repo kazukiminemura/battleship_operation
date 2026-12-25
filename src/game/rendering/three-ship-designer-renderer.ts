@@ -1,4 +1,6 @@
 import { buildRefitModel } from './refit-model'
+import { HAYATE_ID } from '../data/hayate'
+import { buildHayate } from './hayate-model'
 import { hasAircraftStations, signalRigging } from './yamato-deck'
 import { yamatoStern } from './yamato-stern'
 import * as THREE from 'three'
@@ -240,6 +242,7 @@ export function designerCameraDistance(shipLength: number, aspect = 2): number {
 }
 
 export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
+  if (config.hull.templateId === HAYATE_ID) return buildHayate()
   const frame = shipFrame(config.hull, config.armorBonus)
   const { shape, profile, l, w, h } = frame
   const ship = new THREE.Group()

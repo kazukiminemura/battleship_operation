@@ -1,10 +1,29 @@
 import { describe, expect, it } from 'vitest'
 import { pointInCoast } from '../../src/game/data/coastlines'
 import { createIslandSurface } from '../../src/game/rendering/island-terrain'
-import { projectileVisualPoint } from '../../src/game/rendering/projectile-renderer'
+import { projectilePixelSize, projectileVisualPoint } from '../../src/game/rendering/projectile-renderer'
+import { worldUnitsPerMetre } from '../../src/game/data/ship-dimensions'
 import type { ProjectileEntity } from '../../src/game/simulation/types'
 
 describe('terrain and projectile visuals', () => {
+  it.each([
+    ['gun', 'weapon.gun.127mm.twin', .508, .127],
+    ['gun', 'weapon.gun.460mm', 1.84, .46],
+    ['aa', 'weapon.aa.20mm.dd', .08, .02],
+    ['missile', 'weapon.missile.antiship.dd', 6, .45],
+    ['aa', 'weapon.aa.sam.cl', 4, .25],
+    ['torpedo', 'weapon.torpedo.610mm.dd', 9.15, .61],
+  ] as const)('keeps %s %s proportional to the hull at all zooms', (weaponType, weaponId, length, diameter) => {
+    for (const zoom of [.5, 1.6, 4]) {
+      const scale = .105 * zoom
+      const shot = { weaponType, weaponId } as ProjectileEntity
+      const size = projectilePixelSize(shot, 'destroyer', scale, scale * .8)
+      const metre = worldUnitsPerMetre('destroyer') * scale
+      expect(size.length).toBeCloseTo(length * metre * .8, 8)
+      expect(size.diameter).toBeCloseTo(diameter * metre * Math.SQRT2, 8)
+    }
+  })
+
   it('matches collision geometry on both sides of a deep inlet and at its tip', () => {
     const points = [
       { x: 0, y: 0 }, { x: 240, y: 0 }, { x: 480, y: 560.5 },

@@ -1,6 +1,7 @@
-import { weaponMountDimensions, SHIP_DIMS } from '../data/ship-dimensions'
+import { weaponMountDimensions, combatModelScale, MODEL_UNITS_PER_METRE, SHIP_DIMS } from '../data/ship-dimensions'
 import { isDebugBattery } from '../data/debug-batteries'
 import { onTarget, turretPivot, type Turret } from './turret-traverse'
+import { blockedByGun } from './gun-line-of-fire'
 import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent } from './types'
 import type { SeededRandom } from './random'
 import { getWeaponConfig } from './weapon-strategies'
@@ -70,7 +71,7 @@ export function fireWeaponAtSlot(
   const muzzlePositions: Array<{ x: number; y: number; z: number }> = []
   const mountEntries = weapon.mounts?.length
     ? weapon.mounts
-    : [{ instanceId: weapon.instanceId, mount: weapon.mount, firingArc: weapon.firingArc, barrels: weapon.barrels }]
+    : [weapon]
   let ammoRemaining = weapon.ammo
   let totalShots = 0
   let firstMuzzle: { x: number; y: number; z: number } | null = null
@@ -79,13 +80,16 @@ export function fireWeaponAtSlot(
     const turret = ship.traverse?.mounts.find(t => t.slot === weaponIdx && t.index === index)
     if (turret && !onTarget(ship, turret, target)) continue
     if (ammoRemaining <= 0) break
-    const mountedWeapon = { ...weapon, mount: mountEntry.mount, firingArc: mountEntry.firingArc, barrels: mountEntry.barrels }
+    const mountedWeapon = { ...weapon, mount: mountEntry.mount, firingArc: mountEntry.firingArc,
+      barrels: mountEntry.barrels, muzzle: mountEntry.muzzle ?? weapon.muzzle }
     const muzzle = weaponMuzzlePosition(ship, mountedWeapon, weaponIdx, target, turret)
     const dx = target.x - muzzle.x
     const dy = target.y - muzzle.y
     const dist = Math.sqrt(dx * dx + dy * dy)
     if (dist > cfg.maxRange) continue
     if (!isWithinFiringArc(ship, mountedWeapon, dx, dy)) continue
+    if ((weaponType === 'gun' || weaponType === 'secondary') &&
+      blockedByGun(ship, weaponIdx, index, target)) continue
 
     const baseDirX = dist > 0 ? dx / dist : 1
     const baseDirY = dist > 0 ? dy / dist : 0
@@ -209,8 +213,8 @@ function isWithinFiringArc(ship: ShipEntity, weapon: ShipEntity['weapons'][numbe
 }
 
 function legacyMountFromWeaponId(weaponId: string): { x: number; y: number } | undefined {
-  if (weaponId.includes('.port')) return { x: 0.7, y: 0 }
-  if (weaponId.includes('.starboard')) return { x: -0.7, y: 0 }
+  if (weaponId.includes('.port')) return { x: -0.7, y: 0 }
+  if (weaponId.includes('.starboard')) return { x: 0.7, y: 0 }
   if (weaponId.includes('.aft')) return { x: 0, y: 0.7 }
   if (weaponId.includes('.forward')) return { x: 0, y: -0.7 }
   return undefined
@@ -236,7 +240,10 @@ function weaponMuzzlePosition(
   }
   if (!target) return mountWorld
 
-  const barrel = weaponMuzzleExtension(weapon.type, weapon.id, SHIP_DIMS[ship.templateId] ?? dim)
+  const scale = weapon.muzzle ? combatModelScale(ship.templateId) * MODEL_UNITS_PER_METRE : 1
+  if (weapon.muzzle) mountWorld.z = weapon.muzzle.heightM * scale
+  const barrel = weapon.muzzle ? weapon.muzzle.extensionM * scale
+    : weaponMuzzleExtension(weapon.type, weapon.id, SHIP_DIMS[ship.templateId] ?? dim)
   if (barrel <= 0) return mountWorld
 
   const dx = target.x - mountWorld.x
@@ -247,7 +254,7 @@ function weaponMuzzlePosition(
   return {
     x: mountWorld.x + (dx / dist) * barrel,
     y: mountWorld.y + (dy / dist) * barrel,
-    z: 0,
+    z: mountWorld.z,
   }
 }
 

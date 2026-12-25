@@ -1,4 +1,5 @@
 import { gunMountGeometry, DESIGN_CELL_METERS } from '../data/gun-mount-geometry'
+import { HAYATE_HULL, HAYATE_ID } from '../data/hayate'
 import * as THREE from 'three'
 import type { ShipEntity } from '../simulation/types'
 import { SHIP_DIMS } from '../data/ship-dimensions'
@@ -41,6 +42,7 @@ export function combatShipPreviewConfig(ship: ShipEntity): ShipDesignerPreviewCo
 }
 
 function hullEntryForShip(ship: ShipEntity): HullCatalogEntry {
+  if (ship.templateId === HAYATE_ID) return HAYATE_HULL
   const exact = hullById.get(ship.templateId)
   if (exact) return exact
 

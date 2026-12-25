@@ -30,7 +30,6 @@ export function ShipPurchase({ type, progress, onChange }: Props & { type: Playe
 function HullBranch({ type, progress, onChange }: Props & { type: PlayerShipType }) {
   const level = progress.hullLevels[type]
   return <div className="sd-hull-branch">
-    <strong><ResearchIcon name={type} />{shipProjects[type].name} ✓　使用可能</strong>
     {hullSeries(type).map((hull, index) => {
       const { l, w } = modelDimensions(hull.templateId, type)
       const { maxWeight } = designHullSize(hull.templateId)
@@ -55,7 +54,7 @@ export function ShipResearch({ progress, onChange }: Props) {
   return <>
     <div className="sd-ship-modes" role="group" aria-label="船体開発の種類">
       <button type="button" aria-pressed={!national} onClick={() => setNational(false)}>
-        <ResearchIcon name="ships" />艦種・大型化
+        <ResearchIcon name="ships" />標準船体
       </button>
       <button type="button" aria-pressed={national} onClick={() => setNational(true)}>
         <ResearchIcon name="cruiser" />各国船体
@@ -67,7 +66,7 @@ export function ShipResearch({ progress, onChange }: Props) {
 
 function StandardResearch({ progress, onChange }: Props) {
   return <>
-    <p>全長 × 全幅と重量上限を比較し、船体を開発できます。</p>
+    <p>艦種を解禁すると、Ⅰ型から順に大型化できます。</p>
     <div className="sd-tech-path sd-ship-path">
       {(['destroyer', 'cruiser', 'battleship'] as const).map(type =>
         hasShip(progress, type)
