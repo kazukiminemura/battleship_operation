@@ -1,6 +1,6 @@
 import { drawWaterImpact } from '../../src/game/rendering/water-impact'
 import { describe, expect, it, vi } from 'vitest'
-import { createDebugState } from '../../src/game/data/masterdata'
+import { createDebugState, createInitialState } from '../../src/game/data/masterdata'
 import { CanvasRenderer } from '../../src/game/rendering/canvas'
 import { renderShipExplosions } from '../../src/game/rendering/effects-renderer'
 import { drawBlast } from '../../src/game/rendering/blast-art'
@@ -90,4 +90,19 @@ it('shows a large tank fireball and two delayed bursts for one fuel explosion', 
   expect(calls).toHaveLength(3)
   expect(calls[0]?.[3]).toBeCloseTo(240)
   expect(render([pulse], 96)).toHaveLength(0)
+})
+
+it.each([1, .8])('labels the flagship and regular enemies at zoom %s', zoomLevel => {
+  const battle = createInitialState('destroyer', 10)
+  const ships = [...battle.entities.values()].filter(e => e.kind === 'ship')
+  const labels: string[] = []
+  const ctx = new Proxy({ fillText: (label: string) => labels.push(label) },
+    { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) })
+  const renderer = Object.assign(Object.create(CanvasRenderer.prototype), {
+    ctx, zoomLevel, viewport: { compact: false }, iso: { scale: .1 }, w2s: () => [100, 100],
+  })
+  renderer.renderShipStatusOverlays(ships)
+  expect(labels.filter(label => label === 'BOSS')).toHaveLength(1)
+  expect(labels.filter(label => label === 'Enemy')).toHaveLength(ships.filter(s => s.team === 'enemy').length - 1)
+  expect(labels).toContain('ALLY')
 })

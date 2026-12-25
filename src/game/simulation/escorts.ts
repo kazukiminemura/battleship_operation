@@ -16,6 +16,19 @@ export const escortProjects = [
 
 export type EscortRole = 'guard' | 'aa' | 'torpedo' | typeof escortProjects[number]['id']
 
+const orders = ['follow', 'screen', 'guard', 'hold'] as const
+export type FleetOrder = typeof orders[number]
+const labels = { follow: '追従', screen: '前衛', guard: '護衛', hold: '待機' }
+
+export function fleetOrderLabel(state: CombatState): string {
+  return labels[state.fleetOrder ?? 'follow']
+}
+
+export function cycleFleetOrder(state: CombatState): CombatState {
+  const index = orders.indexOf(state.fleetOrder ?? 'follow')
+  return { ...state, fleetOrder: orders[(index + 1) % orders.length] }
+}
+
 // Keep each template's native ammunition, weapon variants and number of mounts.
 const loadouts: Record<EscortRole, { templateId: string; types: WeaponType[] }> = {
   guard: { templateId: 'hull.dd.improved', types: ['gun'] },
@@ -82,19 +95,45 @@ export function deployEscorts(state: CombatState, roles: readonly EscortRole[]):
   return fleet
 }
 
+export const TRANSPORT_ID = 'ship.transport'
+
+export function deployTransport(state: CombatState, leader: ShipEntity): CombatState {
+  const hull = makeShipFromTemplate({
+    id: TRANSPORT_ID, templateId: 'hull.destroyer.basic', team: 'player',
+    angle: leader.angle, ...stationFor(leader, { id: TRANSPORT_ID, forward: -620, side: 0 }),
+  })
+  const ship = findBerth(hull, state)
+  if (!ship) return state
+  const entities = new Map(state.entities)
+  entities.set(TRANSPORT_ID, { ...ship, weapons: [], maxHp: 780, hp: 780, maxSpeed: 1.2, targetSpeed: 1.2 })
+  return { ...state, entities }
+}
+
 export function escortCommands(state: CombatState): Command[] {
   const leader = state.entities.get('ship.player')
   if (leader?.kind !== 'ship' || leader.destroyed || state.missionResult !== 'none') return []
   const commands: Command[] = []
+  const order = state.fleetOrder
+  const convoy = state.entities.get(TRANSPORT_ID)
+  const anchor = order === 'guard' && convoy?.kind === 'ship' && !convoy.destroyed ? convoy : leader
   for (const station of stations) {
     const ship = state.entities.get(station.id)
     if (ship?.kind !== 'ship' || ship.destroyed || ship.team !== 'player') continue
-    const target = stationFor(leader, station)
+    if (order === 'hold') {
+      commands.push({ tick: state.tick, actorId: ship.id, type: 'stop' }, ...generateShipFireCommands(state, ship))
+      continue
+    }
+    const point = order === 'screen'
+      ? { ...station, forward: station.forward + 850 }
+      : order === 'guard'
+        ? { ...station, forward: station.forward > 0 ? -450 : 200, side: station.side * .8 }
+        : station
+    const target = stationFor(anchor, point)
     // Close the station error over 60 ticks while matching the leader's velocity.
-    const vx = leader.vel.x + (target.x - ship.pos.x) / 60
-    const vy = leader.vel.y + (target.y - ship.pos.y) / 60
+    const vx = anchor.vel.x + (target.x - ship.pos.x) / 60
+    const vy = anchor.vel.y + (target.y - ship.pos.y) / 60
     const speed = Math.min(ship.maxSpeed, Math.hypot(vx, vy) / MOVEMENT_SCALE)
-    const delta = (speed < .25 ? leader.angle : Math.atan2(vy, vx)) - ship.angle
+    const delta = (speed < .25 ? anchor.angle : Math.atan2(vy, vx)) - ship.angle
     const avoidance = shipCollisionAvoidance(ship, state)
     const shore = obstacleSteer(ship, state.mapObstacles)
     const turn = (shore || avoidance?.steer || 0) * ship.turnRate || Math.atan2(Math.sin(delta), Math.cos(delta))

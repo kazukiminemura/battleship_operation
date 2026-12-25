@@ -2,20 +2,28 @@ import type { BuildingEntity, CombatState, Command, Entity, ShipEntity, Vec3, Pr
 import { isInterceptableProjectile } from './interception'
 import { getWeaponConfig } from './weapon-strategies'
 import { effectiveDetectionRange } from './detection'
-import { firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
+import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
 
 /**
  * Generates fire commands for all player weapons that have autoFire enabled.
  * Pure function: only reads state, returns commands.
  */
-export function generateAutoFireCommands(state: CombatState, salvo = state.tick < (state.rush?.until ?? 0)): Command[] {
+export function generateAutoFireCommands(state: CombatState, salvo = state.tick < (state.rush?.until ?? 0), manual: readonly Command[] = []): Command[] {
   const player = state.entities.get('ship.player')
-  return player?.kind === 'ship' ? generateShipFireCommands(state, player, salvo) : []
+  return player?.kind === 'ship' ? generateShipFireCommands(state, player, salvo, manual) : []
 }
 
-export function generateShipFireCommands(state: CombatState, player: ShipEntity, salvo = false): Command[] {
+export function generateShipFireCommands(state: CombatState, player: ShipEntity, salvo = false, manual: readonly Command[] = []): Command[] {
   const cmds: Command[] = []
   if (player.destroyed || player.team !== 'player') return cmds
+
+  const enabled = (w: ShipEntity['weapons'][number], slot: number) => {
+    if (w.ammo <= 0 || !(w.autoFire || (salvo && w.type !== 'aa'))) return false
+    if (player.damageControl?.jam && w.type !== 'aa') return false
+    const mounts = w.mounts?.length ? w.mounts : [w]
+    return mounts.some((_, index) => !player.damageControl?.guns[`${slot}:${index}`])
+  }
+  if (!player.weapons.some((w, slot) => enabled(w, slot) && w.cooldownTick <= 0)) return cmds
 
   const enemies = [...state.entities.values()].filter(
     e => e.kind === 'ship' && !(e as ShipEntity).destroyed && (e as ShipEntity).team === 'enemy' &&
@@ -44,9 +52,24 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
 
   if (surfaceTargets.length === 0 && projectileTargets.length === 0 && aircraftTargets.length === 0) return cmds
 
+  type Target = (typeof surfaceTargets | typeof projectileTargets | typeof aircraftTargets)[number]
+  const assigned = new Map<Target, number>()
+  const manualSlots = new Set<number>()
+  for (const cmd of manual) {
+    if (cmd.actorId !== player.id || cmd.type !== 'fire.slot' || cmd.value === undefined || !cmd.target) continue
+    manualSlots.add(cmd.value)
+    const weapon = player.weapons[cmd.value]
+    if (!weapon) continue
+    const radius = getWeaponConfig(weapon.id, weapon.type).hitRadius
+    const aim = cmd.target
+    const selected = surfaceTargets.find(t => Math.hypot(t.pos.x - aim.x, t.pos.y - aim.y) <= radius)
+    if (selected) assigned.set(selected, (assigned.get(selected) ?? 0) + 1)
+  }
+
+  const plans: { slot: number, options: { target: Target, distance: number }[] }[] = []
   for (const [weaponSlot, weapon] of player.weapons.entries()) {
-    if (!weapon.autoFire && !(salvo && weapon.type !== 'aa')) continue
-    if (weapon.cooldownTick > 0 || weapon.ammo <= 0) continue
+    // Keep a slot's place in the distribution while it reloads.
+    if (manualSlots.has(weaponSlot) || !enabled(weapon, weaponSlot)) continue
 
     const countermeasure = weapon.id.startsWith('weapon.aa.chaff') || weapon.id === 'weapon.aa.decoy'
     if (countermeasure && !projectileTargets.length) continue
@@ -59,24 +82,36 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
           : surfaceTargets
     if (candidates.length === 0) continue
 
-    let nearest = candidates[0]!
-    let minDist = Infinity
+    const options: { target: Target, distance: number }[] = []
+    const { maxRange } = getWeaponConfig(weapon.id, weapon.type)
     const mounts = (weapon.type === 'torpedo' || weapon.type === 'secondary') && weapon.mounts?.length
       ? weapon.mounts : [weapon]
     for (const target of candidates) {
       const dx = target.pos.x - player.pos.x
       const dy = target.pos.y - player.pos.y
       const d = Math.sqrt(dx * dx + dy * dy)
+      if (d > maxRange) continue
       const bearing = Math.atan2(dy, dx) - player.angle
-      if (!mounts.some(m => isDirectionWithinFiringArc(bearing, m.firingArc ?? firingArcForWeapon(weapon.type, m.mount)))) continue
-      if (d < minDist) { minDist = d; nearest = target }
+      if (!firesImmediately(player.id, weapon.type) && !mounts.some(m => isDirectionWithinFiringArc(bearing, m.firingArc ?? firingArcForWeapon(weapon.type, m.mount)))) continue
+      options.push({ target, distance: d })
     }
+    if (options.length) plans.push({ slot: weaponSlot, options })
+  }
 
+  // Give constrained weapons first choice. Break ties by distance, then entity order.
+  plans.sort((a, b) => a.options.length - b.options.length)
+  for (const { slot: weaponSlot, options } of plans) {
+    const weapon = player.weapons[weaponSlot]!
+    const { target: selected } = options.reduce((best, option) => {
+      const diff = (assigned.get(option.target) ?? 0) - (assigned.get(best.target) ?? 0)
+      return diff < 0 || (diff === 0 && option.distance < best.distance) ? option : best
+    })
+    assigned.set(selected, (assigned.get(selected) ?? 0) + 1)
+    if (weapon.cooldownTick > 0) continue
     const cfg = getWeaponConfig(weapon.id, weapon.type)
-    if (minDist > cfg.maxRange) continue
-    const aimPos = (nearest.kind === 'aircraft' || (weapon.type !== 'aa' && nearest.kind === 'ship'))
-      ? predictLeadPosition(player.pos, nearest, cfg.speed)
-      : { ...nearest.pos }
+    const aimPos = (selected.kind === 'aircraft' || (weapon.type !== 'aa' && selected.kind === 'ship'))
+      ? predictLeadPosition(player.pos, selected, cfg.speed)
+      : { ...selected.pos }
     cmds.push({
       tick: state.tick,
       actorId: player.id,
@@ -86,7 +121,7 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     })
   }
 
-  return cmds
+  return cmds.sort((a, b) => a.value! - b.value!)
 }
 
 function isIncomingThreat(

@@ -35,13 +35,16 @@ describe('debug battleship batteries', () => {
     expect(step(result).eventLog).toEqual([])
   })
 
-  it.each([0, 1])('cannot damage a ship beyond the selected endpoint or fire out of range (slot %i)', slot => {
+  it.each([0, 1])('stops at the selected endpoint and caps distant shots at maximum range (slot %i)', slot => {
     const { fired, step, point } = rangeTest(slot, 750, [840])
     let result = step(fired)
     for (let i = 0; i < 4 && !result.eventLog.length; i++) result = step(result)
     expect(result.eventLog).toHaveLength(3)
     expect(result.eventLog[0]).toMatchObject({ type: 'weapon.missed', position: point(750) })
-    expect(rangeTest(slot, 5000, []).fired.eventLog).toHaveLength(0)
+    const event = rangeTest(slot, 5000, []).fired.eventLog[0]!
+    expect(event.type).toBe('weapon.fired')
+    expect(Math.hypot(event.targetPosition!.x - event.position!.x, event.targetPosition!.y - event.position!.y))
+      .toBeCloseTo(slot === 0 ? 4400 : 3400)
   })
 
   it('keeps a rail salvo in flight, then hits a ship between two tick positions', () => {

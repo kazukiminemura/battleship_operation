@@ -797,7 +797,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     <div className="sd-root sd-root--design">
       <header className="sd-header">
         <div className="sd-header-title">艦船設計局</div>
-        <CampaignPanel shipType={shipType} progress={progress} onChange={changeCampaign} saveFailed={saveFailed} />
+        <CampaignPanel design={design} shipType={shipType} progress={progress} onChange={changeCampaign} saveFailed={saveFailed} />
         <div className="sd-header-actions">
           <div className="sd-save-slots" aria-label="保存スロット">
             {DESIGN_SAVE_SLOTS.map(slot => (

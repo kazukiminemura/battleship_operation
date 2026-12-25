@@ -41,7 +41,8 @@ export function scoreSalvo(before: CombatState, after: CombatState): CombatState
     if (!event.targetId || credited.has(event.targetId)) continue
     const direct = event.type === 'weapon.hit' && event.sourceId === 'ship.player'
     const chainBlast = event.type === 'damage.taken' && event.sourceId?.includes('.port.')
-    const splash = event.type === 'damage.taken' && event.sourceId === 'ship.player' && event.blastRadius
+    const splash = event.type === 'damage.taken' && event.sourceId === 'ship.player' &&
+      (event.blastRadius || event.hitSection === 'fire' || event.hitSection === 'flood')
     if (!direct && !chainBlast && !splash) continue
     // A later direct hit on the same tick still earns the charge.
     if (splash && after.eventLog.some(e => e.type === 'weapon.hit' && e.sourceId === 'ship.player' && e.targetId === event.targetId)) continue

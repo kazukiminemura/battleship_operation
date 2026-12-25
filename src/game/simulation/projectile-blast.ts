@@ -17,7 +17,8 @@ export function applyBlast(
   const origin = impact.position
   if (!origin || shot.weaponType === 'aa' || traceFor(shot.weaponId)) return metrics
   const torpedo = shot.weaponType === 'torpedo'
-  if (torpedo && impact.type === 'weapon.missed') return metrics
+  const timedMine = shot.weaponId === 'weapon.torpedo.mine.timer' && shot.vel.x === 0 && shot.vel.y === 0
+  if (torpedo && impact.type === 'weapon.missed' && !timedMine) return metrics
   const radius = blastRadius(shot.damage)
   if (!radius) return metrics
   impact.blastRadius = radius

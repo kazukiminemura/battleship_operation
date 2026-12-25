@@ -11,7 +11,7 @@ export type WorldToScreen = (x: number, y: number) => [number, number]
  */
 export function setShipScreenPose(
   group: THREE.Group,
-  ship: Pick<ShipEntity, 'pos' | 'angle'>,
+  ship: Pick<ShipEntity, 'pos' | 'angle' | 'damageControl'>,
   w2s: WorldToScreen,
   scale: number,
   width: number,
@@ -30,6 +30,8 @@ export function setShipScreenPose(
     new THREE.Vector3((across[0] - sx) / scale, -(across[1] - sy) / scale, 0),
     new THREE.Vector3(0, 1, 1),
   )
+  // Heel around the local bow-to-stern axis, without affecting hit tests.
+  if ((ship.damageControl?.flood ?? 0) > 0) group.matrix.multiply(new THREE.Matrix4().makeRotationX(0.16))
   group.matrix.setPosition(group.position)
   group.matrixWorldNeedsUpdate = true
 }

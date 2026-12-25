@@ -34,6 +34,50 @@
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
+  <dialog id="ending" aria-label="エンディング">
+    <div class="dawn" aria-hidden="true">
+      <svg viewBox="-500 0 2000 300" preserveAspectRatio="xMidYMid slice">
+        <circle cx="500" cy="109" r="48" fill="#fff7cc"/>
+        <path fill="#806878" d="M0 75L90 79 117 68 195 90 240 76 271 80 335 107 405 118H0M1200 90L1000 45 840 69 740 105 703 96 620 118H1200"/>
+        <path fill="#364457" d="M-165 99L-43 67 0 60 137 86 182 81 236 106 301 118H-165M1160 100L1052 68 1000 78 909 83 827 106 750 118H1160"/>
+        <path fill="#152f44" d="M-500 72L-170 63 0 88 150 104 200 118H-500M139 105l2-21h8l2 23M138 83l7-6 7 6M1500 70L1220 81 1130 66 1000 91 856 118H1500"/>
+        <path fill="#ffedab" d="M141 87h8v4h-8"/>
+        <defs>
+          <linearGradient id="bay" x2="0" y2="1">
+            <stop stop-color="#d88d75"/><stop offset=".34" stop-color="#506782"/><stop offset="1" stop-color="#061728"/>
+          </linearGradient>
+        </defs>
+        <path fill="url(#bay)" d="M-500 118H1500V300H-500z"/>
+        <path fill="#ffe4a1" d="M446 118h108l-40 6 52 2-96 5 61 4-80 3 53-6-72-4 60-5zM467 144h86l-65 4zM428 158l100-5 43 3zM478 167h84l-67 4zM432 182l90-6 24 4zM492 192h90l-56 4zM443 210l77-8 38 5z"/>
+        <g class="ferry" fill="#0a2133">
+          <path fill="#ffdeb0" d="M282 225l184-6 122 4-149 4 26-4z"/>
+          <path d="M401 203h121l52-9-21 26H413zM422 203v-23h114l8 23M483 180v-16h35l5 16M471 180v-28h3v28M435 180l-4-12h16l5 12"/>
+          <path stroke="#ffdc99" stroke-width="6" stroke-dasharray="9 5" d="M430 189h100M489 171h28"/>
+          <path stroke="#ffbd80" stroke-width="2" d="M407 210h138l18-5"/>
+        </g>
+      </svg>
+    </div>
+    <section aria-live="polite">
+      <div class="epilogue">
+        <small>宮古諸島　／　07:00</small>
+        <h1>全便、定刻どおり。</h1>
+        <p>通学船の汽笛が、朝の港に響く。<br>甲板の子どもたちが、沖のあなたの艦に<br>いつまでも手を振っていた。</p>
+      </div>
+      <div class="credits" hidden>
+        <small>BATTLESHIP OPERATION</small>
+        <h1>クレジット</h1>
+        <dl>
+          <dt>制作</dt><dd>Kazuki Minemura</dd>
+          <dt>音楽</dt><dd>OpenAI Sound</dd>
+          <dt>効果音</dt><dd>効果音ラボ ／ OpenAI Sound</dd>
+          <dt>音声</dt><dd>AivisSpeech　阿井田 茂<br>（CV 古山キリヲ）</dd>
+          <dt>海岸線</dt><dd>国土交通省「国土数値情報」<br>行政区域 2024年版を加工（CC BY 4.0）</dd>
+        </dl>
+        <p>遊んでいただき、ありがとうございました。</p>
+      </div>
+    </section>
+    <button type="button" autofocus>クレジットへ</button>
+  </dialog>
   <button id="game-reset" hidden>ゲームデータ初期化</button>
   <dialog id="game-reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-details">
     <h2 id="reset-title">ゲームデータを初期化しますか？</h2>

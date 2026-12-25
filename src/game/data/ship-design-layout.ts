@@ -10,6 +10,7 @@ export interface DesignedWeapon {
   rotation?: number
   mountHeight?: number
   gunGeometry?: GunMountGeometry
+  launcherScale?: number
   designDimensions?: { length: number; beam: number }
   barrels?: number
   selected: boolean

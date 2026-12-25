@@ -32,6 +32,9 @@ function cellCenter(index: number): number {
 
 export function previewWeapon(component: HLGComponentInstance, part: HLGPartDefinition, spec: HLGGridSpec): DesignedWeapon {
   if (!part.type) throw new Error('Missing weapon type')
+  // Generic launchers use one mesh per family. Grow it 20% per two extra cells.
+  const launcherScale = part.type === 'torpedo' || part.type === 'missile'
+    ? 1 + Math.max(0, part.footprint.w - (part.type === 'torpedo' ? 5 : 3)) * .1 : undefined
   return {
     id: part.partId.replace('part.weapon.', ''),
     name: part.name,
@@ -41,6 +44,7 @@ export function previewWeapon(component: HLGComponentInstance, part: HLGPartDefi
     rotation: component.rotation,
     mountHeight: normalizedMountHeight(component.mountHeight),
     gunGeometry: componentGunGeometry(part),
+    launcherScale,
     designDimensions: { length: spec.lengthM, beam: spec.beamM },
     barrels: component.barrels ?? part.barrels,
     selected: false,

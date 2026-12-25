@@ -1,4 +1,5 @@
 import { clearShore, hullTouchesLand } from './shore-contact'
+import { availableSpeed } from './damage-control'
 import type { CombatState, ShipEntity, Command, MapObstacle, SpeedLevel, CombatEvent } from './types'
 import { pointInCoast } from '../data/coastlines'
 import { contactEnvelope, shipContact, shipContactDimensions } from './ship-contact'
@@ -41,7 +42,8 @@ export function stepMovement(state: CombatState, dt = 1): CombatState {
     const ship = entity as ShipEntity
 
     // accelerate speed toward targetSpeed
-    const diff = ship.targetSpeed - ship.speed
+    const limit = availableSpeed(ship)
+    const diff = Math.max(-limit, Math.min(limit, ship.targetSpeed)) - ship.speed
     const step = Math.min(Math.abs(diff), ACCEL_RATE * dt) * Math.sign(diff)
     const newSpeed = ship.speed + step
     // Integrate acceleration exactly so another ship's substep count cannot alter this ship's motion.

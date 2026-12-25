@@ -10,10 +10,11 @@ function battery(type: 'gun' | 'secondary', y: number, mountHeight = 0, x = 0): 
   return { type, id, ammo: 20, barrels: 2, mount: { x, y }, mountHeight }
 }
 
-function shoot(loadout: WeaponTemplate[], measured = false, side = 0, heading = 0) {
+function shoot(loadout: WeaponTemplate[], measured = false, side = 0, heading = 0, actor = 'ship.escort.1') {
   const initial = createInitialState('cruiser', 1, loadout)
   const state = measured ? withTurretGeometry(initial) : initial
-  const ship = state.entities.get('ship.player') as ShipEntity
+  const ship = { ...state.entities.get('ship.player') as ShipEntity, id: actor }
+  state.entities.set(actor, ship)
   ship.angle = heading
   const target = {
     x: ship.pos.x + Math.cos(heading + side) * 600,
@@ -24,7 +25,13 @@ function shoot(loadout: WeaponTemplate[], measured = false, side = 0, heading = 
   return { event: result.eventLog.find(e => e.type === 'weapon.fired'), weapon: after.weapons[0]!, unchanged: state === result }
 }
 
-describe('forward and aft gun clearance', () => {
+it('fires the player main gun immediately past a higher mount but keeps secondary clearance', () => {
+  const front = battery('gun', -.72, 4)
+  expect(shoot([battery('gun', -.15), front], false, 0, 0, 'ship.player').event?.salvoCount).toBe(2)
+  expect(shoot([battery('secondary', -.15), front], false, 0, 0, 'ship.player').unchanged).toBe(true)
+})
+
+describe('escort forward and aft gun clearance', () => {
   for (const type of ['gun', 'secondary'] as const) {
     it(type + ' cannot fire through an equal or higher turret across slots', () => {
       const other = type === 'gun' ? 'secondary' : 'gun'

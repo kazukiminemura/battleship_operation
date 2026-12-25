@@ -132,6 +132,14 @@ describe('maneuvering while firing', () => {
     const normal = combatStep(state, [], createRngStreams(42), STATIC_DATA)
     expect(normal.eventLog.some(e => e.type === 'weapon.fired' && e.sourceId === player.id && e.weaponId === player.weapons[0]!.id)).toBe(true)
     const manual = combatStep(state, [{ tick: 1, actorId: player.id, type: 'fire.slot', value: 0, target: { x: 15000, y: 15000, z: 0 } }], createRngStreams(42), STATIC_DATA)
-    expect(manual.eventLog.some(e => e.type === 'weapon.fired' && e.sourceId === player.id && e.weaponId === player.weapons[0]!.id)).toBe(false)
+    // A distant click now fires to the range limit in the manual direction.
+    const shots = manual.eventLog.filter(e => e.type === 'weapon.fired' && e.sourceId === player.id && e.weaponId === player.weapons[0]!.id)
+    expect(shots).toHaveLength(1)
+    const endpoint = shots[0]!.targetPosition!
+    const muzzle = shots[0]!.position!
+    const fraction = (endpoint.x - muzzle.x) / (15000 - muzzle.x)
+    expect(fraction).toBeGreaterThan(0)
+    expect(fraction).toBeLessThan(1)
+    expect(endpoint.y).toBeCloseTo(muzzle.y + fraction * (15000 - muzzle.y))
   })
 })

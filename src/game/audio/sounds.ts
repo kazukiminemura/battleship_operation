@@ -1,6 +1,6 @@
 import { traceFor } from '../data/extended-weapons'
 import type { CombatEvent, WeaponType } from '../simulation/types'
-import buttonUrl from '../../assets/audio/ui/button.wav?url'
+import buttonUrl from '../../assets/audio/ui/bridge-switch.wav?url'
 import surfaceExplosionUrl from '../../assets/audio/soundeffect-lab/bomb4.mp3?url'
 import heavyExplosionUrl from '../../assets/audio/soundeffect-lab/big-explosion1.mp3?url'
 import cannon04Url from '../../assets/audio/cannon/cannon-04.mp3?url'
@@ -8,20 +8,22 @@ import cannon06Url from '../../assets/audio/cannon/cannon-06.mp3?url'
 import cannon08Url from '../../assets/audio/cannon/cannon-08.mp3?url'
 import cannon09Url from '../../assets/audio/cannon/cannon-09.mp3?url'
 import cannon09bUrl from '../../assets/audio/cannon/cannon-09b.mp3?url'
-import titleBgmUrl from '../../../music/maou_bgm_neorock01.mp3?url'
-import prepAltBgmUrl from '../../../music/maou_bgm_neorock05.mp3?url'
-import prepBgmUrl from '../../../music/maou_bgm_neorock25.mp3?url'
-import introBgmUrl from '../../../music/maou_bgm_neorock14.mp3?url'
-import bossBattleBgmUrl from '../../../music/maou_bgm_neorock29.mp3?url'
-import normalBgmUrl from '../../../music/maou_bgm_neorock35.mp3?url'
-import normalAltBgmUrl from '../../../music/maou_bgm_neorock36.mp3?url'
-import normalAlt2BgmUrl from '../../../music/maou_bgm_neorock37.mp3?url'
-import bossBgmUrl from '../../../music/maou_bgm_neorock42.mp3?url'
-import resultsBgmUrl from '../../../music/maou_bgm_neorock10.mp3?url'
+import titleBgmUrl from '../../assets/audio/patrol/dawn-fleet.mp3?url'
+import prepBgmUrl from '../../assets/audio/patrol/dockyard.mp3?url'
+import prepAltBgmUrl from '../../assets/audio/patrol/chart-room.mp3?url'
+import introBgmUrl from '../../assets/audio/patrol/night-patrol.mp3?url'
+import torpedoUrl from '../../assets/audio/patrol/torpedo.wav?url'
+import bossBattleBgmUrl from '../../assets/audio/patrol/iron-tempest.mp3?url'
+import normalBgmUrl from '../../assets/audio/patrol/breakwater.mp3?url'
+import normalAltBgmUrl from '../../assets/audio/patrol/crosscurrent.mp3?url'
+import normalAlt2BgmUrl from '../../assets/audio/patrol/daybreak.mp3?url'
+import bossBgmUrl from '../../assets/audio/patrol/black-signal.mp3?url'
+import resultsBgmUrl from '../../assets/audio/patrol/homeward.mp3?url'
+import defeatBgmUrl from '../../assets/audio/patrol/last-watch.mp3?url'
 import { inferWeaponSoundClass, inferWeaponType, type WeaponSoundClass } from './weapon-audio'
 
 type ExplosionSample = keyof typeof EXPLOSION_SAMPLE_URLS
-type CannonSample = keyof typeof CANNON_SAMPLE_URLS
+type LaunchSample = keyof typeof LAUNCH_SAMPLE_URLS
 type SpeedDirection = 'up' | 'down'
 type BgmMode = 'title' | 'prep' | 'intro' | 'cruise' | 'normal' | 'boss' | 'bossBattle' | 'results' | 'defeat'
 
@@ -30,7 +32,8 @@ const EXPLOSION_SAMPLE_URLS = {
   heavy: heavyExplosionUrl,
 } as const
 
-const CANNON_SAMPLE_URLS = {
+const LAUNCH_SAMPLE_URLS = {
+  torpedo: torpedoUrl,
   light: cannon08Url,
   medium: cannon06Url,
   heavy: cannon04Url,
@@ -46,7 +49,7 @@ const BGM_TRACKS: Record<BgmMode, { urls: string[], volume: number }> = {
   normal:  { urls: [normalBgmUrl, normalAltBgmUrl, normalAlt2BgmUrl], volume: 0.44 },
   boss:    { urls: [bossBgmUrl],                                                 volume: 0.52 },
   bossBattle: { urls: [bossBattleBgmUrl], volume: 0.52 },
-  defeat:  { urls: [prepAltBgmUrl], volume: 0.24 },
+  defeat:  { urls: [defeatBgmUrl], volume: 0.24 },
   results: { urls: [resultsBgmUrl],                                              volume: 0.36 },
 }
 
@@ -56,8 +59,8 @@ export class SoundSystem {
   private lastProcessedTick = -1
   private explosionBuffers: Partial<Record<ExplosionSample, AudioBuffer>> = {}
   private explosionLoads: Partial<Record<ExplosionSample, Promise<AudioBuffer | null>>> = {}
-  private cannonBuffers: Partial<Record<CannonSample, AudioBuffer>> = {}
-  private cannonLoads: Partial<Record<CannonSample, Promise<AudioBuffer | null>>> = {}
+  private launchBuffers: Partial<Record<LaunchSample, AudioBuffer>> = {}
+  private launchLoads: Partial<Record<LaunchSample, Promise<AudioBuffer | null>>> = {}
   private bgmEnabled = false
   private buttonBuffer: Promise<AudioBuffer | null> | undefined
   private lastButtonTime = -Infinity
@@ -397,7 +400,7 @@ export class SoundSystem {
         .then(data => context.decodeAudioData(data))
         .catch(() => null)
       this.preloadExplosionSamples(this.actx)
-      this.preloadCannonSamples(this.actx)
+      this.preloadLaunchSamples(this.actx)
     }
     return this.actx
   }
@@ -563,7 +566,7 @@ export class SoundSystem {
       const sampleRate = cannonPlaybackRateForCaliber(caliber, i)
       const sampleVolume = (0.26 + size * 0.30 + heavyMain * 0.22) * stagger
 
-      this.playCannonSample(sample, t, sampleVolume, sampleRate, caliber >= 300
+      this.playLaunchSample(sample, t, sampleVolume, sampleRate, caliber >= 300
         ? { type: 'lowpass', freq: 820 - heavyMain * 320, Q: 0.55 }
         : { type: 'lowpass', freq: 1500, Q: 0.55 })
       // Keep the muzzle crack subdued; the gun should read as a blast, not a snap.
@@ -622,6 +625,8 @@ export class SoundSystem {
   }
 
   private playTorpedoLaunch(ctx: AudioContext, dst: AudioNode, now: number, salvoCount: number): void {
+    // One latch transient per salvo. The synthesized air and water still follow each tube.
+    this.playLaunchSample('torpedo', now, 0.42, 1)
     const tubes = Math.max(1, Math.min(4, Math.round(salvoCount)))
     for (let i = 0; i < tubes; i++) {
       const t = now + i * 0.060
@@ -662,9 +667,9 @@ export class SoundSystem {
     this.loadExplosionSample(ctx, 'heavy')
   }
 
-  private preloadCannonSamples(ctx: AudioContext): void {
-    for (const sample of Object.keys(CANNON_SAMPLE_URLS) as CannonSample[]) {
-      this.loadCannonSample(ctx, sample)
+  private preloadLaunchSamples(ctx: AudioContext): void {
+    for (const sample of Object.keys(LAUNCH_SAMPLE_URLS) as LaunchSample[]) {
+      this.loadLaunchSample(ctx, sample)
     }
   }
 
@@ -692,27 +697,27 @@ export class SoundSystem {
     return request
   }
 
-  private loadCannonSample(ctx: AudioContext, sample: CannonSample): Promise<AudioBuffer | null> {
-    const loaded = this.cannonBuffers[sample]
+  private loadLaunchSample(ctx: AudioContext, sample: LaunchSample): Promise<AudioBuffer | null> {
+    const loaded = this.launchBuffers[sample]
     if (loaded) return Promise.resolve(loaded)
 
-    const loading = this.cannonLoads[sample]
+    const loading = this.launchLoads[sample]
     if (loading) return loading
 
-    const url = CANNON_SAMPLE_URLS[sample]
+    const url = LAUNCH_SAMPLE_URLS[sample]
     const request = fetch(url)
       .then((res) => {
-        if (!res.ok) throw new Error(`Failed to load cannon sample: ${res.status}`)
+        if (!res.ok) throw new Error(`Failed to load launch sample: ${res.status}`)
         return res.arrayBuffer()
       })
       .then((data) => ctx.decodeAudioData(data.slice(0)))
       .then((buffer) => {
-        this.cannonBuffers[sample] = buffer
+        this.launchBuffers[sample] = buffer
         return buffer
       })
       .catch(() => null)
 
-    this.cannonLoads[sample] = request
+    this.launchLoads[sample] = request
     return request
   }
 
@@ -758,17 +763,17 @@ export class SoundSystem {
     src.stop(start + duration + 0.02)
   }
 
-  private playCannonSample(
-    sample: CannonSample,
+  private playLaunchSample(
+    sample: LaunchSample,
     start: number,
     volume: number,
     playbackRate: number,
     filter?: { type: BiquadFilterType, freq: number, Q: number },
   ): void {
     const ctx = this.getCtx()
-    const buffer = this.cannonBuffers[sample]
+    const buffer = this.launchBuffers[sample]
     if (!buffer) {
-      this.loadCannonSample(ctx, sample)
+      this.loadLaunchSample(ctx, sample)
       return
     }
 
@@ -950,7 +955,7 @@ function inferCaliberMm(weaponId: string): number {
   return 152
 }
 
-function cannonSampleForCaliber(caliber: number): CannonSample {
+function cannonSampleForCaliber(caliber: number): LaunchSample {
   if (caliber >= 450) return 'thunder'
   if (caliber >= 380) return 'superHeavy'
   if (caliber >= 200) return 'heavy'

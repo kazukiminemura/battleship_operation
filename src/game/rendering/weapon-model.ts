@@ -53,7 +53,8 @@ export function addWeapon(ship: THREE.Group, weapon: ShipDesignerPreviewWeapon, 
   const equipment = metricArmament(weapon.id, barrelsFor(weapon))
   const mount = equipment?.model ?? createWeapon(weapon, profile.kind, geometryScale)
   const weaponScale = equipment || weapon.gunGeometry ? 1 : weapon.type === 'gun' ? profile.gunScale : Math.min(0.85, profile.gunScale)
-  mount.scale.setScalar(weaponScale)
+  // Metric kits and custom gun housings already have their physical dimensions.
+  mount.scale.setScalar(equipment ? weaponScale : weaponScale * (weapon.launcherScale ?? 1))
   mount.name = weapon.name
   const aftPair = profile.kind === 'destroyer' && weapon.mount.y > .55 && weapon.mount.y < .75
   const superfiring = weapon.type === 'gun' && Math.abs(weapon.mount.x) < .1 &&

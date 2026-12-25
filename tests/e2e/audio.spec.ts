@@ -58,7 +58,7 @@ test('combat audio follows speed, pauses with music, and stays silent when muted
   await page.locator('canvas#game-canvas').click({ position: { x: 600, y: 350 } })
   await expect.poll(() => page.evaluate(() => (window as any).__testPropulsion?.active)).toBe(true)
   await expect.poll(() => page.evaluate(() => (window as any).__testMedia.some((audio: HTMLAudioElement) =>
-    audio.src.includes('neorock42.mp3') && audio.loop && !audio.paused && audio.currentTime > 0 && audio.volume > 0,
+    audio.src.includes('black-signal.mp3') && audio.loop && !audio.paused && audio.currentTime > 0 && audio.volume > 0,
   ))).toBe(true)
   await page.keyboard.press('ArrowUp')
   await expect.poll(() => page.evaluate(() => Math.abs((window as any).__testPropulsion?.speed ?? 0))).toBeGreaterThan(0)

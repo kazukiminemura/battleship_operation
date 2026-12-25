@@ -1,3 +1,4 @@
+import { drawOperationBounds } from './operation-bounds'
 import { traceFor } from '../data/extended-weapons'
 import { drawEnergyTrace, renderEnergyImpacts } from './energy-traces'
 import { fuelTank, isPortSite } from '../data/port'
@@ -241,6 +242,7 @@ export class CanvasRenderer {
       w2s: this.w2s.bind(this),
     })
 
+    drawOperationBounds(ctx, state, this.w2s.bind(this), 'battle')
     const aircraft = [...state.entities.values()].filter((entity): entity is AircraftEntity => entity.kind === 'aircraft' && state.detectedByPlayer.has(entity.id))
     this.aircraftEffects.render(ctx, aircraft, this.iso.scale, this.w2s.bind(this), state.tick)
     for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.w2s.bind(this), state.tick)
@@ -1686,12 +1688,29 @@ export class CanvasRenderer {
 
     for (const ship of ships) {
       const hpRatio = ship.maxHp > 0 ? ship.hp / ship.maxHp : 1
-      if (hpRatio > 0.64) continue
+      if (ship.damageControl?.smoke) {
+        const [x, y] = this.w2s(ship.pos.x, ship.pos.y)
+        const radius = Math.max(16, Math.min(100, this.iso.scale * 140))
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.scale(1, .55)
+        for (let i = 0; i < 8; i++) {
+          const angle = i * Math.PI / 4 + tick * .012
+          const cx = Math.cos(angle) * radius, cy = Math.sin(angle) * radius
+          const cloud = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius)
+          cloud.addColorStop(0, 'rgba(226,239,240,.48)')
+          cloud.addColorStop(1, 'rgba(192,211,218,0)')
+          ctx.fillStyle = cloud
+          ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2)
+        }
+        ctx.restore()
+      }
+      if (hpRatio > 0.64 && !ship.damageControl?.fire) continue
 
       const dim = scaledShipDims(ship.templateId, ship.armorBonus)
       const cosA = Math.cos(ship.angle)
       const sinA = Math.sin(ship.angle)
-      const damage = 1 - hpRatio
+      const damage = Math.max(ship.damageControl?.fire ? .6 : 0, 1 - hpRatio)
       const sourceCount = hpRatio < 0.25 ? 4 : hpRatio < 0.45 ? 3 : 2
 
       for (let i = 0; i < sourceCount; i++) {
@@ -1760,13 +1779,20 @@ export class CanvasRenderer {
       ctx.font = 'bold 10px monospace'
       ctx.fillStyle = `rgba(${accent},0.72)`
       ctx.textAlign = 'left'
-      if (ship.superweapon) {
-        ctx.font = 'bold 13px sans-serif'
-        ctx.fillStyle = '#ffbb96'
-        ctx.fillText(ship.superweapon, cx - 13, barY - 5)
+      if (ship.team === 'enemy') {
+        const boss = ship.templateId === 'hull.enemy.boss.dreadnought'
+        const label = boss ? 'BOSS' : 'Enemy'
+        const x = compact ? cx + barW / 2 + 3 : cx + barW * 1.07
+        const y = compact ? barY + 5 : barY - 14
+        ctx.font = boss ? 'bold 13px sans-serif' : 'bold 11px sans-serif'
+        ctx.strokeStyle = '#150f16'
+        ctx.lineWidth = 3
+        ctx.lineJoin = 'round'
+        ctx.strokeText(label, x, y)
+        ctx.fillStyle = boss ? '#ffaff1' : '#ffda64'
+        ctx.fillText(label, x, y)
       } else if (ship.id.startsWith('ship.escort.')) ctx.fillText('僚' + ship.id.slice(-1), cx + barW / 2 + 3, barY + 5)
-      else if (compact) ctx.fillText('▼', cx + barW / 2 + 3, barY + 5)
-      else ctx.fillText(ship.team === 'player' ? 'ALLY' : 'CONTACT', cx + barW * 1.07, barY - 14)
+      else ctx.fillText(ship.id === 'ship.transport' ? '輸送' : 'ALLY', cx + barW * 1.07, barY - 14)
       ctx.restore()
     }
   }

@@ -1,3 +1,4 @@
+import { damageStatus } from '../simulation/damage-control'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 import type { CampaignReward } from '../campaign/progress'
 import type { CombatState, Metrics } from '../simulation/types'
@@ -6,6 +7,13 @@ import { campaignStory } from '../data/campaign-story'
 import { phaseFor } from '../data/campaign-phases'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 import { roundRect } from '../rendering/canvas-utils'
+
+function lossReport(state: CombatState) {
+  if (state.operation?.outcome === 'failed') return '輸送船沈没。僚艦を護衛に切り替え、敵巡洋艦を優先して攻撃しよう。'
+  const player = state.entities.get('ship.player')
+  const damage = player?.kind === 'ship' && damageStatus(player)
+  return damage ? '自艦沈没　最終損傷　' + damage : '自艦沈没。煙幕で敵の索敵を切り、距離を取ろう。'
+}
 
 export type ResultAction = 'next' | 'retry' | 'title'
 
@@ -164,17 +172,17 @@ export class ResultsScreen {
     this.drawStatsPanel(ctx, leftX, statsY, W * 0.365, statsH, m, H, state.rush)
     this.drawWeaponPanel(ctx, rightX, statsY, rightEdge - rightX, statsH, m, H)
     if (reward) this.drawRewards(ctx, leftX, H * 0.645, rightEdge - leftX, H * 0.14, reward)
-    if (completed && story) {
+    if (story) {
       ctx.textAlign = 'center'
       ctx.fillStyle = allClear ? '#fde68a' : '#bae6fd'
       ctx.font = `${Math.round(H * 0.025)}px sans-serif`
       const storyY = !reward ? 0.716 : reward.saved ? 0.834 : 0.875
-      ctx.fillText(story.victory, cx, H * storyY, rightEdge - leftX)
+      ctx.fillText(completed ? story.victory : lossReport(state), cx, H * storyY, rightEdge - leftX)
     }
 
     // Action buttons
     this.regions = []
-    const btnY = H * (!reward ? 0.74 : !reward.saved && completed && story ? 0.9 : 0.86)
+    const btnY = H * (!reward ? 0.74 : !reward.saved && story ? 0.9 : 0.86)
     const btnH = H * 0.082
     const primary = actions[0]
     const label = primary === 'retry' ? (state.stage === 99 ? 'もう一度演習する' : '設計を見直して再挑戦')
@@ -196,7 +204,7 @@ export class ResultsScreen {
     const margin = Math.round(w * .035)
     const width = w - margin * 2
     const bottom = h - 60
-    const victory = state.missionResult === 'completed' && story?.victory
+    const victory = state.missionResult === 'completed' ? story?.victory : lossReport(state)
     const rewardHeight = portrait ? 80 : 52
     const statsY = portrait ? 88 : 50
     const rewardY = bottom - 10 - (victory ? portrait ? 65 : 23 : 0)
@@ -249,6 +257,14 @@ export class ResultsScreen {
       [0.28, w < 550 ? (reward.newRecord ? '新記録' : '最高点') : reward.newRecord ? '海域最高スコア更新！' : '海域最高スコア（更新なし）',
         reward.best.toLocaleString('ja-JP'), reward.newRecord ? '#ffda75' : '#7dd3fc'],
     ] as const
+    const panelHeight = h
+    if (reward.report) {
+      const line = Math.max(15, Math.round(h * .24))
+      h -= line
+      ctx.fillStyle = '#89efd9'
+      ctx.font = 'bold ' + Math.min(16, line - 3) + 'px sans-serif'
+      ctx.fillText(reward.report, x + w / 2, y + panelHeight - 4, w * .95)
+    }
     let left = x
     for (const [fraction, label, value, color] of cells) {
       const width = w * fraction
@@ -268,7 +284,7 @@ export class ResultsScreen {
     if (!reward.saved) {
       ctx.fillStyle = '#ffaf83'
       ctx.font = `bold ${Math.max(12, Math.round(h * 0.17))}px sans-serif`
-      ctx.fillText('保存できませんでした。再読み込みすると今回の戦果が失われます。', x + w / 2, y + h + Math.min(19, h * .34), w)
+      ctx.fillText('保存できませんでした。再読み込みすると今回の戦果が失われます。', x + w / 2, y + panelHeight + Math.min(19, panelHeight * .34), w)
     }
   }
 

@@ -1,8 +1,9 @@
 import type { CombatState, ShipEntity } from '../simulation/types'
+import { weaponFault } from '../simulation/damage-control'
 import { KNOTS_PER_UNIT, SPEED_LEVEL_LABEL } from '../simulation/movement'
-import { missionProgress } from '../simulation/mission'
 import { battleViewport } from '../rendering/battle-viewport'
 import type { ClickRegion } from './hud'
+import { drawGalleryStatus } from './gallery-status'
 
 export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, ship: ShipEntity,
   slot: number, subtitle: string, weaponLabel: string): ClickRegion[] {
@@ -43,14 +44,10 @@ export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, 
   ctx.fillRect(9, 30, hpW, 7)
   ctx.fillStyle = hp > .3 ? '#64e6bb' : '#ff9477'
   ctx.fillRect(9, 30, hpW * hp, 7)
-  const p = missionProgress(state)
-  const goal = state.flagshipGoal ? '旗艦撃沈' : state.facilityGoal
-    ? '施設 ' + p.percent + '/' + state.facilityGoal + '% または撃沈 ' + p.sunk + '/' + p.ships
-    : '撃沈 ' + p.sunk + ' / ' + p.ships
   const middle = (hpW + 12 + width - 62) / 2
   const span = width - hpW - 79
-  text((state.stage === 99 ? '演習' : '第' + state.stage + '海域') + '　' + SPEED_LEVEL_LABEL[ship.speedLevel] + ' ' + Math.round(Math.abs(ship.speed * KNOTS_PER_UNIT)) + 'kt', middle, 15, span, '#91dcff')
-  text(goal, middle, 35, span, '#ffda8e')
+  text(state.stage === 99 ? '演習' : '第' + state.stage + '海域', middle, 15, span, '#91dcff')
+  text(SPEED_LEVEL_LABEL[ship.speedLevel] + ' ' + Math.round(Math.abs(ship.speed * KNOTS_PER_UNIT)) + 'kt', middle, 35, span, '#eaf8ff')
   button('command:pause', width - 58, 3, 54, '一時停止')
   regions.push({ id: 'switch-map', x: width - radar - 6, y: top + 5, w: radar, h: radar })
 
@@ -72,17 +69,23 @@ export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, 
   control('command:speed.up', '＋ 増速')
   control('toggle-autopilot', '操艦', ship.autoPilot ? '自動' : '手動', ship.autoPilot)
   control('select:' + ((slot + 1) % Math.max(1, ship.weapons.length)), (slot + 1) + ' ' + weaponLabel + ' ›',
-    !weapon ? '切替' : !weapon.ammo ? '弾切れ' : weapon.cooldownTick > 0 ? '装填中' : '残 ' + weapon.ammo)
+    !weapon ? '切替' : !weapon.ammo ? '弾切れ' : weaponFault(ship, slot) || (weapon.cooldownTick > 0 ? '装填中' : '残 ' + weapon.ammo))
   control('toggle:' + slot, '個別射撃', weapon?.autoFire ? '自動' : '手動', weapon?.autoFire)
   const all = ship.weapons.length > 0 && ship.weapons.every(w => w.autoFire)
   control('toggle-all', '全砲自動', all ? 'ON' : 'OFF', all)
   control('command:rush', '一斉射撃', active ? '発動中' : rush?.armed ? '取消' : rush?.charge === 100 ? '発動' : (rush?.charge ?? 0) + '%', active || rush?.armed || rush?.charge === 100)
+  const aaHeight = ship.gallery?.length ? (width < 560 ? 40 : 26) : 0
+  if (ship.gallery?.length) {
+    drawGalleryStatus(ctx, ship.gallery, state.tick, 0, bar - aaHeight, width, aaHeight)
+    regions.push({ id: 'gallery-status', x: 0, y: bar - aaHeight, w: width, h: aaHeight })
+  }
   if (subtitle) {
+    const y = bar - aaHeight - 32
     const w = Math.min(width - 16, subtitle.length * 14 + 26)
     ctx.fillStyle = 'rgba(2,17,30,.85)'
-    ctx.fillRect((width - w) / 2, bar - 32, w, 28)
-    text(subtitle, width / 2, bar - 18, w - 12)
-    regions.push({ id: 'subtitle', x: (width - w) / 2, y: bar - 32, w, h: 28 })
+    ctx.fillRect((width - w) / 2, y, w, 28)
+    text(subtitle, width / 2, y + 14, w - 12)
+    regions.push({ id: 'subtitle', x: (width - w) / 2, y, w, h: 28 })
   }
   ctx.restore()
   return regions

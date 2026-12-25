@@ -1,3 +1,5 @@
+import { drawOperationBounds } from '../rendering/operation-bounds'
+import { operationBrief, operationTarget, prepareOperation } from '../simulation/operations'
 import { airfield } from '../data/airfield'
 import { campaignStory } from '../data/campaign-story'
 import { phaseFor } from '../data/campaign-phases'
@@ -45,7 +47,7 @@ export class OperationChart {
     text(stage.approach, .22, .022)
     const goal = stage.flagshipGoal ? '敵旗艦の撃沈'
       : stage.facilityGoal ? `施設${stage.facilityGoal}%破壊 または 敵艦全滅` : '敵艦全滅'
-    text('目標　' + goal, .275, .022, '#ffda85')
+    text('目標　' + (operationBrief(stage.stage) || goal), .275, .022, '#ffda85')
     text('▲ 駆逐艦  ' + stage.destroyers + ' 隻', .33, .023, '#ff8780')
     text('▲ 巡洋艦  ' + stage.cruisers + ' 隻' + (stage.boss ? '　◎ 敵旗艦  1 隻' : ''), .385, .023, '#c5a6ff')
     box(.43, .19)
@@ -56,8 +58,8 @@ export class OperationChart {
     text('クリック / R で兵装切替', .59, .02)
     ctx.textAlign = 'left'
     ctx.translate(-width / 2, 0)
-    text('破線は出撃位置からの最大射程です。', .68, .02)
-    text('射角や島による遮蔽は含みません。', .723, .02)
+    text('実線は作戦範囲、四隅の枠は目標です。', .68, .02, '#72f7e6')
+    text('破線は最大射程。島や射角は考慮外です。', .723, .02)
     box(.75, .08)
     box(.85, .08)
     ctx.translate(width / 2, 0)
@@ -97,7 +99,10 @@ export class OperationChart {
     }
 
     // Use the actual deployment, including shore clearance, once per briefing.
-    if (this.chart?.stage !== stage.stage) this.chart = createInitialState('destroyer', stage.stage)
+    if (this.chart?.stage !== stage.stage || this.chart.stageName !== stage.name) {
+      this.chart = prepareOperation({ ...createInitialState('destroyer', stage), tick: 1 }, [])
+    }
+    const objective = operationTarget(this.chart)
     ctx.fillStyle = '#94c9db'
     ctx.font = 'bold 12px monospace'
     ctx.textAlign = 'center'
@@ -108,6 +113,7 @@ export class OperationChart {
     for (const e of this.chart.entities.values()) {
       if (e.kind === 'ship') positions.push(e.pos)
     }
+    if (objective) positions.push(objective)
     const xs = positions.map(p => p.x), ys = positions.map(p => p.y)
     const west = Math.min(...xs), east = Math.max(...xs)
     const north = Math.min(...ys), south = Math.max(...ys)
@@ -165,6 +171,7 @@ export class OperationChart {
       }
     }
 
+    drawOperationBounds(ctx, this.chart, (wx, wy) => [left + wx * scale, top + wy * scale], 'briefing')
     if (range !== undefined) {
       const port = stage.mapObstacles.find(o => o.port)!
       const marks: { x: number; y: number; name: string; color: string }[] = [

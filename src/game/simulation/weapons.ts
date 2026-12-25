@@ -6,7 +6,7 @@ import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent
 import type { SeededRandom } from './random'
 import { getWeaponConfig } from './weapon-strategies'
 import { GUN_PROFILES, calcDispersionHalfAngle } from './gun-profiles'
-import { firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
+import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
 export { WEAPON_CONFIGS } from './weapon-strategies'
 
 let projectileCounter = 0
@@ -59,9 +59,11 @@ export function fireWeaponAtSlot(
   const ship = actor as ShipEntity
   const weapon = ship.weapons[weaponIdx]!
   if (!weapon) return state
+  if (ship.damageControl?.jam && weapon.type !== 'aa') return state
   if (weapon.cooldownTick > 0 || weapon.ammo <= 0) return state
 
   const weaponType = weapon.type
+  const instant = firesImmediately(actorId, weaponType)
   const cfg = getWeaponConfig(weapon.id, weaponType)
   const profile = (weaponType === 'gun' || weaponType === 'secondary')
     ? GUN_PROFILES[weapon.id]
@@ -74,28 +76,38 @@ export function fireWeaponAtSlot(
     : [weapon]
   let ammoRemaining = weapon.ammo
   let totalShots = 0
+  let firstTarget = target
   let firstMuzzle: { x: number; y: number; z: number } | null = null
 
   for (const [index, mountEntry] of mountEntries.entries()) {
+    if (ship.damageControl?.guns[`${weaponIdx}:${index}`]) continue
     const turret = ship.traverse?.mounts.find(t => t.slot === weaponIdx && t.index === index)
-    if (turret && !onTarget(ship, turret, target)) continue
+    if (!instant && turret && !onTarget(ship, turret, target)) continue
     if (ammoRemaining <= 0) break
     const mountedWeapon = { ...weapon, mount: mountEntry.mount, firingArc: mountEntry.firingArc,
       barrels: mountEntry.barrels, muzzle: mountEntry.muzzle ?? weapon.muzzle }
     const muzzle = weaponMuzzlePosition(ship, mountedWeapon, weaponIdx, target, turret)
     const dx = target.x - muzzle.x
     const dy = target.y - muzzle.y
-    const dist = Math.sqrt(dx * dx + dy * dy)
-    if (dist > cfg.maxRange) continue
-    if (!isWithinFiringArc(ship, mountedWeapon, dx, dy)) continue
-    if ((weaponType === 'gun' || weaponType === 'secondary') &&
-      blockedByGun(ship, weaponIdx, index, target)) continue
+    const distance = Math.sqrt(dx * dx + dy * dy)
+    if (!instant) {
+      if (distance > cfg.maxRange || !isWithinFiringArc(ship, mountedWeapon, dx, dy)) continue
+      if ((weaponType === 'gun' || weaponType === 'secondary') &&
+        blockedByGun(ship, weaponIdx, index, target)) continue
+    }
 
-    const baseDirX = dist > 0 ? dx / dist : 1
-    const baseDirY = dist > 0 ? dy / dist : 0
+    // Keep the aim direction on distant clicks, including beams that snap to targetPos.
+    const baseDirX = distance > 0 ? dx / distance : 1
+    const baseDirY = distance > 0 ? dy / distance : 0
+    const dist = Math.min(distance, cfg.maxRange)
+    const endpoint = distance > dist
+      ? { ...target, x: muzzle.x + baseDirX * dist, y: muzzle.y + baseDirY * dist }
+      : target
+    if (!firstMuzzle) firstTarget = endpoint
     const requestedBarrels = mountEntry.barrels ?? weapon.barrels ?? defaultBarrelsForWeapon(weapon.id, weaponType)
     const barrelOffsets = barrelMuzzleOffsets(Math.min(requestedBarrels, ammoRemaining), weaponType)
     const flightTicks = Math.max(1, Math.ceil(dist / cfg.speed))
+    const speed = distance > dist ? dist / flightTicks : cfg.speed
 
     for (let barrelIndex = 0; barrelIndex < barrelOffsets.length; barrelIndex++) {
       const barrelOffset = barrelOffsets[barrelIndex]!
@@ -120,12 +132,12 @@ export function fireWeaponAtSlot(
         kind: 'projectile',
         id: projId,
         pos: launchPos,
-        vel: { x: dirX * cfg.speed, y: dirY * cfg.speed, z: 0 },
+        vel: { x: dirX * speed, y: dirY * speed, z: 0 },
         ownerId: actorId,
         weaponId: weapon.id,
         weaponType,
         launchPos,
-        targetPos: { ...target },
+        targetPos: { ...endpoint },
         damage,
         lifetime: Math.min(cfg.lifetime, flightTicks),
         initialLifetime: Math.min(cfg.lifetime, flightTicks),
@@ -150,7 +162,7 @@ export function fireWeaponAtSlot(
     sourceId: actorId,
     weaponId: weapon.id,
     position: { ...firstMuzzle },
-    targetPosition: { ...target },
+    targetPosition: { ...firstTarget },
     salvoCount: totalShots,
     muzzlePositions,
   }

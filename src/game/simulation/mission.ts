@@ -26,6 +26,7 @@ export function evaluateMission(state: CombatState): 'none' | 'completed' | 'fai
 
   // mission failed if player is destroyed
   if (player && player.destroyed) return 'failed'
+  if (state.operation?.outcome) return state.operation.outcome
 
   if (state.flagshipGoal) return flagshipSunk(state) ? 'completed' : 'none'
 

@@ -120,6 +120,9 @@ export class InputAdapter {
       }
 
       if (!e.repeat) {
+        if (e.code === 'KeyC') this.performControl('repair')
+        if (e.code === 'KeyX') this.performControl('smoke')
+        if (e.code === 'KeyG') this.performControl('fleet.next')
         if (e.code === 'KeyF') this.performControl('rush')
         if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowRight' || e.code === 'KeyE') {
           // Preserve even a tap that starts and ends between simulation ticks.
@@ -204,8 +207,8 @@ export class InputAdapter {
 
   performControl(action: string): void {
     if (this.suspended) return
-    if (action === 'rush') {
-      this.commands.push({ tick: 0, actorId: 'ship.player', type: 'rush' })
+    if (action === 'rush' || action === 'repair' || action === 'smoke' || action === 'fleet.next') {
+      this.commands.push({ tick: 0, actorId: 'ship.player', type: action })
     } else if (action === 'speed.up' || action === 'speed.down') {
       this.commands.push({ tick: 0, actorId: 'ship.player', type: action })
       this.feedback.onSpeedChanged?.(action === 'speed.up' ? 'up' : 'down')

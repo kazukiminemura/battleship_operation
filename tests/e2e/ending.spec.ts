@@ -1,0 +1,38 @@
+import { expect, test } from '@playwright/test'
+
+test('final victory shows the ending and credits before the next lap', async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 30, unlocked: 30 }))
+  })
+  // Sink the enemy fleet on the first mission check, retaining the real win and settlement logic.
+  await page.route('**/src/game/simulation/mission.ts*', async route => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace('function evaluateMission(state) {', `function evaluateMission(state) {
+      for (const ship of state.entities.values()) {
+        if (ship.kind === 'ship' && ship.team === 'enemy') ship.destroyed = true
+      }`)
+    await route.fulfill({ response, body })
+  })
+  await page.goto('/')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await page.keyboard.press('Space')
+  const ending = page.getByRole('dialog', { name: 'エンディング' })
+  await expect(ending).toBeVisible({ timeout: 18000 })
+  await expect(ending.getByText('全便、定刻どおり。')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('ending.png'), animations: 'disabled' })
+  await page.keyboard.press('n')
+  await page.keyboard.press('Enter')
+  await expect(ending.getByText('OpenAI Sound', { exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.screenshot({ path: testInfo.outputPath('credits.png'), animations: 'disabled' })
+  const done = ending.getByRole('button', { name: '戦果を見る' })
+  await expect(done).toBeInViewport()
+  await done.click()
+  await expect(ending).toBeHidden()
+  await page.screenshot({ path: testInfo.outputPath('results.png') })
+  await page.keyboard.press('n')
+  await expect(page.getByRole('button', { name: '出撃', exact: true })).toBeVisible({ timeout: 10000 })
+  const progress = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-campaign-v1')!))
+  expect(progress).toMatchObject({ laps: 1, stage: 1 })
+})

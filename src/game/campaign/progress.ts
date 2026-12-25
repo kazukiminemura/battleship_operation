@@ -1,12 +1,16 @@
+import { balanceEnemy } from './balance'
 import type { PlayerShipType } from '../data/masterdata'
 import { activeRefits } from './equipment'
 import { applyRefits } from './refits'
 import { deployEscorts, type EscortRole } from '../simulation/escorts'
 import { campaignStages } from '../data/campaign-stages'
 import type { CombatState, WeaponType } from '../simulation/types'
+import type { HLGDesign } from '../../designer/hlg-system'
+import { crewLevel, designKey, difficultyOf, payout, recordBattle, salvage, threat, type Career } from './career'
 
 export type Research = 'guns' | 'hull' | 'reload'
 export interface CampaignProgress {
+  career?: Career
   escorts: EscortRole[]
   stage: number
   unlocked: number
@@ -24,6 +28,7 @@ export interface CampaignProgress {
   bestScores: number[]
 }
 export interface CampaignReward {
+  report?: string
   bonus?: number
   credits: number
   balance: number
@@ -61,7 +66,21 @@ export const specialties: Specialty[] = [
   { id: 'missile-loader', track: 'reload', name: 'ミサイル給弾機', detail: 'ミサイル系装填速度 +20%', weapon: 'missile', reload: .2 },
 ]
 
-export const relics = [
+interface Relic {
+  id: string
+  name: string
+  detail: string
+  stage?: number
+  guns?: number
+  warhead?: number
+  damage?: number
+  hull?: number
+  reload?: number
+  turn?: number
+  detection?: number
+}
+
+export const relics: Relic[] = [
   { id: 'loader', stage: 1, name: '試製自動装填機', detail: '装填速度 ＋20%', reload: .2 },
   { id: 'warhead', stage: 3, name: '強化弾頭', detail: '魚雷・ミサイル威力 ＋50%', warhead: .5 },
   { id: 'bulkhead', stage: 5, name: '多層隔壁', detail: '最大耐久 ＋30%', hull: .3 },
@@ -69,6 +88,7 @@ export const relics = [
   { id: 'core', stage: 10, name: '巨艦の動力炉', detail: '全兵装スロットの威力と装填速度 ＋25%', damage: .25, reload: .25 },
   { id: 'armored-loader', stage: 20, name: '装甲給弾機', detail: '最大耐久と装填速度 ＋20%', hull: .2, reload: .2 },
   { id: 'flagship-control', stage: 30, name: '旗艦の火器管制装置', detail: '最大耐久 ＋15%・全兵装威力 ＋30%', hull: .15, damage: .3 },
+  ...salvage,
 ]
 
 export function initialProgress(): CampaignProgress {
@@ -103,7 +123,7 @@ export function isResearched(partId: string, p: CampaignProgress) {
 }
 
 // Called only on the transition from a live mission to its terminal tick.
-export function settleMission(p: CampaignProgress, state: CombatState) {
+export function settleMission(p: CampaignProgress, state: CombatState, design?: HLGDesign | null, lootSeed = 0) {
   const stage = state.stage
   if (state.missionResult === 'none' || stage !== p.stage || stage > p.unlocked) return
   const won = state.missionResult === 'completed'
@@ -116,24 +136,29 @@ export function settleMission(p: CampaignProgress, state: CombatState) {
   const chain = Math.min(10, state.rush?.best ?? 0)
   const bounty = state.metrics.enemiesDestroyed * 100 + chain * 50 + Math.floor(score / 100)
   const bonus = won && state.bonus?.status === 'complete' ? state.bonus.reward : 0
-  const credits = won ? bonus + bounty + 400 + stage * 100 + p.laps * 250 : Math.floor(bounty / 2)
+  const credits = won ? Math.floor((bonus + bounty + 400 + stage * 100 + p.laps * 250) * payout[difficultyOf(p)]) : Math.floor(bounty / 2)
+  const service = recordBattle(p, state, design, lootSeed)
   const stageAfter = won ? (lapComplete ? 1 : stage + 1) : stage
   // Milestones are guaranteed and replayable without awarding duplicate parts.
   const drop = won ? relics.find(r => r.stage === stage) : undefined
   const fresh = drop && !p.owned.includes(drop.id) ? drop : undefined
+  const recovered = [...(fresh ? [fresh.id] : []), ...(service?.found ?? [])]
+  const firstName = relics.find(item => item.id === recovered[0])?.name
   const progress: CampaignProgress = {
     ...p, stage: stageAfter, unlocked: Math.max(stageAfter, p.unlocked),
     laps: p.laps + Number(lapComplete), bestScores, credits: p.credits + credits,
-    owned: fresh ? [...p.owned, fresh.id] : p.owned,
+    owned: [...p.owned, ...recovered],
+    career: service?.career ?? p.career,
   }
   const reward: CampaignReward = {
     bonus: state.bonus ? bonus : undefined, credits, balance: progress.credits, best, newRecord: score > previous,
-    lapComplete, drop: fresh?.name, saved: false,
+    lapComplete, drop: recovered.length > 1 ? firstName + ' ほか' + (recovered.length - 1) + '点' : firstName, saved: false,
+    report: service?.report,
   }
   return { progress, reward }
 }
 
-export function outfitFleet(state: CombatState, p: CampaignProgress): CombatState {
+export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HLGDesign | null): CombatState {
   if (state.stage !== p.stage || state.stage > p.unlocked) return state
   const player = state.entities.get('ship.player')
   if (player?.kind !== 'ship') return state
@@ -142,7 +167,9 @@ export function outfitFleet(state: CombatState, p: CampaignProgress): CombatStat
   const active = specialties.filter(item => p.specialties.includes(item.id))
   const hullBonus = active.reduce((sum, item) => sum + (item.hull ?? 0), 0)
   const hp = Math.round(player.maxHp * (1 + p.levels.hull / 10 + (part?.hull ?? 0) + hullBonus))
-  const baseReload = 1 + p.levels.reload / 10 + (part?.reload ?? 0)
+  const key = designKey(design, player.templateId)
+  const crew = crewLevel(p.career?.records.find(r => r.key === key))
+  const baseReload = 1 + p.levels.reload / 10 + (part?.reload ?? 0) + (crew - 1) * .02
   const weapons = player.weapons.map(w => {
     const tech = active.find(item => item.weapon === w.type)
     const reloadRate = baseReload + (tech?.reload ?? 0)
@@ -152,14 +179,14 @@ export function outfitFleet(state: CombatState, p: CampaignProgress): CombatStat
       (gun ? part?.guns ?? 0 : 0) + (warhead ? part?.warhead ?? 0 : 0) + (tech?.damage ?? 0)
     return { ...w, reloadRate, damageRate }
   })
-  entities.set(player.id, applyRefits({ ...player, hp, maxHp: hp, weapons }, activeRefits(p.equipment, p.refits)))
-  if (p.laps > 0) {
-    for (const ship of entities.values()) {
-      if (ship.kind !== 'ship' || ship.team !== 'enemy') continue
-      const strength = Math.round(ship.maxHp * (1 + Math.min(p.laps, 5) * .2))
-      entities.set(ship.id, { ...ship, hp: strength, maxHp: strength })
-    }
+  entities.set(player.id, applyRefits({ ...player, hp, maxHp: hp, weapons,
+    turnRate: player.turnRate * (1 + (part?.turn ?? 0)), detectionRange: player.detectionRange * (1 + (part?.detection ?? 0)),
+  }, activeRefits(p.equipment, p.refits)))
+  const mode = difficultyOf(p)
+  for (const ship of entities.values()) {
+    if (ship.kind !== 'ship' || ship.team !== 'enemy') continue
+    entities.set(ship.id, balanceEnemy(ship, state.stage, p.laps, threat[mode]))
   }
   const escorts = p.escorts.filter(id => !id.startsWith('escort-') || p.equipment.includes(id))
-  return deployEscorts({ ...state, entities }, escorts)
+  return deployEscorts({ ...state, entities, weather: mode === 'night' ? 'night' : state.weather }, escorts)
 }

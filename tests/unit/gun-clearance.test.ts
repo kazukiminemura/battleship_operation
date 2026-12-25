@@ -18,6 +18,34 @@ const front = makeComponent(gun, { c: spec.centerC, r: 70 }, 0, 0)
 const rear = makeComponent(gun, { c: spec.centerC, r: 80 }, 0, 0)
 const blank = { ...defaultHLGDesign(hull), components: [] }
 
+describe('weapon size by power per shot', () => {
+  it.each([
+    ['gun.coil.small', 'gun.gravity'],
+    ['secondary.rapid.76mm', 'secondary.gatling.356mm'],
+    ['aa.20mm.dd', 'aa.pulse-laser'],
+    ['torpedo.533mm.basic', 'torpedo.quantum'],
+    ['missile.antiship.dd', 'missile.large'],
+  ])('reserves more cells and a larger model for %s → %s', (small, large) => {
+    const size = (id: string) => {
+      const part = HLG_PART_BY_ID['part.weapon.weapon.' + id]!
+      const component = makeComponent(part, { c: spec.centerC, r: 90 }, 0)
+      const body = gunClearance(component, part).body!
+      return { cells: part.footprint.w * part.footprint.h, area: body.w * body.l }
+    }
+    const a = size(small), b = size(large)
+    expect(b.cells).toBeGreaterThan(a.cells)
+    expect(b.area).toBeGreaterThan(a.area)
+  })
+
+  it('retains a saved battery and reports overlap when a larger housing no longer fits', () => {
+    const part = HLG_PART_BY_ID['part.weapon.weapon.gun.gravity']!
+    const components = [80, 90].map(r => makeComponent(part, { c: spec.centerC, r }, 0))
+    const loaded = normalizeHLGDesign(hull, { ...blank, components })
+    expect(loaded.components.map(c => c.cell)).toEqual(components.map(c => c.cell))
+    expect(validateHLGDesign(hull, loaded).join()).toMatch(/重なって|干渉/)
+  })
+})
+
 describe('height-aware gun clearance', () => {
   it('checks overhanging AA galleries against barrels after rotating the bridge', () => {
     const bridge = HLG_PART_BY_ID['part.bridge.bb']!

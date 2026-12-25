@@ -1,5 +1,7 @@
+import { damageStatus } from '../simulation/damage-control'
+import { operationBrief, operationStatus, operationTarget } from '../simulation/operations'
 import { battleViewport } from '../rendering/battle-viewport'
-import { FLAGSHIP_ID } from '../simulation/mission'
+import { FLAGSHIP_ID, flagshipSunk, missionProgress } from '../simulation/mission'
 import { superweaponMode } from '../simulation/superweapon'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 import type { CombatState } from '../simulation/types'
@@ -11,32 +13,56 @@ const modes = {
 }
 const tasks = { recover: '◆に接近・暗号回収', intercept: '敵艦撃沈', fuel: '燃料庫破壊', airfield: '滑走路破壊' }
 
+export function missionObjective(state: CombatState) {
+  const objective = operationStatus(state) || operationBrief(state.stage)
+  if (objective) return objective
+  const p = missionProgress(state)
+  return state.flagshipGoal
+    ? `敵旗艦撃沈   ${flagshipSunk(state) ? 1 : 0} / 1`
+    : state.facilityGoal
+      ? `施設破壊 ${p.percent}% / ${state.facilityGoal}%   または   撃沈 ${p.sunk} / ${p.ships}`
+      : `敵艦撃沈   ${p.sunk} / ${p.ships}`
+}
+
 export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, regions: ClickRegion[], guidance?: string, bossDirection?: string) {
   const { width, height } = ctx.canvas
-  const { compact, stacked, radar } = battleViewport(width, height)
-  const narrow = stacked && width < 460
-  const w = narrow ? Math.min(300, width - radar - 16) : compact ? Math.min(330, width - radar - 176) : 342
-  const x = narrow ? 6 : compact ? 162 + (width - radar - 176 - w) / 2 : (width - w) / 2
-  // BattleSequence reserves y=139..165 for the campaign objective on desktop.
-  let y = narrow ? 125 : compact ? 56 : state.stage === 99 ? 141 : 167
+  const { compact, radar } = battleViewport(width, height)
+  const rush = regions.find(r => r.id === 'command:rush')
+  const x = compact ? 6 : 12
+  const w = compact ? Math.min(224, width - radar - 16) : rush?.w ?? 240
+  // Compact controls reserve the top left for zoom and the debug FPS counter.
+  const chainHeight = state.rush?.chain ? 37 : 0
+  let y = compact ? (state.stage === 99 ? 125 : 107)
+    : rush ? rush.y + rush.h + chainHeight + 6 : 148
+  const row = compact ? 19 : 23
   ctx.save()
-  ctx.textAlign = 'center'
+  ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   ctx.font = 'bold 12px sans-serif'
   function line(label: string, color: string, background = 'rgba(3,17,29,.88)') {
     ctx.fillStyle = background
-    ctx.fillRect(x, y, w, 21)
+    ctx.fillRect(x, y, w, row - 1)
     ctx.fillStyle = color
-    ctx.fillRect(x, y, 3, 21)
-    ctx.fillText(label, x + w / 2, y + 11, w - 10)
-    regions.push({ id: 'orders', x, y, w, h: 21 })
-    y += 22
+    ctx.fillRect(x, y, 3, row - 1)
+    ctx.fillText(label, x + 10, y + row / 2, w - 16)
+    regions.push({ id: 'orders', x, y, w, h: row })
+    y += row
   }
 
+  if (state.stage !== 99) {
+    ctx.font = 'bold 13px sans-serif'
+    line(missionObjective(state), '#f8de91', 'rgba(3,19,28,.96)')
+    ctx.font = 'bold 12px sans-serif'
+  }
+  const player = state.entities.get('ship.player')
+  if (player?.kind === 'ship') {
+    const damage = damageStatus(player)
+    if (damage) line('応急　' + damage, '#ffecba', '#8a3122')
+  }
   if (bossDirection) {
     line('■ ボス出現　' + bossDirection, '#fff0ab', '#891b3d')
   }
-  if (guidance) line(guidance, '#ffb5a6')
+  if (guidance) line(guidance, operationTarget(state) ? '#80fff0' : '#ffb5a6')
   if (state.stage >= 90) {
     ctx.restore()
     return

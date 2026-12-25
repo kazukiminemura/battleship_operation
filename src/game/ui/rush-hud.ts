@@ -3,7 +3,7 @@ import { CHAIN_TICKS, RUSH_TICKS } from '../simulation/rush'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 
 export function drawRush(ctx: CanvasRenderingContext2D, rush: RushState, tick: number) {
-  const region = { id: 'command:rush', x: 12, y: 148, w: 214, h: 60 }
+  const region = { id: 'command:rush', x: 12, y: 148, w: 240, h: 60 }
   const { x, y, w, h } = region
   const left = rush.until - tick
   const active = left > 0

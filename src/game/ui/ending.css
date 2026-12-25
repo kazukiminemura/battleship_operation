@@ -1,0 +1,47 @@
+#ending {
+  width: 100%; height: 100%; max-width: none; max-height: none; border: none;
+  color: #fff4db; background: #061728; text-align: center;
+  font: 16px/1.8 "Yu Mincho", serif;
+}
+#ending[open] {
+  display: flex; flex-direction: column; align-items: center;
+  padding: 4vh 12px; gap: 3vh;
+}
+#ending .dawn {
+  position: absolute; inset: 0 0 auto; height: 83%; overflow: hidden;
+  background: linear-gradient(#061728 10%, #223b58 45%, #ce8076 66%, #061728 90%);
+}
+#ending svg {
+  position: absolute; bottom: 0; left: 0; width: 100%; height: 42vh;
+  min-width: 0; mask-image: linear-gradient(transparent, black 25%, black 85%, transparent);
+}
+#ending section, #ending button { position: relative; }
+#ending section { margin: auto 0; }
+#ending .epilogue { padding-bottom: 25vh; font-size: clamp(14px, 2.3vh, 22px); }
+#ending small { color: #fbcf91; letter-spacing: .22em; font: bold 13px monospace; }
+#ending h1 { font-size: clamp(24px, min(5vh, 8vw), 52px); letter-spacing: .09em; margin: .25em 0; }
+#ending:has(.credits:not([hidden])) .dawn { opacity: .17; height: 100%; }
+#ending dl {
+  display: grid; grid-template-columns: auto 1fr; gap: 1.5vh 1.5em; text-align: left;
+  margin: 2vh auto 4vh; width: fit-content; font: clamp(13px, 2.2vh, 18px)/1.55 sans-serif;
+}
+#ending dt { color: #fbcf91; }
+#ending .credits p { font-size: clamp(13px, 4vw, 20px); }
+#ending button {
+  margin-top: auto; padding: 12px 30px; cursor: pointer; border: 1px solid #d3ae76;
+  color: #ffdfae; background: #061728; font: bold 15px sans-serif; letter-spacing: .1em;
+}
+#ending button:hover, #ending button:focus-visible { background: #ffdfae; color: #061728; }
+@media (prefers-reduced-motion: no-preference) {
+  #ending .ferry { animation: crossing 24s ease-out both; }
+  #ending .epilogue, #ending .credits { animation: reveal 1.2s ease-out; }
+}
+@keyframes crossing { from { transform: translateX(-85px); } to { transform: translateX(115px); } }
+@keyframes reveal { from { opacity: 0; } }
+@media (max-height: 540px) {
+  #ending[open] { padding: 8px; gap: 6px; }
+  #ending h1 { font-size: 21px; margin: 0; }
+  #ending .epilogue { padding-bottom: 20vh; line-height: 1.45; }
+  #ending dl { gap: 3px 12px; margin: 5px auto; line-height: 1.3; }
+  #ending .credits p { font-size: 13px; }
+}

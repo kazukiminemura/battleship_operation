@@ -221,6 +221,16 @@ const INSPIRED_AUX_PARTS: HLGPartDefinition[] = [
   { partId: 'part.aux.infinite-loader', name: '無限装填装置', category: 'aux', footprint: scaledFootprint(4, 3), weight: 760, cost: 2600, allowedShipClasses: ['battleship'], allowedZones: ['mid', 'aft', 'internal'], requires: { power: 70 }, provides: { command: 2 } },
 ]
 
+// Minimum housing sizes in the same units as scaledFootprint, strongest first.
+// Keep standard batteries as anchors and reserve more space for high-output equipment.
+const powerSizes: Record<WeaponType, [minimum: number, width: number, length: number][]> = {
+  gun: [[500, 10, 8], [400, 9, 7], [300, 8, 6], [225, 7, 5], [175, 6, 4], [135, 5, 4], [80, 4, 3], [55, 3, 3]],
+  secondary: [[60, 4, 3], [40, 3, 3], [25, 3, 2]],
+  aa: [[125, 3, 3], [80, 3, 2]],
+  torpedo: [[300, 6, 2], [200, 5, 2], [130, 4, 1]],
+  missile: [[275, 5, 5], [200, 4, 4], [135, 3, 3]],
+}
+
 export const HLG_PARTS: HLGPartDefinition[] = [
   ...WEAPON_SHOP.map(toWeaponPart),
   { partId: 'part.bridge.dd', name: '小型艦橋', category: 'bridge', footprint: scaledFootprint(3, 3), weight: 180, cost: 400, allowedShipClasses: ['destroyer', 'cruiser'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 1 } },
@@ -653,7 +663,7 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
     weaponDescription: weapon.desc,
     category: 'weapon',
     type: weapon.type,
-    footprint: weaponFootprintFor(weapon.id, weapon.type),
+    footprint: weaponFootprintFor(weapon.id, weapon.type, meta.firepower ?? meta.antiAir ?? 0),
     weight: meta.weight,
     cost: weapon.cost,
     allowedShipClasses: shipClassesForWeapon(weapon.id),
@@ -667,7 +677,15 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
   }
 }
 
-function weaponFootprintFor(id: string, type: WeaponType): HLGFootprint {
+function weaponFootprintFor(id: string, type: WeaponType, power: number): HLGFootprint {
+  const base = physicalFootprint(id, type)
+  const tier = powerSizes[type].find(([minimum]) => power >= minimum)
+  if (!tier) return base
+  const minimum = scaledFootprint(tier[1], tier[2])
+  return { w: Math.max(base.w, minimum.w), h: Math.max(base.h, minimum.h) }
+}
+
+function physicalFootprint(id: string, type: WeaponType): HLGFootprint {
   if (type === 'gun') {
     if (isDebugBattery(id)) return scaledFootprint(5, 4)
     const caliber = specifications.get(id)?.profile?.caliber

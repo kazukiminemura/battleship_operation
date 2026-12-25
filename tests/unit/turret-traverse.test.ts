@@ -92,23 +92,41 @@ describe('fixed tick turret traverse', () => {
     }
   })
 
-  it('holds a single click while turning and spends no rounds while blocked', () => {
-    for (const blocked of [false, true]) {
-      let state = createInitialState('battleship')
-      const ship = player(state)
+  it('fires immediately even when the model must stop rotating at a deck obstruction', () => {
+    const state = createInitialState('battleship')
+    const ship = player(state)
+    ship.angle = 0
+    ship.autoPilot = false
+    ship.weapons = ship.weapons.slice(0, 1).map(w => ({ ...w, autoFire: false }))
+    ship.traverse = { mounts: [turret], orders: [] }
+    const target = { ...ship.pos, y: ship.pos.y - 1000 }
+    const shot = { tick: 0, actorId: ship.id, type: 'fire.slot' as const, value: 0, target }
+    const rng = createRngStreams(53)
+    const fired = combatStep(state, [shot], rng, STATIC_DATA)
+    expect(fired.metrics.playerAmmoSpent).toBe(3)
+    expect(player(fired).traverse!.mounts[0]!.yaw).toBeLessThan(0)
+    expect(player(fired).traverse!.orders).toHaveLength(0)
+    expect(combatStep(fired, [shot], rng, STATIC_DATA).metrics.playerAmmoSpent).toBe(3)
+  })
+
+  it.each([true, false])('fires the railgun and main battery astern on tick one (auto %s)', autoFire => {
+    for (const initial of [createDebugState('battleship'), createInitialState('battleship')]) {
+      const ship = player(initial)
+      const enemy = [...initial.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy')!
+      if (enemy.kind !== 'ship') throw new Error('Missing enemy')
       ship.angle = 0
       ship.autoPilot = false
-      ship.weapons = ship.weapons.slice(0, 1).map(w => ({ ...w, autoFire: false }))
-      ship.traverse = { mounts: [{ ...turret, obstacles: blocked ? [wall] : [] }], orders: [] }
-      // The wall is on deck -Z (port), which projects to world -Y at heading zero.
-      const target = { ...ship.pos, y: ship.pos.y - 1000 }
-      const rng = createRngStreams(53)
-      for (let i = 0; i < 36; i++) {
-        state = combatStep(state, i ? [] : [{ tick: 0, actorId: ship.id, type: 'fire.slot', value: 0, target }], rng, STATIC_DATA)
-        if (!i) expect(state.metrics.playerAmmoSpent).toBe(0)
-      }
-      expect(state.metrics.playerAmmoSpent).toBe(blocked ? 0 : 3)
-      if (blocked) expect(player(state).weapons[0]?.cooldownTick).toBe(0)
+      ship.weapons = ship.weapons.map((w, i) => ({ ...w, autoFire: autoFire && i === 0 }))
+      enemy.pos = { ...ship.pos, x: ship.pos.x - 1000 }
+      initial.entities = new Map([[ship.id, ship], [enemy.id, enemy]])
+      const state = withTurretGeometry(initial)
+      const next = combatStep(state, autoFire ? [] : [
+        { type: 'fire.slot', actorId: ship.id, tick: 0, value: 0, target: enemy.pos },
+      ], createRngStreams(53), STATIC_DATA)
+      const shots = next.eventLog.filter(e => e.type === 'weapon.fired' && e.sourceId === ship.id)
+      expect(shots).toHaveLength(1)
+      expect(shots[0]).toMatchObject({ tick: 1, weaponId: ship.weapons[0]!.id })
+      expect(player(next).weapons[0]!.cooldownTick).toBeGreaterThan(0)
     }
   })
 })

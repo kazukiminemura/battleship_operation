@@ -1,7 +1,10 @@
 import type { PlayerShipType } from '../game/data/masterdata'
 import { useRef, type ReactNode } from 'react'
 import { ResearchTree } from './ResearchTree'
+import { CareerPanel, DifficultyPicker } from './CareerPanel'
+import type { HLGDesign } from './hlg-system'
 import { escortProjects } from '../game/simulation/escorts'
+import { operationBrief } from '../game/simulation/operations'
 import { relics, type CampaignProgress } from '../game/campaign/progress'
 import { campaignStages } from '../game/data/campaign-stages'
 import { campaignStory } from '../game/data/campaign-story'
@@ -9,6 +12,7 @@ import { campaignPhases, phaseFor } from '../game/data/campaign-phases'
 import './CampaignPanel.css'
 
 interface Props {
+  design: HLGDesign
   shipType: PlayerShipType
   progress: CampaignProgress
   onChange: (next: CampaignProgress) => void
@@ -53,10 +57,11 @@ function CampaignDialog({ id, title, summary, status, children, saveFailed }: Di
   </>
 }
 
-export function CampaignPanel({ shipType, progress, onChange, saveFailed }: Props) {
+export function CampaignPanel({ shipType, progress, onChange, saveFailed, design }: Props) {
   const { stage, unlocked, bestScores, equipped, escorts } = progress
   const phase = phaseFor(stage)
   const story = campaignStory[stage - 1]!
+  const operation = operationBrief(stage)
   const credits = progress.credits.toLocaleString('ja-JP')
   const owned = relics.filter(relic => progress.owned.includes(relic.id))
   const developed = escortProjects.filter(role => progress.equipment.includes(role.id))
@@ -82,9 +87,11 @@ export function CampaignPanel({ shipType, progress, onChange, saveFailed }: Prop
         <div className="sd-operation" aria-live="polite">
           <h3>{story.area}　{story.title}</h3>
           <p>{story.briefing}</p>
+          {operation && <p><strong>作戦目標</strong>　{operation}</p>}
         </div>
         <p>第{phase.number}フェーズ　{phase.name}　／　最高スコア　{(bestScores[stage - 1] ?? 0).toLocaleString('ja-JP')}</p>
       </section>
+      <DifficultyPicker progress={progress} onChange={onChange} />
     </CampaignDialog>
     <CampaignDialog id="fleet" title="艦隊編成" saveFailed={saveFailed}
       summary={<strong>{escorts.length}/{escortStations.length}</strong>}>
@@ -120,7 +127,7 @@ export function CampaignPanel({ shipType, progress, onChange, saveFailed }: Prop
       </section>
       <section>
         <div className="sd-campaign-label"><h3>レア装備</h3><span>所持 {owned.length} / {relics.length}　搭載 {equipped ? 1 : 0} / 1</span></div>
-        {owned.length < relics.length && <p>第{relics.map(r => r.stage).join('・')}海域の初勝利でレア装備を獲得できます。</p>}
+        {owned.length < relics.length && <p>第{relics.map(r => r.stage).filter(Boolean).join('・')}海域の初勝利、敵艦からの回収、試作開発、周回夜戦で入手できます。</p>}
         {owned.map(relic => {
           const active = equipped === relic.id
           const action = active ? '解除' : equipped ? '換装' : '搭載'
@@ -131,6 +138,7 @@ export function CampaignPanel({ shipType, progress, onChange, saveFailed }: Prop
           </div>
         })}
       </section>
+      <CareerPanel design={design} progress={progress} onChange={onChange} />
     </CampaignDialog>
     <CampaignDialog id="tech" title="技術開発" saveFailed={saveFailed}
       summary={<strong>資金 {credits}</strong>} status={<>資金 <strong>{credits}</strong></>}>

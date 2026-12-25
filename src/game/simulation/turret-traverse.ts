@@ -1,5 +1,6 @@
 import { combatModelScale } from '../data/ship-dimensions'
 import type { CombatState, Command, ShipEntity, Vec3 } from './types'
+import { firesImmediately } from './firing-arcs'
 import { TICKS_PER_SECOND } from './ticker'
 
 // Ship-local X toward the bow, Z to starboard. All lengths share the kit's units.
@@ -139,13 +140,18 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
       if (Math.abs(turn) < 1e-8) continue
       const speed = ship.weapons[t.slot]?.type === 'gun' ? 2 : 4
       const limit = speed / TICKS_PER_SECOND
-      const end = t.yaw + Math.max(-limit, Math.min(limit, turn))
+      const weapon = ship.weapons[t.slot]
+      const snap = weapon && orders.has(t.slot) && firesImmediately(ship.id, weapon.type)
+      const end = t.yaw + (snap ? turn : Math.max(-limit, Math.min(limit, turn)))
       const yaw = safeYaw(t, end, mounts)
       if (yaw === end && Math.abs(turn) > limit) slewing.add(t.slot)
       mounts[i] = { ...t, yaw }
     }
     for (const [slot, order] of orders) {
-      if (slewing.has(slot) || !mounts.some(t => t.slot === slot && onTarget(ship, t, order.target))) continue
+      const weapon = ship.weapons[slot]
+      if (!weapon) continue
+      if (!firesImmediately(ship.id, weapon.type) &&
+        (slewing.has(slot) || !mounts.some(t => t.slot === slot && onTarget(ship, t, order.target)))) continue
       fire.push({ type: 'fire.slot', tick: state.tick, actorId: ship.id, value: slot, target: order.target })
     }
     entities.set(ship.id, { ...ship, traverse: { mounts, orders: [...orders.values()] } })

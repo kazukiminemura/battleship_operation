@@ -1,0 +1,38 @@
+.bridge-controls {
+  position: fixed;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+.bridge-controls > button { display: none; }
+.bridge-controls div { display: flex; gap: 6px; }
+.bridge-controls button {
+  min-width: 116px;
+  height: 30px;
+  background: #10313b;
+  border: 1px solid #527d83;
+  border-radius: 4px;
+  color: #c4f5eb;
+  font: bold 13px sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.bridge-controls button:disabled { background: #202f37; color: #bbcad1; cursor: default; }
+.bridge-controls button:focus-visible { outline: 2px solid #ffdc87; }
+@media (max-width: 999px), (max-height: 499px) {
+  .bridge-controls { top: 57px; bottom: auto; left: 166px; transform: none; }
+  .bridge-controls button { height: 44px; }
+  .bridge-controls > button { display: block; min-width: 44px; }
+  .bridge-controls div {
+    position: absolute;
+    top: 0;
+    right: 48px;
+    flex-direction: column;
+    padding: 4px;
+    border-radius: 6px;
+    background: #051824;
+  }
+  .bridge-controls > button[aria-expanded=false] + div { display: none; }
+}
+.bridge-controls button:hover:enabled { background: #26535a; }

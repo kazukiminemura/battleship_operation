@@ -31,7 +31,7 @@ export function enemyNavigation(state: CombatState, player: ShipEntity) {
 
 export type Navigation = ReturnType<typeof enemyNavigation>
 
-export function directionLabel(player: ShipEntity, target: Contact, project: Project) {
+export function directionLabel(player: ShipEntity, target: Pick<Contact, 'pos' | 'distance'>, project: Project) {
   const [x, y] = project(player.pos.x, player.pos.y)
   const [tx, ty] = project(target.pos.x, target.pos.y)
   const sector = Math.round(Math.atan2(ty - y, tx - x) * 4 / Math.PI)

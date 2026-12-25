@@ -97,11 +97,11 @@ export const campaignStages: StageDefinition[] = [
     patrols: [[6300,11000], [9700,11100], [10900,8200], [4800,9370], [5200,5350], [11600,5550], [3350,4000]],
   },
   {
-    stage: 10, name: 'Dreadnought Core', destroyers: 10, cruisers: 4, buildings: 3, boss: { x: 8350, y: 2150 },
+    stage: 10, name: 'Dreadnought Core', destroyers: 10, cruisers: 4, buildings: 3, boss: { x: 11600, y: 4050 },
     deployment: { x: 8800, y: 13700, angle: -Math.PI / 2 },
-    approach: '対馬の両岸に護衛隊。北端の沖に敵旗艦。',
+    approach: '対馬の東岸を北上。北東の沖に敵旗艦。',
     ...theatre(10, [5900,12300]),
-    patrols: [[4650,11100], [9770,11300], [4900,8300], [11100,7950], [6000,3800]],
+    patrols: [[10800,10400], [9770,11300], [12700,8300], [11100,7950], [11900,5900]],
   },
   {
     stage: 11, name: 'Blank Timetable', destroyers: 9, cruisers: 3, buildings: 3, weather: 'clear',
@@ -114,10 +114,10 @@ export const campaignStages: StageDefinition[] = [
   {
     stage: 12, name: 'Tide Window', destroyers: 9, cruisers: 2, buildings: 3, weather: 'rain',
     facilityGoal: 50,
-    deployment: { x: 900, y: 12800, angle: -0.2558 },
-    approach: '南西の水路から東へ。湾奥の軍港を狙えます。',
+    deployment: { x: 6550, y: 13900, angle: -1.2 },
+    approach: '南の水路から北へ。湾奥の軍港を狙えます。',
     ...theatre(12, [7200,9600]),
-    patrols: [[1650,11200], [8900,9400], [7300,11100], [11600,7000]],
+    patrols: [[7400,11900], [8900,9400], [7300,10900], [9500,7900]],
   },
   {
     stage: 13, name: 'Lost Buoys', destroyers: 10, cruisers: 4, buildings: 3, weather: 'clear',
@@ -141,7 +141,7 @@ export const campaignStages: StageDefinition[] = [
     deployment: { x: 10000, y: 13000, angle: -2.6538 },
     approach: '西岸の島沿いに軍港。東は外洋です。',
     ...theatre(15, [5100,8900]),
-    patrols: [[9500,10600], [6900,9000], [7400,10500], [6800,14400], [8600,9100], [8900,14800]],
+    patrols: [[9500,10600], [7200,9000], [7400,10500], [8900,7700], [8600,9100], [11600,10100]],
   },
   {
     stage: 16, name: 'Severed Chain', destroyers: 10, cruisers: 5, buildings: 3, weather: 'rain',
@@ -165,7 +165,7 @@ export const campaignStages: StageDefinition[] = [
     deployment: { x: 12700, y: 10200, angle: -3.1308 },
     approach: '島の間を西へ抜けた先に軍港があります。',
     ...theatre(18, [3600,8600]),
-    patrols: [[10300,9700], [1100,10100], [5400,13100], [9600,13500], [11900,7600], [12000,12700]],
+    patrols: [[10300,9700], [8200,12000], [7800,13200], [9600,13500], [11900,7600], [12000,12700]],
   },
   {
     stage: 19, name: 'Last Marker', destroyers: 13, cruisers: 5, buildings: 3, weather: 'clear',
@@ -177,11 +177,11 @@ export const campaignStages: StageDefinition[] = [
   },
   {
     stage: 20, name: 'Naruto Breakout', destroyers: 13, cruisers: 5, buildings: 3, weather: 'rain',
-    boss: { x: 12000, y: 13000 },
+    boss: { x: 10800, y: 11700 },
     deployment: { x: 4000, y: 3000, angle: 0.8961 },
     approach: '海峡の南東に旗艦。北にも護衛隊がいます。',
     ...theatre(20, [11400,7800]),
-    patrols: [[5100,5200], [10700,11100], [14200,13700], [8500,3000], [3100,7600], [9000,13900]],
+    patrols: [[5100,5200], [10700,11100], [9700,9200], [8500,3000], [6900,5700], [9400,12100]],
   },
   {
     stage: 21, name: 'Ten Shadows', destroyers: 10, cruisers: 3, buildings: 3, weather: 'clear',
@@ -193,7 +193,7 @@ export const campaignStages: StageDefinition[] = [
   },
   {
     stage: 22, name: 'Rally Point', destroyers: 12, cruisers: 4, buildings: 3, weather: 'clear',
-    boss: { x: 4000, y: 11000 }, flagshipGoal: true,
+    boss: { x: 5550, y: 9200 }, flagshipGoal: true,
     deployment: { x: 9000, y: 6000, angle: 2.3562 },
     approach: '南西へ向かうと護衛隊の奥に旗艦がいます。',
     ...theatre(22, [7100,3300]),
@@ -201,7 +201,7 @@ export const campaignStages: StageDefinition[] = [
   },
   {
     stage: 23, name: 'Silent Watch', destroyers: 11, cruisers: 5, buildings: 3, weather: 'night',
-    boss: { x: 7000, y: 12000 }, flagshipGoal: true,
+    boss: { x: 10100, y: 10200 }, flagshipGoal: true,
     deployment: { x: 13000, y: 3000, angle: 2.1588 },
     approach: '旗艦は南方。東の外海から迂回できます。',
     ...theatre(23, [7900,8300]),
@@ -233,9 +233,9 @@ export const campaignStages: StageDefinition[] = [
   },
   {
     stage: 27, name: 'Island Shield', destroyers: 13, cruisers: 5, buildings: 3, weather: 'clear',
-    boss: { x: 11000, y: 6000 }, flagshipGoal: true,
+    boss: { x: 9750, y: 4400 }, flagshipGoal: true,
     deployment: { x: 4000, y: 9000, angle: -0.4049 },
-    approach: '大島の北東に旗艦。南北から回り込めます。',
+    approach: '大島の北に旗艦。北岸を回り込めます。',
     ...theatre(27, [9800,10200]),
     patrols: [[6400,8500], [8900,5100], [11700,8200], [5100,5200], [8000,10700], [5500,11000]],
   },

@@ -90,12 +90,35 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(Music.all[0]!.volume).toBeCloseTo(0.42 * 0.7)
   })
 
+  it('alternates preparation music and uses dedicated title, victory and defeat loops', () => {
+    const sound = new SoundSystem()
+    sound.setBgmEnabled(true, 'title')
+    expect(Music.all.at(-1)!.src).toContain('dawn-fleet.mp3')
+    expect(Music.all.at(-1)!.loop).toBe(true)
+    sound.setBgmMode('prep')
+    for (const track of ['dockyard.mp3', 'chart-room.mp3']) {
+      const current = Music.all.at(-1)!
+      expect(current.src).toContain(track)
+      expect(current.loop).toBe(false)
+      current.onended!()
+    }
+    expect(Music.all.at(-1)!.src).toContain('dockyard.mp3')
+    sound.setBgmMode('results')
+    expect(Music.all.at(-1)!.src).toContain('homeward.mp3')
+    expect(Music.all.at(-1)!.loop).toBe(true)
+    sound.setBgmMode('defeat')
+    expect(Music.all.at(-1)!.src).toContain('last-watch.mp3')
+    expect(Music.all.at(-1)!.loop).toBe(true)
+  })
+
   it('keeps the briefing loop on departure and rotates the first battle track by stage', async () => {
     const sound = new SoundSystem()
     sound.setBgmEnabled(true, 'intro')
     await settle()
     sound.beginSortie(1, true)
     expect(Music.all).toHaveLength(1)
+    expect(Music.all[0]!.src).toContain('night-patrol.mp3')
+    expect(Music.all[0]!.loop).toBe(true)
     expect(Music.all[0]!.currentTime).toBe(17)
     sound.setBgmMode('normal')
     await settle()
@@ -107,6 +130,28 @@ describe('SoundSystem mix and playback lifecycle', () => {
     sound.setBgmMode('defeat')
     sound.setBgmMode('results')
     expect(Music.all[4]!.src).not.toEqual(Music.all[5]!.src)
+  })
+
+  it('cycles the three battle tracks and switches to separate looping boss cues', async () => {
+    const sound = new SoundSystem()
+    sound.beginSortie(1, true)
+    sound.setBgmMode('normal')
+    for (const track of ['breakwater', 'crosscurrent', 'daybreak']) {
+      const current = Music.all.at(-1)!
+      expect(current.src).toContain(track + '.mp3')
+      expect(current.loop).toBe(false)
+      current.onended!()
+    }
+    expect(Music.all.at(-1)!.src).toContain('breakwater.mp3')
+    for (const [mode, track] of [['boss', 'black-signal'], ['bossBattle', 'iron-tempest']] as const) {
+      sound.setBgmMode(mode)
+      await settle()
+      await vi.advanceTimersByTimeAsync(200)
+      const active = Music.all.filter(audio => !audio.paused)
+      expect(active).toHaveLength(1)
+      expect(active[0]!.src).toContain(track + '.mp3')
+      expect(active[0]!.loop).toBe(true)
+    }
   })
 
   it('crossfades modes, ducks speech, and pauses/resumes without seeking', async () => {
@@ -244,6 +289,29 @@ describe('SoundSystem mix and playback lifecycle', () => {
     sound.reset()
     sound.processEvents([fired(1)], 1)
     expect(ctx.panners).toHaveLength(2)
+  })
+
+  it('plays one tube latch per torpedo salvo, even with four tubes', async () => {
+    const latch = { duration: 0.9 }
+    const sample = new ArrayBuffer(1)
+    vi.stubGlobal('fetch', async (url: string) => ({
+      ok: true, arrayBuffer: async () => url.includes('torpedo.wav') ? sample : new ArrayBuffer(0),
+    }))
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    const sources: Array<Node & { buffer?: unknown }> = []
+    Object.assign(ctx, { decodeAudioData: async (data: ArrayBuffer) => data.byteLength ? latch : null })
+    ctx.createBufferSource = () => {
+      const node = new Node()
+      sources.push(node)
+      return node
+    }
+    // Let the mocked fetch and decode promise chains finish before firing.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const salvo = { ...fired(1), salvoCount: 4 }
+    sound.processEvents([salvo], 1)
+    sound.processEvents([salvo], 2)
+    expect(sources.filter(source => source.buffer === latch && source.start.mock.calls.length)).toHaveLength(1)
   })
 
   it('does not queue pre-gesture battle sounds in a suspended context', () => {

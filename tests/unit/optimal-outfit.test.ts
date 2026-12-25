@@ -45,6 +45,22 @@ function expectOrganized(hull: typeof HULL_CATALOG[number], design: HLGDesign) {
 describe('optimal outfit', () => {
   const battleship = HULL_CATALOG.find(h => h.shipType === 'battleship')!
 
+  it.each(HULL_CATALOG.filter(h => h.shipType === 'battleship'))('staggers mirrored pulse batteries on $templateId', hull => {
+    const progress = initialProgress()
+    progress.equipment = ['defense-1', 'defense-2']
+    const parts = HLG_PARTS.filter(p => !neededResearch(p.partId, hull.shipType, progress))
+    const design = optimalOutfit(hull, defaultHLGDesign(hull), parts)!
+    const mounts = design.components.filter(c => c.partId.endsWith('.pulse.30mm'))
+    const { centerC } = hlgGridSpec(hull)
+    expect(mounts).toHaveLength(4)
+    expect(new Set(mounts.map(c => c.cell.r)).size).toBe(2)
+    expect(new Set(mounts.map(c => Math.abs(c.cell.c - centerC))).size).toBe(2)
+    expectOrganized(hull, design)
+    expect(gunObstructions(hull, design).size).toBe(0)
+    expect(calculateHLGStats(hull, design).canDeploy).toBe(true)
+    expect(optimalOutfit(hull, design, parts)).toEqual(design)
+  })
+
   it('uses researched weapons and keeps armor and auxiliary equipment', () => {
     const progress = initialProgress()
     progress.equipment = equipmentTrees.flatMap(tree => tree.nodes.map(n => n.id))

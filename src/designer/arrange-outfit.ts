@@ -1,6 +1,8 @@
 import { GUN_MOUNT_HEIGHTS } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { isMetricLauncher } from '../game/rendering/metric-armament'
+import { firingArcForWeapon } from '../game/simulation/firing-arcs'
+import { cellToMount } from './gun-clearance'
 import { gunObstructions } from './gun-obstructions'
 import {
   HLG_PART_BY_ID, hlgGridSpec, validateHLGDesign,
@@ -35,6 +37,7 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
   // Validate both sides together, including the actual 3D barrel and deck clearances.
   function place(items: Component[], fraction: number, rotation: HLGRotation = 0, gun = false) {
     const target = row(fraction)
+    let fallback: Component[] | undefined
     const offsets = items.length === 2
       ? [...new Set([.34, .38, .29, .23].map(ratio => Math.round(beamCells * ratio)))]
       : [0]
@@ -46,13 +49,20 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
             rotation: offset && rotation !== 90 ? (i ? 90 : 270) : rotation,
             mountHeight: gun ? height : item.mountHeight,
           }))
-          if (validateHLGDesign(hull, { ...design, components: [...placed, ...batch] }).length) continue
+          const trial = { ...design, components: [...placed, ...batch] }
+          if (validateHLGDesign(hull, trial).length) continue
+          if (gun && gunObstructions(hull, trial).has(batch[0]!.instanceId)) {
+            fallback ??= batch
+            continue
+          }
           placed.push(...batch)
           return true
         }
       }
     }
-    return false
+    if (!fallback) return false
+    placed.push(...fallback)
+    return true
   }
 
   const engineRow = (i: number) => .5 + i * .075
@@ -73,7 +83,10 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
   for (const bow of [true, false]) {
     const battery = bow ? guns.slice(0, forward) : guns.slice(forward).reverse()
     for (const [rank, gun] of battery.entries()) {
-      const distance = hull.shipType === 'destroyer' ? .1 + rank * .075 : .12 + rank * .095
+      // Leave more barrel clearance in a three-turret battery so the inner
+      // mount need not reach the height limit and mask the wing guns.
+      const spread = hull.shipType === 'battleship' && battery.length >= 3
+      const distance = hull.shipType === 'destroyer' ? .1 + rank * .075 : spread ? .1 + rank * .115 : .12 + rank * .095
       if (!place([gun], bow ? distance : 1 - distance, bow ? 0 : 180, true)) return null
     }
   }
@@ -111,6 +124,38 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
     .sort((a, b) => Math.abs(b.cell.r - middle) - Math.abs(a.cell.r - middle))
   const count = (map: ReturnType<typeof gunObstructions>) => [...map.values()].reduce((n, entry) => n + entry.blockers.length, 0)
   let blocked = gunObstructions(hull, result)
+  // Try the nearest clear firing line before raising the pair. A turret can
+  // obstruct another even when its own bore is clear, so check both rows.
+  function staggerPairs() {
+    for (const port of gunsByRow) {
+      if (!blocked.size || port.cell.c >= centerC) continue
+      const offset = centerC - port.cell.c
+      const starboard = gunsByRow.find(g => g.cell.r === port.cell.r && g.cell.c === centerC + offset)
+      if (!starboard) continue
+      const arcAt = (distance: number) => firingArcForWeapon('secondary', cellToMount(centerC - distance, port.cell.r, spec))
+      const arc = arcAt(offset)
+      let best = offset
+      const move = (distance: number) => {
+        port.cell.c = centerC - distance
+        starboard.cell.c = centerC + distance
+      }
+      for (let step = 1; step < beamCells / 2 && blocked.size; step++) {
+        for (const distance of [offset + step, offset - step]) {
+          if (distance <= 0 || distance > beamCells / 2) continue
+          const candidateArc = arcAt(distance)
+          if (candidateArc.center !== arc.center || candidateArc.width !== arc.width) continue
+          move(distance)
+          const next = gunObstructions(hull, result)
+          if (count(next) >= count(blocked) || validateHLGDesign(hull, result).length) continue
+          best = distance
+          blocked = next
+          if (!blocked.size) break
+        }
+      }
+      move(best)
+    }
+  }
+  staggerPairs()
   for (const gun of gunsByRow) {
     if (!blocked.has(gun.instanceId)) continue
     const pair = gunsByRow.filter(other => other.cell.r === gun.cell.r &&
@@ -128,5 +173,6 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
       for (const item of pair) item.mountHeight = best
     }
   }
+  staggerPairs()
   return result
 }

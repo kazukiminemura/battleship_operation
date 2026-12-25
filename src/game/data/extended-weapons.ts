@@ -118,8 +118,11 @@ series('torpedo', '対潜兵装', {'depth': '爆雷投射機', 'asw.guided': '�
   {speed: 12, power: 125, range: 850, reload: 6, mass: 120, usage: '水上艦向けの近距離攻撃として運用'})
 series('missile', '対潜兵装', {'asw.rocket': '対潜ロケット', 'asw.spread': '拡散対潜ロケット', 'asw.vls': '対潜ミサイルVLS', 'asw.missile': '対潜ミサイル発射機'},
   {speed: 32, power: 64, range: 1450, reload: 7, mass: 240, barrels: 3, usage: '水上目標用に調整'})
-series('torpedo', '機雷兵装', {'mine.contact': '触発機雷敷設魚雷', 'mine.field': '機雷投射機', 'mine.guided': '誘導機雷投射機', 'mine.timer': '時限機雷投射機'},
-  {speed: 8, power: 195, range: 1280, reload: 9, mass: 210, usage: '水上艦への直撃型'})
+const mine = {speed: 8, power: 195, range: 1280, reload: 9, mass: 210}
+register('torpedo', '機雷兵装', 'mine.contact', '触発機雷敷設魚雷', {...mine, usage: '着点を20秒封鎖'})
+register('torpedo', '機雷兵装', 'mine.field', '機雷投射機', {...mine, power: 110, barrels: 3, usage: '3方向を20秒封鎖'})
+register('torpedo', '機雷兵装', 'mine.guided', '誘導機雷投射機', {...mine, usage: '着点から半径75で感応・20秒'})
+register('torpedo', '機雷兵装', 'mine.timer', '時限機雷投射機', {...mine, usage: '着点から4秒で爆発'})
 series('aa', '囮発射機', {'chaff': 'チャフロケット発射機', 'decoy': '囮魚雷発射機'},
   {speed: 50, power: 6, range: 880, reload: .65, mass: 65, barrels: 3, usage: '飛来弾の迎撃用'})
 
@@ -140,8 +143,12 @@ series('gun', '特殊兵装', {'gravity': '重力砲', 'photon': '光子榴弾�
   {speed: 98, power: 470, range: 3900, reload: 12, mass: 4100, trace: 'rail'})
 for (const lb of [68,90,110]) register('gun', '旧式兵装', lb + 'lb', lb + 'ポンド砲',
   {speed: 15, power: lb, range: 1100, reload: 2, mass: lb * 2})
-series('secondary', '特殊投射兵装', {'arrow': '連射弓砲', 'flame': '火炎放射砲', 'water': '放水砲', 'foam': '消火剤噴射砲'},
+series('secondary', '特殊投射兵装', {'arrow': '連射弓砲'},
   {speed: 21, power: 16, range: 620, reload: .24, mass: 90, usage: '近接攻撃用'})
+register('secondary', '特殊投射兵装', 'flame', '火炎放射砲',
+  {speed: 21, power: 16, range: 620, reload: .24, mass: 90, usage: '直撃で火災'})
+series('secondary', '特殊投射兵装', {'water': '放水砲', 'foam': '消火剤噴射砲'},
+  {speed: 21, power: 16, range: 620, reload: .24, mass: 90, usage: '搭載時に消火を加速'})
 
 // Late designs trade magazine endurance for faster or heavier salvos.
 series('torpedo', '対潜兵装', {'asw.advanced': '改良型対潜誘導魚雷', 'depth.ii': '重爆雷投射機'},
@@ -167,8 +174,10 @@ series('gun', '粒子兵装', {'beam.plasma.spread': '拡散プラズマ砲', 'b
   {speed: 130, power: 70, range: 2700, reload: 4.6, mass: 2200, trace: 'rail', barrels: 3})
 series('missile', '特殊投射兵装', {'balloon': '風船爆弾', 'balloon.ii': '大型風船爆弾'},
   {speed: 9, power: 140, range: 1350, reload: 11, mass: 110, usage: '低速の対地・対艦弾'})
-series('secondary', '特殊投射兵装', {'arrow.heavy': '重弩砲', 'signal': '電波投射砲', 'signal.ii': '広域電波投射砲'},
+series('secondary', '特殊投射兵装', {'arrow.heavy': '重弩砲'},
   {speed: 48, power: 36, range: 1150, reload: .72, mass: 180, usage: '直撃ダメージ型'})
+series('secondary', '特殊投射兵装', {'signal': '電波投射砲', 'signal.ii': '広域電波投射砲'},
+  {speed: 48, power: 36, range: 1150, reload: .72, mass: 180, usage: '索敵・射撃妨害（8秒間隔）'})
 
 register('gun', '研究開発', 'research.flash', '閃光レールガン',
   {speed: 310, power: 148, range: 3850, reload: 2.2, mass: 340, trace: 'rail'})

@@ -3,11 +3,37 @@ import { restoreHullLevels, restoreNationalHulls } from './hull-research'
 import { escortProjects } from '../simulation/escorts'
 import { activeRefits, restoreEquipment } from './equipment'
 import { campaignKey } from '../storage/save-keys'
+import { WEAPON_SHOP } from '../data/weapon-shop'
+import { enemies, type Career } from './career'
 
 export { campaignKey }
 
 function integer(value: unknown, max = Number.MAX_SAFE_INTEGER) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? Math.min(value, max) : 0
+}
+
+function restoreCareer(data: Career, p: CampaignProgress): Career {
+  const seen = new Set<string>()
+  const records: Career['records'] = []
+  for (const row of Array.isArray(data.records) ? data.records : []) {
+    if (typeof row?.hull !== 'string' || !/^[\w.-]{1,128}$/.test(row.hull) || typeof row.key !== 'string' || seen.has(row.key)) continue
+    if (row.key !== row.hull && !(row.key.startsWith(row.hull + '#') && /^[0-9a-f]{8}$/.test(row.key.slice(row.hull.length + 1)))) continue
+    const sorties = integer(row.sorties)
+    const victories = integer(row.victories, sorties)
+    const kills = integer(row.kills)
+    records.push({ key: row.key, hull: row.hull, sorties, victories, kills,
+      bosses: integer(row.bosses, Math.min(kills, sorties)), escapes: integer(row.escapes, victories) })
+    seen.add(row.key)
+  }
+  const weapons = new Set(Array.isArray(data.weapons) ? data.weapons : [])
+  return {
+    records, victories: integer(data.victories), scrap: integer(data.scrap), plans: integer(data.plans),
+    difficulty: data.difficulty === 'elite' || (data.difficulty === 'night' && p.laps > 0) ? data.difficulty : 'normal',
+    nightWins: p.laps > 0 && Array.isArray(data.nightWins)
+      ? [...new Set(data.nightWins.filter(n => Number.isInteger(n) && n > 0 && n <= p.unlocked))] : [],
+    enemies: Array.isArray(data.enemies) ? [...new Set(data.enemies.filter(id => enemies.some(e => e.id === id)))] : [],
+    weapons: WEAPON_SHOP.filter(w => weapons.has(w.id)).map(w => w.id),
+  }
 }
 
 export function loadProgress(): CampaignProgress {
@@ -31,7 +57,8 @@ export function loadProgress(): CampaignProgress {
       const unlocked = specialties.filter(item => p.levels[item.track] >= specialtyLevel)
       p.specialties = [...new Set(data.specialties.filter(id => unlocked.some(item => item.id === id)))]
     }
-    p.owned = relics.filter(r => Array.isArray(data.owned) && data.owned.includes(r.id)).map(r => r.id)
+    if (data.career && typeof data.career === 'object') p.career = restoreCareer(data.career, p)
+    p.owned = Array.isArray(data.owned) ? [...new Set(data.owned.filter(id => relics.some(r => r.id === id)))] : []
     p.equipped = data.equipped && p.owned.includes(data.equipped) ? data.equipped : null
     // The old finale reset the selected stage, but both laps and the core record victory.
     // Best scores alone aren't proof of a win: defeats also earn points.

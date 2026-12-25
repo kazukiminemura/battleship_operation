@@ -222,7 +222,7 @@ function makeBuilding(id: string, x: number, y: number, hp: number, radius: numb
 
 export function createInitialState(
   playerType: PlayerShipType = 'destroyer',
-  stageNumber = 1,
+  stageNumber: number | StageDefinition = 1,
   customLoadout?: WeaponTemplate[],
   customTemplateId?: string,
   armorBonus = 0,
@@ -230,7 +230,7 @@ export function createInitialState(
   designLayout?: ShipDesignLayout,
   designedSpeedKnots?: number,
 ): CombatState {
-  const stage = getStageDefinition(stageNumber)
+  const stage = typeof stageNumber === 'number' ? getStageDefinition(stageNumber) : stageNumber
   const entities = new Map<string, Entity>()
   const playerShip = makePlayerShip(playerType, stage.deployment, customTemplateId)
   const armoredShip = armorBonus > 0 ? applyArmorBonus(playerShip, armorBonus) : playerShip

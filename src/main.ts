@@ -1,8 +1,12 @@
 import { bindButtonFeedback } from './game/audio/button-feedback'
+import { sortieStage } from './game/campaign/career'
+import { createBridgeControls } from './game/ui/bridge-controls'
 import { outfitFleet, settleMission, type CampaignProgress, type CampaignReward } from './game/campaign/progress'
 import { loadProgress, saveProgress } from './game/campaign/storage'
 import { resetGameData } from './game/storage/reset-game-data'
 import { createResetControl } from './game/ui/reset-control'
+import { showEnding } from './game/ui/ending'
+import { BossAlert } from './game/ui/boss-alert'
 import { BattleSequence } from './game/ui/battle-sequence'
 import { CanvasRenderer } from './game/rendering/canvas'
 import { HUD } from './game/ui/hud'
@@ -145,6 +149,8 @@ function main(): void {
     onZoomOut,
   })
 
+  const bridge = createBridgeControls(action => input.performControl(action))
+
   // ── Game variables ────────────────────────────────────────────────────────
   let rng              = createRngStreams(BASE_SEED)
   let selectedShip: PlayerShipType = 'destroyer'
@@ -166,6 +172,7 @@ function main(): void {
   let bgmEnabled       = true
   let accessKeysVisible = false
   const sequence = new BattleSequence()
+  const bossAlert = new BossAlert()
   let paused           = false
   let pauseRegions: PauseRegion[] = []
   let state: CombatState = debugMode
@@ -227,11 +234,12 @@ function main(): void {
     const layout = selectedFreeformDesign && designedHull ? designLayoutFromHLG(designedHull, selectedFreeformDesign) : undefined
     reward = undefined
     const speedKnots = selectedFreeformDesign && designedHull ? calculateHLGStats(designedHull, selectedFreeformDesign).speed : undefined
-    const mission = createInitialState(selectedShip, currentStage, selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout, speedKnots)
-    state = withTurretGeometry(outfitFleet(mission, campaign))
+    const mission = createInitialState(selectedShip, sortieStage(campaign, currentStage), selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout, speedKnots)
+    state = withTurretGeometry(outfitFleet(mission, campaign, selectedFreeformDesign))
     if (selectedTemplateId === HAYATE_ID) input.selectWeaponMode(0)
     rng = createRngStreams(BASE_SEED + currentStage * 1009)
     musicDirector.reset()
+    bossAlert.reset()
     setCombatZoom(initialZoom)
     screens.toCombat(bgmEnabled, currentStage)
     sequence.start(debugMode)
@@ -253,6 +261,7 @@ function main(): void {
     currentStage = state.stage
     rng = createRngStreams(BASE_SEED + 99099)
     musicDirector.reset()
+    bossAlert.reset()
     setCombatZoom(initialZoom)
     screens.toCombat(bgmEnabled, currentStage)
     sequence.start(debugMode)
@@ -270,6 +279,7 @@ function main(): void {
   const enterResults = (): void => {
     paused = false
     screens.toResults(bgmEnabled, state.missionResult === 'completed')
+    if (reward?.lapComplete) showEnding()
   }
 
   const applyResultAction = (action: 'next' | 'retry' | 'title' | null): void => {
@@ -523,9 +533,11 @@ function main(): void {
       const listener = state.entities.get('ship.player')
       sound.processEvents(state.eventLog, state.tick, listener && isShip(listener) ? listener.pos : undefined)
       navigator.update(state)
-      if (state.missionResult === 'none') sound.setBgmMode(musicDirector.update(state))
+      const music = musicDirector.update(state)
+      bossAlert.update(state, music === 'bossBattle')
+      if (state.missionResult === 'none') sound.setBgmMode(music)
       else {
-        const settlement = debugMode ? undefined : settleMission(campaign, state)
+        const settlement = debugMode ? undefined : settleMission(campaign, state, selectedFreeformDesign, rng.loot.nextInt(0, 0x7fffffff))
         if (settlement) {
           reward = { ...settlement.reward, saved: updateCampaign(settlement.progress) }
         }
@@ -538,6 +550,7 @@ function main(): void {
       const compact = battleViewport(canvas.width, canvas.height).compact
       audioSettings.element.hidden = compact && mode !== 'start' && !paused
       const hideZoom = mode !== 'combat' || paused || (compact && sequence.active)
+      bridge.render(mode === 'combat' && !paused && !sequence.active && state.missionResult === 'none' ? state : undefined)
       if (zoomPanel.hidden !== hideZoom) zoomPanel.hidden = hideZoom
       if (debugMode && mode === 'combat' && !document.hidden) updateFps()
       else if (!fps.hidden) fps.hidden = true
@@ -553,7 +566,7 @@ function main(): void {
       if (mode === 'start')   { start.render(accessKeysVisible, campaign); return }
       if (mode === 'designer') return
       if (mode === 'stage-intro') {
-        stageIntro.render(STATIC_DATA.stages[currentStage - 1]!, selectedShip, accessKeysVisible, selectedLoadout, selectedTemplateId)
+        stageIntro.render(sortieStage(campaign, currentStage), selectedShip, accessKeysVisible, selectedLoadout, selectedTemplateId)
         return
       }
       if (mode === 'results') { results.render(state, accessKeysVisible, reward); return }
@@ -565,8 +578,10 @@ function main(): void {
       const player = state.entities.get('ship.player')
       if (player && isShip(player) && !player.destroyed) renderer.setCamera(player.pos.x, player.pos.y)
 
-      renderer.render(sequence.frame(state), sequence.active ? undefined : selectedWeapon(state, input.getWeaponMode()),
+      const frame = sequence.frame(state)
+      renderer.render(frame, sequence.active ? undefined : selectedWeapon(state, input.getWeaponMode()),
         sequence.active ? null : input.getAimPoint(), sequence.cameraScale)
+      if (!paused) bossAlert.draw(canvas, frame, (x, y) => renderer.w2s(x, y))
       const playerShip = state.entities.get('ship.player')
       const autoPilotOn = (playerShip && isShip(playerShip) ? playerShip.autoPilot : false) ?? false
 
@@ -576,7 +591,7 @@ function main(): void {
         return
       }
 
-      hud.render(state, input.getWeaponMode(), WORLD_SIZE, bgmEnabled, navigator.getSubtitle(), accessKeysVisible, autoPilotOn)
+      hud.render(state, input.getWeaponMode(), WORLD_SIZE, bgmEnabled, navigator.getSubtitle(), accessKeysVisible, autoPilotOn, !sequence.active)
       sequence.draw(canvas, state)
     },
   })

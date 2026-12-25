@@ -31,6 +31,7 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
   }
   const player = fleet.find(ship => ship.id === 'ship.player') ?? fleet[0]
   if (!player) return commands
+  const transport = fleet.find(ship => ship.id === 'ship.transport')
 
   for (const enemy of enemies) {
     const distance = (ship: ShipEntity) => Math.hypot(ship.pos.x - enemy.pos.x, ship.pos.y - enemy.pos.y)
@@ -51,9 +52,13 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
       commands.push({ tick: state.tick, actorId: enemy.id, type: 'stop' })
       continue
     }
-    // Stay focused on the flagship unless a screening ship is at least 25% closer.
-    const focus = closestDist <= flagshipDist * .75 ? closest : player
-    const maneuver = planGunRun(enemy, focus.pos, preferredRange)
+    // Split the attack: cruisers hunt the transport while destroyers draw the screen.
+    const raider = transport && enemy.templateId === 'hull.cruiser.basic' &&
+      enemyCanDetectPlayer(enemy, transport, state.weather)
+    const focus = raider ? transport : closestDist <= flagshipDist * .75 ? closest : player
+    const anchor = state.operation?.kind === 'defend' && enemy.templateId === 'hull.enemy.destroyer.basic'
+      ? state.operation.target : undefined
+    const maneuver = anchor ? planGunRun(enemy, anchor, 540) : planGunRun(enemy, focus.pos, preferredRange)
     const avoidance = shipCollisionAvoidance(enemy, state)
     const shore = obstacleSteer(enemy, state.mapObstacles)
     const angleDiff = normalizeAngle(maneuver.heading - enemy.angle)
@@ -65,9 +70,9 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
       if (weapon.cooldownTick > 0 || weapon.ammo <= 0) continue
       const range = getWeaponConfig(weapon.id, weapon.type).maxRange * RANGE_MARGIN
       if (closestDist > range) continue
-      const target = flagshipDist > range ? closest : focus
+      const target = distance(focus) > range ? closest : focus
       commands.push({ tick: state.tick, actorId: enemy.id, type: 'fire.slot', value: slot,
-        target: enemyAimTarget(enemy, target, weapon, range, target === player ? flagshipDist : closestDist, rng),
+        target: enemyAimTarget(enemy, target, weapon, range, distance(target), rng),
       })
     }
   }
@@ -90,13 +95,15 @@ function enemyAimTarget(
       ? 1.18
       : 1.0
   const distanceFactor = 0.55 + Math.min(1, dist / Math.max(1, effectiveRange)) * 0.75
+  // Heavy cruisers lead the target partway. A change of course still evades the salvo.
+  const lead = weapon.id === 'weapon.gun.203mm' ? .6 * dist / getWeaponConfig(weapon.id, weapon.type).speed : 0
   const radius = baseError * shipFactor * distanceFactor
   const angle = rng.nextFloat(0, Math.PI * 2)
   const offset = radius * Math.sqrt(rng.nextFloat(0, 1))
 
   return {
-    x: player.pos.x + Math.cos(angle) * offset,
-    y: player.pos.y + Math.sin(angle) * offset,
+    x: player.pos.x + player.vel.x * lead + Math.cos(angle) * offset,
+    y: player.pos.y + player.vel.y * lead + Math.sin(angle) * offset,
     z: 0,
   }
 }
@@ -114,7 +121,12 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
   const tick = state.tick
   const cmds: Command[] = []
 
-  const target = findTarget(state, ship) ?? SEARCH_WAYPOINT
+  const objective = state.operation
+  const target = objective?.target ?? findTarget(state, ship) ?? SEARCH_WAYPOINT
+  if (objective?.target && (objective.kind === 'recon' || objective.kind === 'defend') &&
+      Math.hypot(target.x - ship.pos.x, target.y - ship.pos.y) < 320) {
+    return [{ tick, actorId, type: 'stop' }]
+  }
   const bearing = Math.atan2(target.y - ship.pos.y, target.x - ship.pos.x)
   const avoidance = shipCollisionAvoidance(ship, state)
   const desired = avoidance ? ship.angle + avoidance.steer * ship.turnRate : bearing

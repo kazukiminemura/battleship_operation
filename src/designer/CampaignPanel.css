@@ -131,3 +131,9 @@
   .sd-campaign header span { margin-right: 0; }
   .sd-root .sd-campaign-open { font-size: 11px; }
 }
+.sd-archive summary { cursor: pointer; padding: 9px 0; color: #9df5d1; }
+.sd-archive .sd-log { border-top: 1px solid #445b65; padding-top: 10px; margin-top: 10px; }
+.sd-archive input { width: 100%; padding: 8px; margin-bottom: 5px; font: inherit; color: inherit; background: #0a1921; border: 1px solid #62808b; }
+.sd-codex { max-height: 34dvh; overflow: auto; }
+.sd-archive .sd-codex p { padding: 5px 0; border-bottom: 1px solid #445b65; }
+.sd-codex:empty::after { display: block; padding-top: 10px; content: '該当する兵装はありません'; }

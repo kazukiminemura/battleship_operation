@@ -169,3 +169,49 @@ test('Space cycles once per press and P freezes weapon selection until resumed',
   await page.keyboard.press('Space')
   await slot(2)
 })
+
+test('battle orders share the left edge and block shots only on the relocated panel', async ({ page }) => {
+  await page.goto('/')
+  const panels = await page.evaluate(async () => {
+    const { HUD } = await import('/src/game/ui/hud.ts')
+    const { BattleSequence } = await import('/src/game/ui/battle-sequence.ts')
+    const { createInitialState } = await import('/src/game/data/masterdata.ts')
+    const { stepDetection } = await import('/src/game/simulation/detection.ts')
+    const { FLAGSHIP_ID } = await import('/src/game/simulation/mission.ts')
+    const state = createInitialState('destroyer', 21)
+    const player = state.entities.get('ship.player')
+    const boss = state.entities.get(FLAGSHIP_ID)
+    boss.pos = { ...player.pos, x: player.pos.x + 2600 }
+    const enemy = [...state.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy' && e.id !== FLAGSHIP_ID)
+    enemy.pos = { ...player.pos, x: player.pos.x - 706 }
+    state.rush = { charge: 35, score: 300, chain: 2, chainUntil: 60, until: 0 }
+    state.bonus = { kind: 'intercept', status: 'complete', required: 1, reward: 750 }
+    const battle = stepDetection(state)
+    return [[1280, 800], [390, 844], [844, 390]].map(([width, height]) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = width!
+      canvas.height = height!
+      const ctx = canvas.getContext('2d')!
+      const rows: { label: string, x: number, y: number }[] = []
+      const draw = ctx.fillText.bind(ctx)
+      ctx.fillText = (label, x, y, max) => {
+        if (/^(敵旗艦撃沈|■ ボス出現|最寄りの敵艦|追加　)/.test(label)) rows.push({ label, x, y })
+        draw(label, x, y, max)
+      }
+      const hud = new HUD(canvas, (x: number, y: number) => [x, y])
+      hud.render(battle, 0, 16000, true)
+      new BattleSequence().draw(canvas, battle)
+      return {
+        rows, blocked: rows.every(row => hud.containsPanel(row.x, row.y)),
+        centreFree: !hud.containsPanel(canvas.width / 2, 170),
+      }
+    })
+  })
+  for (const [index, panel] of panels.entries()) {
+    expect(panel.rows).toHaveLength(4)
+    expect(panel.rows.map(row => row.x)).toEqual(Array(4).fill(index === 0 ? 22 : 16))
+    expect(panel.rows[0]!.y).toBeGreaterThan(index === 0 ? 245 : 101)
+    expect(panel.blocked).toBe(true)
+    if (index === 0) expect(panel.centreFree).toBe(true)
+  }
+})

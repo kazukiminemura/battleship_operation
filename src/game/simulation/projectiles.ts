@@ -1,4 +1,7 @@
 import { applyBlast } from './projectile-blast'
+import { applyOngoingDamage } from './damage-control'
+import { shipImpact } from './ship-impact'
+import { TICKS_PER_SECOND } from './ticker'
 import { traceFor } from '../data/extended-weapons'
 import { firstShoreImpact } from './shore-contact'
 import { isPortSite, onPortSite } from '../data/port'
@@ -18,6 +21,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
   }
   const events: CombatEvent[] = []
   let metrics = { ...state.metrics }
+  applyOngoingDamage(entities, state.tick, events, metrics)
 
   const ships = [...entities.values()].filter(
     e => e.kind === 'ship' && !e.destroyed,
@@ -40,10 +44,16 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     if (!entity || entity.kind !== 'projectile' || entity.destroyed) continue
 
     const prevProj = entity as ProjectileEntity
+    const mine = prevProj.weaponId?.startsWith('weapon.torpedo.mine.')
+    const anchored = mine && !prevProj.vel.x && !prevProj.vel.y
     let proj = advanceProjectile(prevProj)
+    if (mine && !anchored && proj.lifetime <= 0) {
+      const lifetime = (proj.weaponId?.endsWith('.timer') ? 4 : 20) * TICKS_PER_SECOND
+      proj = { ...proj, vel: { x: 0, y: 0, z: 0 }, lifetime, initialLifetime: lifetime }
+    }
     const shore = proj.weaponType === 'torpedo'
       ? firstShoreImpact(prevProj.pos, proj.pos, state.mapObstacles) : undefined
-    if (shore) proj = { ...proj, pos: shore, lifetime: 0 }
+    if (shore) proj = { ...proj, pos: shore, lifetime: 0, vel: prevProj.vel }
 
     const strategy = getWeaponStrategy(proj.weaponType)
     const config = getWeaponConfig(proj.weaponId ?? proj.weaponType, proj.weaponType)
@@ -124,18 +134,21 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       if (!strategy.canDamageShip(currentShip)) continue
 
       if (shore && (currentShip.pos.x - shore.x) * proj.vel.x + (currentShip.pos.y - shore.y) * proj.vel.y > 0) continue
-      const impact = segmentCircleImpact(prevProj.pos, proj.pos, currentShip.pos, config.hitRadius)
+      const guided = anchored && proj.weaponId?.endsWith('.guided')
+      const radius = guided ? 75 : config.hitRadius
+      const impact = segmentCircleImpact(prevProj.pos, proj.pos, currentShip.pos, radius)
       if (impact) {
+        if (mine && firstShoreImpact(impact, currentShip.pos, state.mapObstacles)) continue
         const impactProj = { ...proj, pos: impact }
-        let updatedShip = applyDamage(currentShip, proj.damage)
-        updatedShip = checkDestroyed(updatedShip)
+        const updatedShip = shipImpact(currentShip, impactProj, radius)
+        const damage = currentShip.hp - updatedShip.hp
 
         detonation = makeHitEvent(state.tick, impactProj, currentShip.id)
-        events.push(detonation, makeDamageEvent(state.tick, impactProj, currentShip.id))
-        if (ownerTeam === 'player') metrics = recordWeaponHit(metrics, metricId, currentShip.hp - updatedShip.hp)
+        events.push(detonation, makeDamageEvent(state.tick, { ...impactProj, damage }, currentShip.id))
+        if (ownerTeam === 'player') metrics = recordWeaponHit(metrics, metricId, damage)
 
         if (currentShip.id === 'ship.player') {
-          metrics = { ...metrics, playerDamageTaken: metrics.playerDamageTaken + proj.damage }
+          metrics = { ...metrics, playerDamageTaken: metrics.playerDamageTaken + damage }
         }
 
         if (updatedShip.destroyed && !currentShip.destroyed) {

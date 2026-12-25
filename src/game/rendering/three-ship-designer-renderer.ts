@@ -289,7 +289,7 @@ function previewKey(config: ShipDesignerPreviewConfig): string {
     armor: config.armorBonus,
     refits: config.refits,
     tower: config.towerMount,
-    weapons: config.weapons.map(w => [w.id, w.instanceId, w.type, w.mount.x, w.mount.y, w.rotation, w.mountHeight, w.gunGeometry, w.designDimensions, w.barrels, w.selected]),
+    weapons: config.weapons.map(w => [w.id, w.instanceId, w.type, w.mount.x, w.mount.y, w.rotation, w.mountHeight, w.gunGeometry, w.launcherScale, w.designDimensions, w.barrels, w.selected]),
     structures: config.structures,
   })
 }

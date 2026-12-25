@@ -1,3 +1,5 @@
+import { fortifiedCruisers } from '../campaign/balance'
+import { operationBrief } from '../simulation/operations'
 import { portSites } from '../data/port'
 import { HAYATE_ID, HAYATE_HULL } from '../data/hayate'
 import { OperationChart } from './operation-chart'
@@ -319,7 +321,7 @@ export class StageIntroScreen {
       const y = portrait ? Math.max(84, mapY + mapH + 24) : 84
       text(stage.stage === 1 ? '舵を押しながら、別の指で海面を長押しして射撃。' : copy.intel[stage.boss && !stage.flagshipGoal ? 0 : 1]!, y)
       text(copy.objective, y + line, '#ffdc83')
-      text('破線は最大射程。射角や島による遮蔽は含みません。', y + line * 2, '#9db9ce')
+      text('実線は範囲、四隅は目標、破線は最大射程。', y + line * 2, '#9db9ce')
       button('weapon', `${info.name}  ${(info.range / 1000).toFixed(2)} km　切替`, pad, y + line * 2 + 14, col)
     } else {
       ctx.font = `${font}px sans-serif`
@@ -382,7 +384,9 @@ function makeBriefing(stage: StageDefinition, shipType: PlayerShipType): Briefin
     [30, '移動都市「大和城」　残り35%で接近雷撃に注意。'],
   ])
   const terrain = (stage.weather === 'night' ? '夜戦。' : '') + stage.approach
-  const threat = stage.boss
+  const threat = fortifiedCruisers(stage.stage)
+    ? '敵巡洋艦は長射程の20.3cm砲を装備。変針で回避せよ。'
+    : stage.boss
     ? '中核海域に大型艦を確認。通常艦隊とは火力が違います。'
     : stage.cruisers >= 2
       ? '巡洋艦戦力が厚く、接近戦は危険です。'
@@ -391,13 +395,13 @@ function makeBriefing(stage: StageDefinition, shipType: PlayerShipType): Briefin
         : '敵は哨戒部隊中心。初動で主導権を取れます。'
 
   return {
-    title: `第${stage.stage}話　${story.title}`,
+    title: stage.stage === 1 && stage.weather === 'night' ? '周回夜戦　双礁水道' : `第${stage.stage}話　${story.title}`,
     commander: story.briefing,
-    objective: stage.flagshipGoal
+    objective: operationBrief(stage.stage) || (stage.flagshipGoal
       ? '敵旗艦を撃沈すれば勝利。護衛艦は残っていてもよい。'
       : stage.facilityGoal
         ? `敵施設の${stage.facilityGoal}%を破壊、または敵艦隊を全滅させる。`
-        : '敵艦艇を全て撃沈する。陸上施設の破壊は任意。',
+        : '敵艦艇を全て撃沈する。陸上施設の破壊は任意。'),
     intel: [tactics.get(stage.stage) ?? threat, terrain],
     tactics: [
       shipType === 'destroyer' ? '速度を活かして外周から削る。' : shipType === 'cruiser' ? '中距離を維持して火力を集中。' : '正面火力で敵隊列を崩す。',

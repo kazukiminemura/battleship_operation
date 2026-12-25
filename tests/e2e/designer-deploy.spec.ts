@@ -682,6 +682,91 @@ test('おまかせ restores propulsion on the selected hull in one undoable edit
     expect.objectContaining({ category }))))
 })
 
+test('automatic AA has its own ammunition and reload display on both battle layouts', async ({ page }, testInfo) => {
+  const hudModule = page.waitForResponse(r => new URL(r.url()).pathname === '/src/game/ui/hud.ts')
+  await openDesigner(page, 'battleship')
+  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
+  await page.evaluate(async url => {
+    const { HUD } = await import(url)
+    const render = HUD.prototype.render
+    HUD.prototype.render = function (state, ...args) {
+      const player = state.entities.get('ship.player')
+      if (document.body.dataset.reload && player.gallery?.length) {
+        // Freeze one reload in the HUD input only, leaving the simulation untouched.
+        const gallery = player.gallery.slice()
+        const i = gallery.findIndex(g => g.type === 'twin')
+        gallery[i] = { ...gallery[i], spent: 2, ready: state.tick + 36 }
+        state = { ...state, entities: new Map(state.entities).set(player.id, { ...player, gallery }) }
+      }
+      const labels: string[] = []
+      const original = this.ctx.fillText
+      this.ctx.fillText = function (value, ...coords) {
+        labels.push(value)
+        original.call(this, value, ...coords)
+      }
+      try {
+        return render.call(this, state, ...args)
+      } finally {
+        this.ctx.fillText = original
+        document.body.dataset.battleLabels = labels.join('|')
+      }
+    }
+  }, (await hudModule).url())
+  await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await expect(page.locator('.sd-root')).toHaveCount(0)
+  await page.keyboard.press('Space')
+  const body = page.locator('body')
+  await expect(body).toHaveAttribute('data-battle-labels', /自動対空.*高角砲.*残弾 6480.*装填済 12\/12基.*機銃.*残弾 54000.*装填済 20\/20基/)
+  await body.evaluate(el => { el.dataset.reload = 'true' })
+  await expect(body).toHaveAttribute('data-battle-labels', /残弾 6478.*装填済 11\/12基.*次まで 1.2秒/)
+  await page.screenshot({ path: testInfo.outputPath('aa-desktop.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(body).toHaveAttribute('data-battle-labels', /個別射撃.*自動対空.*次まで 1.2秒.*機銃/)
+  await page.screenshot({ path: testInfo.outputPath('aa-compact.png') })
+})
+
+test('higher power batteries occupy more deck space', async ({ page }, testInfo) => {
+  await openDesigner(page, 'battleship')
+  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.evaluate(() => {
+    const key = 'battleship-freeform-designer-v1'
+    const saved = JSON.parse(localStorage.getItem(key)!)
+    const guns = saved.design.components.filter(p => p.partId.includes('.gun.'))
+    saved.design.components = ['coil.small', 'rail.ultimate', 'gravity'].map((id, i) => ({
+      ...guns[i], partId: 'part.weapon.weapon.gun.' + id, cell: { c: guns[i].cell.c, r: 40 + i * 55 },
+      rotation: 0, mountHeight: 0, barrels: 1,
+    }))
+    localStorage.setItem(key, JSON.stringify(saved))
+  })
+  await page.getByRole('button', { name: '読込', exact: true }).click()
+  const guns = page.locator('button.sd-hlg-component--weapon')
+  await expect(guns).toHaveCount(3)
+  await page.screenshot({ path: testInfo.outputPath('power.png') })
+  const areas = await guns.evaluateAll(nodes => nodes.map(node => {
+    const box = node.getBoundingClientRect()
+    return box.width * box.height
+  }))
+  expect(areas[1]).toBeGreaterThan(areas[0]!)
+  expect(areas[2]).toBeGreaterThan(areas[1]!)
+})
+
+test('おまかせ staggers mirrored pulse guns on battleship III', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
+    shipClass: 'battleship', hullLevels: { battleship: 3 }, equipment: ['defense-1', 'defense-2'],
+  })))
+  await page.setViewportSize({ width: 1800, height: 960 })
+  await openDesigner(page)
+  await page.getByLabel('艦船選択').selectOption('hull.bb.super')
+  await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
+  await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
+  await expect(page.locator('button.sd-hlg-component[aria-label*="パルス機銃"]')).toHaveCount(4)
+  await expect(page.locator('.sd-fire-status')).toContainText('射線遮蔽なし')
+  await page.screenshot({ path: testInfo.outputPath('staggered.png') })
+  await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await expect(page.locator('.sd-root')).toHaveCount(0)
+})
+
 test('pulse gun sectors point outboard on both sides of the design', async ({ page }, testInfo) => {
   await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1',
     JSON.stringify({ shipClass: 'cruiser', equipment: ['defense-1', 'defense-2'] })))

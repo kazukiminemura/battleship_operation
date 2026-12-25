@@ -124,9 +124,8 @@ export class StartScreen {
     ctx.font = `${Math.round(Math.min(.04 * W, Math.max(12, H * .022)))}px sans-serif`
     ctx.fillText(W < 800 || H < 550 ? '戦闘中は一時停止からタイトルへ戻れます' : 'R キーで戦闘中にタイトルへ戻る', cx, H * 0.97)
 
-    // Music credits - 魔王魂
     ctx.fillStyle = '#6f94ab'
     ctx.font = `${Math.round(Math.max(12, H * 0.018))}px sans-serif`
-    ctx.fillText('Music: 魔王魂 (maoudamashii.com)', cx, H * 0.93)
+    ctx.fillText('音楽制作　OpenAI Sound', cx, H * 0.93)
   }
 }

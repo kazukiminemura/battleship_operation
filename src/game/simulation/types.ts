@@ -51,6 +51,7 @@ export interface WeaponState {
 }
 
 export interface ShipEntity {
+  damageControl?: import('./damage-control').DamageControl
   superweapon?: '疾風' | '天蓋' | '大和城'
   kind: 'ship'
   id: string
@@ -159,6 +160,8 @@ export interface RushState {
 }
 
 export interface CombatState {
+  operation?: import('./operations').Operation
+  fleetOrder?: import('./escorts').FleetOrder
   bonus?: import('./bonus-mission').BonusMission
   rush?: RushState
   tick: number
@@ -178,6 +181,7 @@ export interface CombatState {
 }
 
 export type CommandType =
+  | 'repair' | 'smoke' | 'fleet.next'
   | 'rush' | 'move' | 'rotate' | 'stop'
   | 'speed.up' | 'speed.down'
   | 'fire.slot'

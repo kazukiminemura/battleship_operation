@@ -14,7 +14,10 @@ export function isGunMount(type?: WeaponType): boolean {
 
 export function gunMountGeometry(weaponId: string, type: WeaponType, length: number, width: number): GunMountGeometry {
   const profile = GUN_PROFILES[weaponId]
-  const caliber = profile?.caliber ?? (Number(weaponId.match(/(\d+)mm/)?.[1]) || (type === 'aa' ? 40 : 127))
+  // Fictional main batteries without a specified bore need a barrel and silhouette
+  // proportional to their housing. This visual estimate never changes damage.
+  const fallback = type === 'gun' ? Math.max(127, 38 * length) : type === 'aa' ? 40 : 127
+  const caliber = profile?.caliber ?? (Number(weaponId.match(/(\d+)mm/)?.[1]) || fallback)
   const bodyHeight = Math.max(1.3, caliber * .0075)
   const tubeLength = caliber / 1000 * (profile?.barrelLength ?? 40)
   // The bore-length profile includes the portion inside the turret. Draw only the

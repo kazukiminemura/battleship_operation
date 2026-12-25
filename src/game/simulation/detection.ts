@@ -27,7 +27,7 @@ export function effectiveDetectionRange(baseRange: number, weather: WeatherCondi
 export function fleetObservers(state: CombatState) {
   return [...state.entities.values()]
     .filter((e): e is ShipEntity => e.kind === 'ship' && e.team === 'player' && !e.destroyed)
-    .map(ship => ({ pos: ship.pos, range: effectiveDetectionRange(ship.detectionRange, state.weather) }))
+    .map(ship => ({ pos: ship.pos, range: ship.damageControl?.jam ? 300 : effectiveDetectionRange(ship.detectionRange, state.weather) }))
 }
 
 export function stepDetection(state: CombatState): CombatState {
@@ -71,6 +71,6 @@ export function enemyCanDetectPlayer(enemy: ShipEntity, player: ShipEntity, weat
   const dx = player.pos.x - enemy.pos.x
   const dy = player.pos.y - enemy.pos.y
   const dist = Math.sqrt(dx * dx + dy * dy)
-  const effectiveRange = effectiveDetectionRange(enemy.detectionRange, weather)
+  const effectiveRange = enemy.damageControl?.jam || player.damageControl?.smoke ? 300 : effectiveDetectionRange(enemy.detectionRange, weather)
   return dist <= effectiveRange
 }

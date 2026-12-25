@@ -1,3 +1,4 @@
+import { weaponFault } from '../simulation/damage-control'
 import { isDebugBattery } from '../data/debug-batteries'
 import { phaseFor } from '../data/campaign-phases'
 import { drawRush } from './rush-hud'
@@ -5,6 +6,7 @@ import { MAX_WEAPON_SLOTS, type BuildingEntity, type CombatState, type ShipEntit
 import { roundRect } from '../rendering/canvas-utils'
 import { SPEED_LEVEL_LABEL, SPEED_LEVEL_ORDER, KNOTS_PER_UNIT } from '../simulation/movement'
 import { effectiveDetectionRange } from '../simulation/detection'
+import { firesImmediately } from '../simulation/firing-arcs'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
 import {
   HULL_SECTION_LABELS,
@@ -14,9 +16,12 @@ import {
 } from './hullstatus'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 import { battleViewport } from '../rendering/battle-viewport'
+import { drawOperationBounds } from '../rendering/operation-bounds'
+import { operationTarget } from '../simulation/operations'
 import { directionLabel, enemyNavigation, plotEnemies, type Navigation, type Project } from './enemy-navigation'
 import { drawOrders, plotOrders } from './battle-orders'
 import { drawTouchHud } from './touch-hud'
+import { drawGalleryStatus } from './gallery-status'
 import { commandLayout } from './command-layout'
 
 export type WeaponMode = number
@@ -97,13 +102,19 @@ export class HUD {
     return null
   }
 
-  render(state: CombatState, weaponMode: WeaponMode, worldSize: number, bgmEnabled: boolean, subtitle = '', showAccessKeys = false, autoPilot = false): void {
+  render(state: CombatState, weaponMode: WeaponMode, worldSize: number, bgmEnabled: boolean, subtitle = '', showAccessKeys = false, autoPilot = false, showOrders = true): void {
     const player = state.entities.get('ship.player') as ShipEntity | undefined
     if (!player) return
 
     const v = battleViewport(this.canvas.width, this.canvas.height)
     const nav = enemyNavigation(state, player)
-    const guidance = nav.nearest && nav.nearest !== nav.boss && this.project
+    const objective = operationTarget(state)
+    const guidance = objective && this.project
+      ? '◎ 作戦地点　' + directionLabel(player, {
+          pos: objective,
+          distance: Math.hypot(objective.x - player.pos.x, objective.y - player.pos.y),
+        }, this.project)
+      : nav.nearest && nav.nearest !== nav.boss && this.project
       ? (nav.nearest.lost ? '敵艦 最終位置' : '最寄りの敵艦') + '　' + directionLabel(player, nav.nearest, this.project)
       : undefined
     const bossDirection = nav.boss && this.project
@@ -112,7 +123,7 @@ export class HUD {
     if (v.compact) {
       const weapon = player.weapons[weaponMode]
       this.clickRegions = drawTouchHud(this.ctx, state, player, weaponMode, subtitle, weapon ? WEAPON_LABELS[weapon.type] : '空')
-      drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection)
+      if (showOrders) drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection)
       const map = this.clickRegions.find(r => r.id === 'switch-map')!
       if (this.showWorld) this.renderGlobalMap(state, player, nav, worldSize, map)
       else this.renderRadar(state, player, worldSize, map)
@@ -124,7 +135,7 @@ export class HUD {
     this.renderRadar(state, player, worldSize)
     this.renderGlobalMap(state, player, nav, worldSize)
     this.renderBottomBar(player)
-    drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection)
+    if (showOrders) drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection)
     if (subtitle) this.renderSubtitle(subtitle)
   }
 
@@ -200,6 +211,7 @@ export class HUD {
     const sideGap = 8
     const slotsStartX = pad + 155
     const slotY = 4
+    const slotH = player.gallery?.length ? 96 : barH - 6
     const availableW = Math.max(0, canvas.width - slotsStartX - allBtnW - sideGap - pad)
     const slotW = Math.max(70, Math.min(118, (availableW - slotGap * (MAX_WEAPON_SLOTS - 1)) / MAX_WEAPON_SLOTS))
 
@@ -209,13 +221,14 @@ export class HUD {
       const isSelected = weaponMode === i
       const isAuto = weapon?.autoFire ?? false
       const wType = weapon?.type
-      const ready = weapon && weapon.ammo > 0 && weapon.cooldownTick <= 0 && player.hp > 0
+      const fault = weaponFault(player, i)
+      const ready = !fault && weapon && weapon.ammo > 0 && weapon.cooldownTick <= 0 && player.hp > 0
 
       // slot bg
       ctx.fillStyle = isSelected ? '#42463b' : '#20282a'
       ctx.strokeStyle = isSelected ? '#d0b46f' : '#626d6b'
       ctx.lineWidth = 1.5
-      roundRect(ctx, x, slotY, slotW, barH - 6, 5)
+      roundRect(ctx, x, slotY, slotW, slotH, 5)
       ctx.fill(); ctx.stroke()
 
       // label
@@ -258,10 +271,12 @@ export class HUD {
       ctx.textAlign = 'left'
 
       ctx.font = 'bold 10px monospace'
-      ctx.fillStyle = !weapon ? '#63706b' : weapon.ammo === 0 ? '#f87171' : cdRatio > 0 ? '#e9bd69' : '#b9d78d'
-      ctx.fillText(!weapon ? '—' : weapon.ammo === 0 ? '弾薬なし' : cdRatio > 0 ? '装填中' : '射撃準備完了', x + 6, slotY + 91)
+      ctx.fillStyle = !weapon ? '#63706b' : fault || weapon.ammo === 0 ? '#f87171' : cdRatio > 0 ? '#e9bd69' : '#b9d78d'
+      const status = !weapon ? '—' : weapon.ammo <= 0 ? '弾薬なし' : fault ? fault : cdRatio > 0 ? '装填中'
+        : firesImmediately(player.id, weapon.type) ? '射撃準備完了' : '装填済み'
+      ctx.fillText(status, x + 6, slotY + 91, slotW - 12)
       // A simple original equipment silhouette, rather than a borrowed icon.
-      if (weapon) {
+      if (weapon && !player.gallery?.length) {
         ctx.fillStyle = isSelected ? '#d0b46f' : '#7c8985'
         ctx.fillRect(x + 10, slotY + 108, 20, 7)
         ctx.fillRect(x + 24, slotY + 105, Math.min(30, slotW - 34), 3)
@@ -274,12 +289,15 @@ export class HUD {
           if (key) drawAccessKeyHint(ctx, key, btnX + 3, btnY - 2)
         }
         this.clickRegions.push(region)
-        this.clickRegions.push({ id: `select:${i}`, x, y: slotY, w: slotW, h: barH - 6 })
+        this.clickRegions.push({ id: `select:${i}`, x, y: slotY, w: slotW, h: slotH })
       }
     }
 
     // ALL AUTO button (to the right of weapon slots)
     const allBtnX = slotsStartX + MAX_WEAPON_SLOTS * slotW + (MAX_WEAPON_SLOTS - 1) * slotGap + sideGap
+    if (player.gallery?.length) {
+      drawGalleryStatus(ctx, player.gallery, state.tick, slotsStartX, 103, allBtnX - sideGap - slotsStartX, 25)
+    }
     const allBtnY = slotY + 20
     const allBtnH = 24
     const allAuto = player.weapons.length > 0 && player.weapons.every(w => w.autoFire)
@@ -756,6 +774,7 @@ export class HUD {
     }
 
     // player blip
+    drawOperationBounds(ctx, state, toRadar, 'radar')
     plotOrders(ctx, state, toRadar)
     const [px, py] = toRadar(player.pos.x, player.pos.y)
     ctx.beginPath()
@@ -863,6 +882,7 @@ export class HUD {
       ctx.restore()
     }
 
+    drawOperationBounds(ctx, state, toMap, 'map')
     plotEnemies(ctx, nav, toMap, mSize)
     plotOrders(ctx, state, toMap)
     const [px, py] = toMap(player.pos.x, player.pos.y)
@@ -940,9 +960,6 @@ export class HUD {
       ctx.fillText(button.label, region.x + region.w / 2, region.y + region.h / 2, region.w - 6)
       this.clickRegions.push(region)
     }
-    ctx.font = '10px sans-serif'
-    ctx.fillStyle = '#94a3b8'
-    ctx.fillText('海面を左長押しで継続射撃 / 数字キーで兵装切替 / ← → 旋回', canvas.width / 2, canvas.height - 9)
     if (canvas.width >= 1000) this.renderBearingTape(player, canvas.width - 236, canvas.height - 40)
     ctx.textBaseline = 'alphabetic'
     ctx.textAlign = 'left'

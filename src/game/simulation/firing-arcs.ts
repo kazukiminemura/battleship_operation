@@ -1,5 +1,10 @@
 import type { WeaponType } from './types'
 
+// The flagship's main batteries fire on command, independently of their visual traverse.
+export function firesImmediately(actorId: string, type: WeaponType) {
+  return actorId === 'ship.player' && type === 'gun'
+}
+
 export interface FiringArc {
   center: number
   width: number

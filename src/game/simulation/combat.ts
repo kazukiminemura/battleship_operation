@@ -1,3 +1,5 @@
+import { stepDamageControl } from './damage-control'
+import { prepareOperation, stepOperation } from './operations'
 import { stepSuperweapon } from './superweapon'
 import { escortCommands } from './escorts'
 import { stepBonusMission } from './bonus-mission'
@@ -27,6 +29,8 @@ export function combatStep(
   // 1. increment tick
   let s: CombatState = { ...state, tick: state.tick + 1, eventLog: [] }
 
+  s = prepareOperation(s, commands)
+  s = stepDamageControl(s, commands)
   s = stepSuperweapon(s)
 
   // 1.5. update current visibility before command generation
@@ -55,8 +59,7 @@ export function combatStep(
   s = applyCommands(s, effectiveCmds.filter(direct), rng)
 
   // 3. auto-fire commands for weapons in auto mode
-  const manualSlots = new Set(effectiveCmds.filter(c => c.actorId === 'ship.player' && c.type === 'fire.slot').map(c => c.value))
-  const automatic = generateAutoFireCommands(s).filter(c => !manualSlots.has(c.value))
+  const automatic = generateAutoFireCommands(s, undefined, effectiveCmds)
   s = applyCommands(s, automatic.filter(direct), rng)
 
   // 4. generate and apply AI commands
@@ -82,6 +85,7 @@ export function combatStep(
   s = scoreSalvo(s, stepProjectiles(s, rng.combat))
 
   // 8. mission evaluation
+  s = stepOperation(s)
   const missionResult = evaluateMission(s)
   s = stepBonusMission(s, missionResult)
   if (missionResult !== 'none') {
