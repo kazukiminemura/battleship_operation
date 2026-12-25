@@ -2,16 +2,15 @@ import { expect, it } from 'vitest'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { operationBounds, projectedRadii } from '../../src/game/rendering/operation-bounds'
 import { FLAGSHIP_ID } from '../../src/game/simulation/mission'
-import { prepareOperation, stepOperation } from '../../src/game/simulation/operations'
+import { prepareOperation, stepOperation, requiresOperation } from '../../src/game/simulation/operations'
 
 function start(stage: number) {
   return prepareOperation({ ...createInitialState('destroyer', stage), tick: 1 }, [])
 }
 
-it('provides a briefing target on every sea and does not follow unseen enemy ships', () => {
-  for (let i = 1; i <= 30; i++) {
+it('hides hostile ships on charts in every sea and unseen ships in battle', () => {
+  for (let i = 1; i <= 60; i++) {
     const state = start(i)
-    expect(operationBounds(state, 'briefing').length, 'stage ' + i).toBeGreaterThan(0)
     state.detectedByPlayer.clear()
     for (const entity of state.entities.values()) {
       if (entity.kind === 'ship' && entity.team === 'enemy') {
@@ -19,7 +18,11 @@ it('provides a briefing target on every sea and does not follow unseen enemy shi
       }
     }
     state.detectedByPlayer = new Set(state.entities.keys())
-    expect(operationBounds(state, 'map').length).toBeGreaterThan(0)
+    const enemies = new Set([...state.entities.values()].flatMap(e =>
+      e.kind === 'ship' && e.team === 'enemy' ? [e.pos] : []))
+    for (const surface of ['briefing', 'map'] as const) {
+      expect(operationBounds(state, surface).some(m => enemies.has(m.pos)), surface + ' stage ' + i).toBe(false)
+    }
     if (state.flagshipGoal) {
       expect(operationBounds(state, 'battle')).toMatchObject([{ label: '旗艦' }])
       state.detectedByPlayer.delete(FLAGSHIP_ID)
@@ -65,12 +68,16 @@ it('matches physical distances on north-up and isometric charts at different zoo
 })
 
 it('marks each sinking target once, including escorts on boss stages and alternate victory routes', () => {
-  for (let stage = 1; stage <= 30; stage++) {
+  for (let stage = 1; stage <= 60; stage++) {
     const state = start(stage)
     const ships = [...state.entities.values()].filter(e => e.kind === 'ship' && e.team === 'enemy'
       && (!state.flagshipGoal || e.id === FLAGSHIP_ID))
     state.detectedByPlayer = new Set(ships.map(ship => ship.id))
-    for (const surface of ['briefing', 'battle', 'map', 'radar'] as const) {
+    if (requiresOperation(stage) && state.operation?.kind !== 'withdraw') {
+      expect(operationBounds(state, 'battle').some(m => m.label === '撃沈目標')).toBe(false)
+      continue
+    }
+    for (const surface of ['battle', 'radar'] as const) {
       const marks = operationBounds(state, surface, state.detectedByPlayer)
       for (const ship of ships) {
         if (ship.kind === 'ship') expect(marks.filter(mark => mark.pos === ship.pos), stage + ':' + surface).toHaveLength(1)
@@ -90,7 +97,8 @@ it('marks all intercept candidates and drops sunk, unseen and unswept ships', ()
   expect(operationBounds(state, 'radar', new Set([first.id]))).toMatchObject([{ pos: first.pos }])
   first.destroyed = true
   state.detectedByPlayer.delete(second.id)
-  expect(operationBounds(state, 'map')).toHaveLength(ships.length - 2)
+  expect(operationBounds(state, 'map')).toEqual([])
+  expect(operationBounds(state, 'battle')).toHaveLength(ships.length - 2)
   state.bonus.status = 'complete'
   expect(operationBounds(state, 'battle').every(mark => mark.label === '旗艦')).toBe(true)
 })

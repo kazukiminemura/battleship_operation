@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { ShipDesigner } from '../../designer/ShipDesigner'
 import type { PrepResult } from '../../designer/types'
+import { enterDock, type Destination } from './dock-transition'
 import type { StartScreen } from './startscreen'
 import type { StageIntroScreen } from './stageintroscreen'
 import type { ResultsScreen } from './resultsscreen'
@@ -29,6 +30,7 @@ interface Deps {
  */
 export class ScreenManager {
   private _mode: GameMode
+  private moving = false
   private designerRoot: Root | null = null
 
   constructor(
@@ -39,6 +41,14 @@ export class ScreenManager {
   }
 
   get mode(): GameMode { return this._mode }
+  get transitioning(): boolean { return this.moving }
+
+  readonly move = (destination: Destination, changeScreen: () => void): void => {
+    if (this.moving) return
+    this.moving = true
+    void enterDock(destination, changeScreen, action => this.d.sound.playDockDoor(action), this.mode !== 'start')
+      .finally(() => { this.moving = false })
+  }
 
   toStart(bgmEnabled: boolean): void {
     this._mode = 'start'
@@ -56,7 +66,7 @@ export class ScreenManager {
     this.d.results.detach()
     this.d.stageIntro.attach()
     this.d.briefingVoice.play(stage)
-    this.d.sound.setBgmEnabled(bgmEnabled, 'intro')
+    this.d.sound.beginBriefing(stage, bgmEnabled)
   }
 
   toCombat(bgmEnabled: boolean, stage: number): void {
@@ -88,6 +98,7 @@ export class ScreenManager {
     stage = 1,
     campaign?: CampaignProgress,
     onCampaignChange?: (progress: CampaignProgress) => boolean,
+    startAtPort = true,
   ): void {
     const el = document.getElementById('designer-root')!
     el.style.display = 'block'
@@ -98,7 +109,7 @@ export class ScreenManager {
     this.d.briefingVoice.stop()
     this.d.sound.setBgmEnabled(this.d.sound.isBgmEnabled(), 'prep')
     if (!this.designerRoot) this.designerRoot = createRoot(el)
-    this.designerRoot.render(createElement(ShipDesigner, { onClose, onConfirm, initialResult, stage, campaign, onCampaignChange }))
+    this.designerRoot.render(createElement(ShipDesigner, { move: this.move, onClose, onConfirm, initialResult, stage, campaign, onCampaignChange, startAtPort }))
   }
 
   closeDesigner(restoreToStart = true): void {

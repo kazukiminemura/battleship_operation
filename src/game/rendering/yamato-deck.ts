@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { gallerySection } from '../data/yamato-aa'
 import type { DesignedStructure, DesignedWeapon } from '../data/ship-design-layout'
 import { BLENDER_REFERENCE_LENGTH } from './blender-battleship'
 import { addDesignedStructures } from './designed-structures'
@@ -35,7 +36,7 @@ export function signalRigging(frame: Frame, structures: DesignedStructure[]) {
   const { l, h, w } = frame
   const scale = l / BLENDER_REFERENCE_LENGTH
   const bridge = structures.find(s => s.partId === 'part.bridge.bb')
-  const stack = structures.find(s => s.partId === 'part.funnel.large')
+  const stack = structures.find(s => gallerySection(s.partId) === 'funnel')
   const points: THREE.Vector3[] = []
   function span(a: THREE.Vector3, b: THREE.Vector3, sag = 0) {
     const mid = a.clone().lerp(b, .5)

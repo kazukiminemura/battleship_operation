@@ -1,3 +1,4 @@
+import { ordersTop } from './rush-hud'
 import { damageStatus } from '../simulation/damage-control'
 import { operationBrief, operationStatus, operationTarget } from '../simulation/operations'
 import { battleViewport } from '../rendering/battle-viewport'
@@ -6,14 +7,18 @@ import { superweaponMode } from '../simulation/superweapon'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 import type { CombatState } from '../simulation/types'
 import type { ClickRegion } from './hud'
+import { approachLabels } from './approach-labels'
 
 const modes = {
   dash: '高速突撃', recover: '減速離脱', launch: '艦載機発進可', grounded: '飛行甲板破壊',
   missile: '重装甲・誘導弾', gun: '主砲速射', torpedo: '接近雷撃',
 }
-const tasks = { recover: '◆に接近・暗号回収', intercept: '敵艦撃沈', fuel: '燃料庫破壊', airfield: '滑走路破壊' }
+const tasks = { recover: '回収範囲に進入・暗号回収', intercept: '敵艦撃沈', fuel: '燃料庫破壊', airfield: '滑走路破壊' }
 
 export function missionObjective(state: CombatState) {
+  if (state.entryPath?.length && state.missionResult === 'none') {
+    return '任務開始前　進入中・' + approachLabels[state.approachRoute ?? 'standard']
+  }
   const objective = operationStatus(state) || operationBrief(state.stage)
   if (objective) return objective
   const p = missionProgress(state)
@@ -24,7 +29,7 @@ export function missionObjective(state: CombatState) {
       : `敵艦撃沈   ${p.sunk} / ${p.ships}`
 }
 
-export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, regions: ClickRegion[], guidance?: string, bossDirection?: string) {
+export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, regions: ClickRegion[], guidance?: string, bossDirection?: string, torpedo?: string) {
   const { width, height } = ctx.canvas
   const { compact, radar } = battleViewport(width, height)
   const rush = regions.find(r => r.id === 'command:rush')
@@ -33,7 +38,7 @@ export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, re
   // Compact controls reserve the top left for zoom and the debug FPS counter.
   const chainHeight = state.rush?.chain ? 37 : 0
   let y = compact ? (state.stage === 99 ? 125 : 107)
-    : rush ? rush.y + rush.h + chainHeight + 6 : 148
+    : ordersTop + chainHeight
   const row = compact ? 19 : 23
   ctx.save()
   ctx.textAlign = 'left'
@@ -56,8 +61,16 @@ export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, re
   }
   const player = state.entities.get('ship.player')
   if (player?.kind === 'ship') {
+    if (torpedo) line('⚠ 魚雷接近　' + torpedo, '#fff4a1', '#88222b')
+    if (player.systems?.barrier) line('防壁　' + Math.ceil(player.barrier ?? 0) + ' / ' + player.systems.barrier, '#8aebff')
     const damage = damageStatus(player)
     if (damage) line('応急　' + damage, '#ffecba', '#8a3122')
+  }
+  if (state.entryPath?.length && state.missionResult === 'none') {
+    if (guidance) line(guidance, '#98e1ff')
+    line('終点400m内か敵艦4km内で開始', '#cde9f9')
+    ctx.restore()
+    return
   }
   if (bossDirection) {
     line('■ ボス出現　' + bossDirection, '#fff0ab', '#891b3d')
@@ -70,8 +83,9 @@ export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, re
   const boss = state.entities.get(FLAGSHIP_ID)
   if (boss?.kind === 'ship' && boss.superweapon && !boss.destroyed) {
     const ratio = boss.hp / boss.maxHp
-    const mode = superweaponMode(state.stage, ratio, state.tick)
+    const mode = superweaponMode(state.stage, ratio, state.tick - (state.engagementTick ?? 0), boss.brokenSection)
     const hp = bossDirection ? '' : ' ' + Math.ceil(100 * ratio) + '%'
+    if (boss.brokenSection && mode !== 'grounded') line(boss.brokenSection + '破壊', '#80fff0')
     if (mode) line('超兵器「' + boss.superweapon + '」' + hp + '　' + modes[mode], '#ffac8e')
   }
   const task = state.bonus

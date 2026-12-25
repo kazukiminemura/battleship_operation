@@ -16,17 +16,15 @@ interface Props {
   feedback: string
   onAdd: (role: Role) => void
   onAuto: () => void
-  onReset: () => void
 }
 
-export function QuickDesign({ stats, feedback, onAdd, onAuto, onReset }: Props) {
+export function QuickDesign({ stats, feedback, onAdd, onAuto }: Props) {
   const spare = Math.floor(stats.maxWeight - stats.totalWeight)
   return (
     <section className="sd-quick" aria-label="かんたん設計ガイド">
       <div className="sd-quick-ready" data-ready={stats.canDeploy}>
         <strong>{stats.canDeploy ? '✓ このまま出撃できます' : '出撃前に修正が必要です'}</strong>
         <p>{stats.canDeploy ? '右上の「出撃」で作戦説明へ進みます。' : stats.warnings[0]}</p>
-        {!stats.canDeploy && <button type="button" onClick={onReset}>標準配置に戻す</button>}
       </div>
       <button type="button" className="sd-quick-auto" onClick={onAuto} aria-label="おまかせ">
         <b>おまかせ</b><span>兵装・機関・艦橋をまとめて再配置</span>

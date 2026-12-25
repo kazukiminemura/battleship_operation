@@ -18,6 +18,16 @@ describe('clickable command controls', () => {
     }
   })
 
+  it.each([1000, 1440])('fits helm and fleet commands on one row at width %i', width => {
+    for (const escorts of [false, true]) {
+      const layout = commandLayout(width, escorts)
+      expect(layout.height).toBe(38)
+      expect(layout.buttons.every(b => b.y === 4 && b.y + b.h === layout.height - 4)).toBe(true)
+      const last = layout.buttons[6]!
+      expect(last.x + last.w).toBeCloseTo(width - (escorts ? 250 : 4))
+    }
+  })
+
   function makeInput(hasWeapon?: (slot: number) => boolean) {
     vi.stubGlobal('window', { addEventListener: vi.fn() })
     const canvas = { addEventListener: vi.fn() } as unknown as HTMLCanvasElement

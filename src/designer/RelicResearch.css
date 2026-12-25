@@ -1,0 +1,43 @@
+.sd-relic-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px;
+  background: #103334;
+  border-left: 3px solid #72d3c1;
+  margin-block: 16px 22px;
+}
+.sd-relic-slot span, .sd-relics .sd-campaign-label span { color: #ffe1a1; }
+.sd-prototypes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0 22px;
+}
+.sd-prototypes > div {
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  padding: 14px;
+  gap: 8px;
+  border: 1px solid #cea151;
+  border-radius: 5px;
+  background: #112d3a;
+}
+.sd-prototypes [data-owned="true"] { border-color: #59bda8; color: #97f0d4; }
+.sd-relics .sd-prototypes p { margin: 0; color: inherit; font-size: 14px; }
+.sd-prototypes span { font-size: 14px; }
+.sd-root .sd-prototypes [data-owned="false"] button:enabled {
+  background: #85511a;
+  color: #fff3cf;
+  border-color: #f6c56b;
+}
+.sd-root .sd-relics button[aria-pressed="true"] { color: #97f0d4; background: #103734; border-color: #59bda8; }
+.sd-relics .sd-campaign-row button { flex-shrink: 0; }
+@media (max-width: 740px) {
+  .sd-prototypes { grid-template-columns: 1fr; }
+}
+@media (max-width: 570px) {
+  .sd-tech .sd-tech-mode button:last-child { grid-column: 1 / -1; }
+}

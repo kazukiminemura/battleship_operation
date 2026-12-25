@@ -20,9 +20,10 @@ describe('createInitialState', () => {
 
     expect(player.templateId).toBe('hull.destroyer.basic')
     expect(player.maxSpeed).toBe(6.25)
-    expect(player.weapons.find(w => w.type === 'gun')?.ammo).toBe(220 * 3 * 3)
-    expect(player.weapons.find(w => w.type === 'gun')?.mounts).toHaveLength(3)
-    expect(player.weapons.find(w => w.type === 'gun')?.name).toBe('12.7cm HE 連装砲')
+    expect(player.weapons[0]).toMatchObject({ name: '10cm 30口径砲', ammo: 130 * 2 * 3 })
+    expect(player.weapons[0]?.mounts).toHaveLength(2)
+    expect(player.weapons[3]).toMatchObject({ name: '12.7cm 30口径砲', ammo: 103 * 3 })
+    expect(player.weapons[3]?.mounts).toHaveLength(1)
     expect(player.weapons.every(w => w.autoFire)).toBe(true)
     expect(player.autoPilot).toBe(true)
   })
@@ -40,8 +41,12 @@ describe('createInitialState', () => {
     expect(cruiser.maxSpeed).toBeGreaterThan(battleship.maxSpeed)
     expect(battleship.maxHp).toBeGreaterThan(cruiser.maxHp)
     expect(cruiser.maxHp).toBeGreaterThan(destroyer.maxHp)
-    expect(cruiser.weapons).toHaveLength(6)
-    expect(battleship.weapons).toHaveLength(MAX_WEAPON_SLOTS)
+    const light = 'weapon.gun.100mm.l30'
+    const heavy = 'weapon.gun.127mm.l30'
+    const support = ['weapon.torpedo.533mm.basic', 'weapon.aa.20mm.dd']
+    expect(destroyer.weapons.map(w => w.id)).toEqual([light, ...support, heavy])
+    expect(cruiser.weapons.map(w => w.id)).toEqual([light, heavy, ...support])
+    expect(battleship.weapons.map(w => w.id)).toEqual([light, light, heavy, ...support])
   })
 
   it('places stage one enemies for arcade-style combat', () => {
@@ -51,7 +56,7 @@ describe('createInitialState', () => {
     ) as ShipEntity[]
 
     expect(state.stage).toBe(1)
-    expect(state.maxStage).toBe(30)
+    expect(state.maxStage).toBe(60)
     expect(enemies).toHaveLength(5)
     expect(enemies.every(e => e.pos.y >= 6000 && e.pos.y < 8200)).toBe(true)
   })
@@ -103,8 +108,8 @@ describe('createInitialState', () => {
     expect(catalog?.minStage).toBe(2)
   })
 
-  it.each([10, 20, 30])('ends each phase with a fleet battle at stage %i', stage => {
-    expect(STATIC_DATA.stages).toHaveLength(30)
+  it.each([10, 20, 30, 40, 50, 60])('ends each phase with a fleet battle at stage %i', stage => {
+    expect(STATIC_DATA.stages).toHaveLength(60)
 
     const finalState = createInitialState('battleship', stage)
     const boss = finalState.entities.get('ship.enemy.boss.dreadnought') as ShipEntity | undefined
@@ -121,11 +126,11 @@ describe('createInitialState', () => {
 
   it('pairs each numbered sortie with one chart and one chapter', () => {
     expect(campaignStory).toHaveLength(STATIC_DATA.stages.length)
-    expect(coasts).toHaveLength(campaignStory.length)
+    expect(coasts.length * 2).toBe(campaignStory.length)
     STATIC_DATA.stages.forEach((stage, i) => {
       expect(stage.stage).toBe(i + 1)
       expect(campaignStory[i]!.victory).toBeTruthy()
-      expect(stage.mapObstacles.filter(o => o.id.includes('.coast.'))).toHaveLength(coasts[i]!.shores.length)
+      expect(stage.mapObstacles.filter(o => o.id.includes('.coast.'))).toHaveLength(coasts[i % coasts.length]!.shores.length)
     })
   })
 

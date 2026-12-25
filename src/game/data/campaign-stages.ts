@@ -32,7 +32,7 @@ function theatre(stage: number, port: Site): Pick<StageDefinition, 'airfield' | 
 }
 
 // Airfield, naval station, outlying coasts and patrol leaders in world units.
-export const campaignStages: StageDefinition[] = [
+const firstVoyage: StageDefinition[] = [
   {
     stage: 1, name: 'Outer Patrol', destroyers: 5, cruisers: 0, buildings: 1, weather: 'clear',
     deployment: { x: 5000, y: 9200, angle: -Math.PI / 2 },
@@ -52,7 +52,7 @@ export const campaignStages: StageDefinition[] = [
     deployment: { x: 8100, y: 3650, angle: Math.PI / 2 },
     approach: '奄美の北岸は雨。軍港は島の南側です。',
     ...theatre(3, [6300,11500]),
-    patrols: [[6850,5300], [4900,5400], [10300,3100], [3250,6800], [13600,5300], [12300,8000]],
+    patrols: [[6850,5300], [4900,5400], [10300,3100], [5800,4250], [11700,3800], [9800,4800]],
   },
   {
     stage: 4, facilityGoal: 50, name: 'Island Guns', destroyers: 8, cruisers: 1, buildings: 2,
@@ -263,4 +263,61 @@ export const campaignStages: StageDefinition[] = [
     ...theatre(30, [2250,9050]),
     patrols: [[5100,11800], [9700,5900], [13300,3900], [6100,4700], [12600,7100], [9700,2700], [2500,10500], [7800,3400]],
   },
+]
+
+// The second expedition revisits the same ports after the evacuation.
+// Patrol order controls which groups receive cruisers and second ranks.
+type Deployment = [name: string, destroyers: number, cruisers: number,
+  weather: NonNullable<StageDefinition['weather']>, approach: string, facilityGoal?: number]
+
+const returnVoyage: Deployment[] = [
+  ['Echo Station', 9, 5, 'rain', '北から迫る敵を防衛点の外で食い止めよう。'],
+  ['Cable Tender', 10, 5, 'clear', '西の礁を背に輸送船を守れ。'],
+  ['Dead Channel', 11, 5, 'night', '南西の通信点に接近。東の外海に別働隊。'],
+  ['Shore Relay', 10, 6, 'rain', '北の軍港と飛行場に砲撃を集中。', 75],
+  ['Glass Cargo', 12, 5, 'night', '東西から迫る巡洋艦を先に排除せよ。'],
+  ['Midnight Strip', 11, 6, 'night', '西岸沿いに接近。沿岸の飛行場を狙え。', 70],
+  ['Counter Wake', 14, 5, 'rain', '前衛を崩して北西の退避点へ離脱。'],
+  ['Battery Island', 12, 7, 'clear', '東の外海から西へ。北岸の軍港に砲火を集中。', 80],
+  ['Anchor Light', 14, 6, 'night', '南の防衛線を維持。壱岐の両岸から敵。'],
+  ['Twin Squall', 13, 7, 'rain', '北東からの突撃をかわし、近接雷撃を警戒。'],
+  ['Deep Listening', 13, 6, 'night', '南東の通信点に進入。島影に注意。'],
+  ['Runway Lamps', 11, 8, 'night', '狭い水道での反転を避けて飛行場を狙え。', 75],
+  ['False Wake', 15, 5, 'clear', '西の前衛を引き付け、西北西へ離脱せよ。'],
+  ['Engine Room', 13, 7, 'rain', '湾口で護衛陣形を組み、北西を警戒。'],
+  ['Wire Cutters', 14, 7, 'clear', '西の軍港と飛行場の双方を狙え。', 80],
+  ['Chain Guard', 14, 6, 'night', '南西の防衛点を守れ。東側からの侵入に注意。'],
+  ['Casting Yard', 13, 8, 'rain', '湾の奥まで進み軍港を一斉射撃。', 85],
+  ['Night School', 15, 6, 'clear', '南からの回り込みに備え輸送船を守れ。'],
+  ['Sounding Line', 14, 8, 'rain', '東の観測点へ。南東からの挟撃に注意。'],
+  ['Broken Canopy', 15, 8, 'night', '南東の航空要塞は艦載機から誘導弾に切り替わる。'],
+  ['Drift Orders', 14, 7, 'rain', '北の敵旗艦に砲撃を集中。'],
+  ['Silent Docks', 13, 8, 'clear', '北西の軍港と飛行場の両方を叩け。', 80],
+  ['Coast Mirrors', 15, 7, 'night', '南西の通信点へ。東岸からの追撃を警戒。'],
+  ['Harbour Bell', 16, 7, 'rain', '防衛点の南側で前衛を迎撃。'],
+  ['Ward Ship', 14, 8, 'night', '西方の巡洋艦から輸送船を守れ。'],
+  ['Turning Tide', 16, 7, 'clear', '北西の前衛を叩き、北西の退避点へ抜けろ。'],
+  ['Dark Beacon', 14, 9, 'night', '大島の陰から飛行場を狙え。', 85],
+  ['Outer Escort', 16, 8, 'rain', '南西の旗艦を撃沈。北岸にも敵あり。'],
+  ['Narrow Gate', 15, 9, 'night', '水道北側の旗艦を護衛から切り離せ。'],
+  ['All Hands Home', 17, 9, 'rain', '北東の大和城と護衛隊を全滅。対空戦闘に備えよ。'],
+]
+
+export const campaignStages: StageDefinition[] = [
+  ...firstVoyage,
+  ...returnVoyage.map(([name, destroyers, cruisers, weather, approach, facilityGoal], i): StageDefinition => {
+    const chart = firstVoyage[i]!
+    const stage = firstVoyage.length + i + 1
+    const flagshipGoal = [51, 58, 59].includes(stage)
+    return {
+      ...chart, stage, name, destroyers, cruisers, weather, approach, facilityGoal, flagshipGoal,
+      boss: flagshipGoal || stage % 10 === 0 ? chart.boss : undefined,
+      // Attack the battery from the outer sea instead of crossing the island chain a second time.
+      deployment: stage === 38 ? { x: 13700, y: 3800, angle: Math.PI } : chart.deployment,
+      patrols: stage === 38
+        ? [[10800,3400], [9600,4900], [8600,2200], [7700,3250], [6500,1900], [5700,3500]]
+        : [...chart.patrols].reverse(),
+      mapObstacles: chart.mapObstacles.map(o => ({ ...o, id: o.id.replace(/^island\.\d+\./, 'island.' + stage + '.') })),
+    }
+  }),
 ]

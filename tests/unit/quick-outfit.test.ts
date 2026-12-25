@@ -12,7 +12,7 @@ const destroyer = basic.find(h => h.shipType === 'destroyer')!
 
 describe('quick outfit', () => {
   for (const hull of basic) {
-    it.each(['gun', 'aa', 'torpedo'] as const)(`${hull.name} adds one fireable %s mount in its existing group`, role => {
+    it.each(['gun', 'aa', 'torpedo'] as const)(`${hull.name} adds one fireable %s mount facing the nearest end`, role => {
       const design = defaultHLGDesign(hull)
       const snapshot = structuredClone(design)
       const result = quickOutfit(hull, design, role)
@@ -20,6 +20,7 @@ describe('quick outfit', () => {
       expect(design).toEqual(snapshot)
       expect(quickOutfit(hull, design, role)).toEqual(result)
       expect(result.design.components).toEqual([...snapshot.components, result.added])
+      // The smaller starter leaves space for a matching 61 cm rack on the destroyer.
       expect(design.components.some(c =>
         c.partId === result.added.partId && c.weaponSlot === result.added.weaponSlot)).toBe(true)
       expect(calculateHLGStats(hull, result.design).canDeploy).toBe(true)
@@ -28,6 +29,8 @@ describe('quick outfit', () => {
       const group = hlgDesignToLoadout(hull, result.design).find(w => w.instanceId === `slot.${result.added.weaponSlot}`)!
       expect(group.type).toBe(role)
       const mount = group.mounts!.find(m => m.instanceId === result.added.instanceId)!
+      const forward = role === 'torpedo' ? 90 : 0
+      expect(result.added.rotation).toBe(forward + (mount.mount!.y > 0 ? 180 : 0))
       const state = createInitialState(hull.shipType, 1, [{ ...group, mounts: [mount] }])
       const player = state.entities.get('ship.player') as ShipEntity
       const bearing = player.angle + mount.firingArc!.center
@@ -51,19 +54,20 @@ describe('quick outfit', () => {
   it('does not replace another weapon when there is no free group', () => {
     const hull = basic.find(h => h.shipType === 'battleship')!
     const design = defaultHLGDesign(hull)
-    design.components = design.components.filter(c => HLG_PART_BY_ID[c.partId]?.type !== 'aa')
-    design.components.find(c => c.weaponSlot === 3)!.weaponSlot = 6
+    // Fill all eight groups with separate mounts before requesting a new weapon type.
+    design.components = design.components.filter(c => HLG_PART_BY_ID[c.partId]?.type !== 'torpedo')
+    design.components.filter(c => c.weaponSlot != null).forEach((c, i) => { c.weaponSlot = Math.min(i, 7) })
     expect(calculateHLGStats(hull, design).canDeploy).toBe(true)
-    expect(quickOutfit(hull, design, 'aa')).toEqual({ reason: expect.stringContaining('枠') })
+    expect(quickOutfit(hull, design, 'torpedo')).toEqual({ reason: expect.stringContaining('枠') })
   })
 
   it('rejects excess weight without touching the original design', () => {
-    let design = defaultHLGDesign(destroyer)
-    for (let i = 0; i < 2; i++) {
-      const result = quickOutfit(destroyer, design, 'gun')
-      if ('reason' in result) throw new Error(result.reason)
-      design = result.design
-    }
+    const design = defaultHLGDesign(destroyer)
+    // Leave less than one 50 t starter mount available.
+    design.components.find(c => c.partId.endsWith('127mm.l30'))!.barrels = 2
+    design.armorPlan = { belt: '31cm', deck: '25cm', bulkhead: 4 }
+    const stats = calculateHLGStats(destroyer, design)
+    expect(stats.maxWeight - stats.totalWeight).toBeLessThan(50)
     expect(calculateHLGStats(destroyer, design).canDeploy).toBe(true)
     const snapshot = structuredClone(design)
     expect(quickOutfit(destroyer, design, 'gun')).toEqual({ reason: expect.stringContaining('重量') })

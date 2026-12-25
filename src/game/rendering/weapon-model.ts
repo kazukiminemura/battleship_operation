@@ -7,6 +7,7 @@ import { historicalProfile } from './historical-ship-profiles'
 import { bowSheer } from './naval-geometry'
 import { BLENDER_REFERENCE_LENGTH, blenderShipPart, type FleetKind } from './blender-battleship'
 import { metricArmament, MODEL_UNITS_PER_METRE } from './metric-armament'
+import { barrelCount, barrelPitch } from './barrel-layout'
 
 export const MATERIALS = {
   hull: new THREE.MeshStandardMaterial({ color: 0x59666a, roughness: 0.76, metalness: 0.18 }),
@@ -143,6 +144,7 @@ function gunTurret(scale: number, barrels: number, kind: FleetKind | undefined, 
     housing.scale.set(g.bodyWidth * units.side / size.x, g.bodyHeight * units.vertical / size.y, g.bodyLength * units.forward / size.z)
     const center = bounds.getCenter(new THREE.Vector3())
     housing.position.set(-center.x * housing.scale.x, -bounds.min.y * housing.scale.y, -center.z * housing.scale.z)
+    const spacing = barrelPitch(barrels, g.bodyWidth, g.barrelSpacing) * units.side
     for (let i = 0; i < barrels; i++) {
       if (kind) {
         // Blender tube runs from -0.19 to -1.25 along Z with its axis at Y=.23.
@@ -150,17 +152,18 @@ function gunTurret(scale: number, barrels: number, kind: FleetKind | undefined, 
         const tube = blenderShipPart(kind, 'barrel')
         tube.position.set(0, -.23, .72)
         barrel.add(tube)
-        const radial = g.barrelRadius * units.vertical / .037
+        // The Blender breech sleeve is .1524 units across, wider than the bore.
+        const radial = Math.min(g.barrelRadius * units.vertical / .037, barrels > 4 ? spacing / .16 : Infinity)
         barrel.scale.set(radial, radial, g.barrelLength * units.forward / 1.06)
         barrel.name = `gun-barrel-${i + 1}`
-        barrel.position.set((i - (barrels - 1) / 2) * g.barrelSpacing * units.side, g.barrelHeight * units.vertical, -(g.barrelRoot + g.barrelLength / 2) * units.forward)
+        barrel.position.set((i - (barrels - 1) / 2) * spacing, g.barrelHeight * units.vertical, -(g.barrelRoot + g.barrelLength / 2) * units.forward)
         group.add(barrel)
         continue
       }
       const barrel = mesh(new THREE.CylinderGeometry(g.barrelRadius * units.vertical * .75, g.barrelRadius * units.vertical, g.barrelLength * units.forward, 16), MATERIALS.metal)
       barrel.name = `gun-barrel-${i + 1}`
       barrel.rotation.x = Math.PI / 2
-      barrel.position.set((i - (barrels - 1) / 2) * g.barrelSpacing * units.side, g.barrelHeight * units.vertical, -(g.barrelRoot + g.barrelLength / 2) * units.forward)
+      barrel.position.set((i - (barrels - 1) / 2) * spacing, g.barrelHeight * units.vertical, -(g.barrelRoot + g.barrelLength / 2) * units.forward)
       group.add(barrel)
       const bore = mesh(new THREE.CircleGeometry(g.barrelRadius * units.vertical * .6, 12), MATERIALS.dark)
       bore.rotation.y = Math.PI
@@ -171,11 +174,12 @@ function gunTurret(scale: number, barrels: number, kind: FleetKind | undefined, 
     return group
   }
 
-  const spacing = 0.18 * scale
+  const spacing = barrelPitch(barrels, .8, .18) * scale
   const first = -((barrels - 1) * spacing) / 2
   for (let i = 0; i < barrels; i++) {
     if (kind) {
       const barrel = blenderShipPart(kind, 'barrel', scale)
+      if (barrels > 4) barrel.scale.x = barrel.scale.y = spacing / .16
       barrel.name = `gun-barrel-${i + 1}`
       barrel.position.x = first + i * spacing
       group.add(barrel)
@@ -261,7 +265,7 @@ function missileRack(barrels: number): THREE.Group {
 }
 
 function barrelsFor(weapon: ShipDesignerPreviewWeapon): number {
-  if (weapon.barrels) return Math.min(4, Math.max(1, Math.round(weapon.barrels)))
+  if (weapon.barrels) return barrelCount(weapon.type, weapon.barrels)
   if (weapon.id.includes('single')) return 1
   if (weapon.id.includes('460mm') || weapon.id.includes('406mm')) return 3
   return 2

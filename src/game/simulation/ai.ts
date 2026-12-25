@@ -4,10 +4,14 @@ import type { SeededRandom } from './random'
 import { getWeaponConfig, WEAPON_CONFIGS, WEAPON_AIM_ERRORS } from './weapon-strategies'
 import { isOnLand, MOVEMENT_SCALE, WORLD_SIZE } from './movement'
 import { courseBlocked } from './shore-contact'
+import { coastalWaypoint } from './coastal-route'
 import { shipContactDimensions } from './ship-contact'
 import { enemyCanDetectPlayer } from './detection'
 import { planGunRun } from './naval-tactics'
+import { predictLeadPosition } from './player-auto-commands'
 import { superweaponRange } from './superweapon'
+import { campaignStages } from '../data/campaign-stages'
+import { TICKS_PER_SECOND as second } from './ticker'
 
 const RANGE_MARGIN = 0.85
 
@@ -22,6 +26,8 @@ const ENGAGEMENT_RANGES: Record<string, (enemy: ShipEntity) => number> = {
 
 export function generateAiCommands(state: CombatState, rng: SeededRandom): Command[] {
   const commands: Command[] = []
+  if (state.entryPath?.length) return commands
+  const elapsed = state.tick - (state.engagementTick ?? 0)
 
   const fleet: ShipEntity[] = [], enemies: ShipEntity[] = []
   for (const entity of state.entities.values()) {
@@ -34,6 +40,7 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
   const transport = fleet.find(ship => ship.id === 'ship.transport')
 
   for (const enemy of enemies) {
+    const number = Number(enemy.id.split('.').pop()) || 0
     const distance = (ship: ShipEntity) => Math.hypot(ship.pos.x - enemy.pos.x, ship.pos.y - enemy.pos.y)
     const flagshipDist = enemyCanDetectPlayer(enemy, player, state.weather) ? distance(player) : Infinity
     let closest = player, closestDist = flagshipDist
@@ -42,7 +49,10 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
       const d = distance(escort)
       if (d < closestDist) { closest = escort; closestDist = d }
     }
-    if (closestDist === Infinity) {
+    // The reserve holds outside combat until its wave, but reacts to a close approach.
+    const reserve = state.stage >= 11 && state.stage <= 60 && number && number % 3 === 0
+    const delay = state.operation?.kind === 'defend' ? 5 : 9
+    if (reserve && elapsed < delay * second * (number % 2 + 1) && closestDist > 3000) {
       commands.push({ tick: state.tick, actorId: enemy.id, type: 'stop' })
       continue
     }
@@ -58,13 +68,26 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
     const focus = raider ? transport : closestDist <= flagshipDist * .75 ? closest : player
     const anchor = state.operation?.kind === 'defend' && enemy.templateId === 'hull.enemy.destroyer.basic'
       ? state.operation.target : undefined
-    const maneuver = anchor ? planGunRun(enemy, anchor, 540) : planGunRun(enemy, focus.pos, preferredRange)
+    let maneuver
+    if (anchor) maneuver = planGunRun(enemy, anchor, 540)
+    else if (closestDist === Infinity) {
+      // Without a contact, sweep the central shipping lane independently of the player's position.
+      maneuver = planGunRun(enemy, channel, 600 + number % 3 * 320)
+    } else if (state.stage >= 11 && number && !raider) {
+      const cruiser = enemy.templateId === 'hull.cruiser.basic'
+      const range = cruiser && number % 2 === 0 ? 780 : cruiser ? 1750 : preferredRange
+      maneuver = planGunRun(enemy, focus.pos, range)
+      // Split the approach until within direct gunnery range.
+      if (distance(focus) > 3200) maneuver.heading += number % 2 ? .34 : -.34
+    } else maneuver = planGunRun(enemy, focus.pos, preferredRange)
     const avoidance = shipCollisionAvoidance(enemy, state)
-    const shore = obstacleSteer(enemy, state.mapObstacles)
+    const escape = elapsed >= 25 * second && enemy.speed < 1
+      ? coastalManeuver(enemy, state.mapObstacles, maneuver.heading) : undefined
+    const shore = escape ? 0 : obstacleSteer(enemy, state.mapObstacles)
     const angleDiff = normalizeAngle(maneuver.heading - enemy.angle)
-    const steer = shore || avoidance?.steer || (Math.abs(angleDiff) > .05 ? Math.sign(angleDiff) : 0)
+    const steer = escape?.steer ?? (shore || avoidance?.steer || (Math.abs(angleDiff) > .05 ? Math.sign(angleDiff) : 0))
     if (steer) commands.push({ tick: state.tick, actorId: enemy.id, type: 'rotate', value: steer * enemy.turnRate })
-    commands.push({ tick: state.tick, actorId: enemy.id, type: 'move', value: maneuver.speed * (shore ? 1 : avoidance?.speedFactor ?? 1) })
+    commands.push({ tick: state.tick, actorId: enemy.id, type: 'move', value: maneuver.speed * (escape?.speedFactor ?? (shore ? 1 : avoidance?.speedFactor ?? 1)) })
     for (let slot = 0; slot < enemy.weapons.length; slot++) {
       const weapon = enemy.weapons[slot]!
       if (weapon.cooldownTick > 0 || weapon.ammo <= 0) continue
@@ -72,7 +95,7 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
       if (closestDist > range) continue
       const target = distance(focus) > range ? closest : focus
       commands.push({ tick: state.tick, actorId: enemy.id, type: 'fire.slot', value: slot,
-        target: enemyAimTarget(enemy, target, weapon, range, distance(target), rng),
+        target: enemyAimTarget(enemy, target, weapon, range, distance(target), state.stage, rng),
       })
     }
   }
@@ -86,6 +109,7 @@ function enemyAimTarget(
   weapon: WeaponState,
   effectiveRange: number,
   dist: number,
+  stage: number,
   rng: SeededRandom,
 ): Vec3 {
   const baseError = WEAPON_AIM_ERRORS[weapon.type]
@@ -95,21 +119,50 @@ function enemyAimTarget(
       ? 1.18
       : 1.0
   const distanceFactor = 0.55 + Math.min(1, dist / Math.max(1, effectiveRange)) * 0.75
-  // Heavy cruisers lead the target partway. A change of course still evades the salvo.
-  const lead = weapon.id === 'weapon.gun.203mm' ? .6 * dist / getWeaponConfig(weapon.id, weapon.type).speed : 0
-  const radius = baseError * shipFactor * distanceFactor
+  // The return voyage uses the fleet's own constant-course solution. A turn
+  // after launch still invalidates it, even for the final chapter's crews.
+  const tracking = weapon.id === 'weapon.gun.203mm.patrol' ? .96 : weapon.id === 'weapon.missile.cruise.cl' ? .85 : 0
+  const trained = stage >= 31 && (weapon.type === 'gun' || weapon.type === 'missile')
+  const speed = getWeaponConfig(weapon.id, weapon.type).speed
+  let x = player.pos.x, y = player.pos.y
+  let scatter = tracking ? .42 : 1
+  if (trained) {
+    const aim = predictLeadPosition(enemy.pos, player, speed)
+    const lead = tracking ? 1 : stage <= 40 ? .8 : stage <= 50 ? .9 : 1
+    x += (aim.x - x) * lead
+    y += (aim.y - y) * lead
+    scatter = tracking ? .36 : stage <= 40 ? .65 : stage <= 50 ? .52 : .42
+  } else if (tracking) {
+    const lead = tracking * dist / speed
+    x += player.vel.x * lead
+    y += player.vel.y * lead
+  }
+  const jamming = weapon.type === 'missile' ? player.systems?.electronic ?? 0 : 0
+  const radius = baseError * shipFactor * distanceFactor * scatter * (1 + jamming / 100)
   const angle = rng.nextFloat(0, Math.PI * 2)
   const offset = radius * Math.sqrt(rng.nextFloat(0, 1))
 
   return {
-    x: player.pos.x + player.vel.x * lead + Math.cos(angle) * offset,
-    y: player.pos.y + player.vel.y * lead + Math.sin(angle) * offset,
+    x: x + Math.cos(angle) * offset,
+    y: y + Math.sin(angle) * offset,
     z: 0,
   }
 }
 
-// Search waypoint: north-center of the map, toward typical enemy positions
-const SEARCH_WAYPOINT: Vec3 = { x: 5000, y: 3500, z: 0 }
+// Patrols converge on the campaign's inner sea, regardless of approach distance.
+const channel: Vec3 = { x: 8000, y: 8000, z: 0 }
+
+function searchPoint(state: CombatState): Vec3 {
+  // The briefing supplies a reported starting area, never a moving enemy's coordinates.
+  const chart = campaignStages[state.stage - 1]
+  if (!chart) return channel
+  const elapsed = state.tick - (state.engagementTick ?? 0)
+  if (state.flagshipGoal && chart.boss && elapsed < 50 * second) return { ...chart.boss, z: 0 }
+  if (elapsed < 45 * second) return channel
+  const leg = Math.floor((elapsed - 45 * second) / (26 * second))
+  const point = chart.patrols[leg % (chart.patrols.length + 1)]
+  return point ? { x: point[0], y: point[1], z: 0 } : channel
+}
 
 export function generateAutoPilotCommands(state: CombatState): Command[] {
   const player = state.entities.get('ship.player')
@@ -122,14 +175,27 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
   const cmds: Command[] = []
 
   const objective = state.operation
-  const target = objective?.target ?? findTarget(state, ship) ?? SEARCH_WAYPOINT
-  if (objective?.target && (objective.kind === 'recon' || objective.kind === 'defend') &&
+  const waypoint = state.entryPath?.[0]
+  const target = waypoint ? { ...waypoint, z: 0 } : objective?.target ?? findTarget(state, ship) ?? searchPoint(state)
+  if (!waypoint && objective?.target && (objective.kind === 'recon' || objective.kind === 'defend') &&
       Math.hypot(target.x - ship.pos.x, target.y - ship.pos.y) < 320) {
     return [{ tick, actorId, type: 'stop' }]
   }
-  const bearing = Math.atan2(target.y - ship.pos.y, target.x - ship.pos.x)
+  const elapsed = tick - (state.engagementTick ?? 0)
+  const reroute = !waypoint && (elapsed >= 60 * second || objective?.kind === 'defend')
+  const course = reroute ? coastalWaypoint(ship.pos, target, state.mapObstacles) : target
+  const bearing = Math.atan2(course.y - ship.pos.y, course.x - ship.pos.x)
   const avoidance = shipCollisionAvoidance(ship, state)
   const desired = avoidance ? ship.angle + avoidance.steer * ship.turnRate : bearing
+  // A cape beside the bow can block the normal turning circle. Back away until
+  // the helm can swing, then pivot before accelerating into the new channel.
+  if (course !== target && Math.abs(ship.speed) < .5 && Math.abs(normalizeAngle(bearing - ship.angle)) > .35) {
+    const turn = Math.sign(normalizeAngle(bearing - ship.angle)) * ship.turnRate
+    if (courseBlocked(ship, ship.angle + turn, 0, state.mapObstacles)) {
+      return [{ tick, actorId, type: 'move', value: -.3 * ship.maxSpeed }]
+    }
+    return [{ tick, actorId, type: 'rotate', value: turn }, { tick, actorId, type: 'stop' }]
+  }
   const maneuver = coastalManeuver(ship, state.mapObstacles, desired) ?? avoidance
   if (maneuver) {
     if (maneuver.steer) cmds.push({ tick, actorId, type: 'rotate', value: maneuver.steer * ship.turnRate })
@@ -153,7 +219,7 @@ function coastalManeuver(ship: ShipEntity, islands: readonly MapObstacle[], desi
   if (!islands.length || ship.turnRate <= 0) return
   const { length, beam } = shipContactDimensions(ship)
   const turnRadius = ship.maxSpeed * MOVEMENT_SCALE / ship.turnRate
-  const ahead = Math.max(length, 2 * turnRadius)
+  const ahead = Math.max(length, 4 * turnRadius)
   const delta = normalizeAngle(desired - ship.angle)
   const next = ship.angle + Math.sign(delta) * ship.turnRate
   if (!courseBlocked(ship, ship.angle, ahead, islands)) {
@@ -166,7 +232,7 @@ function coastalManeuver(ship: ShipEntity, islands: readonly MapObstacle[], desi
   const canReverse = sternX >= 0 && sternX <= WORLD_SIZE && sternY >= 0 && sternY <= WORLD_SIZE &&
     !courseBlocked(ship, ship.angle, -beam, islands)
   // Use a wider release threshold so forward/reverse cannot alternate at the bow.
-  if (canReverse && ship.speedLevel === 'reverse' && courseBlocked(ship, ship.angle, beam + turnRadius * .6, islands)) {
+  if (canReverse && ship.speedLevel === 'reverse' && courseBlocked(ship, ship.angle, turnRadius * .6 + beam, islands)) {
     return { steer: 0, speedFactor: -.3 }
   }
 
@@ -192,18 +258,21 @@ function coastalManeuver(ship: ShipEntity, islands: readonly MapObstacle[], desi
 
 function findTarget(state: CombatState, ship: ShipEntity): Vec3 | undefined {
   const enemies = [...state.entities.values()].filter(
-    e => isShip(e) && e.team === 'enemy' && !e.destroyed,
+    e => isShip(e) && e.team === 'enemy' && !e.destroyed && state.detectedByPlayer.has(e.id),
   ) as ShipEntity[]
 
-  if (enemies.length > 0) return nearest(ship.pos, enemies.map(e => e.pos))
-
+  // Break off long chases around islands when the port is an alternative objective.
+  const contact = enemies.length ? nearest(ship.pos, enemies.map(e => e.pos))
+    : state.enemyContacts.size ? nearest(ship.pos, [...state.enemyContacts.values()].map(c => c.pos)) : undefined
+  if (!state.facilityGoal || (contact && state.tick - (state.engagementTick ?? 0) < 90 * second)) return contact
   const buildings = [...state.entities.values()].filter(
-    e => isBuilding(e) && !e.destroyed,
+    e => isBuilding(e) && !e.destroyed && state.detectedByPlayer.has(e.id),
   ) as BuildingEntity[]
-
-  if (buildings.length > 0) return nearest(ship.pos, buildings.map(b => b.pos))
-
-  return undefined
+  if (buildings.length) return nearest(ship.pos, buildings.map(b => b.pos))
+  // Even in fog the port is printed on the chart. Search its approaches after
+  // a failed raid instead of sweeping distant patrol sectors first.
+  const port = state.operation?.kind === 'raid' && !contact && state.mapObstacles.find(o => o.port)
+  return port ? { x: port.x, y: port.y, z: 0 } : contact
 }
 
 export function shipCollisionAvoidance(ship: ShipEntity, state: CombatState): { steer: number; speedFactor: number } | null {
@@ -212,6 +281,9 @@ export function shipCollisionAvoidance(ship: ShipEntity, state: CombatState): { 
   let nearest = Infinity, side = -1
   for (const entity of state.entities.values()) {
     if (!isShip(entity) || entity.id === ship.id || entity.destroyed) continue
+    if (entity.team !== ship.team && (ship.team === 'player'
+      ? !state.detectedByPlayer.has(entity.id)
+      : !enemyCanDetectPlayer(ship, entity, state.weather))) continue
     const dx = entity.pos.x - ship.pos.x, dy = entity.pos.y - ship.pos.y
     const ahead = dx * fx + dy * fy
     if (ahead <= 0) continue

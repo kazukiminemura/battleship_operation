@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('final victory shows the ending and credits before the next lap', async ({ page }, testInfo) => {
   await page.addInitScript(() => {
-    localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 30, unlocked: 30 }))
+    localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 60, unlocked: 60 }))
   })
   // Sink the enemy fleet on the first mission check, retaining the real win and settlement logic.
   await page.route('**/src/game/simulation/mission.ts*', async route => {
@@ -16,14 +16,16 @@ test('final victory shows the ending and credits before the next lap', async ({ 
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.keyboard.press('Space')
   const ending = page.getByRole('dialog', { name: 'エンディング' })
   await expect(ending).toBeVisible({ timeout: 18000 })
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await expect(ending.getByText('全便、定刻どおり。')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('ending.png'), animations: 'disabled' })
   await page.keyboard.press('n')
   await page.keyboard.press('Enter')
-  await expect(ending.getByText('OpenAI Sound', { exact: true })).toBeVisible()
+  await expect(ending.locator('#music-credit')).toContainText('OpenAI Sound')
   await page.setViewportSize({ width: 375, height: 667 })
   await page.screenshot({ path: testInfo.outputPath('credits.png'), animations: 'disabled' })
   const done = ending.getByRole('button', { name: '戦果を見る' })

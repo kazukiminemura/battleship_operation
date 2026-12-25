@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { calculateHLGStats, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout } from '../../src/designer/hlg-system'
+import { calculateHLGStats, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout, validateHLGDesign } from '../../src/designer/hlg-system'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
+import { buildShip } from '../../src/game/rendering/three-ship-designer-renderer'
 import { combatStep } from '../../src/game/simulation/combat'
 import { stepGalleryDefense } from '../../src/game/simulation/gallery-defense'
 import { createRngStreams } from '../../src/game/simulation/random'
@@ -10,6 +11,11 @@ import type { AircraftEntity, CombatState, ShipEntity } from '../../src/game/sim
 
 const hull = HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
 const design = defaultHLGDesign(hull)
+// Gallery batteries come with the battleship bridge and large funnel.
+for (const component of design.components) {
+  if (component.category === 'bridge') component.partId = 'part.bridge.bb'
+  if (component.category === 'funnel') component.partId = 'part.funnel.large'
+}
 const layout = designLayoutFromHLG(hull, design)
 const start = withTurretGeometry(createInitialState('battleship', 1, hlgDesignToLoadout(hull, design), hull.templateId, 0, undefined, layout))
 const player = (s: CombatState) => s.entities.get('ship.player') as ShipEntity
@@ -28,7 +34,18 @@ function encounter(range: number) {
 }
 
 describe('Yamato gallery air defence', () => {
+  it('fits the starter bridge and funnel without granting battleship gallery guns', () => {
+    const starter = defaultHLGDesign(hull)
+    const layout = designLayoutFromHLG(hull, starter)
+    const model = buildShip({ hull, armorBonus: 0, towerMount: { x: 0, y: 0 }, ...layout })
+    expect(model.getObjectByName('blender-bridge')?.userData.hullKind).toBe('destroyer')
+    expect(model.getObjectByName('blender-funnel')?.userData.hullKind).toBe('destroyer')
+    const state = createInitialState('battleship', 1, hlgDesignToLoadout(hull, starter), hull.templateId, 0, undefined, layout)
+    expect(player(withTurretGeometry(state)).gallery).toEqual([])
+  })
+
   it('matches the selected upperworks and includes their salvo in both ratings', () => {
+    expect(validateHLGDesign(hull, design)).toEqual([])
     expect(player(start).gallery).toHaveLength(32)
     const stats = calculateHLGStats(hull, design)
     const reduced = { ...design, components: design.components.filter(c => c.partId !== 'part.funnel.large') }

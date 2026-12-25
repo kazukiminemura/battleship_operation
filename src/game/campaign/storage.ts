@@ -3,6 +3,7 @@ import { restoreHullLevels, restoreNationalHulls } from './hull-research'
 import { escortProjects } from '../simulation/escorts'
 import { activeRefits, restoreEquipment } from './equipment'
 import { campaignKey } from '../storage/save-keys'
+import { retiredGunId, starterGun } from '../data/weapon-catalog'
 import { WEAPON_SHOP } from '../data/weapon-shop'
 import { enemies, type Career } from './career'
 
@@ -26,9 +27,10 @@ function restoreCareer(data: Career, p: CampaignProgress): Career {
     seen.add(row.key)
   }
   const weapons = new Set(Array.isArray(data.weapons) ? data.weapons : [])
+  if (weapons.has(retiredGunId)) weapons.add(starterGun.id)
   return {
     records, victories: integer(data.victories), scrap: integer(data.scrap), plans: integer(data.plans),
-    difficulty: data.difficulty === 'elite' || (data.difficulty === 'night' && p.laps > 0) ? data.difficulty : 'normal',
+    difficulty: data.difficulty === 'solo' || data.difficulty === 'elite' || (data.difficulty === 'night' && p.laps > 0) ? data.difficulty : 'normal',
     nightWins: p.laps > 0 && Array.isArray(data.nightWins)
       ? [...new Set(data.nightWins.filter(n => Number.isInteger(n) && n > 0 && n <= p.unlocked))] : [],
     enemies: Array.isArray(data.enemies) ? [...new Set(data.enemies.filter(id => enemies.some(e => e.id === id)))] : [],
@@ -44,6 +46,9 @@ export function loadProgress(): CampaignProgress {
     p.unlocked = Math.max(1, integer(data.unlocked, p.bestScores.length))
     p.stage = Math.max(1, integer(data.stage, p.unlocked))
     p.credits = integer(data.credits)
+    if (data.approach === 'flank' || data.approach === 'direct' || data.approach === 'standard') {
+      p.approach = data.approach
+    }
     p.laps = integer(data.laps)
     p.equipment = restoreEquipment(data.equipment)
     p.refits = activeRefits(p.equipment, data.refits)
@@ -65,6 +70,8 @@ export function loadProgress(): CampaignProgress {
     if (p.unlocked === 10 && (p.laps > 0 || p.owned.includes('core'))) {
       p.unlocked = Math.min(11, p.bestScores.length)
     }
+    // Defeat scores do not unlock the return voyage. Retain the selected replay and night mode.
+    if (p.unlocked === 30 && p.owned.includes('flagship-control')) p.unlocked = 31
     restoreHullLevels(p, data.hullLevels)
     p.nationalHulls = restoreNationalHulls(p, data.nationalHulls)
     p.bestScores = p.bestScores.map((_, i) => integer(data.bestScores?.[i]))

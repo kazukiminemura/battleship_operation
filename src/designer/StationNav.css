@@ -1,0 +1,39 @@
+.sd-stations {
+  display: grid;
+  grid-template-columns: .8fr 1.2fr repeat(3, 1fr);
+  gap: 4px;
+  min-width: 0;
+  width: clamp(415px, 48vw, 640px);
+}
+.sd-root .sd-stations > * {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  min-width: 0;
+  min-height: 38px;
+  padding: 5px 2px;
+  border-radius: 3px;
+  border: 1px solid #526e7e;
+  font: bold clamp(13px, 1.1vw, 16px)/1.3 'Yu Gothic', 'Meiryo', sans-serif;
+  color: #d6e5ed;
+  background: linear-gradient(#264354, #122937);
+  white-space: nowrap;
+}
+.sd-stations button { cursor: pointer; }
+.sd-root .sd-stations > button:hover { border-color: #eac886; color: #ffdfa0; background: #2a5064; }
+.sd-root .sd-stations > [aria-current] {
+  color: #ffdf9e;
+  border-color: #c9a668;
+  background: linear-gradient(#524630, #302b22);
+  box-shadow: inset 0 -3px #f1c879;
+}
+.sd-stations h2:focus { outline: none; }
+@media (max-width: 760px) {
+  .sd-stations { width: 100%; gap: 3px; }
+  .sd-root .sd-stations > * { min-height: 40px; font-size: clamp(12px, 3.5vw, 14px); }
+  .sd-root--design .sd-header-actions { width: 100%; justify-content: space-between; }
+}
+@media (min-width: 620px) and (max-width: 760px) and (max-height: 499px) {
+  .sd-root--design .sd-stations { width: 360px; }
+  .sd-root--design .sd-header-actions { width: auto; }
+}

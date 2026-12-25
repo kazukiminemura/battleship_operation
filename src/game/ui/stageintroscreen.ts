@@ -1,3 +1,5 @@
+import { approachLabels } from './approach-labels'
+import { masteryGoal } from '../campaign/mastery'
 import { fortifiedCruisers } from '../campaign/balance'
 import { operationBrief } from '../simulation/operations'
 import { portSites } from '../data/port'
@@ -190,6 +192,10 @@ export class StageIntroScreen {
     ctx.font = `${Math.round(H * 0.023)}px sans-serif`
     wrapText(ctx, briefing.objective, leftX + leftW * 0.08, panelY + panelH * 0.82, leftW * 0.84, H * 0.034, 2)
 
+    ctx.fillStyle = '#83ead2'
+    ctx.font = 'bold ' + Math.round(H * .020) + 'px sans-serif'
+    ctx.fillText('特別功績　' + masteryGoal(stage.stage), leftX + leftW * .08, panelY + panelH * .96, leftW * .84)
+
     this.drawPanel(ctx, midX, panelY, midW, panelH, '敵情')
     const rowH = panelH * 0.115
     const rows: [string, number, string][] = [
@@ -233,7 +239,8 @@ export class StageIntroScreen {
     ctx.textAlign = 'left'
     ctx.fillStyle = '#38bdf8'
     ctx.font = `bold ${Math.round(H * 0.022)}px sans-serif`
-    ctx.fillText('戦術メモ', rightX + rightW * 0.08, panelY + panelH * 0.72)
+    ctx.fillText('戦術メモ　進入経路　' + approachLabels[stage.approachRoute ?? 'standard'],
+      rightX + rightW * 0.08, panelY + panelH * 0.72, rightW * .84)
     ctx.fillStyle = '#cbd5e1'
     ctx.font = `${Math.round(H * 0.020)}px sans-serif`
     const memoLines = [...briefing.intel, ...briefing.tactics].slice(0, 4)
@@ -291,7 +298,7 @@ export class StageIntroScreen {
     ctx.fillText(`第${phase.number}フェーズ  ${phase.name}  /  ${area}${stage.stage === phase.last ? '  決戦' : ''}`, pad, 27, Math.min(w - pad - 105, col))
     ctx.font = 'bold 21px sans-serif'
     ctx.fillStyle = '#e6f7ff'
-    ctx.fillText(copy.title, pad, 57, col - 4)
+    ctx.fillText(copy.title + '　進入 ' + approachLabels[stage.approachRoute ?? 'standard'], pad, 57, col - 4)
     const text = (s: string, y: number, color = '#c7dce9') => {
       ctx.font = `${font}px sans-serif`
       ctx.fillStyle = color
@@ -321,7 +328,7 @@ export class StageIntroScreen {
       const y = portrait ? Math.max(84, mapY + mapH + 24) : 84
       text(stage.stage === 1 ? '舵を押しながら、別の指で海面を長押しして射撃。' : copy.intel[stage.boss && !stage.flagshipGoal ? 0 : 1]!, y)
       text(copy.objective, y + line, '#ffdc83')
-      text('実線は範囲、四隅は目標、破線は最大射程。', y + line * 2, '#9db9ce')
+      text('矢印は進入経路、破線は合流点での最大射程。', y + line * 2, '#9db9ce')
       button('weapon', `${info.name}  ${(info.range / 1000).toFixed(2)} km　切替`, pad, y + line * 2 + 14, col)
     } else {
       ctx.font = `${font}px sans-serif`
@@ -332,7 +339,7 @@ export class StageIntroScreen {
       text(`駆逐艦 ${stage.destroyers}　巡洋艦 ${stage.cruisers}　施設 ${stage.buildings + 1 + portSites.length}${stage.boss ? '　旗艦 1' : ''}`, y + line * 1.3, '#ffad99')
       text(stage.stage === 1 ? '舵を押しながら、別の指で海面を長押しして射撃。' : copy.intel[stage.boss && !stage.flagshipGoal ? 0 : 1]!, y + line * 2.5)
       text(`${shipName}　${copy.tactics[0]}`, y + line * 3.5, '#88e6d9')
-      if (portrait || bottom > y + line * 4.5 + 8) text(copy.tactics[1]!, y + line * 4.5)
+      if (portrait || bottom > y + line * 4.5 + 8) text('特別功績　' + masteryGoal(stage.stage), y + line * 4.5, '#83ead2')
     }
     if (mapH >= 70) {
       this.chart.draw(ctx, mapX, mapY, mapW, mapH, stage, this.expanded ? info.range : undefined)
@@ -379,13 +386,16 @@ export class StageIntroScreen {
 function makeBriefing(stage: StageDefinition, shipType: PlayerShipType): BriefingCopy {
   const story = campaignStory[stage.stage - 1]!
   const tactics = new Map([
-    [10, '双胴戦艦「疾風」　突撃後の減速中に雷撃せよ。'],
-    [20, '航空要塞「天蓋」　耐久半減で発艦を阻止できる。'],
-    [30, '移動都市「大和城」　残り35%で接近雷撃に注意。'],
+    [10, '疾風の艦尾機関を破壊して突撃を阻止。'],
+    [20, '天蓋の中央飛行甲板を破壊して発艦を阻止。'],
+    [30, '大和城の艦首発射機を狙え。残り35%で雷撃。'],
+    [40, '疾風の艦尾機関を狙え。残り45%で近接雷撃。'],
+    [50, '天蓋の中央飛行甲板を狙え。耐久半減で誘導弾。'],
+    [60, '大和城は発艦後に誘導弾。艦首発射機を狙え。'],
   ])
   const terrain = (stage.weather === 'night' ? '夜戦。' : '') + stage.approach
   const threat = fortifiedCruisers(stage.stage)
-    ? '敵巡洋艦は長射程の20.3cm砲を装備。変針で回避せよ。'
+    ? '巡洋艦の20.3cm砲・巡航弾は変針で回避。'
     : stage.boss
     ? '中核海域に大型艦を確認。通常艦隊とは火力が違います。'
     : stage.cruisers >= 2

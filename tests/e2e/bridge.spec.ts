@@ -5,7 +5,8 @@ test('convoy briefing, fleet commands, damage control and smoke work on a saved 
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 5, unlocked: 5, escorts: ['guard'] }))
     const draw = CanvasRenderingContext2D.prototype.fillText
     CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
-      if (text.includes('輸送船')) this.canvas.dataset.convoy = text
+      if (text.startsWith('任務開始前')) this.canvas.dataset.approach = text
+      if (text.includes('輸送船') && !text.includes('特別功績')) this.canvas.dataset.convoy = text
       draw.call(this, text, x, y, maxWidth)
     }
   })
@@ -13,26 +14,46 @@ test('convoy briefing, fleet commands, damage control and smoke work on a saved 
   await page.keyboard.press('Enter')
   await page.locator('[data-panel="sea"]').click()
   await page.getByLabel('作戦難度').selectOption('elite')
-  await page.getByRole('button', { name: '閉じる', exact: true }).click()
+  await page.getByRole('combobox', { name: '進入経路' }).selectOption('flank')
+  await expect(page.getByRole('dialog', { name: '作戦海図', exact: true })).toContainText('80%')
+  await page.getByRole('button', { name: '母港へ', exact: true }).click()
   await page.locator('[data-panel="fleet"]').click()
   await expect(page.getByRole('heading', { name: '艦歴・勲章' })).toBeVisible()
   await page.getByRole('heading', { name: '図鑑' }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('career.png') })
-  await page.getByRole('button', { name: '閉じる', exact: true }).click()
+  await page.getByRole('button', { name: '母港へ', exact: true }).click()
   await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
   const canvas = page.locator('#game-canvas')
   await expect(canvas).toHaveAttribute('data-convoy', /輸送船.*30秒/)
   await page.keyboard.press('Space')
-  await expect(canvas).toHaveAttribute('data-convoy', /輸送船.*%/)
+  await expect(canvas).toHaveAttribute('data-approach', /進入中・迂回/, { timeout: 15000 })
+  await expect(canvas).not.toHaveAttribute('data-convoy', /輸送船.*%/)
+  await page.screenshot({ path: info.outputPath('approach.png') })
   const bridge = page.getByRole('group', { name: '艦橋指令' })
+  await expect(bridge).toBeVisible({ timeout: 15000 })
+  const skills = bridge.getByRole('group', { name: 'スキル' })
+  await expect(skills.getByRole('button')).toHaveCount(2)
+  await expect(skills).toBeVisible()
+  expect(await skills.boundingBox()).toMatchObject({ x: 12, y: 214, width: 240 })
+  const repair = skills.getByRole('button', { name: /応急/ })
+  const smoke = skills.getByRole('button', { name: /煙幕/ })
+  expect(await repair.boundingBox()).toMatchObject({ x: 12, y: 214, width: 240, height: 36 })
+  expect(await smoke.boundingBox()).toMatchObject({ x: 12, y: 256, width: 240, height: 36 })
+  await expect(smoke).toContainText('発動')
   await page.keyboard.press('g')
   await expect(bridge).toContainText('前衛')
   await bridge.getByRole('button', { name: /前衛/ }).click()
   await expect(bridge).toContainText('護衛')
+  await page.keyboard.press('Shift+g')
+  await expect(bridge).toContainText('僚艦1')
+  await page.keyboard.press('g')
+  await expect(bridge).toContainText('待機')
   await page.keyboard.press('c')
   await expect(bridge).toContainText('消火')
   await page.keyboard.press('x')
-  await expect(bridge.getByRole('button', { name: /煙幕中/ })).toBeDisabled()
+  await expect(smoke).toBeDisabled()
+  await expect(smoke).toContainText('展開中')
   await page.screenshot({ path: info.outputPath('convoy.png') })
   await page.setViewportSize({ width: 390, height: 844 })
   await bridge.getByRole('button', { name: '指令' }).click()
@@ -45,17 +66,17 @@ test('convoy briefing, fleet commands, damage control and smoke work on a saved 
 
 test('night route uses its own chart, settles salvage and retains the crew on return', async ({ page }, info) => {
   test.setTimeout(90000)
-  // Render once per simulated second on software WebGL. Keep every simulation
+  // Render once per five simulated seconds on software WebGL. Keep every simulation
   // tick, AI decision, collision, award and screen transition intact.
   await page.route('**/src/game/simulation/ticker.ts*', async route => {
     const response = await route.fetch()
-    const body = (await response.text()).replace('this.accumulator += delta', 'this.accumulator += 1')
-    expect(body).toContain('this.accumulator += 1')
+    const body = (await response.text()).replace('this.accumulator += delta', 'this.accumulator += 5')
+    expect(body).toContain('this.accumulator += 5')
     await route.fulfill({ response, body })
   })
   await page.addInitScript(() => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({
-      stage: 1, unlocked: 30, laps: 1, career: { difficulty: 'night' },
+      stage: 1, unlocked: 60, laps: 1, shipClass: 'cruiser', approach: 'direct', career: { difficulty: 'night' },
       levels: { guns: 5, hull: 5, reload: 5 }, escorts: ['guard', 'torpedo', 'aa'],
     }))
     const draw = CanvasRenderingContext2D.prototype.fillText
@@ -67,7 +88,12 @@ test('night route uses its own chart, settles salvage and retains the crew on re
   })
   await page.goto('/')
   await page.keyboard.press('Enter')
+  // Use a second-lap cruiser to exercise victory and salvage against all eight ships.
+  await page.locator('[data-panel="design"]').click()
+  await page.getByLabel('艦船選択').selectOption('hull.cruiser.player')
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
   const canvas = page.locator('#game-canvas')
   await expect(canvas).toHaveAttribute('data-reef', /双礁水道/)
   await page.screenshot({ path: info.outputPath('reef.png') })
@@ -75,8 +101,9 @@ test('night route uses its own chart, settles salvage and retains the crew on re
   await expect(page.getByRole('group', { name: '艦橋指令' })).toBeVisible({ timeout: 10000 })
   await page.screenshot({ path: info.outputPath('channel.png') })
   await expect(canvas).toHaveAttribute('data-crew', /乗員Lv.1.*部品\+8/, { timeout: 65000 })
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('salvage.png') })
   await page.keyboard.press('n')
   await page.locator('[data-panel="fleet"]').click()
-  await expect(page.getByRole('dialog')).toContainText('出撃 1 ／ 勝利 1')
+  await expect(page.getByRole('dialog', { name: '艦隊編成', exact: true })).toContainText('出撃 1 ／ 勝利 1')
 })

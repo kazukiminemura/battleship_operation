@@ -2,6 +2,7 @@ import { weaponMountDimensions, combatModelScale, MODEL_UNITS_PER_METRE, SHIP_DI
 import { isDebugBattery } from '../data/debug-batteries'
 import { onTarget, turretPivot, type Turret } from './turret-traverse'
 import { blockedByGun } from './gun-line-of-fire'
+import { MAX_MAIN_GUN_BARRELS } from './types'
 import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent } from './types'
 import type { SeededRandom } from './random'
 import { getWeaponConfig } from './weapon-strategies'
@@ -74,6 +75,9 @@ export function fireWeaponAtSlot(
   const mountEntries = weapon.mounts?.length
     ? weapon.mounts
     : [weapon]
+  const leader = actorId.startsWith('ship.escort.') ? entities.get('ship.player') : undefined
+  const command = leader?.kind === 'ship' && !leader.destroyed ? leader.systems?.command ?? 0 : 0
+  const dispersion = (1 - (ship.systems?.accuracy ?? 0) / 200) * (1 - command / 200)
   let ammoRemaining = weapon.ammo
   let totalShots = 0
   let firstTarget = target
@@ -106,6 +110,8 @@ export function fireWeaponAtSlot(
     if (!firstMuzzle) firstTarget = endpoint
     const requestedBarrels = mountEntry.barrels ?? weapon.barrels ?? defaultBarrelsForWeapon(weapon.id, weaponType)
     const barrelOffsets = barrelMuzzleOffsets(Math.min(requestedBarrels, ammoRemaining), weaponType)
+    const grouped = weapon.ammo > 1 && (mountEntries.length > 1 || barrelOffsets.length > 1)
+    const concentration = grouped ? ship.systems?.concentration ?? 0 : 0
     const flightTicks = Math.max(1, Math.ceil(dist / cfg.speed))
     const speed = distance > dist ? dist / flightTicks : cfg.speed
 
@@ -115,7 +121,7 @@ export function fireWeaponAtSlot(
       let dirY = baseDirY
 
       if (profile) {
-        const halfAngle = calcDispersionHalfAngle(profile, dist, cfg.maxRange)
+        const halfAngle = calcDispersionHalfAngle(profile, dist, cfg.maxRange) * dispersion * (1 - concentration / 200)
         const spread = rng.nextFloat(-halfAngle, halfAngle)
         ;[dirX, dirY] = rotateDir(dirX, dirY, spread)
       } else if (weaponType === 'torpedo') {
@@ -187,8 +193,13 @@ function rotateDir(x: number, y: number, angle: number): [number, number] {
   return [x * c - y * s, x * s + y * c]
 }
 
+export function salvoSize(weaponType: WeaponType, barrels: number): number {
+  const limit = weaponType === 'missile' ? 30 : weaponType === 'gun' ? MAX_MAIN_GUN_BARRELS : 4
+  return Math.min(limit, Math.max(1, Math.round(Number.isFinite(barrels) ? barrels : 1)))
+}
+
 function barrelMuzzleOffsets(barrels: number, weaponType: WeaponType): number[] {
-  const count = Math.min(weaponType === 'missile' ? 30 : 4, Math.max(1, Math.round(Number.isFinite(barrels) ? barrels : 1)))
+  const count = salvoSize(weaponType, barrels)
   const step = weaponType === 'gun' ? 5.2
     : weaponType === 'secondary' ? 3.4
       : weaponType === 'torpedo' ? 4.2

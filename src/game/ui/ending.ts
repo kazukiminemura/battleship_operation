@@ -1,9 +1,13 @@
 import './ending.css'
+import { localMusic } from '../audio/local-music'
 
 export function showEnding(): void {
   const dialog = document.querySelector<HTMLDialogElement>('#ending')!
   const story = dialog.querySelector<HTMLElement>('.epilogue')!
   const credits = dialog.querySelector<HTMLElement>('.credits')!
+  if (localMusic) {
+    credits.querySelector('#music-credit')!.textContent = 'Warship Gunner ／ Naval Ops: Commander ／ OpenAI Sound'
+  }
   const button = dialog.querySelector('button')!
 
   function setCredits(visible: boolean) {

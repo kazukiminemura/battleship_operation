@@ -1,0 +1,93 @@
+import { useLayoutEffect, useRef } from 'react'
+import { hasLevel } from '../game/campaign/equipment'
+import type { CampaignProgress } from '../game/campaign/progress'
+import { bores, gunSizes } from '../game/data/gun-sizes'
+import { HLG_PART_BY_ID } from './hlg-system'
+import { ComparisonStats } from './ComparisonStats'
+import { ResearchIcon, projectIcons } from './ResearchIcon'
+import type { equipmentTrees } from './equipment-catalog'
+
+interface Props {
+  nodes: typeof equipmentTrees[number]['nodes']
+  selected: string
+  progress: CampaignProgress
+  onSelect: (id: string) => void
+  onBuy: (id: string) => void
+  otherShips: (id: string) => boolean
+  destination: (id: string) => string | undefined
+}
+
+const standardGuns = gunSizes().map(gun => ({
+  ...gun, part: HLG_PART_BY_ID['part.weapon.weapon.gun.' + gun.key]!,
+}))
+const families = [0, 1, 2, 4]
+
+const boreParts = bores.map(sizes => standardGuns.find(g => g.mm === sizes.at(-1) && g.length === 30)!.part)
+const lengthParts = standardGuns.filter(g => g.mm === 127 && g.step > 0).map(g => g.part)
+
+export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherShips, destination }: Props) {
+  const view = useRef<HTMLDivElement>(null)
+  const owned = (id: string) => hasLevel(progress.equipment, id)
+  const levels = nodes.flatMap(node => node.rewards.flatMap(r => r.levels))
+  useLayoutEffect(() => {
+    const frame = view.current
+    const button = frame?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (!frame || !button) return
+    const box = button.closest('.sd-direct-project')!.getBoundingClientRect()
+    const bounds = frame.getBoundingClientRect()
+    if (box.left < bounds.left || box.right > bounds.right) frame.scrollLeft += box.left - bounds.left - 8
+    const list = button.closest<HTMLElement>('.sd-gun-bores') ?? button.closest<HTMLElement>('.sd-lab-stage')!
+    const area = list.getBoundingClientRect()
+    if (box.top < area.top + 40 || box.bottom > area.bottom) list.scrollTop += box.top - area.top - 46
+  }, [selected])
+
+  function column(index: number, family: number) {
+    const node = nodes[index]!
+    const barrel = index === 3
+    const steps = node.rewards.map(r => r.levels[0]!)
+    const done = steps.filter(l => owned(l.id)).length
+    const locked = !done && !!steps[0]!.requires && !owned(steps[0]!.requires)
+    return <section key={node.id} className="sd-lab-stage" data-project={node.id} data-locked={locked}
+      data-current={node.rewards.some(r => r.id === selected)} aria-label={node.name}>
+      <h3><ResearchIcon name={projectIcons.artillery[index]!} />{node.name}<small>{done}/{steps.length}</small></h3>
+      <div className="sd-gun-steps">
+        {steps.map((level, i) => {
+          const id = node.rewards[i]!.id
+          const parent = levels.find(l => l.id === level.requires)
+          const state = owned(level.id) ? 'done' : parent && !owned(parent.id) ? 'locked' :
+            level.cost > progress.credits ? 'short' : 'ready'
+          const part = (barrel ? lengthParts[i] : boreParts[family * 3 + i])!
+          const peers = barrel ? lengthParts : boreParts.filter((_, n) => n % 3 === i)
+          const link = destination(level.id)
+          const fork = !barrel && nodes.find(n => n !== node && n.id !== 'artillery-4' && n.rewards[0]!.levels[0]!.requires === level.id)?.name
+          const cost = level.cost.toLocaleString('ja-JP')
+          const action = state === 'done' ? '✓ 開発済' : state === 'locked' ? '先に' + parent!.mark :
+            state === 'short' ? 'あと ' + (level.cost - progress.credits).toLocaleString('ja-JP') + ' 必要' :
+            (otherShips(level.id) ? '他艦種用に開発 ' : '開発 ') + cost
+          return <div className="sd-direct-project" key={id}>
+            <button type="button" data-reward={id} data-state={state}
+              aria-pressed={selected === id} onClick={() => onSelect(level.id)}>
+              <b>{level.mark}</b>
+              <small>{state === 'short' || state === 'locked' ? cost : '詳細'}</small>
+              <span className="sd-gun-model">{part.name}</span>
+              <ComparisonStats part={part} peers={peers} />
+              {(link || fork) && <span className="sd-lab-link">→ {[fork, link].filter(Boolean).join('・')}</span>}
+            </button>
+            <button type="button" data-develop={level.id} disabled={state !== 'ready'}
+              aria-label={level.mark + '　' + action} onClick={() => onBuy(level.id)}>
+              {state === 'ready' && <span className="sd-develop-target">{level.mark}　</span>}{action}
+            </button>
+          </div>
+        })}
+      </div>
+    </section>
+  }
+
+  return <>
+    <p className="sd-gun-guide">カードで詳細を確認、金額付きのボタンで直接開発。各列の2段目から次の口径群へ分岐します。</p>
+    <p className="sd-gun-guide">★は同じ段の最高値・最短装填・最軽量。長砲身化は列内で比較します。</p>
+    <div className="sd-gun-scroll" ref={view} role="region" aria-label="主砲の性能比較" tabIndex={0}>
+      <div className="sd-gun-columns"><div className="sd-gun-bores">{families.map(column)}</div>{column(3, 0)}</div>
+    </div>
+  </>
+}

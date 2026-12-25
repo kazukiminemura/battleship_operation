@@ -1,14 +1,16 @@
-import type { HLGCell, HLGDesign } from './hlg-system'
+import { HLG_PART_BY_ID, placementRotation, type HLGGridSpec, type HLGCell, type HLGDesign } from './hlg-system'
 
 export interface ComponentMovePreview { instanceId: string; cell: HLGCell; copying?: boolean }
 export const COPY_PREVIEW_ID = 'design-copy-preview'
 
 /** A shared drawing snapshot only; never writes to saved design or undo history. */
-export function previewDesignMove(design: HLGDesign, preview: ComponentMovePreview | null): HLGDesign {
+export function previewDesignMove(design: HLGDesign, preview: ComponentMovePreview | null, spec: HLGGridSpec): HLGDesign {
   if (!preview) return design
   const source = design.components.find(component => component.instanceId === preview.instanceId)
   if (!source) return design
-  const moved = { ...source, cell: { ...preview.cell } }
+  const part = HLG_PART_BY_ID[source.partId]
+  if (!part) return design
+  const moved = { ...source, cell: { ...preview.cell }, rotation: placementRotation(spec, part, preview.cell, source.rotation) }
   return { ...design, components: preview.copying
     ? [...design.components, { ...moved, instanceId: COPY_PREVIEW_ID }]
     : design.components.map(component => component.instanceId === source.instanceId ? moved : component) }

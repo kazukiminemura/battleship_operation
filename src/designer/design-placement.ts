@@ -1,7 +1,7 @@
 import { isGunMount, normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { isMetricLauncher } from '../game/rendering/metric-armament'
-import { canPlaceHLGPart, HLG_PART_BY_ID, hlgGridSpec, makeComponent, type HLGCell, type HLGComponentInstance, type HLGDesign, type HLGPartDefinition, type HLGRotation } from './hlg-system'
+import { slotBarrels, canPlaceHLGPart, HLG_PART_BY_ID, hlgGridSpec, placementRotation, makeComponent, type HLGCell, type HLGComponentInstance, type HLGDesign, type HLGPartDefinition, type HLGRotation } from './hlg-system'
 
 export function designerLayerForPart(part: HLGPartDefinition): 'internal' | 'deck' {
   return part.category === 'aux' || part.category === 'boiler' || part.category === 'turbine' ? 'internal' : 'deck'
@@ -33,14 +33,15 @@ export function oppositeWeapon(hull: HullCatalogEntry, design: HLGDesign, source
 export function mirrorWeaponEdit(hull: HullCatalogEntry, design: HLGDesign, source: HLGComponentInstance,
   cell: HLGCell, preview = false): { design: HLGDesign; status: 'single' | 'blocked' | 'paired' | 'added' } {
   const moving = source.cell.c !== cell.c || source.cell.r !== cell.r
-  const moved = moving ? { ...design, components: design.components.map(c =>
-    c.instanceId === source.instanceId ? { ...c, cell } : c) } : design
   const part = HLG_PART_BY_ID[source.partId]
+  const facing = moving && part ? placementRotation(hlgGridSpec(hull), part, cell, source.rotation) : source.rotation
+  const moved = moving ? { ...design, components: design.components.map(c =>
+    c.instanceId === source.instanceId ? { ...c, cell, rotation: facing } : c) } : design
   const mirror = mirroredPlacementCell(hull, cell)
   if (!part?.type || !mirror) return { design: moved, status: 'single' }
   const partner = oppositeWeapon(hull, design, source)
   const without = partner ? { ...moved, components: moved.components.filter(c => c !== partner) } : moved
-  const rotation = mirroredRotation(part, source.rotation)
+  const rotation = mirroredRotation(part, facing)
   if (!canPlaceHLGPart(hull, without, part, mirror, rotation, source.weaponSlot, source.mountHeight, source.barrels)) {
     return { design: partner ? design : moved, status: 'blocked' }
   }
@@ -57,11 +58,12 @@ export function mirrorWeaponEdit(hull: HullCatalogEntry, design: HLGDesign, sour
 export function makePlacementComponents(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mirrored = true, mountHeight = 0) {
   mountHeight = isGunMount(part.type) ? normalizedMountHeight(mountHeight) : 0
   if (!canPlaceHLGPart(hull, design, part, cell, rotation, weaponSlot, mountHeight)) return []
-  const components = [{ ...makeComponent(part, cell, rotation, weaponSlot), mountHeight }]
+  const barrels = slotBarrels(design, part, weaponSlot)
+  const components = [{ ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels }]
   const mirror = mirrored ? mirroredPlacementCell(hull, cell) : null
   const opposite = mirroredRotation(part, rotation)
   if (mirror && canPlaceHLGPart(hull, { ...design, components: [...design.components, ...components] }, part, mirror, opposite, weaponSlot, mountHeight)) {
-    components.push({ ...makeComponent(part, mirror, opposite, weaponSlot), mountHeight })
+    components.push({ ...makeComponent(part, mirror, opposite, weaponSlot), mountHeight, barrels })
   }
   return components
 }

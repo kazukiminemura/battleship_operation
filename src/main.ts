@@ -15,6 +15,7 @@ import { InputAdapter } from './game/input/adapter'
 import { FixedTicker } from './game/simulation/ticker'
 import { combatStep } from './game/simulation/combat'
 import { createRngStreams } from './game/simulation/random'
+import { stepDetection } from './game/simulation/detection'
 import { withTurretGeometry } from './game/rendering/turret-geometry'
 import { createDebugState, createInitialState, STATIC_DATA, type PlayerShipType } from './game/data/masterdata'
 import { HAYATE_ID, HAYATE_WEAPONS } from './game/data/hayate'
@@ -158,6 +159,7 @@ function main(): void {
   let selectedLoadout: WeaponTemplate[] = getDefaultLoadout('destroyer')
   let selectedArmorBonus = 0
   let selectedTowerMount: { x: number; y: number } | undefined
+  let selectedSaveSlot: PrepResult['saveSlot']
   let selectedFreeformDesign: HLGDesign | undefined
   let campaign = loadProgress()
   let reward: CampaignReward | undefined
@@ -196,26 +198,28 @@ function main(): void {
     } else selectedShip = 'battleship'
     currentStage = state.stage
     rng = createRngStreams(BASE_SEED + 99099)
-    sound.setBgmEnabled(bgmEnabled, 'cruise')
+    sound.beginSortie(currentStage, bgmEnabled)
   }
 
   // ── Screen transition helpers (game-state concerns remain here) ───────────
   const openDesigner = (continueCurrentDesign = false): void => {
     sound.playButton()
     navigator.reset()
-    screens.openDesigner(
-      () => screens.closeDesigner(true),
-      (result) => {
+    const showDesigner = () => screens.openDesigner(
+      () => screens.move('title', () => screens.closeDesigner(true)),
+      (result) => screens.move('briefing', () => {
         screens.closeDesigner(false)
         applyPrepResult(result)
         screens.toStageIntro(currentStage, bgmEnabled)
-      },
+      }),
       continueCurrentDesign ? currentPrepResult() : null,
-      currentStage, campaign, updateCampaign,
+      currentStage, campaign, updateCampaign, screens.mode !== 'stage-intro',
     )
+    screens.move(screens.mode === 'stage-intro' ? 'design' : 'port', showDesigner)
   }
 
-  const goToStart = (): void => {
+  const goToStart = (): void => screens.move('title', restoreTitle)
+  const restoreTitle = (): void => {
     if (debugMode) {
       debugMode = false
       selectedShip = normalShip
@@ -226,16 +230,17 @@ function main(): void {
     screens.toStart(bgmEnabled)
   }
 
-  const beginCombat = (): void => {
+  const beginCombat = (): void => screens.move('combat', startMission)
+  const startMission = (): void => {
     sound.playButton()
     paused = false
     debugMode = false
     const designedHull = selectedTemplateId ? hullById.get(selectedTemplateId) : undefined
     const layout = selectedFreeformDesign && designedHull ? designLayoutFromHLG(designedHull, selectedFreeformDesign) : undefined
     reward = undefined
-    const speedKnots = selectedFreeformDesign && designedHull ? calculateHLGStats(designedHull, selectedFreeformDesign).speed : undefined
-    const mission = createInitialState(selectedShip, sortieStage(campaign, currentStage), selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout, speedKnots)
-    state = withTurretGeometry(outfitFleet(mission, campaign, selectedFreeformDesign))
+    const stats = selectedFreeformDesign && designedHull ? calculateHLGStats(designedHull, selectedFreeformDesign) : undefined
+    const mission = createInitialState(selectedShip, sortieStage(campaign, currentStage), selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout, stats?.speed)
+    state = stepDetection(withTurretGeometry(outfitFleet(mission, campaign, selectedFreeformDesign, stats)))
     if (selectedTemplateId === HAYATE_ID) input.selectWeaponMode(0)
     rng = createRngStreams(BASE_SEED + currentStage * 1009)
     musicDirector.reset()
@@ -270,7 +275,7 @@ function main(): void {
 
   const toggleDebugMap = (): void => {
     if (debugMode) {
-      goToStart()
+      restoreTitle()
     } else {
       beginDebugCombat()
     }
@@ -294,6 +299,7 @@ function main(): void {
   }
 
   const applyPrepResult = (result: PrepResult): void => {
+    selectedSaveSlot = result.saveSlot
     selectedShip = result.shipType
     selectedTemplateId = result.templateId
     selectedLoadout = result.loadout
@@ -311,6 +317,7 @@ function main(): void {
       armorBonus: selectedArmorBonus,
       towerMount: selectedTowerMount,
       hlgDesign: selectedFreeformDesign,
+      saveSlot: selectedSaveSlot,
     }
   }
 
@@ -521,7 +528,7 @@ function main(): void {
   const ticker = new FixedTicker({
     onTick: (tick) => {
       if (screens.mode !== 'combat') return
-      if (paused || document.hidden) return
+      if (paused || document.hidden || screens.transitioning) return
       if (sequence.active) {
         sequence.step()
         return
@@ -554,16 +561,17 @@ function main(): void {
       if (zoomPanel.hidden !== hideZoom) zoomPanel.hidden = hideZoom
       if (debugMode && mode === 'combat' && !document.hidden) updateFps()
       else if (!fps.hidden) fps.hidden = true
-      audioSettings.element.style.top = `${compact ? 4 : audioPanelTop(mode)}px`
+      audioSettings.element.style.top = `var(--port-audio-top, ${compact ? 4 : audioPanelTop(mode)}px)`
       const audioPaused = document.hidden || (mode === 'combat' && paused)
-      sound.setPaused(audioPaused)
+      // Keep battle and voices paused, but let the doors sound on the way out.
+      sound.setPaused(document.hidden || (audioPaused && !screens.transitioning))
       navigator.setPaused(audioPaused)
       briefingVoice.setPaused(audioPaused)
       sound.setVoiceActive(navigator.isSpeaking || briefingVoice.isSpeaking)
       const audioPlayer = state.entities.get('ship.player')
-      ambience?.update(audioPlayer && isShip(audioPlayer) ? audioPlayer : undefined, state.weather,
+      ambience?.update(audioPlayer && isShip(audioPlayer) ? audioPlayer : undefined,
         mode === 'combat' && !audioPaused && state.missionResult === 'none')
-      if (mode === 'start')   { start.render(accessKeysVisible, campaign); return }
+      if (mode === 'start')   { start.render(accessKeysVisible); return }
       if (mode === 'designer') return
       if (mode === 'stage-intro') {
         stageIntro.render(sortieStage(campaign, currentStage), selectedShip, accessKeysVisible, selectedLoadout, selectedTemplateId)
@@ -572,7 +580,7 @@ function main(): void {
       if (mode === 'results') { results.render(state, accessKeysVisible, reward); return }
 
       // combat
-      if (sequence.resultsReady) { enterResults(); return }
+      if (sequence.resultsReady) { screens.move('results', enterResults); return }
       if (!sequence.active && !paused && !document.hidden) input.setSuspended(false)
 
       const player = state.entities.get('ship.player')
@@ -604,7 +612,7 @@ function main(): void {
     navigator.setPaused(suspended)
     briefingVoice.setPaused(suspended)
     input.setSuspended(suspended || sequence.active || screens.mode !== 'combat')
-    if (document.hidden) ambience?.update(undefined, state.weather, false)
+    if (document.hidden) ambience?.update(undefined, false)
   })
   window.addEventListener('pagehide', () => {
     sound.setPaused(true)

@@ -1,0 +1,24 @@
+import './StationNav.css'
+
+export const stations = [
+  ['design', '艦船設計局', 'M3 16h26l-5 7H8z M10 16v-5h12v5 M14 11V6h4v5 M16 6V2 M2 27q4-3 7 0t7 0 7 0 7 0'],
+  ['fleet', '艦隊編成', 'M16 3l4 10-4-2-4 2z M7 15l4 11-4-2-4 2z M25 15l4 11-4-2-4 2z M16 15v5m-2-2h4'],
+  ['tech', '技術開発', 'M9 4h14 M12 4v9L4 26q-1 2 2 2h20q3 0 2-2l-8-13V4 M9 19h14 M14 23h1 M18 16h1'],
+  ['sea', '作戦海図', 'M3 7l8-3 10 4 8-3v20l-8 3-10-4-8 3z M11 4v20 M21 8v20 M6 20l2-4m5-2 4-3m6 3 4 4m0-4-4 4'],
+] as const
+
+export type Station = typeof stations[number][0]
+
+interface Props {
+  current: Station
+  onSelect: (destination: Station | 'port') => void
+}
+
+export function StationNav({ current, onSelect }: Props) {
+  return <nav className="sd-stations" aria-label="施設移動">
+    <button type="button" onClick={() => onSelect('port')}>母港へ</button>
+    {stations.map(([id, title]) => current === id
+      ? <h2 key={id} id="sd-station-title" aria-current="page" tabIndex={-1}>{title}</h2>
+      : <button key={id} type="button" onClick={() => onSelect(id)}>{title}</button>)}
+  </nav>
+}

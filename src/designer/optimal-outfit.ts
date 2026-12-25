@@ -90,6 +90,31 @@ export function optimalOutfit(hull: HullCatalogEntry, current: HLGDesign, availa
   const engine = calculateHLGStats(hull, design)
   if (engine.boilerPowerProvided < engine.turbinePowerRequired + engine.auxPowerRequired) return null
   design = upgradeGroups(hull, design, parts)
+  return completeOutfit(hull, design, parts)
+}
+
+function completeOutfit(hull: HullCatalogEntry, design: HLGDesign, parts: HLGPartDefinition[]) {
+  const spec = hlgGridSpec(hull)
+  // Only researched models may fill the optional batteries absent from a new hull.
+  for (const type of ['secondary', 'missile'] as const) {
+    if (type === 'secondary' && hull.shipType === 'destroyer') continue
+    const part = parts.filter(p => p.type === type && p.ammo).sort((a, b) => output(b) - output(a))[0]
+    if (!part) continue
+    const count = type === 'missile' ? 1 : hull.shipType === 'battleship' ? 4 : 2
+    const slot = Math.max(...design.components.map(c => c.weaponSlot ?? -1)) + 1
+    const components = [...design.components]
+    for (let i = 0; i < count; i++) {
+      const weaponSlot = slot + i % 2
+      const cell = findNearestValidCell(hull, { ...design, components }, part,
+        { c: spec.centerC, r: spec.topR + 25 }, 0, weaponSlot)
+      if (!cell) break
+      components.push({ instanceId: 'optimal.' + type + i, partId: part.partId,
+        category: 'weapon', cell, rotation: 0, weaponSlot, barrels: part.barrels })
+    }
+    if (components.length === design.components.length + count && calculateHLGStats(hull, { ...design, components }).canDeploy) {
+      design = { ...design, components }
+    }
+  }
   const candidates = [design]
   // Limit additions to two balanced sets so the player retains room to customize.
   for (let round = 0; round < 2; round++) {

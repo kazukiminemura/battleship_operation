@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 
-test('defense boundary follows zoom and appears on the chart, sea and touch HUD', async ({ page }, info) => {
+test('entry guidance gives way to the defense boundary on the chart, sea and touch HUD', async ({ page }, info) => {
+  // Sail the full approach at simulation speed before checking the active defense area.
+  test.setTimeout(105000)
   await page.addInitScript(() => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 9, unlocked: 9, escorts: ['guard'] }))
     const proto = CanvasRenderingContext2D.prototype
@@ -11,6 +13,8 @@ test('defense boundary follows zoom and appears on the chart, sea and touch HUD'
       ellipse.apply(this, args)
     }
     proto.fillText = function (label, x, y, width) {
+      if (label.startsWith('任務開始前')) this.canvas.dataset.entry = label
+      if (label.startsWith('次点 ')) this.canvas.dataset.waypoint = label
       if (label === '防衛範囲 900m') this.canvas.dataset.defense = String(radius)
       text.call(this, label, x, y, width)
     }
@@ -18,6 +22,7 @@ test('defense boundary follows zoom and appears on the chart, sea and touch HUD'
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
   const canvas = page.locator('#game-canvas')
   await expect.poll(() => canvas.evaluate(c => {
     const { width, height } = c
@@ -32,7 +37,11 @@ test('defense boundary follows zoom and appears on the chart, sea and touch HUD'
   await page.keyboard.press('Space')
   await expect(page.getByRole('group', { name: '艦橋指令' })).toBeVisible({ timeout: 10000 })
   const radius = async () => Number(await canvas.getAttribute('data-defense'))
-  await expect.poll(radius).toBeGreaterThan(0)
+  await expect(canvas).toHaveAttribute('data-entry', /進入中/)
+  await expect(canvas).toHaveAttribute('data-waypoint', /[0-9]k?m/)
+  expect(await radius()).toBe(0)
+  await page.screenshot({ path: info.outputPath('entry.png') })
+  await expect.poll(radius, { timeout: 75000 }).toBeGreaterThan(0)
   await page.screenshot({ path: info.outputPath('defense.png') })
   const before = await radius()
   await page.getByRole('button', { name: '戦場を拡大' }).click()

@@ -10,7 +10,7 @@ it('keeps all 25 fleet projects separate from the equipment catalog', () => {
   const ids = fleetProjects.map(p => p.id)
   expect(ids.sort()).toEqual([...refits, ...escortProjects].map(p => p.id).sort())
   expect(new Set(ids).size).toBe(25)
-  expect(equipmentProjects.filter(p => !ids.includes(p.id))).toHaveLength(30)
+  expect(equipmentProjects.filter(p => ids.includes(p.id))).toEqual([])
 })
 
 it('checks prerequisites and funds and lets the player swap or remove a refit for free', () => {

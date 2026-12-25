@@ -1,5 +1,5 @@
 import type { CombatState, ShipEntity } from '../simulation/types'
-import { effectiveDetectionRange, CONTACT_PERSIST_TICKS } from '../simulation/detection'
+import { observerRange, CONTACT_PERSIST_TICKS } from '../simulation/detection'
 
 import { battleViewport } from './battle-viewport'
 
@@ -29,7 +29,7 @@ export class FogOfWarRenderer {
 
     const { ctx, canvasWidth, canvasHeight, isoScale } = cx
     const [px, py] = cx.w2s(player.pos.x, player.pos.y)
-    const R = effectiveDetectionRange(player.detectionRange, state.weather) * isoScale * Math.SQRT2
+    const R = observerRange(player, state.weather) * isoScale * Math.SQRT2
 
     ctx.save()
 
@@ -37,7 +37,7 @@ export class FogOfWarRenderer {
     for (const ship of state.entities.values()) {
       if (ship.kind !== 'ship' || ship.team !== 'player' || ship.destroyed || ship.id === player.id) continue
       const [x, y] = cx.w2s(ship.pos.x, ship.pos.y)
-      const r = effectiveDetectionRange(ship.detectionRange, state.weather) * isoScale * Math.SQRT2
+      const r = observerRange(ship, state.weather) * isoScale * Math.SQRT2
       ctx.beginPath()
       ctx.rect(0, 0, canvasWidth, canvasHeight)
       ctx.moveTo(x + r, y)

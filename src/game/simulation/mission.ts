@@ -1,3 +1,4 @@
+import { requiresOperation } from '../data/campaign-operations'
 import type { CombatState, ShipEntity } from './types'
 
 export const FLAGSHIP_ID = 'ship.enemy.boss.dreadnought'
@@ -28,6 +29,7 @@ export function evaluateMission(state: CombatState): 'none' | 'completed' | 'fai
   if (player && player.destroyed) return 'failed'
   if (state.operation?.outcome) return state.operation.outcome
 
+  if (requiresOperation(state.stage)) return 'none'
   if (state.flagshipGoal) return flagshipSunk(state) ? 'completed' : 'none'
 
   const p = missionProgress(state)

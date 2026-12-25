@@ -70,6 +70,31 @@ describe('campaign career', () => {
     const ship = player(outfitFleet(next, { ...built, equipped: 'prototype' }))
     expect(ship.weapons.find(w => w.type === 'gun')!.damageRate).toBe(1.45)
   })
+  it('uses scarce plans for different builds without spending on unknown projects', () => {
+    const p = { ...initialProgress(), career: { ...newCareer(), scrap: 60, plans: 4 } }
+    expect(developPrototype(p, 'missing')).toBe(p)
+    const torpedo = developPrototype(p, 'wake-drive')
+    expect(torpedo.career).toMatchObject({ scrap: 36, plans: 3 })
+    const radar = developPrototype(torpedo, 'relay-array')
+    expect(radar.career).toMatchObject({ scrap: 0, plans: 0 })
+    expect(developPrototype(radar)).toBe(radar)
+    const base = createInitialState()
+    const ship = player(outfitFleet(base, { ...radar, equipped: 'relay-array' }))
+    expect(ship.detectionRange).toBeCloseTo(player(base).detectionRange * 1.7)
+  })
+  it('keeps the roster on solo sorties and changes side orders only on subsequent laps', () => {
+    const p: CampaignProgress = { ...initialProgress(), escorts: ['guard'], career: { ...newCareer(), difficulty: 'solo' } }
+    const s = outfitFleet(createInitialState(), p)
+    expect(s.entities.has('ship.escort.1')).toBe(false)
+    expect(s.bonusSeed).toBeUndefined()
+    const next = settleMission(p, battle())!
+    expect(next.progress.escorts).toEqual(['guard'])
+    expect(next.reward.credits).toBeGreaterThan(settleMission(initialProgress(), battle())!.reward.credits)
+    const replay = { ...next.progress, stage: 1, laps: 1 }
+    expect(outfitFleet(createInitialState(), replay).bonusSeed).toBe(1010)
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(replay) })
+    expect(loadProgress().career?.difficulty).toBe('solo')
+  })
   it('gates night operations by lap and requires three distinct victories', () => {
     let p: CampaignProgress = { ...initialProgress(), career: { ...newCareer(), difficulty: 'night' } }
     const s = createInitialState()

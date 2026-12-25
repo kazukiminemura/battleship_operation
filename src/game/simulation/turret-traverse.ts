@@ -95,6 +95,7 @@ export function onTarget(ship: ShipEntity, t: Turret, target: Vec3) {
 }
 
 function closest(ship: ShipEntity, state: CombatState) {
+  if (state.entryPath?.length) return
   let target: Vec3 | undefined
   let distance = Infinity
   for (const e of state.entities.values()) {

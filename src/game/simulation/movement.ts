@@ -5,7 +5,7 @@ import { pointInCoast } from '../data/coastlines'
 import { contactEnvelope, shipContact, shipContactDimensions } from './ship-contact'
 import { applyDamage, checkDestroyed } from './damage'
 
-export const WORLD_SIZE = 16000
+export const WORLD_SIZE = 24000
 export const KNOTS_PER_UNIT = 10  // 1 game unit/tick = 10 knots for display
 export const MOVEMENT_SCALE = 1.5  // visual movement multiplier (knot display is unaffected)
 export const ISLAND_COLLIDER: MapObstacle = { id: 'island.central', x: 5000, y: 5050, rx: 620, ry: 430 }
@@ -44,11 +44,12 @@ export function stepMovement(state: CombatState, dt = 1): CombatState {
     // accelerate speed toward targetSpeed
     const limit = availableSpeed(ship)
     const diff = Math.max(-limit, Math.min(limit, ship.targetSpeed)) - ship.speed
-    const step = Math.min(Math.abs(diff), ACCEL_RATE * dt) * Math.sign(diff)
+    const acceleration = ACCEL_RATE * (1 + (ship.systems?.acceleration ?? 0) / 100)
+    const step = Math.min(Math.abs(diff), acceleration * dt) * Math.sign(diff)
     const newSpeed = ship.speed + step
     // Integrate acceleration exactly so another ship's substep count cannot alter this ship's motion.
-    const acceleratingFor = Math.min(dt, Math.abs(diff) / ACCEL_RATE)
-    const distance = ship.speed * acceleratingFor + Math.sign(diff) * ACCEL_RATE * acceleratingFor ** 2 / 2 + newSpeed * (dt - acceleratingFor)
+    const acceleratingFor = Math.min(dt, Math.abs(diff) / acceleration)
+    const distance = ship.speed * acceleratingFor + Math.sign(diff) * acceleration * acceleratingFor ** 2 / 2 + newSpeed * (dt - acceleratingFor)
     let px = ship.pos.x + Math.cos(ship.angle) * distance * MOVEMENT_SCALE
     let py = ship.pos.y + Math.sin(ship.angle) * distance * MOVEMENT_SCALE
     let finalSpeed = newSpeed

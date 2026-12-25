@@ -1,6 +1,7 @@
 import type { ShipDesignLayout } from '../data/ship-design-layout'
 export type Vec3 = { x: number; y: number; z: number }
 
+export const MAX_MAIN_GUN_BARRELS = 7
 export const MAX_WEAPON_SLOTS = 8
 
 /** Model measurements from the pivot to the muzzle, above the waterline. */
@@ -51,8 +52,12 @@ export interface WeaponState {
 }
 
 export interface ShipEntity {
+  systems?: import('../data/system-ratings').SystemRatings
+  barrier?: number
   damageControl?: import('./damage-control').DamageControl
   superweapon?: '疾風' | '天蓋' | '大和城'
+  directHits?: Partial<Record<'艦首' | '艦尾' | '左舷' | '右舷', number>>
+  brokenSection?: '機関' | '飛行甲板' | '誘導弾発射機'
   kind: 'ship'
   id: string
   pos: Vec3
@@ -114,6 +119,7 @@ export interface BuildingEntity {
 
 export interface AircraftEntity {
   kind: 'aircraft'
+  airframe?: 'bomber' | 'heavy' | 'attacker' | 'fighter'
   id: string
   pos: Vec3
   vel: Vec3
@@ -160,8 +166,15 @@ export interface RushState {
 }
 
 export interface CombatState {
+  sonarContact?: { pos: Vec3; distance: number }
+  entryPath?: { x: number; y: number }[]
+  approachRoute?: import('../data/approach').Approach
+  engagementTick?: number
   operation?: import('./operations').Operation
+  selectedEscort?: string
+  escortOrders?: Record<string, import('./escorts').FleetOrder>
   fleetOrder?: import('./escorts').FleetOrder
+  bonusSeed?: number
   bonus?: import('./bonus-mission').BonusMission
   rush?: RushState
   tick: number
@@ -181,7 +194,7 @@ export interface CombatState {
 }
 
 export type CommandType =
-  | 'repair' | 'smoke' | 'fleet.next'
+  | 'repair' | 'smoke' | 'fleet.next' | 'fleet.select'
   | 'rush' | 'move' | 'rotate' | 'stop'
   | 'speed.up' | 'speed.down'
   | 'fire.slot'
@@ -233,6 +246,7 @@ export interface Metrics {
   playerAmmoSpent: number
   hitCountByWeapon: Record<string, number>
   shotCountByWeapon: Record<string, number>
+  fireSurvey?: import('./fire-survey').FireSurvey
   damageByWeapon: Record<string, number>
   enemiesDestroyed: number
 }

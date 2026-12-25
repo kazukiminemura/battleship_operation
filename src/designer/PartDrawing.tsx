@@ -1,4 +1,5 @@
 import { componentGunGeometry } from './gun-clearance'
+import { barrelCount, barrelPitch } from '../game/rendering/barrel-layout'
 import { TurretPlan, TurretElevation, BridgePlan, BridgeElevation, FunnelPlan, FunnelElevation, MachineryPlan, TurbineElevation } from './naval-part-drawings'
 import type { HLGPartDefinition, HLGRotation } from './hlg-system'
 
@@ -11,7 +12,7 @@ export function PartPlanDrawing({ part, rotation = 0, barrels = part.barrels ?? 
   const w = turned ? beam : length, h = turned ? length : beam
   return <svg className={className} data-category={part.category} viewBox={`${-w / 2} ${-h / 2} ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
     <g transform={`rotate(${-rotation}) scale(${length / 100} ${beam / 100}) translate(-50 -50)`} stroke="currentColor" strokeWidth=".8" strokeLinejoin="round" fill="var(--part-steel, #617476)">
-      <PlanBody part={part} barrels={Math.max(1, Math.min(4, barrels))} />
+      <PlanBody part={part} barrels={barrelCount(part.type, barrels)} />
     </g>
   </svg>
 }
@@ -19,8 +20,9 @@ export function PartPlanDrawing({ part, rotation = 0, barrels = part.barrels ?? 
 export function PartSymbol({ part }: { part: HLGPartDefinition }) {
   const geometry = componentGunGeometry(part)
   if (!geometry) return <PartPlanDrawing part={part} className="sd-part-symbol" />
-  const { bodyLength: length, bodyWidth: beam, barrelRoot: root, barrelLength: tube, barrelSpacing: spacing } = geometry
-  const count = Math.max(1, Math.min(4, part.barrels ?? 1))
+  const { bodyLength: length, bodyWidth: beam, barrelRoot: root, barrelLength: tube } = geometry
+  const count = barrelCount(part.type, part.barrels ?? 1)
+  const spacing = barrelPitch(count, beam, geometry.barrelSpacing)
   const fore = Math.max(length / 2, root + tube)
   return <svg className="sd-part-symbol" data-category={part.category} viewBox={`${-fore - .2} ${-beam / 2 - .2} ${fore + length / 2 + .4} ${beam + .4}`} aria-hidden="true" focusable="false">
     <svg x={-length / 2} y={-beam / 2} width={length} height={beam}><PartPlanDrawing part={part} /></svg>

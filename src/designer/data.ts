@@ -87,10 +87,44 @@ export function designTowerMount(hull: HullCatalogEntry, design: HLGDesign): { x
   return towerMountFromHLG(hull, design)
 }
 
-export function saveDesign(design: HLGDesign, slot: DesignSaveSlot = 1, access: number | CampaignProgress = Infinity, canReplace?: (saved: HLGDesign) => boolean): boolean {
-  // Deployment autosaves to the active slot, even when its old hull is now hidden.
+export interface DesignSlotInfo {
+  slot: DesignSaveSlot
+  raw: string | null
+  name: string
+  design?: HLGDesign
+  blocked?: string
+}
+
+/** Inspect the actual slot. A fallback starter design must never look like a saved ship. */
+export function inspectDesignSlot(slot: DesignSaveSlot, progress: CampaignProgress): DesignSlotInfo {
+  let raw: string | null
+  try { raw = readRawDesignSlot(slot) } catch {
+    return { slot, raw: null, name: '利用不可', blocked: '保存領域にアクセスできません' }
+  }
+  if (raw === null) return { slot, raw, name: '空き' }
+  const invalid = { slot, raw, name: '読込できない設計図' }
+  try {
+    const saved = JSON.parse(raw) as SavedDesignerState | null
+    const design = saved?.design
+    const hull = design && hullById.get(design.hullTemplateId)
+    if (!hull) return invalid
+    const name = hull.name
+    if (!canUseHull(progress, hull)) return { slot, raw, name, blocked: '未開発の船体を保護しています' }
+    if (design.shipClass !== hull.shipType || !Array.isArray(design.components)) return invalid
+    return { slot, raw, name, design: normalizeHLGDesign(hull, design) }
+  } catch {
+    return invalid
+  }
+}
+
+export function saveDesign(
+  design: HLGDesign, slot: DesignSaveSlot = 1, access: number | CampaignProgress = Infinity,
+  canReplace?: (saved: HLGDesign) => boolean, expectedRaw?: string | null,
+): boolean {
   let raw: string | null
   try { raw = readRawDesignSlot(slot) } catch { return false }
+  // A different tab may have written to the slot while the confirmation was open.
+  if (expectedRaw !== undefined && raw !== expectedRaw) return false
   if (raw) {
     try {
       const saved = JSON.parse(raw) as Partial<SavedDesignerState>

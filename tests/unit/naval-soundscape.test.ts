@@ -8,23 +8,21 @@ import { CombatMusicDirector } from '../../src/game/audio/combat-music'
 function player() { return createInitialState('destroyer', 1).entities.get('ship.player') as ShipEntity }
 
 describe('naval propulsion sound', () => {
-  it('raises engine pitch and bow wash with actual speed, including astern', () => {
+  it('raises engine pitch with actual speed, including astern', () => {
     const ship = player()
-    const idle = propulsionMix({ ...ship, speed: 0, targetSpeed: 0 }, 'clear')
-    const ahead = propulsionMix({ ...ship, speed: ship.maxSpeed }, 'clear')
-    const astern = propulsionMix({ ...ship, speed: -ship.maxSpeed }, 'clear')
+    const idle = propulsionMix({ ...ship, speed: 0, targetSpeed: 0 })
+    const ahead = propulsionMix({ ...ship, speed: ship.maxSpeed })
+    const astern = propulsionMix({ ...ship, speed: -ship.maxSpeed })
     expect(ahead.engineHz).toBeGreaterThan(idle.engineHz)
-    expect(idle.washGain).toBe(0)
-    expect(ahead.washGain).toBeGreaterThan(idle.washGain)
-    expect(astern.washGain).toBe(ahead.washGain)
-    expect(propulsionMix({ ...ship, destroyed: true }, 'clear').engineGain).toBe(0)
+    expect(Object.keys(ahead).sort()).toEqual(['engineGain', 'engineHz', 'propellerHz'])
+    expect(astern.propellerHz).toBe(ahead.propellerHz)
+    expect(propulsionMix({ ...ship, destroyed: true }).engineGain).toBe(0)
   })
 
-  it('uses heavier machinery for battleships and rain ambience for rain', () => {
+  it('uses heavier machinery for battleships', () => {
     const ship = player()
-    expect(propulsionMix({ ...ship, templateId: 'hull.bb.fast' }, 'clear').engineHz)
-      .toBeLessThan(propulsionMix(ship, 'clear').engineHz)
-    expect(propulsionMix(ship, 'rain').seaGain).toBeGreaterThan(propulsionMix(ship, 'clear').seaGain)
+    expect(propulsionMix({ ...ship, templateId: 'hull.bb.fast' }).engineHz)
+      .toBeLessThan(propulsionMix(ship).engineHz)
   })
 })
 

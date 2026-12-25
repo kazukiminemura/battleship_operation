@@ -16,17 +16,40 @@ export const escortProjects = [
 
 export type EscortRole = 'guard' | 'aa' | 'torpedo' | typeof escortProjects[number]['id']
 
-const orders = ['follow', 'screen', 'guard', 'hold'] as const
+const orders = ['follow', 'screen', 'guard', 'hold', 'focus', 'column'] as const
 export type FleetOrder = typeof orders[number]
-const labels = { follow: '追従', screen: '前衛', guard: '護衛', hold: '待機' }
+const labels = { follow: '追従', screen: '前衛', guard: '護衛', hold: '待機', focus: '集中', column: '縦陣' }
+
+export function selectedEscort(state: CombatState) {
+  const id = state.selectedEscort
+  const ship = id && state.entities.get(id)
+  return ship && ship.kind === 'ship' && !ship.destroyed ? id : undefined
+}
+
+export function cycleEscort(state: CombatState): CombatState {
+  const alive = stations.filter(({ id }) => {
+    const ship = state.entities.get(id)
+    return ship?.kind === 'ship' && !ship.destroyed
+  })
+  const index = alive.findIndex(({ id }) => id === state.selectedEscort)
+  return { ...state, selectedEscort: alive[index + 1]?.id }
+}
+
+function activeOrder(state: CombatState) {
+  const id = selectedEscort(state)
+  return (id && state.escortOrders?.[id]) || state.fleetOrder || 'follow'
+}
 
 export function fleetOrderLabel(state: CombatState): string {
-  return labels[state.fleetOrder ?? 'follow']
+  if (!selectedEscort(state) && state.escortOrders) return '個別'
+  return labels[activeOrder(state)]
 }
 
 export function cycleFleetOrder(state: CombatState): CombatState {
-  const index = orders.indexOf(state.fleetOrder ?? 'follow')
-  return { ...state, fleetOrder: orders[(index + 1) % orders.length] }
+  const id = selectedEscort(state)
+  const next = orders[(orders.indexOf(activeOrder(state)) + 1) % orders.length]!
+  if (id) return { ...state, escortOrders: { ...state.escortOrders, [id]: next } }
+  return { ...state, fleetOrder: next, escortOrders: undefined }
 }
 
 // Keep each template's native ammunition, weapon variants and number of mounts.
@@ -105,7 +128,9 @@ export function deployTransport(state: CombatState, leader: ShipEntity): CombatS
   const ship = findBerth(hull, state)
   if (!ship) return state
   const entities = new Map(state.entities)
-  entities.set(TRANSPORT_ID, { ...ship, weapons: [], maxHp: 780, hp: 780, maxSpeed: 1.2, targetSpeed: 1.2 })
+  // The return convoy carries reinforced freighters against long-range cruiser salvos.
+  const hp = state.stage > 30 ? 1450 : 780
+  entities.set(TRANSPORT_ID, { ...ship, weapons: [], maxHp: hp, hp, maxSpeed: 1.2, targetSpeed: 1.2 })
   return { ...state, entities }
 }
 
@@ -113,25 +138,28 @@ export function escortCommands(state: CombatState): Command[] {
   const leader = state.entities.get('ship.player')
   if (leader?.kind !== 'ship' || leader.destroyed || state.missionResult !== 'none') return []
   const commands: Command[] = []
-  const order = state.fleetOrder
   const convoy = state.entities.get(TRANSPORT_ID)
-  const anchor = order === 'guard' && convoy?.kind === 'ship' && !convoy.destroyed ? convoy : leader
-  for (const station of stations) {
+  const responseTicks = 60 * (1 - (leader.systems?.command ?? 0) / 200)
+  for (const [index, station] of stations.entries()) {
     const ship = state.entities.get(station.id)
     if (ship?.kind !== 'ship' || ship.destroyed || ship.team !== 'player') continue
+    const order = state.escortOrders?.[ship.id] ?? state.fleetOrder
+    const anchor = order === 'guard' && convoy?.kind === 'ship' && !convoy.destroyed ? convoy : leader
     if (order === 'hold') {
       commands.push({ tick: state.tick, actorId: ship.id, type: 'stop' }, ...generateShipFireCommands(state, ship))
       continue
     }
-    const point = order === 'screen'
+    const point = order === 'column'
+      ? { ...station, forward: -(index + 1) * 440, side: 0 }
+      : order === 'screen'
       ? { ...station, forward: station.forward + 850 }
       : order === 'guard'
         ? { ...station, forward: station.forward > 0 ? -450 : 200, side: station.side * .8 }
         : station
     const target = stationFor(anchor, point)
-    // Close the station error over 60 ticks while matching the leader's velocity.
-    const vx = anchor.vel.x + (target.x - ship.pos.x) / 60
-    const vy = anchor.vel.y + (target.y - ship.pos.y) / 60
+    // Flagship command shortens the correction horizon without raising top speed.
+    const vx = anchor.vel.x + (target.x - ship.pos.x) / responseTicks
+    const vy = anchor.vel.y + (target.y - ship.pos.y) / responseTicks
     const speed = Math.min(ship.maxSpeed, Math.hypot(vx, vy) / MOVEMENT_SCALE)
     const delta = (speed < .25 ? anchor.angle : Math.atan2(vy, vx)) - ship.angle
     const avoidance = shipCollisionAvoidance(ship, state)

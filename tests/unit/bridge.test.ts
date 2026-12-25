@@ -1,4 +1,6 @@
-import { expect, it } from 'vitest'
+import { getVeteranLoadout } from './veteran-loadout'
+import { expect, it, vi } from 'vitest'
+import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
 import { newCareer, sortieStage } from '../../src/game/campaign/career'
 import { initialProgress, outfitFleet, type CampaignProgress } from '../../src/game/campaign/progress'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
@@ -9,11 +11,14 @@ import { createRngStreams } from '../../src/game/simulation/random'
 it('unlocks the reef channel after one lap and allows a fleet to clear it', () => {
   const p: CampaignProgress = { ...initialProgress(), career: { ...newCareer(), difficulty: 'night' },
     escorts: ['guard', 'torpedo', 'aa'] }
-  expect(sortieStage(p, 1)).toBe(STATIC_DATA.stages[0])
+  const regular = sortieStage(p, 1)
+  expect(regular.name).toBe(STATIC_DATA.stages[0]!.name)
+  expect(regular.mapObstacles).toEqual(STATIC_DATA.stages[0]!.mapObstacles)
+  expect(regular.approachRoute).toBe('standard')
   p.laps = 1
   const sea = sortieStage(p, 1)
   expect(sea.mapObstacles.filter(o => o.id.startsWith('night.reef.'))).toHaveLength(2)
-  let state = outfitFleet(createInitialState('battleship', sea), p)
+  let state = outfitFleet(createInitialState('battleship', sea, getVeteranLoadout('battleship')), p)
   expect(state.weather).toBe('night')
   const rng = createRngStreams(1704)
   for (let n = 0; n < 4100 && state.missionResult === 'none'; n++) {
@@ -36,4 +41,27 @@ it('distinguishes disabled and partially operational mounts from jamming', () =>
   expect(weaponFault(ship, 0)).toBe('砲停止')
   control.jam = 1
   expect(weaponFault(ship, 0)).toBe('妨害中')
+})
+
+it('restores the selected entry route and defaults old or invalid saves to standard', () => {
+  let saved = '{}'
+  vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } })
+  try {
+    for (const invalid of [undefined, 'blocked', 0, ['flank']]) {
+      saved = JSON.stringify({ approach: invalid })
+      expect(sortieStage(loadProgress(), 1).approachRoute).toBe('standard')
+    }
+    for (const approach of ['flank', 'direct', 'standard'] as const) {
+      const p = { ...initialProgress(), approach, laps: 1, career: { ...newCareer(), difficulty: 'night' as const } }
+      expect(saveProgress(p)).toBe(true)
+      const restored = loadProgress()
+      expect(restored.approach).toBe(approach)
+      const stage = sortieStage(restored, 1)
+      expect(stage.approachRoute).toBe(approach)
+      expect(stage.weather).toBe('night')
+      expect(stage.entryPath?.at(-1)).toEqual({ x: 3200, y: 10100 })
+    }
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

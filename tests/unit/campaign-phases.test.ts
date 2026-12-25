@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { campaignPhases, phaseFor } from '../../src/game/data/campaign-phases'
 import { evaluateMission, FLAGSHIP_ID } from '../../src/game/simulation/mission'
+import { prepareOperation, requiresOperation, stepOperation } from '../../src/game/simulation/operations'
 import { initialProgress, settleMission } from '../../src/game/campaign/progress'
 
 function sink(state: ReturnType<typeof createInitialState>, id: string) {
@@ -10,22 +11,23 @@ function sink(state: ReturnType<typeof createInitialState>, id: string) {
   ship.destroyed = true
 }
 
-it('plays three consecutive ten-stage operations before starting a new lap', () => {
+it('plays six consecutive ten-stage operations before starting a new lap', () => {
   let progress = initialProgress()
-  expect(campaignPhases).toHaveLength(3)
+  expect(campaignPhases).toHaveLength(6)
   for (const { stage } of STATIC_DATA.stages) {
     expect(progress.stage).toBe(stage)
     expect(progress.laps).toBe(0)
     expect(phaseFor(stage).number).toBe(Math.ceil(stage / 10))
-    const state = createInitialState('destroyer', stage)
+    let state = prepareOperation({ ...createInitialState('destroyer', stage), tick: 1 }, [])
     expect(evaluateMission(state)).toBe('none')
-    if (stage >= 11 && stage < 20) {
+    if (stage >= 11 && stage <= 19) expect(state.facilityGoal).toBeGreaterThan(0)
+    if (state.facilityGoal) {
       const sites = [...state.entities.values()].filter(e => e.kind === 'building')
-      const required = Math.ceil(sites.length * state.facilityGoal! / 100)
+      const required = Math.ceil(sites.length * state.facilityGoal / 100)
       for (const site of sites.slice(0, required - 1)) site.destroyed = true
       expect(evaluateMission(state)).toBe('none')
       sites[required - 1]!.destroyed = true
-    } else if (stage > 20 && stage < 30) {
+    } else if ((stage > 20 && stage < 30) || [51, 58, 59].includes(stage)) {
       expect(state.flagshipGoal).toBe(true)
       sink(state, FLAGSHIP_ID)
     } else {
@@ -37,11 +39,19 @@ it('plays three consecutive ten-stage operations before starting a new lap', () 
         if (e.kind === 'ship' && e.team === 'enemy') e.destroyed = true
       }
     }
+    if (requiresOperation(stage)) {
+      expect(evaluateMission(state)).toBe('none')
+      const player = state.entities.get('ship.player')
+      if (player?.kind !== 'ship' || !state.operation) throw new Error('Missing operation ' + stage)
+      state = stepOperation(state)
+      if (state.operation?.target) player.pos = { ...state.operation.target }
+      for (let i = 0; i < 2000 && !state.operation?.outcome; i++) state = stepOperation(state)
+    }
     state.missionResult = evaluateMission(state)
     expect(state.missionResult).toBe('completed')
     progress = settleMission(progress, state)!.progress
   }
-  expect(progress).toMatchObject({ stage: 1, unlocked: 30, laps: 1 })
+  expect(progress).toMatchObject({ stage: 1, unlocked: 60, laps: 1 })
 })
 
 it('requires the marked flagship and prioritizes player loss on a simultaneous sinking', () => {

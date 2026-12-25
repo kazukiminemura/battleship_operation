@@ -1,0 +1,41 @@
+import { test, expect } from '@playwright/test'
+
+test('detected strike aircraft appear over the battlefield and disappear after impact', async ({ page }) => {
+  await page.goto('/')
+  const counts = await page.evaluate(async () => {
+    const { CanvasRenderer } = await import('/src/game/rendering/canvas.ts')
+    const { createInitialState } = await import('/src/game/data/masterdata.ts')
+    const { stepAircraft } = await import('/src/game/simulation/aircraft.ts')
+    const { stepSuperweapon } = await import('/src/game/simulation/superweapon.ts')
+    const canvas = document.createElement('canvas')
+    document.body.replaceChildren(canvas)
+    const renderer = new CanvasRenderer(canvas)
+    renderer.setZoom(4)
+    const ctx = canvas.getContext('2d')!
+    const results: Record<string, number> = {}
+    const base = createInitialState()
+    for (const state of [
+      stepAircraft({ ...base, tick: 90 }),
+      stepAircraft({ ...base, tick: 630 }),
+      stepSuperweapon({ ...createInitialState('destroyer', 20), tick: 90 }),
+    ]) {
+      for (const plane of state.entities.values()) {
+        if (plane.kind !== 'aircraft') continue
+        renderer.setCamera(plane.pos.x, plane.pos.y)
+        const [x, y] = renderer.w2s(plane.pos.x, plane.pos.y)
+        state.detectedByPlayer.add(plane.id)
+        const pixels = () => {
+          renderer.render(state)
+          return ctx.getImageData(x - 40, y - 40, 80, 80).data
+        }
+        const live = pixels()
+        state.entities.set(plane.id, { ...plane, phase: 'crashed', destroyed: true, impactTick: state.tick - 60 })
+        const gone = pixels()
+        results[plane.airframe] = live.reduce((n, v, i) => n + Number(Math.abs(v - gone[i]) > 20), 0)
+      }
+    }
+    return results
+  })
+  expect(Object.keys(counts).sort()).toEqual(['attacker', 'bomber', 'fighter', 'heavy'])
+  for (const count of Object.values(counts)) expect(count).toBeGreaterThan(80)
+})

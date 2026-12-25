@@ -60,6 +60,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     // Gallery AA reports its shots as a single battery.
     const metricId = proj.aircraftOnly ? 'aa' : proj.weaponId ?? proj.weaponType
     const owner = entities.get(proj.ownerId)
+    const aaFactor = owner?.kind === 'ship' ? 1 + (owner.systems?.aaControl ?? 0) / 200 : 1
     const ownerTeam = owner && (owner.kind === 'ship' || owner.kind === 'aircraft') ? owner.team : undefined
     let hit = false
 
@@ -74,7 +75,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
         const targetOwnerTeam = targetOwner?.kind === 'ship' ? targetOwner.team : undefined
         if (ownerTeam && targetOwnerTeam && ownerTeam === targetOwnerTeam) continue
 
-        const impactRadius = config.hitRadius + projectileInterceptRadius(currentProjectile)
+        const impactRadius = (config.hitRadius + projectileInterceptRadius(currentProjectile)) * aaFactor
         const impact = segmentCircleImpact(prevProj.pos, proj.pos, currentProjectile.pos, impactRadius)
         if (impact) {
           const impactProj = { ...proj, pos: impact }
@@ -95,7 +96,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       for (const plane of entities.values()) {
         if (plane.kind !== 'aircraft' || plane.destroyed || plane.team === ownerTeam) continue
         if (proj.aircraftOnly && Math.abs(proj.pos.z - plane.pos.z) > 22) continue
-        const impact = segmentCircleImpact(prevProj.pos, proj.pos, plane.pos, config.hitRadius + 22)
+        const impact = segmentCircleImpact(prevProj.pos, proj.pos, plane.pos, (config.hitRadius + 22) * aaFactor)
         if (!impact) continue
         const damage = proj.aircraftOnly ? Math.min(plane.hp, proj.damage) : proj.damage
         const hp = Math.max(0, plane.hp - damage)

@@ -192,6 +192,9 @@ const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
   'weapon.gun.152mm.twin': {
     speed: 22, damageMin: 50, damageMax: 80, lifetime: 80, cooldown: cooldownSeconds(1.8), hitRadius: 22, maxRange: 1600, maxHeight: 300,
   },
+  'weapon.gun.203mm.patrol': {
+    speed: 36, damageMin: 80, damageMax: 115, lifetime: 110, cooldown: cooldownSeconds(4), hitRadius: 32, maxRange: 3800, maxHeight: 450,
+  },
   'weapon.gun.203mm': {
     speed: 22, damageMin: 60, damageMax: 95, lifetime: 90, cooldown: cooldownSeconds(2.4), hitRadius: 24, maxRange: 1980, maxHeight: 380,
   },

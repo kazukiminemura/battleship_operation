@@ -1,5 +1,6 @@
 // Families and size ranges informed by https://w.atwiki.jp/wsc3kai/pages/15.html
 // All combat values, progression and prices are local game balance.
+import { gunSizes } from './gun-sizes'
 import type { ShopWeapon } from './weapon-shop'
 import type { WeaponConfig } from '../simulation/weapon-strategies'
 import type { GunProfile } from '../simulation/gun-profiles'
@@ -48,16 +49,15 @@ function register(type: WeaponType, family: string, key: string, name: string, o
   })
 }
 
-for (const mm of [100,127,140,152,155,203,254,280,305,356,381,406,410,432,457,460,508,560,610,800,1000]) {
+for (const { mm, length, key, original } of gunSizes()) {
+  if (original) continue
   const family = mm >= 560 ? '超大口径主砲' : mm >= 381 ? '大口径主砲' : mm >= 203 ? '中口径主砲' : '小口径主砲'
-  for (const length of mm <= 254 ? [60,65,70] : [55,60,65]) {
-    // Keep the original shop IDs for sizes already in player designs.
-    if ((mm === 508 && length === 65) || ([610,800].includes(mm) && length === 60)) continue
-    register('gun', family, mm + 'mm.l' + length, mm / 10 + 'cm ' + length + '口径砲', {
-      speed: length - 32, power: Math.round(mm * .32), range: 500 + mm * 3 + length * 12,
-      reload: mm / 100, mass: mm * mm * length / 6000, profile: { caliber: mm, barrelLength: length, shellType: 'AP' },
-    })
-  }
+  // Short guns start at 13 units/tick and gain 2 per step up to the existing L/55 speed.
+  const speed = length < 55 ? 13 + (length - 30) * .4 : length - 32
+  register('gun', family, key, mm / 10 + 'cm ' + length + '口径砲', {
+    speed, power: Math.round(mm * .32), range: 500 + mm * 3 + length * 12,
+    reload: mm / 100, mass: mm * mm * length / 6000, profile: { caliber: mm, barrelLength: length, shellType: 'AP' },
+  })
 }
 register('secondary', '両用砲', '127mm.dual', '12.7cm 両用砲', {speed: 38, power: 31, range: 1580, reload: .9, mass: 210, barrels: 2})
 
@@ -70,6 +70,16 @@ for (const mm of [324,450,483,533,560,610,680,740,800,1000]) {
     register('torpedo', family, mm + 'mm.' + kind, mm / 10 + 'cm ' + family, {
       speed: oxygen ? 16 : guided ? 14 : 10, power: Math.round(mm * (oxygen ? .30 : .24)),
       range: (oxygen ? 2000 : 1200) + mm, reload: mm / 40, mass: mm * .6, barrels: 3,
+    })
+  }
+}
+
+// Additional barrels increase the salvo, while larger calibers trade weight for range and power.
+for (const mm of [20, 25, 30]) {
+  for (const [barrels, label] of [[2, '連装'], [3, '三連装'], [4, '四連装']] as const) {
+    register('aa', '機銃', `machinegun.${mm}mm.${barrels}`, `${mm}mm ${label}機銃`, {
+      speed: 34, power: 7 + mm / 5, range: 500 + mm * 10,
+      reload: 1 / 3, mass: 15 + mm * barrels * .75, barrels,
     })
   }
 }

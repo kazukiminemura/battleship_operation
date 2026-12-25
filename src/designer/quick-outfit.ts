@@ -1,19 +1,15 @@
+import { starterWeapons } from '../game/data/weapon-catalog'
 import { GUN_MOUNT_HEIGHTS } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { MAX_WEAPON_SLOTS } from '../game/simulation/types'
 import { designerLayerForPart } from './design-placement'
 import { barrelsInterfere, bodiesInterfere, gunClearance } from './gun-clearance'
 import {
-  calculateHLGStats, componentRect, HLG_PART_BY_ID, hlgCellIsInsideHull, hlgDesignToLoadout, hlgGridSpec,
+  calculateHLGStats, mountedWeight, slotBarrels, componentRect, HLG_PART_BY_ID, hlgCellIsInsideHull, hlgDesignToLoadout, hlgGridSpec, placementRotation,
   type HLGComponentInstance, type HLGDesign, type HLGPartDefinition,
 } from './hlg-system'
 
-const standard = {
-  gun: 'part.weapon.weapon.gun.127mm.twin',
-  aa: 'part.weapon.weapon.aa.20mm.dd',
-  torpedo: 'part.weapon.weapon.torpedo.533mm.basic',
-}
-type Role = keyof typeof standard
+type Role = 'gun' | 'torpedo' | 'aa'
 type Result = { design: HLGDesign; added: HLGComponentInstance } | { reason: string }
 
 /** Match an installed weapon group first. New groups use only starting equipment. */
@@ -31,7 +27,8 @@ export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: Rol
   }
   let free = 0
   while (occupied.has(free)) free++
-  if (free < MAX_WEAPON_SLOTS && !groups.has(standard[role])) groups.set(standard[role], free)
+  const starter = 'part.weapon.' + starterWeapons[role].id
+  if (free < MAX_WEAPON_SLOTS && !groups.has(starter)) groups.set(starter, free)
   if (!groups.size) return { reason: '兵装枠が満杯です。使わない兵装を外してください' }
 
   let serial = design.components.length + 1
@@ -39,7 +36,7 @@ export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: Rol
   let reason = '重量に余裕がありません'
   for (const [partId, slot] of groups) {
     const part = HLG_PART_BY_ID[partId]!
-    if (stats.totalWeight + part.weight > stats.maxWeight) continue
+    if (stats.totalWeight + mountedWeight(part, slotBarrels(design, part, slot)) > stats.maxWeight) continue
     const result = place(hull, design, part, slot, `quick.${serial}`)
     if (result) return result
     reason = '干渉せずに設置できる空きがありません'
@@ -49,6 +46,7 @@ export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: Rol
 
 function place(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, slot: number, instanceId: string) {
   const spec = hlgGridSpec(hull)
+  const barrels = slotBarrels(design, part, slot)
   const deck = design.components.flatMap(component => {
     const p = HLG_PART_BY_ID[component.partId]
     if (!p || designerLayerForPart(p) === 'internal') return []
@@ -65,7 +63,7 @@ function place(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinitio
     const cell = { c, r }
     if (!hlgCellIsInsideHull(hull, cell)) continue
     const added: HLGComponentInstance = {
-      instanceId, partId: part.partId, category: 'weapon', cell, rotation: 0, barrels: part.barrels, weaponSlot: slot, mountHeight,
+      instanceId, partId: part.partId, category: 'weapon', cell, rotation: placementRotation(spec, part, cell), barrels, weaponSlot: slot, mountHeight,
     }
     // Reject obvious collisions before validating every pair on the whole ship.
     const { left, top, w, h } = componentRect(added, part)

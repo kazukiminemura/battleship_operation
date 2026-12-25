@@ -1,16 +1,20 @@
+import { approachFirepower, type Approach } from '../data/approach'
 import { balanceEnemy } from './balance'
+import { masteryReward } from './mastery'
 import type { PlayerShipType } from '../data/masterdata'
 import { activeRefits } from './equipment'
+import { systemRatings } from '../data/system-ratings'
 import { applyRefits } from './refits'
 import { deployEscorts, type EscortRole } from '../simulation/escorts'
 import { campaignStages } from '../data/campaign-stages'
 import type { CombatState, WeaponType } from '../simulation/types'
-import type { HLGDesign } from '../../designer/hlg-system'
+import type { HLGDesign, HLGStats } from '../../designer/hlg-system'
 import { crewLevel, designKey, difficultyOf, payout, recordBattle, salvage, threat, type Career } from './career'
 
 export type Research = 'guns' | 'hull' | 'reload'
 export interface CampaignProgress {
   career?: Career
+  approach?: Approach
   escorts: EscortRole[]
   stage: number
   unlocked: number
@@ -30,6 +34,7 @@ export interface CampaignProgress {
 export interface CampaignReward {
   report?: string
   bonus?: number
+  mastery?: number
   credits: number
   balance: number
   drop?: string
@@ -39,14 +44,15 @@ export interface CampaignReward {
   saved: boolean
 }
 
-export const MAX_LEVEL = 5
+const researchPrices = [500, 900, 2400, 5600, 12000]
+export const MAX_LEVEL = researchPrices.length
 export const researchTracks: {id: Research; name: string; detail: string; partId: string}[] = [
   { id: 'guns', name: '砲撃', detail: '主砲・副砲威力', partId: 'part.weapon.weapon.gun.research.flash' },
   { id: 'hull', name: '耐久', detail: '最大耐久', partId: 'part.weapon.weapon.aa.research.guard' },
   { id: 'reload', name: '装填', detail: '装填速度', partId: 'part.weapon.weapon.secondary.research.laser' },
 ]
 export const specialtyLevel = 2
-export const specialtyCost = researchCost(specialtyLevel)
+export const specialtyCost = 1300
 interface Specialty {
   id: string
   track: Research
@@ -88,6 +94,9 @@ export const relics: Relic[] = [
   { id: 'core', stage: 10, name: '巨艦の動力炉', detail: '全兵装スロットの威力と装填速度 ＋25%', damage: .25, reload: .25 },
   { id: 'armored-loader', stage: 20, name: '装甲給弾機', detail: '最大耐久と装填速度 ＋20%', hull: .2, reload: .2 },
   { id: 'flagship-control', stage: 30, name: '旗艦の火器管制装置', detail: '最大耐久 ＋15%・全兵装威力 ＋30%', hull: .15, damage: .3 },
+  { id: 'storm-radar', stage: 40, name: '嵐海電探', detail: '夜間索敵範囲 ＋35%・装填速度 ＋30%', detection: .35, reload: .3 },
+  { id: 'deep-keel', stage: 50, name: '深海竜骨', detail: '最大耐久 ＋40%・旋回速度 ＋25%', hull: .4, turn: .25 },
+  { id: 'ocean-reactor', stage: 60, name: '蒼海動力炉', detail: '全兵装威力 ＋35%・装填速度 ＋30%', damage: .35, reload: .3 },
   ...salvage,
 ]
 
@@ -101,7 +110,7 @@ export function initialProgress(): CampaignProgress {
 }
 
 export function researchCost(level: number) {
-  return 500 + level * 400
+  return researchPrices[level] ?? Infinity
 }
 
 export function invest(p: CampaignProgress, id: Research): CampaignProgress {
@@ -119,7 +128,12 @@ export function investSpecialty(p: CampaignProgress, id: string): CampaignProgre
 
 export function isResearched(partId: string, p: CampaignProgress) {
   const track = researchTracks.find(t => t.partId === partId)
-  return !track || p.levels[track.id] >= 2
+  return !track || p.levels[track.id] >= MAX_LEVEL
+}
+
+export function approachPayout(stage: number, route: Approach) {
+  if (stage <= 10) return 1
+  return route === 'direct' ? 1.15 : route === 'flank' ? .85 : 1
 }
 
 // Called only on the transition from a live mission to its terminal tick.
@@ -134,9 +148,15 @@ export function settleMission(p: CampaignProgress, state: CombatState, design?: 
   const best = Math.max(score, previous)
   bestScores[stage - 1] = best
   const chain = Math.min(10, state.rush?.best ?? 0)
-  const bounty = state.metrics.enemiesDestroyed * 100 + chain * 50 + Math.floor(score / 100)
+  // Reward objectives more than farming large formations in the later chapters.
+  const bounty = Math.min(550, state.metrics.enemiesDestroyed * 20 + chain * 10 + Math.floor(score / 500))
   const bonus = won && state.bonus?.status === 'complete' ? state.bonus.reward : 0
-  const credits = won ? Math.floor((bonus + bounty + 400 + stage * 100 + p.laps * 250) * payout[difficultyOf(p)]) : Math.floor(bounty / 2)
+  const mastery = masteryReward(state)
+  const base = 500 + (stage % 10 === 0 ? 300 : 0) + Math.min(5, p.laps) * 250 + bounty
+  const routePercent = Math.round(100 * approachPayout(stage, state.approachRoute ?? 'standard'))
+  const credits = won
+    ? Math.floor((bonus + base * routePercent / 100) * payout[difficultyOf(p)]) + mastery
+    : Math.floor(bounty / 2)
   const service = recordBattle(p, state, design, lootSeed)
   const stageAfter = won ? (lapComplete ? 1 : stage + 1) : stage
   // Milestones are guaranteed and replayable without awarding duplicate parts.
@@ -153,12 +173,13 @@ export function settleMission(p: CampaignProgress, state: CombatState, design?: 
   const reward: CampaignReward = {
     bonus: state.bonus ? bonus : undefined, credits, balance: progress.credits, best, newRecord: score > previous,
     lapComplete, drop: recovered.length > 1 ? firstName + ' ほか' + (recovered.length - 1) + '点' : firstName, saved: false,
-    report: service?.report,
+    report: service?.report, mastery,
   }
   return { progress, reward }
 }
 
-export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HLGDesign | null): CombatState {
+export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HLGDesign | null,
+  stats?: Pick<HLGStats, 'systems' | 'turnRate'>): CombatState {
   if (state.stage !== p.stage || state.stage > p.unlocked) return state
   const player = state.entities.get('ship.player')
   if (player?.kind !== 'ship') return state
@@ -169,7 +190,10 @@ export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HL
   const hp = Math.round(player.maxHp * (1 + p.levels.hull / 10 + (part?.hull ?? 0) + hullBonus))
   const key = designKey(design, player.templateId)
   const crew = crewLevel(p.career?.records.find(r => r.key === key))
-  const baseReload = 1 + p.levels.reload / 10 + (part?.reload ?? 0) + (crew - 1) * .02
+  const systems = stats?.systems ?? systemRatings(design?.components ?? player.designLayout?.structures ?? [])
+  // Design turn rate includes weight and steering, in milliradians per tick.
+  const turnRate = stats ? stats.turnRate / 1000 : player.turnRate * (1 + systems.steering / 200)
+  const baseReload = 1 + p.levels.reload / 10 + systems.reload / 200 + (part?.reload ?? 0) + (crew - 1) * .02
   const weapons = player.weapons.map(w => {
     const tech = active.find(item => item.weapon === w.type)
     const reloadRate = baseReload + (tech?.reload ?? 0)
@@ -177,16 +201,20 @@ export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HL
     const warhead = w.type === 'torpedo' || w.type === 'missile'
     const damageRate = 1 + (gun ? p.levels.guns / 10 : 0) + (part?.damage ?? 0) +
       (gun ? part?.guns ?? 0 : 0) + (warhead ? part?.warhead ?? 0 : 0) + (tech?.damage ?? 0)
-    return { ...w, reloadRate, damageRate }
+    const extra = Math.round(w.maxAmmo * systems.ammunition / 200)
+    return { ...w, reloadRate, damageRate, ammo: w.ammo + extra, maxAmmo: w.maxAmmo + extra }
   })
   entities.set(player.id, applyRefits({ ...player, hp, maxHp: hp, weapons,
-    turnRate: player.turnRate * (1 + (part?.turn ?? 0)), detectionRange: player.detectionRange * (1 + (part?.detection ?? 0)),
+    systems, barrier: systems.barrier,
+    turnRate: turnRate * (1 + (part?.turn ?? 0)),
+    detectionRange: player.detectionRange * (1 + (part?.detection ?? 0)),
   }, activeRefits(p.equipment, p.refits)))
   const mode = difficultyOf(p)
   for (const ship of entities.values()) {
     if (ship.kind !== 'ship' || ship.team !== 'enemy') continue
-    entities.set(ship.id, balanceEnemy(ship, state.stage, p.laps, threat[mode]))
+    entities.set(ship.id, balanceEnemy(ship, state.stage, p.laps, threat[mode] * approachFirepower[state.approachRoute ?? 'standard']))
   }
-  const escorts = p.escorts.filter(id => !id.startsWith('escort-') || p.equipment.includes(id))
-  return deployEscorts({ ...state, entities, weather: mode === 'night' ? 'night' : state.weather }, escorts)
+  const escorts = mode === 'solo' ? [] : p.escorts.filter(id => !id.startsWith('escort-') || p.equipment.includes(id))
+  const bonusSeed = p.laps > 0 ? p.laps * 1009 + (p.career?.victories ?? 0) : undefined
+  return deployEscorts({ ...state, entities, bonusSeed, weather: mode === 'night' ? 'night' : state.weather }, escorts)
 }

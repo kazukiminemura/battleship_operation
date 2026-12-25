@@ -14,6 +14,7 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
           if (label === '自動' || label === '手動') {
             if (x < innerWidth * (innerWidth < 620 ? .2 : .55)) this.canvas.dataset.helm = label
           }
+          if (label.startsWith('◎ 進入終点')) this.canvas.dataset.entry = label
           if (label.startsWith('最寄りの敵艦')) this.canvas.dataset.enemy = label
           if (label === '索敵へ ›' || label === '全図へ ›') this.canvas.dataset.map = label
         }
@@ -26,15 +27,19 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     const zoom = page.locator('#combat-zoom')
     await expect(canvas).toHaveAttribute('data-action', 'スタート')
     await tap(width / 2, height * .67)
+    await expect(page.locator('.home-port')).toBeVisible()
+    await page.getByRole('button', { name: '艦船設計局', exact: true }).tap()
     await expect(page.locator('.sd-root--design')).toBeVisible()
     await page.getByRole('button', { name: '出撃', exact: true }).tap()
+    await expect(page.locator('.dock-transition')).toHaveCount(0)
     await expect(canvas).toHaveAttribute('data-action', '出撃')
     await tap(width * .78, height - 48)
     await expect(zoom).toBeVisible({ timeout: 12000 })
     await expect(canvas).toHaveAttribute('data-helm', '自動')
     await tap(40, height - (width < 620 ? 78 : 28))
     await expect(canvas).toHaveAttribute('data-helm', '手動')
-    await expect(canvas).toHaveAttribute('data-enemy', /[→↘↓↙←↖↑↗].*m$/)
+    await expect(canvas).toHaveAttribute('data-entry', /[→↘↓↙←↖↑↗].*m$/)
+    await expect(canvas).not.toHaveAttribute('data-enemy', /./)
     await tap(width - 50, 104)
     await expect(canvas).toHaveAttribute('data-map', '索敵へ ›')
     await page.getByRole('button', { name: '戦場を拡大' }).tap()

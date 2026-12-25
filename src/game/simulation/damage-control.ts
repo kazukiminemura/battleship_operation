@@ -73,14 +73,18 @@ function advance(ship: ShipEntity, cycle: boolean, smoke: boolean): DamageContro
   }
   // Automatic crews work every task equally. A focused task gets two extra
   // work units while routine repairs continue, even during sustained attacks.
-  const repair = (amount: number, focus: number) => Math.max(0, amount - (!d.priority ? 2 : d.priority === focus ? 4 : 1))
+  const repair = (amount: number, focus: number, rating = 0) => {
+    const work = !d.priority ? 2 : d.priority === focus ? 4 : 1
+    // Keep hundredths of work units so fractional rates never delay completion by one tick.
+    return Math.max(0, Math.round(amount * 100) - work * (100 + rating)) / 100
+  }
   if (d.fire) {
     const pump = ship.weapons.some(w => w.id === 'weapon.secondary.foam' || w.id === 'weapon.secondary.water')
-    d.fire = repair(d.fire, 1)
+    d.fire = repair(d.fire, 1, ship.systems?.fireControl)
     if (pump) d.fire = Math.max(0, d.fire - 1)
     if (!d.fire) delete d.fireSource
   }
-  d.flood = repair(d.flood, 2)
+  d.flood = repair(d.flood, 2, ship.systems?.pumping)
   if (!d.flood) delete d.floodSource
   d.engine = repair(d.engine, 3)
   if (Object.keys(d.guns).length) {

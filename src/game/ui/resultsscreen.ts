@@ -1,7 +1,9 @@
 import { damageStatus } from '../simulation/damage-control'
+import { fireAdvice } from '../simulation/fire-survey'
+import { masteryGoal } from '../campaign/mastery'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 import type { CampaignReward } from '../campaign/progress'
-import type { CombatState, Metrics } from '../simulation/types'
+import type { CombatState } from '../simulation/types'
 import { displayWeaponName } from '../data/weapon-names'
 import { campaignStory } from '../data/campaign-story'
 import { phaseFor } from '../data/campaign-phases'
@@ -109,7 +111,6 @@ export class ResultsScreen {
     const H = canvas.height
     const cx = W / 2
     const result = state.missionResult
-    const m = state.metrics
     const completed = result === 'completed'
     const allClear = completed && state.stage === state.maxStage && state.stage !== 99
     const actions = this.availableActions(state)
@@ -169,8 +170,8 @@ export class ResultsScreen {
     const rightX = W * 0.455
     const rightEdge = W - leftX
 
-    this.drawStatsPanel(ctx, leftX, statsY, W * 0.365, statsH, m, H, state.rush)
-    this.drawWeaponPanel(ctx, rightX, statsY, rightEdge - rightX, statsH, m, H)
+    this.drawStatsPanel(ctx, leftX, statsY, W * 0.365, statsH, state, H)
+    this.drawWeaponPanel(ctx, rightX, statsY, rightEdge - rightX, statsH, state, H, reward)
     if (reward) this.drawRewards(ctx, leftX, H * 0.645, rightEdge - leftX, H * 0.14, reward)
     if (story) {
       ctx.textAlign = 'center'
@@ -185,10 +186,10 @@ export class ResultsScreen {
     const btnY = H * (!reward ? 0.74 : !reward.saved && story ? 0.9 : 0.86)
     const btnH = H * 0.082
     const primary = actions[0]
-    const label = primary === 'retry' ? (state.stage === 99 ? 'もう一度演習する' : '設計を見直して再挑戦')
-      : allClear ? '設計画面で強化して次の周回へ'
-      : nextPhase ? `設計を見直して第${nextPhase.number}フェーズ「${nextPhase.name}」へ`
-      : '設計画面で強化して次の海域へ'
+    const label = primary === 'retry' ? (state.stage === 99 ? 'もう一度演習する' : '母港で再挑戦の準備')
+      : allClear ? '母港で次の周回の準備'
+      : nextPhase ? `母港へ　次は第${nextPhase.number}フェーズ「${nextPhase.name}」`
+      : '母港で次の海域の準備'
     this.drawBtn(ctx, primary, W * 0.18, btnY, W * 0.40, btnH, H, label, headColor, showAccessKeys)
     this.drawBtn(ctx, 'title', W * 0.60, btnY, W * 0.22, btnH, H, 'タイトルへ', '#9eb6cc', showAccessKeys)
     ctx.restore()
@@ -222,9 +223,9 @@ export class ResultsScreen {
     ctx.fillText(`第${state.stage}海域　${story?.area ?? state.stageName}`, portrait ? margin : margin + width * .48, portrait ? 68 : 32, width * .39)
 
     const left = stacked ? width : width * .43
-    this.drawStatsPanel(ctx, margin, statsY, left, size, state.metrics, fontScale, state.rush)
+    this.drawStatsPanel(ctx, margin, statsY, left, size, state, fontScale)
     this.drawWeaponPanel(ctx, stacked ? margin : margin + left + 8,
-      stacked ? statsY + size + 8 : statsY, stacked ? width : width - left - 8, size, state.metrics, fontScale)
+      stacked ? statsY + size + 8 : statsY, stacked ? width : width - left - 8, size, state, fontScale, reward)
     if (reward) this.drawRewards(ctx, margin, rewardY, width, rewardHeight, reward)
     if (victory) {
       ctx.fillStyle = '#bae6fd'
@@ -291,7 +292,7 @@ export class ResultsScreen {
   private drawStatsPanel(
     ctx: CanvasRenderingContext2D,
     x: number, y: number, w: number, h: number,
-    m: Metrics, H: number, rush: CombatState['rush'],
+    state: CombatState, H: number,
   ): void {
     ctx.fillStyle = 'rgba(10,24,46,0.85)'
     roundRect(ctx, x, y, w, h, 12)
@@ -307,6 +308,10 @@ export class ResultsScreen {
     ctx.fillText('戦果サマリー', x + w * 0.08, y + h * 0.115)
     divider(ctx, x + w * 0.06, y + h * 0.165, w * 0.88)
 
+    const { metrics: m, rush } = state
+    const player = state.entities.get('ship.player')
+    const hits = player?.kind === 'ship' ? player.directHits : undefined
+    const worst = Object.entries(hits ?? {}).sort((a, b) => b[1] - a[1])[0]
     const ticks = m.durationTicks
     const totalSec = Math.floor(ticks / TICKS_PER_SECOND)
     const mins = Math.floor(totalSec / 60)
@@ -322,7 +327,7 @@ export class ResultsScreen {
       ['最大連続撃破', String(rush?.best ?? 0), '#ffda75'],
       ['撃破数',   `${m.enemiesDestroyed} 隻`,  '#22c55e'],
       ['作戦時間', duration,                      '#7dd3fc'],
-      ['被弾ダメージ', `${Math.round(m.playerDamageTaken)}`, '#f97316'],
+      [worst ? '被害計・最多' + worst[0] : '被弾ダメージ', `${Math.round(m.playerDamageTaken)}`, '#f97316'],
       ['弾薬消費', `${m.playerAmmoSpent} 発`,    '#a78bfa'],
       ['総命中率', `${hitRate}%`,                '#38bdf8'],
     ]
@@ -345,8 +350,9 @@ export class ResultsScreen {
   private drawWeaponPanel(
     ctx: CanvasRenderingContext2D,
     x: number, y: number, w: number, h: number,
-    m: Metrics, H: number,
+    state: CombatState, H: number, reward?: CampaignReward,
   ): void {
+    const m = state.metrics
     ctx.fillStyle = 'rgba(10,24,46,0.85)'
     roundRect(ctx, x, y, w, h, 12)
     ctx.fill()
@@ -358,8 +364,22 @@ export class ResultsScreen {
     ctx.textAlign = 'left'
     ctx.fillStyle = '#c2d6e8'
     ctx.font = `${Math.round(H * 0.028)}px sans-serif`
-    ctx.fillText('兵装別戦果', x + w * 0.08, y + h * 0.115)
+    ctx.fillText('兵装別戦果', x + w * 0.06, y + h * 0.115, w * .26)
+    if (reward?.mastery !== undefined) {
+      ctx.textAlign = 'right'
+      ctx.font = `bold ${Math.round(H * .021)}px sans-serif`
+      ctx.fillStyle = reward.mastery ? '#ffda75' : '#bbccdc'
+      const grade = reward.mastery ? '特別功績 +' + reward.mastery : '未達'
+      ctx.fillText(grade + '　' + masteryGoal(state.stage), x + w * .94, y + h * .115, w * .60)
+    }
     divider(ctx, x + w * 0.06, y + h * 0.165, w * 0.88)
+    const advice = fireAdvice(state)
+    if (advice) {
+      ctx.textAlign = 'center'
+      ctx.font = `${Math.round(H * .023)}px sans-serif`
+      ctx.fillStyle = '#7dd3fc'
+      ctx.fillText(advice, x + w / 2, y + h * .94, w * .90)
+    }
 
     const weaponIds = Object.keys(m.shotCountByWeapon).sort((a, b) => (m.damageByWeapon[b] ?? 0) - (m.damageByWeapon[a] ?? 0))
     if (weaponIds.length === 0) {
@@ -371,7 +391,7 @@ export class ResultsScreen {
     }
 
     const maxRows = Math.min(weaponIds.length, 5)
-    const rowH = h * (0.70 / maxRows)
+    const rowH = h * ((advice ? 0.57 : 0.70) / maxRows)
     const colShots = x + w * 0.52
     const colHits  = x + w * 0.68
     const colDmg   = x + w * 0.86

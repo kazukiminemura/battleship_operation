@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { aircraftGeometry, aircraftPose } from '../../src/game/rendering/aircraft-renderer'
 import { AircraftEffectsRenderer } from '../../src/game/rendering/aircraft-effects'
 import type { AircraftEntity } from '../../src/game/simulation/types'
 
@@ -32,4 +33,54 @@ it('leaves smoke at recorded flight altitudes, records once per tick, fades and 
   expect(circles).toHaveLength(0)
   renderer.render(ctx, [{ ...plane, hp: 28 }], 1, w2s, 2)
   expect(circles).toHaveLength(0)
+})
+
+it('keeps the aircraft silhouette readable when zoomed out without shifting its altitude', () => {
+  const plane = { phase: 'attack', angle: 0, pos: { x: 100, y: 200, z: 150 } } as AircraftEntity
+  function wingspan(scale: number) {
+    const pose = aircraftPose(plane, scale, (x, y) => [x, y], 0, 1)
+    expect(pose.y).toBeCloseTo(200 - 150 * scale)
+    const mesh = aircraftGeometry('bomber')
+    mesh.computeBoundingBox()
+    return (mesh.boundingBox!.max.x - mesh.boundingBox!.min.x) * pose.pixelsPerUnit
+  }
+  expect(wingspan(.025)).toBeGreaterThanOrEqual(16)
+  expect(wingspan(.09)).toBeCloseTo(21, 0)
+  expect(wingspan(.18)).toBeGreaterThan(wingspan(.09))
+})
+
+it('projects the nose along the flight path at different tilts and rolls only while crashing', () => {
+  const plane = { phase: 'attack', angle: .52, pos: { x: 100, y: 200, z: 150 } } as AircraftEntity
+  for (const tilt of [.3, .8]) {
+    const project = (x: number, y: number): [number, number] => [x - y, (x + y) * tilt]
+    const pose = aircraftPose(plane, .1, project, 24, tilt)
+    expect(-Math.sin(pose.yaw)).toBeCloseTo(Math.cos(plane.angle + Math.PI / 4))
+    expect(-Math.cos(pose.yaw)).toBeCloseTo(Math.sin(plane.angle + Math.PI / 4))
+    expect(pose.roll).toBe(0)
+    const falling = aircraftPose({ ...plane, phase: 'crashing', crashTick: 21 }, .1, project, 24, tilt)
+    expect(falling.roll).toBeGreaterThan(0)
+    expect(falling.pitch).toBeLessThan(0)
+    const prior = aircraftPose(plane, .1, project, 21, tilt)
+    expect(falling.spin).toBe(prior.spin)
+    expect(pose.spin).not.toBe(prior.spin)
+  }
+})
+
+it('loads four distinct solid meshes with complete normals and paint', () => {
+  const spans = new Set<number>()
+  for (const kind of ['bomber', 'heavy', 'attacker', 'fighter'] as const) {
+    const geometry = aircraftGeometry(kind)
+    geometry.computeBoundingBox()
+    const bounds = geometry.boundingBox!
+    expect(bounds.max.y - bounds.min.y).toBeGreaterThan(1)
+    const span = bounds.max.x - bounds.min.x
+    spans.add(span)
+    const plane = { airframe: kind, phase: 'attack', angle: 0, pos: { x: 0, y: 0, z: 0 } } as AircraftEntity
+    expect(aircraftPose(plane, .025, (x, y) => [x, y], 0, 1).pixelsPerUnit * span).toBeGreaterThanOrEqual(16)
+    const count = geometry.getAttribute('position').count
+    expect(geometry.getAttribute('normal').count).toBe(count)
+    expect(geometry.getAttribute('color').count).toBe(count)
+    expect(Math.max(...geometry.index!.array)).toBeLessThan(count)
+  }
+  expect(spans.size).toBe(4)
 })

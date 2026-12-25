@@ -18,7 +18,7 @@ function expectOrganized(hull: typeof HULL_CATALOG[number], design: HLGDesign) {
   if (hull.templateId === 'hull.dd.improved') {
     expect(blockedCount(design)).toBe(0)
     expect(design.components.filter(c => c.partId.includes('.gun.')).sort((a, b) => a.cell.r - b.cell.r)
-      .map(c => c.mountHeight)).toEqual([0, 2, 2, 0])
+      .map(c => c.mountHeight)).toEqual([0, 2, 4, 2, 0])
   }
   const { centerC, topR, lengthCells } = hlgGridSpec(hull)
   const turbine = design.components.find(c => c.category === 'turbine')!
@@ -28,14 +28,13 @@ function expectOrganized(hull: typeof HULL_CATALOG[number], design: HLGDesign) {
     if (category === 'boiler') expect(cell.r).toBeLessThan(turbine.cell.r)
     if (category === 'funnel') expect(cell.r).toBeGreaterThan(bridge.cell.r)
     if (category === 'aux' || category === 'armor') continue
-    if (type === 'gun') expect(rotation).toBe(cell.r < topR + lengthCells / 2 ? 0 : 180)
-    const metric = isMetricLauncher(partId.replace('part.weapon.', ''))
-    if (cell.c === centerC) {
-      if (type === 'torpedo') expect(rotation).toBe(metric ? 90 : 0)
-      continue
+    if (type) {
+      const aft = cell.r + .5 > topR + (lengthCells - 1) / 2
+      const metric = isMetricLauncher(partId.replace('part.weapon.', ''))
+      expect(rotation).toBe((metric ? 90 : 0) + (aft ? 180 : 0))
     }
+    if (cell.c === centerC) continue
     expect(['aa', 'secondary', 'torpedo']).toContain(type)
-    expect(rotation).toBe(!metric && cell.c < centerC ? 270 : 90)
     expect(design.components.some(other => other.partId === partId && other.barrels === barrels &&
       (other.mountHeight ?? 0) === (mountHeight ?? 0) &&
       other.cell.r === cell.r && other.cell.c + cell.c === centerC * 2)).toBe(true)

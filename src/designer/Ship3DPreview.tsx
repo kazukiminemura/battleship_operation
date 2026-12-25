@@ -1,3 +1,4 @@
+import { mountFlagship } from '../game/rendering/port-flagship'
 import { useEffect, useMemo, useRef } from 'react'
 import { ThreeShipDesignerRenderer, type ShipDesignerPreviewConfig } from '../game/rendering/three-ship-designer-renderer'
 import { hullMetres } from '../game/data/ship-dimensions'
@@ -10,9 +11,10 @@ interface Props {
   design: HLGDesign
   refits?: readonly string[]
   armorBonus: number
+  inPort?: boolean
 }
 
-export function Ship3DPreview({ hull, design, armorBonus, refits }: Props) {
+export function Ship3DPreview({ hull, design, armorBonus, refits, inPort }: Props) {
   const config = useMemo<ShipDesignerPreviewConfig>(() => ({
     hull,
     ...designLayoutFromHLG(hull, design),
@@ -20,7 +22,16 @@ export function Ship3DPreview({ hull, design, armorBonus, refits }: Props) {
     armorBonus, refits,
   }), [armorBonus, design, hull, refits])
 
+  if (inPort) return <PortPreview config={config} />
   return <ShipModelPreview config={config} subtitle="自由配置反映" />
+}
+
+function PortPreview({ config }: { config: ShipDesignerPreviewConfig }) {
+  const host = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (host.current) return mountFlagship(host.current, config)
+  }, [config])
+  return <div className="port-flagship" ref={host} role="img" aria-label={`旗艦 ${config.hull.name}`} />
 }
 
 export function ShipModelPreview({ config, subtitle }: { config: ShipDesignerPreviewConfig; subtitle: string }) {

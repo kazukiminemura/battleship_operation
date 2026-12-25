@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SoundSystem } from '../../src/game/audio/sounds'
 import type { CombatEvent } from '../../src/game/simulation/types'
 
+// Verify the bundled soundtrack regardless of files installed on the developer's PC.
+vi.mock('../../src/game/audio/local-music', () => ({ localMusic: null }))
+
 class Param {
   value = 0
   setValueAtTime(value: number) { this.value = value }
@@ -96,13 +99,13 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(Music.all.at(-1)!.src).toContain('dawn-fleet.mp3')
     expect(Music.all.at(-1)!.loop).toBe(true)
     sound.setBgmMode('prep')
-    for (const track of ['dockyard.mp3', 'chart-room.mp3']) {
+    for (const track of ['drydock.mp3', 'dockyard.mp3', 'blueprint.mp3', 'chart-room.mp3']) {
       const current = Music.all.at(-1)!
       expect(current.src).toContain(track)
       expect(current.loop).toBe(false)
       current.onended!()
     }
-    expect(Music.all.at(-1)!.src).toContain('dockyard.mp3')
+    expect(Music.all.at(-1)!.src).toContain('drydock.mp3')
     sound.setBgmMode('results')
     expect(Music.all.at(-1)!.src).toContain('homeward.mp3')
     expect(Music.all.at(-1)!.loop).toBe(true)
@@ -113,7 +116,7 @@ describe('SoundSystem mix and playback lifecycle', () => {
 
   it('keeps the briefing loop on departure and rotates the first battle track by stage', async () => {
     const sound = new SoundSystem()
-    sound.setBgmEnabled(true, 'intro')
+    sound.beginBriefing(1, true)
     await settle()
     sound.beginSortie(1, true)
     expect(Music.all).toHaveLength(1)
@@ -132,17 +135,39 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(Music.all[4]!.src).not.toEqual(Music.all[5]!.src)
   })
 
-  it('cycles the three battle tracks and switches to separate looping boss cues', async () => {
+  it.each([
+    [10, 'glass-sea', 'leviathan'],
+    [20, 'northbound', 'whiteout'],
+    [21, 'night-patrol', 'iron-tempest'],
+    [23, 'silent-bearing', 'whiteout'],
+    [24, 'northbound', 'black-orbit'],
+    [30, 'glass-sea', 'last-meridian'],
+  ] as const)('keeps the approach loop and selects the boss theme for stage %i', (stage, approach, boss) => {
+    const sound = new SoundSystem()
+    sound.beginBriefing(stage, true)
+    sound.beginSortie(stage, true)
+    expect(Music.all).toHaveLength(1)
+    expect(Music.all[0]!.src).toContain(approach + '.mp3')
+    expect(Music.all[0]!.loop).toBe(true)
+    sound.setBgmMode('bossBattle')
+    expect(Music.all.at(-1)!.src).toContain(boss + '.mp3')
+    expect(Music.all.at(-1)!.loop).toBe(true)
+  })
+
+  it('cycles the eleven battle tracks and switches to separate looping boss cues', async () => {
     const sound = new SoundSystem()
     sound.beginSortie(1, true)
     sound.setBgmMode('normal')
-    for (const track of ['breakwater', 'crosscurrent', 'daybreak']) {
+    for (const track of [
+      'undertow', 'red-shift', 'vector', 'first-salvo', 'iron-rain', 'breakwater',
+      'rip-current', 'crosscurrent', 'thin-line', 'skyfire', 'daybreak',
+    ]) {
       const current = Music.all.at(-1)!
       expect(current.src).toContain(track + '.mp3')
       expect(current.loop).toBe(false)
       current.onended!()
     }
-    expect(Music.all.at(-1)!.src).toContain('breakwater.mp3')
+    expect(Music.all.at(-1)!.src).toContain('undertow.mp3')
     for (const [mode, track] of [['boss', 'black-signal'], ['bossBattle', 'iron-tempest']] as const) {
       sound.setBgmMode(mode)
       await settle()

@@ -12,14 +12,15 @@
 
 ## 文書構成
 
-- [全30海域の難度と比較結果](./campaign-balance.md)
+- [敵航空機の3Dモデルと飛行性能](./blender-aircraft.md)
+- [全60海域の難度と比較結果](./campaign-balance.md)
 - [作戦範囲と目標枠](./operation-bounds.md)
 
 - [部位損傷・応急班・兵装の使い分け](./damage-control.md)
 - [海域ごとの攻略と艦隊指揮](./operations.md)
 - [艦歴・回収品・周回夜戦](./career.md)
 
-- [キャンペーン](./campaign.md) — 全30話の航路と海岸線データの再生成
+- [キャンペーン](./campaign.md) — 全60話の航路と海岸線データの再生成
 
 - [product-brief.md](./product-brief.md): ゲームの体験目標、スコープ、主要ループ
 - [harness-engineering.md](./harness-engineering.md): ハーネスエンジニアリング方針

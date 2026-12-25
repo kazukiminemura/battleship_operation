@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState } from '../../src/game/data/masterdata'
-import { defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout, hlgGridSpec, HLG_PART_BY_ID, makeComponent, towerMountFromHLG } from '../../src/designer/hlg-system'
+import { createRngStreams } from '../../src/game/simulation/random'
+import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
+import { calculateHLGStats, normalizeHLGDesign, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout, hlgGridSpec, HLG_PART_BY_ID, makeComponent, towerMountFromHLG } from '../../src/designer/hlg-system'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { buildShip } from '../../src/game/rendering/three-ship-designer-renderer'
 import { combatShipPreviewConfig } from '../../src/game/rendering/combat-ship-config'
@@ -37,6 +39,22 @@ function signature(model: THREE.Group) {
 }
 
 describe('designer to combat appearance', () => {
+  it('retains seven barrels through save and launch and consumes one round per barrel', () => {
+    const base = defaultHLGDesign(hull)
+    const gun = base.components.find(c => c.weaponSlot === 0)!
+    const design = normalizeHLGDesign(hull, { ...base, components: [{ ...gun, barrels: 7 }] })
+    const single = { ...base, components: [{ ...gun, barrels: 1 }] }
+    expect(calculateHLGStats(hull, design).totalWeight).toBeGreaterThan(calculateHLGStats(hull, single).totalWeight)
+    expect(calculateHLGStats(hull, design).totalFirepower).toBeCloseTo(calculateHLGStats(hull, single).totalFirepower * 7)
+    const loadout = hlgDesignToLoadout(hull, design)
+    expect(loadout[0]!.mounts![0]!.barrels).toBe(7)
+    const state = createInitialState('battleship', 1, loadout, hull.templateId)
+    const fired = fireWeaponAtSlot(state, 'ship.player', 0, { x: 5000, y: 8400, z: 0 }, createRngStreams(5).combat)
+    expect([...fired.entities.values()].filter(e => e.kind === 'projectile')).toHaveLength(7)
+    const player = fired.entities.get('ship.player') as ShipEntity
+    expect(player.weapons[0]!.ammo).toBe(loadout[0]!.ammo - 7)
+  })
+
   it('carries every grouped turret and placed structure through launch with matching transforms', () => {
     const design = fixture(), layout = designLayoutFromHLG(hull, design)
     const loadout = hlgDesignToLoadout(hull, design), towerMount = towerMountFromHLG(hull, design)

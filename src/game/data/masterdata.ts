@@ -62,6 +62,8 @@ export const STATIC_DATA: StaticData = {
 }
 
 export interface StageDefinition {
+  approachRoute?: import('./approach').Approach
+  entryPath?: { x: number; y: number }[]
   stage: number
   name: string
   destroyers: number
@@ -293,6 +295,8 @@ export function createInitialState(
     tick: 0,
     stage: stage.stage,
     stageName: stage.name,
+    entryPath: stage.entryPath,
+    approachRoute: stage.approachRoute,
     facilityGoal: stage.facilityGoal,
     flagshipGoal: stage.flagshipGoal,
     maxStage: STATIC_DATA.stages.length,
@@ -457,7 +461,8 @@ function makeEnemyFormation(stage: StageDefinition, start: number, count: number
     const [x, y] = stage.patrols[slot % stage.patrols.length]!
     const rank = Math.floor(slot / stage.patrols.length)
     const offset = Math.ceil(rank / 2) * (rank % 2 ? -390 : 390)
-    const heading = Math.atan2(stage.deployment.y - y, stage.deployment.x - x)
+    const station = stage.entryPath?.[stage.entryPath.length - 1] ?? stage.deployment
+    const heading = Math.atan2(station.y - y, station.x - x)
     const aft = Math.abs(offset) * .55
     return [i,
       x + offset * Math.sin(heading) - aft * Math.cos(heading),

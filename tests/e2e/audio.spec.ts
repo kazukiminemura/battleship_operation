@@ -44,9 +44,9 @@ test('combat audio follows speed, pauses with music, and stays silent when muted
     // Observe existing production methods; no debug API is shipped in the game.
     const { NavalAmbience } = await import(/* @vite-ignore */ ambienceModule)
     const update = NavalAmbience.prototype.update
-    NavalAmbience.prototype.update = function(ship: any, weather: string, active: boolean) {
+    NavalAmbience.prototype.update = function(ship: any, active: boolean) {
       ;(window as any).__testPropulsion = { speed: ship?.speed, active }
-      return update.call(this, ship, weather, active)
+      return update.call(this, ship, active)
     }
     const { SoundSystem } = await import(/* @vite-ignore */ soundModule)
     const pause = SoundSystem.prototype.setPaused
@@ -113,15 +113,17 @@ test('button sample plays once per activation and respects mute and effects leve
   if (!canvas) throw new Error('Missing start screen')
   await page.waitForTimeout(500)
   await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.67)
-  await expect(page.locator('.sd-root--design')).toBeVisible()
+  await expect(page.locator('.home-port')).toBeVisible()
   await expect.poll(count).toBe(3)
-  await page.locator('.sd-design-menu summary').click()
-  await page.locator('.sd-design-menu summary').click()
-  await expect.poll(count).toBe(5)
+  // Space distinct activations beyond SoundSystem's 35 ms duplicate suppression.
+  await page.getByRole('button', { name: '艦船設計局', exact: true }).click({ delay: 75 })
+  await expect.poll(count).toBe(4)
   await page.getByRole('button', { name: /取り消し/, disabled: true }).click({ force: true })
-  expect(await count()).toBe(5)
-  await page.getByRole('button', { name: '手動設計' }).click()
+  expect(await count()).toBe(4)
+  await page.getByRole('button', { name: '手動設計' }).click({ delay: 75 })
+  await expect.poll(count).toBe(5)
+  await page.getByRole('button', { name: '母港へ', exact: true }).click({ delay: 75 })
   await expect.poll(count).toBe(6)
-  await page.locator('[data-panel="tech"] strong').click()
+  await page.locator('[data-panel="tech"]').click({ delay: 75 })
   await expect.poll(count).toBe(7)
 })

@@ -1,5 +1,7 @@
+import { hasEscortControls } from './command-layout'
+import { skillPanel } from './rush-hud'
 import { damageStatus, repairMode, smokeStatus } from '../simulation/damage-control'
-import { fleetOrderLabel } from '../simulation/escorts'
+import { fleetOrderLabel, selectedEscort } from '../simulation/escorts'
 import type { CombatState, CommandType } from '../simulation/types'
 import './bridge-controls.css'
 
@@ -14,8 +16,14 @@ export function createBridgeControls(send: (action: CommandType) => void) {
   menu.setAttribute('aria-expanded', 'false')
   menu.onclick = () => menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'))
   const buttons = document.createElement('div')
+  const skills = document.createElement('div')
+  skills.className = 'bridge-skills'
+  skills.setAttribute('role', 'group')
+  skills.setAttribute('aria-label', 'スキル')
+  skills.style.cssText = `--x:${skillPanel.x}px;--y:${skillPanel.y}px;--w:${skillPanel.w}px;--h:${skillPanel.h}px`
+  buttons.append(skills)
   bar.append(menu, buttons)
-  function control(key: string, action: CommandType, title: string) {
+  function control(key: string, action: CommandType, title: string, group = buttons) {
     const button = document.createElement('button')
     button.title = title
     button.setAttribute('aria-keyshortcuts', key)
@@ -23,11 +31,20 @@ export function createBridgeControls(send: (action: CommandType) => void) {
       send(action)
       menu.setAttribute('aria-expanded', 'false')
     }
-    buttons.append(button)
+    group.append(button)
     return button
   }
-  const repair = control('C', 'repair', '応急班の優先作業を変更　自動 → 消火 → 排水 → 修理')
-  const smoke = control('X', 'smoke', '付近の味方を6秒間、遠距離索敵から隠す')
+  function skill(key: string, action: 'repair' | 'smoke', name: string, title: string) {
+    const button = control(key, action, title, skills)
+    const badge = document.createElement('kbd')
+    badge.textContent = key
+    const status = document.createElement('span')
+    button.append(badge, name, status)
+    return { button, status }
+  }
+  const repair = skill('C', 'repair', '応急', '応急班の優先作業を変更　自動 → 消火 → 排水 → 修理')
+  const smoke = skill('X', 'smoke', '煙幕', '付近の味方を6秒間、遠距離索敵から隠す')
+  const select = control('Shift+G', 'fleet.select', '指示対象を切り替える　全艦 → 生存中の僚艦')
   const order = control('G', 'fleet.next', '僚艦への指示を切り替える')
   document.body.append(bar)
   function label(element: HTMLElement, text: string) {
@@ -45,14 +62,14 @@ export function createBridgeControls(send: (action: CommandType) => void) {
       }
       if (bar.hidden) bar.hidden = false
       label(menu, damageStatus(player) ? '指令 !' : '指令')
-      label(repair, 'C　応急 ' + repairMode(player))
-      label(smoke, 'X　' + smokeStatus(player))
+      label(repair.status, repairMode(player))
       const cooling = !!player.damageControl?.cooldown
-      if (smoke.disabled !== cooling) smoke.disabled = cooling
-      const escort = [1, 2, 3].some(i => {
-        const ship = state.entities.get('ship.escort.' + i)
-        return ship?.kind === 'ship' && !ship.destroyed
-      })
+      label(smoke.status, player.damageControl?.smoke ? '展開中' : cooling ? smokeStatus(player) : '発動')
+      if (smoke.button.disabled !== cooling) smoke.button.disabled = cooling
+      const escort = hasEscortControls(state)
+      if (select.hidden === escort) select.hidden = !escort
+      const id = selectedEscort(state)
+      if (escort) label(select, '⇧G　' + (id ? '僚艦' + id.slice(-1) : '全艦'))
       if (order.hidden === escort) order.hidden = !escort
       if (escort) label(order, 'G　僚艦 ' + fleetOrderLabel(state))
     },

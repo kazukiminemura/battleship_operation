@@ -1,0 +1,64 @@
+.sd-bridge-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.sd-bridge-tabs > * { min-width: 0; min-height: 44px; }
+.sd-bridge-legend {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 6px 0;
+  color: #9fe3da;
+  font-size: 13px;
+}
+.sd-bridge-legend [role="status"] { color: #ffe6ab; }
+.sd-bridge-research .sd-country-scroll { max-height: clamp(360px, 100dvh - 365px, 780px); }
+.sd-bridge-research .sd-national-row {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span var(--comparison-rows, 4);
+  padding: 9px;
+  border: 1px solid #466471;
+  background: #0a1c28;
+  border-radius: 5px;
+}
+.sd-bridge-research .sd-national-row, .sd-bridge-research .sd-hull-gap { margin-bottom: 12px; }
+.sd-bridge-research .sd-hull-gap { grid-row: span var(--comparison-rows, 4); }
+.sd-bridge-research [data-owned="true"] { border-color: #59bda8; }
+.sd-bridge-research small { color: #eac58d; font-size: 12px; }
+.sd-root .sd-bridge-research button[data-develop] { min-height: 44px; }
+.sd-root .sd-bridge-research button[data-develop]:enabled { background: #85511a; color: #fff3cf; border-color: #f6c56b; }
+.sd-root .sd-bridge-research button[data-develop]:enabled:hover { background: #986528; }
+.sd-root .sd-bridge-research [data-owned="true"] button:disabled { background: #103734; color: #97f0d4; }
+@media (max-width: 700px) {
+  .sd-bridge-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sd-bridge-tabs select { grid-column: 1 / -1; }
+  .sd-tech .sd-bridge-tabs button { font-size: 13px; padding-inline: 2px; }
+  .sd-bridge-research .sd-lab-guide::after { content: ' 横にスクロールして比較できます。'; }
+}
+
+.sd-system-guide {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-left: 3px solid #68bcaf;
+  background: #102c39;
+  color: #d8e9ef;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.sd-system-guide strong, .sd-system-effect { color: #ffdc94; }
+.sd-system-effect, .sd-system-unlock {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: normal;
+  text-wrap: balance;
+}
+.sd-system-unlock { color: #a3efe1; }
+.sd-national-stats .sd-rating b { color: #ffdc94; }
+.sd-country-scroll[data-systems="true"] { scroll-padding-top: 160px; }
+@media (max-width: 700px) {
+  .sd-system-guide::after { content: '横にスクロールして比較できます。'; }
+}

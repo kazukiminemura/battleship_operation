@@ -1,4 +1,6 @@
+import { SeededRandom } from './random'
 import { fuelTank } from '../data/port'
+import { campaignStages } from '../data/campaign-stages'
 import { TICKS_PER_SECOND } from './ticker'
 import type { CombatState, ShipEntity, Vec3 } from './types'
 
@@ -17,11 +19,13 @@ export const RECOVERY_RANGE = 650
 
 // Salvage follows an actual wreck. Other orders can also arrive during a long approach.
 function issue(state: CombatState): BonusMission | undefined {
-  const kind = (['recover', 'intercept', 'airfield', 'fuel'] as const)[(state.stage - 1) % 4]
+  const index = state.bonusSeed === undefined ? (state.stage - 1) % 4
+    : new SeededRandom(state.bonusSeed ^ Math.imul(state.stage, 9973)).nextInt(0, 3)
+  const kind = (['recover', 'intercept', 'airfield', 'fuel'] as const)[index]
   if (!kind) return
   const ships = [...state.entities.values()].filter((e): e is ShipEntity => e.kind === 'ship' && e.team === 'enemy')
   const wrecks = ships.filter(e => e.destroyed)
-  if (!wrecks.length && (kind === 'recover' || state.tick < 12 * TICKS_PER_SECOND)) return
+  if (!wrecks.length && (kind === 'recover' || state.tick - (state.engagementTick ?? 0) < 12 * TICKS_PER_SECOND)) return
   const required = kind === 'fuel' ? 5 : kind === 'intercept' ? Math.min(3, ships.length - wrecks.length) : 1
   if (!required) return
   return {
@@ -33,8 +37,8 @@ function issue(state: CombatState): BonusMission | undefined {
 }
 
 export function stepBonusMission(state: CombatState, result: CombatState['missionResult']): CombatState {
-  if (state.stage < 1 || state.stage > 30 || state.missionResult !== 'none') return state
-  if (!state.bonus && (result !== 'none' || (state.tick !== 12 * TICKS_PER_SECOND &&
+  if (state.entryPath?.length || !campaignStages[state.stage - 1] || state.missionResult !== 'none') return state
+  if (!state.bonus && (result !== 'none' || (state.tick - (state.engagementTick ?? 0) !== 12 * TICKS_PER_SECOND &&
       !state.eventLog.some(e => e.type === 'entity.destroyed')))) return state
   const mission = state.bonus ?? issue(state)
   if (!mission || mission.status !== 'active') return state

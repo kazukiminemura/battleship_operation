@@ -2,8 +2,12 @@ import type { RushState } from '../simulation/types'
 import { CHAIN_TICKS, RUSH_TICKS } from '../simulation/rush'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 
+const rushPanel = { x: 12, y: 148, w: 240, h: 60 }
+export const skillPanel = { x: rushPanel.x, y: rushPanel.y + rushPanel.h + 6, w: rushPanel.w, h: 78 }
+export const ordersTop = skillPanel.y + skillPanel.h + 6
+
 export function drawRush(ctx: CanvasRenderingContext2D, rush: RushState, tick: number) {
-  const region = { id: 'command:rush', x: 12, y: 148, w: 240, h: 60 }
+  const region = { id: 'command:rush', ...rushPanel }
   const { x, y, w, h } = region
   const left = rush.until - tick
   const active = left > 0
@@ -41,6 +45,7 @@ export function drawRush(ctx: CanvasRenderingContext2D, rush: RushState, tick: n
   ctx.fillStyle = '#b6cddd'
   ctx.fillText('SCORE', 8, 49)
   if (rush.chain > 0) {
+    ctx.translate(0, ordersTop - y - h - 3)
     ctx.fillStyle = 'rgba(6,18,26,.83)'
     ctx.fillRect(0, h + 3, w, 34)
     ctx.fillStyle = '#ffda75'

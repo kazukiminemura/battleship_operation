@@ -1,3 +1,4 @@
+import { approachStage } from '../data/approach'
 import type { HLGDesign } from '../../designer/hlg-system'
 import { naturalCoastline } from '../data/coastlines'
 import { campaignStages } from '../data/campaign-stages'
@@ -7,7 +8,7 @@ import { SeededRandom } from '../simulation/random'
 import type { CombatState, ShipEntity } from '../simulation/types'
 import type { CampaignProgress } from './progress'
 
-export type Difficulty = 'normal' | 'elite' | 'night'
+export type Difficulty = 'normal' | 'solo' | 'elite' | 'night'
 export interface ServiceRecord {
   key: string
   hull: string
@@ -36,29 +37,34 @@ export const enemies = [
   { id: 'hull.enemy.boss.dreadnought', name: '弩級旗艦', loot: 'warhead-control' },
   ...['疾風', '天蓋', '大和城'].map(id => ({ id, name: id, loot: 'warhead-control' })),
 ]
+export const prototypes = [
+  { id: 'prototype', name: '試製二段徹甲弾', detail: '主砲・副砲威力 ＋45%', guns: .45, scrap: 12, plans: 2 },
+  { id: 'wake-drive', name: '試製雷撃機関', detail: '魚雷・ミサイル威力 ＋60%・旋回速度 ＋35%', warhead: .6, turn: .35, scrap: 24, plans: 1 },
+  { id: 'relay-array', name: '試製広域管制塔', detail: '夜間索敵範囲 ＋70%・装填速度 ＋25%', detection: .7, reload: .25, scrap: 36, plans: 3 },
+]
 export const salvage = [
   { id: 'boost', name: '高速操舵機', detail: '旋回速度 ＋25%', turn: .25 },
   { id: 'jackets', name: '耐圧防壁', detail: '最大耐久 ＋15%・旋回速度 ＋12%', hull: .15, turn: .12 },
   { id: 'warhead-control', name: '遠隔信管', detail: '魚雷・ミサイル威力 ＋70%', warhead: .7 },
-  { id: 'prototype', name: '試製二段徹甲弾', detail: '主砲・副砲威力 ＋45%', guns: .45 },
+  ...prototypes,
   { id: 'night-sight', name: '夜光照準器', detail: '夜間索敵範囲 ＋40%・全兵装威力 ＋25%', detection: .4, damage: .25 },
 ]
-export const prototypeCost = { scrap: 12, plans: 2 }
 export const nightTarget = 3
 
-export function developPrototype(p: CampaignProgress): CampaignProgress {
+export function developPrototype(p: CampaignProgress, id = 'prototype'): CampaignProgress {
   const c = p.career
-  if (!c || c.scrap < prototypeCost.scrap || c.plans < prototypeCost.plans || p.owned.includes('prototype')) return p
-  return { ...p, owned: [...p.owned, 'prototype'], career: {
-    ...c, scrap: c.scrap - prototypeCost.scrap, plans: c.plans - prototypeCost.plans,
+  const part = prototypes.find(item => item.id === id)
+  if (!c || !part || c.scrap < part.scrap || c.plans < part.plans || p.owned.includes(id)) return p
+  return { ...p, owned: [...p.owned, id], career: {
+    ...c, scrap: c.scrap - part.scrap, plans: c.plans - part.plans,
   } }
 }
 
 export function difficultyOf(p: CampaignProgress) {
   const mode = p.career?.difficulty
-  return mode === 'elite' || (mode === 'night' && p.laps > 0) ? mode : 'normal'
+  return mode === 'solo' || mode === 'elite' || (mode === 'night' && p.laps > 0) ? mode : 'normal'
 }
-// Keep story progress and records at 30 episodes, including the night route.
+// Keep story progress and records in sync, including the night route.
 const nightStages = campaignStages.map((stage): StageDefinition => {
   if (stage.stage !== 1) return { ...stage, weather: 'night' }
   const reefs = [2100, 4400].map((x, index) => {
@@ -76,11 +82,12 @@ const nightStages = campaignStages.map((stage): StageDefinition => {
 })
 
 export function sortieStage(p: CampaignProgress, stage: number) {
-  return (difficultyOf(p) === 'night' ? nightStages : campaignStages)[stage - 1]!
+  const chart = (difficultyOf(p) === 'night' ? nightStages : campaignStages)[stage - 1]!
+  return approachStage(chart, p.approach ?? 'standard')
 }
 
-export const threat = { normal: 1, elite: 1.25, night: 1.4 }
-export const payout = { normal: 1, elite: 1.3, night: 1.6 }
+export const threat = { normal: 1, solo: 1, elite: 1.25, night: 1.4 }
+export const payout = { normal: 1, solo: 1.5, elite: 1.3, night: 1.6 }
 
 // Stable across save slots, fresh component instance IDs and insertion order.
 export function designKey(design: HLGDesign | null | undefined, hull: string) {

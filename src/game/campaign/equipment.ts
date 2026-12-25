@@ -1,15 +1,24 @@
+import { engineSeries } from '../data/propulsion'
+import { exhaustSeries } from '../data/exhaust'
+import { isWeaponFamily, machinegunGroup, weaponModels } from '../data/weapon-branches'
+import { auxiliaryRequirement } from '../data/auxiliary-research'
+import { firstGun, gunRewards } from '../data/gun-research'
+import { bridgeSeries, equipmentSeries } from '../data/equipment-series'
+import { researchRewards } from '../data/research-rewards'
 import type { CampaignProgress } from './progress'
 
-export const equipmentTreeIds = ['artillery', 'defense', 'torpedo', 'missile', 'special', 'systems'] as const
+const legacyTreeIds = ['artillery', 'defense', 'torpedo', 'missile', 'special', 'systems'] as const
+
+export const equipmentTreeIds = [...legacyTreeIds, 'machinegun', 'engine'] as const
 
 // Root, two branches, then one further upgrade on each branch.
 const steps = [
   { parent: 0, cost: 500 },
   { parent: 1, cost: 900 },
   { parent: 1, cost: 900 },
-  { parent: 2, cost: 1500 },
-  { parent: 3, cost: 1500 },
-]
+  { parent: 2, cost: 3000 },
+  { parent: 3, cost: 3000 },
+] as const
 export const refitFamilies = ['frame', 'forward', 'aft', 'support'] as const
 export const fleetFamilies = [...refitFamilies, 'escort'] as const
 export type FleetFamily = typeof fleetFamilies[number]
@@ -20,9 +29,190 @@ const projectsFor = (families: readonly string[]) => families.flatMap(tree => st
   cost,
 })))
 
-export const equipmentProjects = projectsFor(equipmentTreeIds)
+const prices = {
+  500: [150, 150, 200],
+  900: [250, 300, 350],
+  3000: [800, 1000, 1200],
+} as const
+
+// The first model opens the next category. Later models are optional upgrades.
+const branches: Record<string, string> = {
+  'defense-1': 'artillery-1.1', 'torpedo-1': 'artillery-1.2',
+  'missile-1': 'artillery-2.1', 'special-1': 'artillery-3.1',
+  'artillery-3': 'artillery-2.3',
+  'systems-2': 'systems-1.1', 'systems-3': 'systems-1.3',
+}
+
+function prerequisite(project: string, parent: string | null, index: number) {
+  if (project === 'systems-1') return index === 1 ? null : 'systems-1.2@1'
+  if (index) return project + '.' + index + '@1'
+  const previous = branches[project] ?? (parent && parent + '.3')
+  return previous && previous + (previous.startsWith('artillery-') && !project.startsWith('artillery-') ? '@bore' : '@1')
+}
+
+function models(project: string, originals: string[]) {
+  const groups = new Map<string, string[]>()
+  const add = (mark: string, id: string) => {
+    if (!groups.has(mark)) groups.set(mark, [])
+    groups.get(mark)!.push(id)
+  }
+  const numbered = originals.some(id => equipmentSeries(id).length)
+  const improved = originals.some(id => id.endsWith('.ii'))
+  const caliber = project.startsWith('artillery-') && project !== 'artillery-1'
+  for (const id of originals) {
+    const series = equipmentSeries(id)
+    if (series.length) for (const part of series) add(part.mark, part.id)
+    else if (numbered) add('1', id)
+    else if (improved) add(id.endsWith('.ii') ? 'Ⅱ' : 'Ⅰ', id)
+    else if (id.includes('gun.laser.band')) add('αβγδε'[Number(id.at(-1))]!, id)
+    else if (caliber) {
+      const length = id.match(/\.l(\d+)$/)?.[1] ??
+        (id.endsWith('508mm.long') ? '65' : /\.(long|super)$/.test(id) ? '60' : '')
+      add(length ? length + '口径' : '標準', id)
+    } else add('標準', id)
+  }
+  const order = ['標準', '55口径', '60口径', '65口径', '70口径', 'Ⅰ', 'Ⅱ', ...'1234567αβγδε']
+  return order.filter(mark => groups.has(mark)).map(mark => ({ mark, partIds: groups.get(mark)! }))
+}
+
+const originalProjects = projectsFor(legacyTreeIds).map(project => ({
+  ...project,
+  rewards: researchRewards[project.id]!.map(([name, keys], index) => {
+    const id = project.id + '.' + (index + 1)
+    const cost = prices[project.cost]![index]!
+    const originals = keys.split(' ').map(key => key.startsWith('part.') ? key : 'part.weapon.weapon.' + key)
+    const ranks = models(project.id, originals)
+    const lastOld = ranks.map(rank => rank.partIds.some(part => originals.includes(part))).lastIndexOf(true)
+    const levels = ranks.map((rank, i) => ({
+      ...rank, id: id + '@' + (i + 1), cost: i ? 50 * i : cost,
+      requires: i ? id + '@' + i : prerequisite(project.id, project.requires, index),
+      legacy: i <= lastOld ? [project.id, id] : [],
+    }))
+    return { id, projectId: project.id, name, cost, levels, partIds: levels.flatMap(level => level.partIds) }
+  }),
+}))
+
+const oldGuns = originalProjects.filter(p => p.tree === 'artillery').flatMap(p => p.rewards.flatMap(r => r.levels))
+export const frontBridge = 'systems-1.2'
+export const rearBridge = 'systems-1.3'
+const oldBridges = originalProjects.find(p => p.id === 'systems-1')!.rewards.slice(1)
+const bridgeGates = new Map<string, string[]>()
+
+function nationalBridges(reward: typeof oldBridges[number]) {
+  const front = reward.id === frontBridge
+  const bases = bridgeSeries.filter(id => id.includes(front ? '.front.' : '.rear.'))
+  // Auxiliary research accepts the first model of any country and class.
+  bridgeGates.set(reward.id + '@1', bases)
+  const levels = bases.flatMap(base => {
+    const series = equipmentSeries(base)
+    return series.map(({ id, mark }, index) => {
+      const old = reward.levels.find(l => l.partIds.includes(id))
+      return {
+        id, mark, cost: index ? 50 * index : reward.cost, partIds: [id],
+        requires: index ? series[index - 1]!.id : front ? null : base.replace('.rear.', '.front.'),
+        // The US destroyer rear bridge beta was not in the original series.
+        legacy: old && id !== 'part.bridge.dd.rear.us.mkbeta' ? [old.id, ...old.legacy] : [],
+      }
+    })
+  })
+  return { ...reward, levels, partIds: levels.flatMap(l => l.partIds) }
+}
+
+const oldAuxiliary = originalProjects.filter(p => p.tree === 'systems')
+  .flatMap(p => p.rewards.filter(r => !oldBridges.includes(r)).flatMap(r => r.levels))
+
+function auxiliaryLevels(reward: typeof oldBridges[number], slot: number) {
+  const bases = researchRewards[reward.projectId]![slot]![1].split(' ')
+  const levels = bases.flatMap(base => {
+    const variants = equipmentSeries(base)
+    const series = variants.length ? variants : [{ id: base, mark: '標準' }]
+    return series.map(({ id, mark }, index) => {
+      const old = reward.levels.find(l => l.partIds.includes(id))!
+      return {
+        id, mark, cost: index ? 50 * index : reward.cost, partIds: [id],
+        requires: index ? series[index - 1]!.id : auxiliaryRequirement(base),
+        legacy: [old.id, ...old.legacy],
+      }
+    })
+  })
+  return { ...reward, levels, partIds: levels.flatMap(l => l.partIds) }
+}
+
+const oldBundles = [...oldAuxiliary, ...originalProjects.filter(p => isWeaponFamily(p.tree))
+  .flatMap(project => project.rewards.flatMap(reward => reward.levels))]
+
+function weaponLevels(reward: typeof oldBridges[number]) {
+  const levels = reward.levels.flatMap(old => old.partIds.map((id, index) => {
+    const { mark, requires } = weaponModels.get(id)!
+    // Split the previous bundle price without changing its total.
+    const share = Math.floor(old.cost / old.partIds.length / 10) * 10
+    const cost = index ? share : old.cost - share * (old.partIds.length - 1)
+    return { id, mark, requires, cost, partIds: [id], legacy: [old.id, ...old.legacy] }
+  }))
+  return { ...reward, cost: levels[0]!.cost, levels }
+}
+
+// The free 20 mm starter opens all three calibres. These models have no legacy bundle IDs.
+const machinegunProject = {
+  tree: 'machinegun', id: 'machinegun-1', requires: null, cost: 1350,
+  rewards: machinegunGroup.columns.map((column, i) => {
+    const levels = column.ids.map((id, j) => {
+      const { mark, requires } = weaponModels.get(id)!
+      return { id, mark, requires, cost: 50 * (1 + i + j), partIds: [id], legacy: [] as string[] }
+    })
+    return { id: 'machinegun-1.' + (i + 1), projectId: 'machinegun-1', name: column.name,
+      cost: levels[0]!.cost, levels, partIds: column.ids }
+  }),
+}
+
+// The first light steam plant and small funnel are supplied with every prototype.
+const enginePrices = {
+  boiler: [0, 150, 250, 400, 600, 900, 1200],
+  turbine: [0, 150, 250, 400, 600, 900, 1200],
+  gas: [500, 750, 1000, 1400, 1800],
+  nuclear: [1000, 1500, 2000, 2500, 3000],
+  small: [0, 100, 150, 200, 300, 450, 600],
+  large: [200, 250, 350, 500, 700, 900, 1200],
+}
+const engineProjects = [engineSeries, exhaustSeries].map((series, group) => {
+  const projectId = 'engine-' + (group + 1)
+  const rewards = series.map(({ key, name, models }, column) => {
+    const levels = models.map(({ partId }, index) => ({
+      id: partId, mark: 'ⅠⅡⅢⅣⅤⅥⅦ'[index]!, cost: enginePrices[key][index]!,
+      requires: models[index - 1]?.partId ?? null, partIds: [partId], legacy: [] as string[],
+    }))
+    return { id: projectId + '.' + (column + 1), projectId, name, cost: levels[0]!.cost,
+      levels, partIds: levels.map(l => l.id) }
+  })
+  const cost = rewards.flatMap(r => r.levels).reduce((sum, l) => sum + l.cost, 0)
+  return { tree: 'engine', id: projectId, requires: null, cost, rewards }
+})
+
+export const equipmentProjects = [...originalProjects.map(project => {
+  if (isWeaponFamily(project.tree)) return { ...project, rewards: project.rewards.map(weaponLevels) }
+  if (project.tree === 'artillery') return { ...project, rewards: gunRewards(project.id, oldGuns) }
+  if (project.tree === 'systems') return {
+    ...project, rewards: project.rewards.map((r, slot) => oldBridges.includes(r) ? nationalBridges(r) : auxiliaryLevels(r, slot)),
+  }
+  return project
+}), machinegunProject, ...engineProjects]
+
 export const fleetProjects = projectsFor(fleetFamilies)
-const projects = [...equipmentProjects, ...fleetProjects]
+const levels = equipmentProjects.flatMap(project => project.rewards.flatMap(r => r.levels))
+const byId = new Map(levels.map(level => [level.id, level]))
+
+export function hasLevel(ids: readonly string[], id: string): boolean {
+  if (id === firstGun || byId.get(id)?.cost === 0 || ids.includes(id)) return true
+  const alternatives = bridgeGates.get(id)
+  return alternatives ? alternatives.some(base => hasLevel(ids, base))
+    : !!byId.get(id)?.legacy.some(old => ids.includes(old))
+}
+
+function legacyOpen(ids: readonly string[], requires: string | null) {
+  if (!requires || ids.includes(requires)) return true
+  const parent = originalProjects.find(item => item.id === requires)!
+  return parent.rewards.filter(r => ids.includes(r.id)).length >= 2
+}
 
 /** One active refit per slot. Never trust an unresearched item from storage. */
 export function activeRefits(equipment: readonly string[], value: unknown): string[] {
@@ -44,15 +234,52 @@ export function restoreEquipment(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   const ids = new Set(value)
   const valid: string[] = []
-  for (const { id, requires } of projects) {
+  for (const project of originalProjects) {
+    if (!legacyOpen(valid, project.requires)) continue
+    // A legacy ID includes every reward. Discard redundant individual entries.
+    if (ids.has(project.id)) valid.push(project.id)
+    else for (const reward of project.rewards) if (ids.has(reward.id)) valid.push(reward.id)
+  }
+  // Validate old gun purchases under their original rules before granting either axis.
+  for (const level of oldGuns) {
+    if (!ids.has(level.id) || level.legacy.some(id => valid.includes(id))) continue
+    const parent = oldGuns.find(l => l.id === level.requires)
+    if (!parent || valid.includes(parent.id) || parent.legacy.some(id => valid.includes(id))) valid.push(level.id)
+  }
+  // Preserve valid purchases from the old combined front/rear upgrade tracks.
+  for (const reward of oldBridges) {
+    for (const level of reward.levels) {
+      if (!ids.has(level.id) || level.legacy.some(id => valid.includes(id))) continue
+      if (!level.requires || valid.includes(level.requires) || hasLevel(valid, level.requires)) valid.push(level.id)
+    }
+  }
+  // Earlier bundled purchases can coexist with individually purchased bridges and models.
+  const pending = new Set([...oldBundles, ...levels].filter(level => ids.has(level.id)))
+  let previousSize = -1
+  while (pending.size && previousSize !== pending.size) {
+    previousSize = pending.size
+    for (const level of pending) {
+      if (level.legacy.some(old => valid.includes(old))) {
+        pending.delete(level)
+        continue
+      }
+      if (level.requires && !hasLevel(valid, level.requires)) {
+        const prior = oldBundles.find(old => old.id === level.requires)
+        if (!prior?.legacy.some(old => valid.includes(old))) continue
+      }
+      valid.push(level.id)
+      pending.delete(level)
+    }
+  }
+  for (const { id, requires } of fleetProjects) {
     if (ids.has(id) && (!requires || valid.includes(requires))) valid.push(id)
   }
   return valid
 }
 
 export function developEquipment(p: CampaignProgress, id: string): CampaignProgress {
-  const project = projects.find(item => item.id === id)
-  if (!project || p.equipment.includes(id) || p.credits < project.cost ||
-    (project.requires && !p.equipment.includes(project.requires))) return p
-  return { ...p, credits: p.credits - project.cost, equipment: [...p.equipment, id] }
+  const purchase = byId.get(id) ?? fleetProjects.find(item => item.id === id)
+  if (!purchase || hasLevel(p.equipment, id) || p.credits < purchase.cost ||
+    (purchase.requires && !hasLevel(p.equipment, purchase.requires))) return p
+  return { ...p, credits: p.credits - purchase.cost, equipment: [...p.equipment, id] }
 }

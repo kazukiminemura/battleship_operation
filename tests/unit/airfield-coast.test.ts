@@ -9,6 +9,20 @@ import { createRngStreams } from '../../src/game/simulation/random'
 import type { AircraftEntity, ShipEntity } from '../../src/game/simulation/types'
 
 describe('airfield sorties and irregular coast', () => {
+  it('alternates land-based airframes from engagement and caps the wave at three', () => {
+    const engagementTick = 600
+    let state = createInitialState()
+    for (const elapsed of [90, 630, 1170, 1710]) {
+      state = stepAircraft({ ...state, engagementTick, tick: engagementTick + elapsed })
+    }
+    const planes = [...state.entities.values()].filter((e): e is AircraftEntity => e.kind === 'aircraft')
+    expect(planes.map(e => e.airframe)).toEqual(['bomber', 'heavy', 'bomber'])
+    for (const [index, speed] of [8, 7, 8].entries()) {
+      const { vel } = planes[index]!
+      expect(Math.hypot(vel.x, vel.y)).toBeCloseTo(speed)
+    }
+  })
+
   it('launches once, climbs, and prevents new sorties from a destroyed base', () => {
     const initial = { ...createInitialState(), tick: 90 }
     const next = stepAircraft(initial)

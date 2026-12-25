@@ -1,18 +1,12 @@
 import { GUN_MOUNT_HEIGHTS } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import { isMetricLauncher } from '../game/rendering/metric-armament'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
 import { cellToMount } from './gun-clearance'
 import { gunObstructions } from './gun-obstructions'
 import {
-  HLG_PART_BY_ID, hlgGridSpec, validateHLGDesign,
+  HLG_PART_BY_ID, hlgGridSpec, placementRotation, validateHLGDesign,
   type HLGComponentInstance as Component, type HLGDesign, type HLGRotation,
 } from './hlg-system'
-
-// Metric launchers sit crosswise at zero degrees. Stow both facing forward.
-function stowed(item: Component): HLGRotation {
-  return isMetricLauncher(item.partId.replace('part.weapon.', '')) ? 90 : 0
-}
 
 function matchingPairs(mounts: Component[]) {
   const singles: Component[] = []
@@ -44,11 +38,13 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
     for (let d = 0; d <= Math.ceil(lengthCells * .16); d++) {
       for (const r of d ? [target - d, target + d] : [target]) {
         for (const offset of offsets) for (const height of gun ? GUN_MOUNT_HEIGHTS : [0]) {
-          const batch = items.map((item, i): Component => ({
-            ...item, cell: { c: centerC + (i ? offset : -offset), r },
-            rotation: offset && rotation !== 90 ? (i ? 90 : 270) : rotation,
-            mountHeight: gun ? height : item.mountHeight,
-          }))
+          const batch = items.map((item, i): Component => {
+            const cell = { c: centerC + (i ? offset : -offset), r }
+            return {
+              ...item, cell, rotation: placementRotation(spec, HLG_PART_BY_ID[item.partId]!, cell, rotation),
+              mountHeight: gun ? height : item.mountHeight,
+            }
+          })
           const trial = { ...design, components: [...placed, ...batch] }
           if (validateHLGDesign(hull, trial).length) continue
           if (gun && gunObstructions(hull, trial).has(batch[0]!.instanceId)) {
@@ -87,12 +83,12 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
       // mount need not reach the height limit and mask the wing guns.
       const spread = hull.shipType === 'battleship' && battery.length >= 3
       const distance = hull.shipType === 'destroyer' ? .1 + rank * .075 : spread ? .1 + rank * .115 : .12 + rank * .095
-      if (!place([gun], bow ? distance : 1 - distance, bow ? 0 : 180, true)) return null
+      if (!place([gun], bow ? distance : 1 - distance, 0, true)) return null
     }
   }
   for (const missile of group('missile')) {
-    if (hull.shipType === 'destroyer' && place([missile], .615, 180)) continue
-    if (!place([missile], .38) && !place([missile], .71, 180)) return null
+    if (hull.shipType === 'destroyer' && place([missile], .615)) continue
+    if (!place([missile], .38) && !place([missile], .71)) return null
   }
   for (const type of ['torpedo', 'secondary', 'aa']) {
     const mounts = group(type).sort((a, b) => a.cell.r - b.cell.r)
@@ -100,18 +96,17 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
 
     for (const [i, single] of singles.entries()) {
       const target = type === 'torpedo' && i === 0 ? .67 : .34
-      if (!place([single], target, stowed(single)) && !place([single], 1 - target, stowed(single))) return null
+      if (!place([single], target) && !place([single], 1 - target)) return null
     }
     for (const [i, pair] of pairs.entries()) {
       const fraction = pairs.length === 1 ? .64 : .32 + .4 * i / (pairs.length - 1)
-      if (place(pair, fraction, stowed(pair[0]!))) continue
-      if (type === 'torpedo' && place(pair, 1 - fraction, stowed(pair[0]!))) continue
+      if (place(pair, fraction)) continue
+      if (type === 'torpedo' && place(pair, 1 - fraction)) continue
       // Narrow destroyers can stow launchers across the centreline in tandem.
       if (type !== 'torpedo') return null
       for (const launcher of pair) {
-        const rotation = stowed(launcher)
-        if (!place([launcher], fraction, rotation) && !place([launcher], 1 - fraction, rotation) &&
-          !place([launcher], .48, rotation)) return null
+        if (!place([launcher], fraction) && !place([launcher], 1 - fraction) &&
+          !place([launcher], .48)) return null
       }
     }
   }

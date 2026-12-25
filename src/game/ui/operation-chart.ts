@@ -1,10 +1,9 @@
-import { drawOperationBounds } from '../rendering/operation-bounds'
+import { approachLabels } from './approach-labels'
+import { drawOperationBounds, operationBounds } from '../rendering/operation-bounds'
 import { operationBrief, operationTarget, prepareOperation } from '../simulation/operations'
-import { airfield } from '../data/airfield'
 import { campaignStory } from '../data/campaign-story'
 import { phaseFor } from '../data/campaign-phases'
 import { createInitialState, type StageDefinition, type WeaponTemplate } from '../data/masterdata'
-import { isPortSite } from '../data/port'
 import { displayWeaponName } from '../data/weapon-names'
 import { roundRect } from '../rendering/canvas-utils'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
@@ -58,8 +57,9 @@ export class OperationChart {
     text('クリック / R で兵装切替', .59, .02)
     ctx.textAlign = 'left'
     ctx.translate(-width / 2, 0)
-    text('実線は作戦範囲、四隅の枠は目標です。', .68, .02, '#72f7e6')
-    text('破線は最大射程。島や射角は考慮外です。', .723, .02)
+    text('矢印は進入経路　' + approachLabels[stage.approachRoute ?? 'standard'], .652, .02, '#ffda85')
+    text('実線は作戦範囲、四隅の枠は目標です。', .69, .02, '#72f7e6')
+    text('破線は合流点での最大射程。島・射角は考慮外。', .723, .02)
     box(.75, .08)
     box(.85, .08)
     ctx.translate(width / 2, 0)
@@ -99,7 +99,7 @@ export class OperationChart {
     }
 
     // Use the actual deployment, including shore clearance, once per briefing.
-    if (this.chart?.stage !== stage.stage || this.chart.stageName !== stage.name) {
+    if (this.chart?.stage !== stage.stage || this.chart.stageName !== stage.name || this.chart.approachRoute !== stage.approachRoute) {
       this.chart = prepareOperation({ ...createInitialState('destroyer', stage), tick: 1 }, [])
     }
     const objective = operationTarget(this.chart)
@@ -111,9 +111,10 @@ export class OperationChart {
     ctx.lineJoin = 'round'
     const positions = this.chart.mapObstacles.flatMap(o => o.points ?? [])
     for (const e of this.chart.entities.values()) {
-      if (e.kind === 'ship') positions.push(e.pos)
+      if (e.kind === 'ship' && e.team === 'player') positions.push(e.pos)
     }
     if (objective) positions.push(objective)
+    if (stage.entryPath) positions.push(...stage.entryPath)
     const xs = positions.map(p => p.x), ys = positions.map(p => p.y)
     const west = Math.min(...xs), east = Math.max(...xs)
     const north = Math.min(...ys), south = Math.max(...ys)
@@ -129,7 +130,8 @@ export class OperationChart {
       ctx.strokeStyle = '#c1ba8a'; ctx.lineWidth = .8; ctx.stroke()
     }
     if (range !== undefined) {
-      const px = left + stage.deployment.x * scale, py = top + stage.deployment.y * scale
+      const station = stage.entryPath?.at(-1) ?? stage.deployment
+      const px = left + station.x * scale, py = top + station.y * scale
       ctx.save()
       ctx.strokeStyle = '#65fad8'
       ctx.fillStyle = 'rgba(47, 225, 186, .09)'
@@ -140,46 +142,50 @@ export class OperationChart {
       ctx.stroke()
       ctx.restore()
     }
-    for (const e of this.chart.entities.values()) {
-      if (e.kind !== 'building' && e.kind !== 'ship') continue
-      const px = left + e.pos.x * scale, py = top + e.pos.y * scale
-      if (e.kind === 'building') {
-        if (isPortSite(e)) continue // The port marker represents the whole complex.
-        ctx.fillStyle = '#ffb253'
-        if (e.templateId.includes('airfield')) {
-          const length = airfield.runway * scale
-          if (stage.airfield.ns) ctx.fillRect(px - 1, py - length / 2, 2, length)
-          else ctx.fillRect(px - length / 2, py - 1, length, 2)
-        } else ctx.fillRect(px - 2.5, py - 2.5, 5, 5)
-        continue
+    if (stage.entryPath?.length) {
+      const path = [stage.deployment, ...stage.entryPath].map(p => ({ x: left + p.x * scale, y: top + p.y * scale }))
+      const end = path[path.length - 1]!
+      const before = path[path.length - 2]!
+      const angle = Math.atan2(end.y - before.y, end.x - before.x)
+      const tip = range === undefined ? 6 : 10
+      ctx.save()
+      ctx.beginPath()
+      for (const p of path) ctx.lineTo(p.x, p.y)
+      for (const side of [-1, 1]) {
+        ctx.moveTo(end.x, end.y)
+        ctx.lineTo(end.x - tip * Math.cos(angle + side * .55), end.y - tip * Math.sin(angle + side * .55))
       }
-      const own = e.team === 'player'
-      ctx.fillStyle = own ? '#5cfcad' : e.templateId.includes('cruiser') ? '#b491ff' : '#ff6158'
+      ctx.strokeStyle = '#031526'
+      ctx.lineWidth = 4
+      ctx.stroke()
+      ctx.strokeStyle = '#ffda85'
+      ctx.lineWidth = 2
+      ctx.stroke()
+      ctx.restore()
+    }
+    for (const e of this.chart.entities.values()) {
+      if (e.kind !== 'ship' || e.team !== 'player') continue
+      const px = left + e.pos.x * scale, py = top + e.pos.y * scale
+      ctx.fillStyle = '#5cfcad'
       ctx.save()
       ctx.translate(px, py)
       ctx.rotate(e.angle)
-      const size = (own ? 6 : 4) * (range === undefined ? 1 : 1.5)
+      const size = 6 * (range === undefined ? 1 : 1.5)
       ctx.beginPath()
       ctx.moveTo(size, 0)
       ctx.lineTo(-size * .65, -size * .8)
       ctx.lineTo(-size * .65, size * .8)
       ctx.closePath(); ctx.fill()
       ctx.restore()
-      if (e.templateId.includes('boss')) {
-        ctx.strokeStyle = '#ff6158'; ctx.lineWidth = 1.5
-        ctx.beginPath(); ctx.arc(px, py, 8, 0, Math.PI * 2); ctx.stroke()
-      }
     }
 
-    drawOperationBounds(ctx, this.chart, (wx, wy) => [left + wx * scale, top + wy * scale], 'briefing')
+    const project = (wx: number, wy: number): [number, number] => [left + wx * scale, top + wy * scale]
+    drawOperationBounds(ctx, this.chart, project, 'briefing')
     if (range !== undefined) {
-      const port = stage.mapObstacles.find(o => o.port)!
-      const marks: { x: number; y: number; name: string; color: string }[] = [
+      const marks = [
         { ...stage.deployment, name: '自艦', color: '#77ffd4' },
-        { ...port, name: '軍港', color: '#ffca75' },
-        { ...stage.airfield, name: '飛行場', color: '#ffca75' },
+        ...operationBounds(this.chart, 'briefing').map(m => ({ ...m.pos, name: m.label, color: '#72f7e6' })),
       ]
-      if (stage.boss) marks.push({ ...stage.boss, name: '敵旗艦', color: '#ff7777' })
       ctx.font = `bold ${Math.max(12, Math.round(h * .024))}px sans-serif`
       ctx.lineWidth = 4
       ctx.strokeStyle = '#031526'

@@ -3,19 +3,18 @@ import type { PlayerShipType } from '../data/masterdata'
 import type { CampaignProgress } from './progress'
 import { hasShip } from './ship-research'
 
-export const hullCosts = {
-  destroyer: [600, 1200],
-  cruiser: [1200, 2400],
-  battleship: [2000, 4000],
-} as const
-
-export function hullSeries(type: PlayerShipType) {
+// Existing saves can still use the larger hulls they earned before prototype unification.
+function legacySeries(type: PlayerShipType) {
   return getHullsByClass(type).filter(h => h.templateId !== 'hull.bb.yukimura')
+}
+
+export function prototypeHull(type: PlayerShipType) {
+  return getHullsByClass(type, 1)[0]!
 }
 
 export function availableHulls(p: CampaignProgress, type: PlayerShipType) {
   if (!hasShip(p, type)) return []
-  const series = hullSeries(type).slice(0, p.hullLevels[type])
+  const series = legacySeries(type).slice(0, p.hullLevels[type])
   const special = getHullsByClass(type, p.unlocked).filter(h => h.templateId === 'hull.bb.yukimura')
   const owned = new Set(p.nationalHulls)
   return [...series, ...special, ...NATIONAL_HULLS.filter(h => h.shipType === type && owned.has(h.templateId))]
@@ -46,18 +45,11 @@ export function canUseHull(p: CampaignProgress, hull: HullCatalogEntry) {
   return availableHulls(p, hull.shipType).includes(hull)
 }
 
-export function developHull(p: CampaignProgress, type: PlayerShipType, target: number): CampaignProgress {
-  if (!hasShip(p, type) || target !== p.hullLevels[type] + 1) return p
-  const cost = hullCosts[type][target - 2]
-  if (cost === undefined || cost > p.credits) return p
-  return { ...p, credits: p.credits - cost, hullLevels: { ...p.hullLevels, [type]: target } }
-}
-
 // Saves predating hull research earned regular hulls by highest stage reached.
 export function restoreHullLevels(p: CampaignProgress, data: CampaignProgress['hullLevels'] | undefined) {
   for (const type of ['destroyer', 'cruiser', 'battleship'] as const) {
     if (!hasShip(p, type)) continue
-    const level = data === undefined ? hullSeries(type).filter(h => h.minStage <= p.unlocked).length : data?.[type]
+    const level = data === undefined ? legacySeries(type).filter(h => h.minStage <= p.unlocked).length : data?.[type]
     p.hullLevels[type] = level === 2 || level === 3 ? level : 1
   }
 }

@@ -1,3 +1,4 @@
+import { getVeteranLoadout } from './veteran-loadout'
 import { expect, it } from 'vitest'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { generateAiCommands } from '../../src/game/simulation/ai'
@@ -28,7 +29,7 @@ it('cycles live escort orders and stops movement on hold without cancelling the 
   const original = start(5)
   let state = original
   const rng = createRngStreams(11)
-  for (const label of ['前衛', '護衛', '待機', '追従']) {
+  for (const label of ['前衛', '護衛', '待機', '集中', '縦陣', '追従']) {
     state = combatStep(state, [{ ...cycle, tick: state.tick + 1 }], rng, STATIC_DATA)
     expect(fleetOrderLabel(state)).toBe(label)
     expect(ship(state).autoPilot).toBe(true)
@@ -96,9 +97,36 @@ it('honors the raid deadline and the two distinct fortress objectives', () => {
 
 it.each([5, 6, 7, 8, 9, 17])('can clear stage %i using the deployed fleet with automatic navigation', stage => {
   const rng = createRngStreams(1704)
-  let state = deployEscorts(createInitialState('battleship', stage), ['guard', 'aa', 'torpedo'])
+  let state = deployEscorts(createInitialState('battleship', stage, getVeteranLoadout('battleship')), ['guard', 'aa', 'torpedo'])
   for (let i = 0; i < 4100 && state.missionResult === 'none'; i++) {
     state = combatStep(state, i < 2 ? [{ ...cycle, tick: i + 1 }] : [], rng, STATIC_DATA)
   }
   expect(state.missionResult, operationStatus(state)).toBe('completed')
 }, 20000)
+
+it('keeps mandatory return objectives active after a fleet wipe and marks navigable targets', () => {
+  for (const stage of [31, 32, 33, 35, 37, 39, 41, 43, 44, 46, 48, 49, 53, 54, 55, 56]) {
+    const state = start(stage)
+    expect(operationBrief(stage)).toContain('必須')
+    for (const e of state.entities.values()) if (isShip(e) && e.team === 'enemy') e.destroyed = true
+    const next = stepOperation(state)
+    expect(evaluateMission(next), 'stage ' + stage).toBe('none')
+    const point = operationTarget(next)!
+    expect(hullTouchesLand(ship(next), point.x, point.y, next.mapObstacles), 'stage ' + stage).toBe(false)
+    if (next.operation?.kind === 'escort') {
+      ship(next, TRANSPORT_ID).destroyed = true
+      expect(evaluateMission(stepOperation(next))).toBe('failed')
+    }
+  }
+})
+
+it('can hold one escort while the other two keep station, then regroup', () => {
+  const select = { ...cycle, type: 'fleet.select' } as const
+  const fleet = prepareOperation(start(5), [select, cycle, cycle, cycle])
+  expect(escortCommands(fleet).filter(c => c.type === 'stop').map(c => c.actorId)).toEqual(['ship.escort.1'])
+  const all = prepareOperation(fleet, [select, select, select])
+  expect(fleetOrderLabel(all)).toBe('個別')
+  const next = prepareOperation(all, [cycle])
+  expect(fleetOrderLabel(next)).toBe('前衛')
+  expect(next.escortOrders).toBeUndefined()
+})

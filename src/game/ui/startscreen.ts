@@ -1,5 +1,6 @@
-import type { CampaignProgress } from '../campaign/progress'
-import { campaignPhases, phaseFor } from '../data/campaign-phases'
+import { localMusic } from '../audio/local-music'
+import broadside from '../../assets/title/broadside.webm'
+import poster from '../../assets/title/broadside.webp'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 import { roundRect } from '../rendering/canvas-utils'
 
@@ -10,6 +11,9 @@ interface Region { x: number; y: number; w: number; h: number }
 export class StartScreen {
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
+  private readonly film = document.createElement('video')
+  private readonly still = new Image()
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   private btnRegion: Region | null = null
   private hovered = false
   private keyboardFocused = false
@@ -21,13 +25,33 @@ export class StartScreen {
     this.onMoveRef = (e) => this.onMouseMove(e)
   }
 
+  private readonly updatePlayback = (): void => {
+    if (this.reducedMotion.matches || document.hidden) {
+      this.film.pause()
+      return
+    }
+    if (!this.film.src) this.film.src = broadside
+    // Some browsers block even muted playback. Keep the poster visible.
+    void this.film.play().catch(() => {})
+  }
+
   attach(): void {
+    if (!this.still.src) this.still.src = poster
+    this.film.muted = true
+    this.film.loop = true
+    this.film.playsInline = true
+    this.reducedMotion.addEventListener('change', this.updatePlayback)
+    document.addEventListener('visibilitychange', this.updatePlayback)
+    this.updatePlayback()
     this.resetControl.show()
     this.canvas.addEventListener('mousemove', this.onMoveRef)
     this.keyboardFocused = true
   }
 
   detach(): void {
+    this.reducedMotion.removeEventListener('change', this.updatePlayback)
+    document.removeEventListener('visibilitychange', this.updatePlayback)
+    this.film.pause()
     this.resetControl.hide()
     this.canvas.removeEventListener('mousemove', this.onMoveRef)
     this.hovered = false
@@ -58,49 +82,49 @@ export class StartScreen {
     this.hovered = mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h
   }
 
-  render(showAccessKeys = false, campaign?: CampaignProgress): void {
+  render(showAccessKeys = false): void {
     const { ctx, canvas } = this
     const W = canvas.width
     const H = canvas.height
     const cx = W / 2
 
-    const bg = ctx.createLinearGradient(0, 0, 0, H)
-    bg.addColorStop(0, '#020d1a')
-    bg.addColorStop(1, '#051e38')
-    ctx.fillStyle = bg
+    ctx.save()
+    ctx.fillStyle = '#041222'
+    ctx.fillRect(0, 0, W, H)
+    // Keep both batteries in frame on narrow screens. Fade the edges into the UI.
+    const filmH = Math.max(W / 2, Math.min(W * .52, H * .55))
+    const filmW = filmH * 2
+    const top = H * .43 - filmH / 2
+    const frame = !this.film.paused && this.film.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+      ? this.film : this.still
+    if (frame === this.film || this.still.naturalWidth) {
+      ctx.drawImage(frame, cx - filmW / 2, top, filmW, filmH)
+    }
+    const shade = ctx.createLinearGradient(0, Math.max(0, top), 0, Math.min(H, top + filmH))
+    shade.addColorStop(0, '#041222')
+    shade.addColorStop(.22, 'rgba(4,18,34,.35)')
+    shade.addColorStop(.55, 'rgba(4,18,34,0)')
+    shade.addColorStop(.78, 'rgba(4,18,34,.82)')
+    shade.addColorStop(1, '#041222')
+    ctx.fillStyle = shade
     ctx.fillRect(0, 0, W, H)
 
-    ctx.strokeStyle = 'rgba(30,80,130,0.20)'
-    ctx.lineWidth = 1
-    for (let y = 60; y < H; y += 40) {
-      ctx.beginPath()
-      for (let x = 0; x <= W; x += 8) {
-        const wy = y + Math.sin(x * 0.018) * 4
-        if (x === 0) ctx.moveTo(x, wy)
-        else ctx.lineTo(x, wy)
-      }
-      ctx.stroke()
-    }
-
     ctx.textAlign = 'center'
-    ctx.fillStyle = '#7dd3fc'
-    ctx.font = `bold ${Math.round(Math.min(W * .126, H * .088))}px sans-serif`
-    ctx.fillText('BATTLESHIP', cx, H * 0.33)
-
-    ctx.fillStyle = '#38bdf8'
-    ctx.font = `bold ${Math.round(Math.min(W * .09, H * .056))}px sans-serif`
-    ctx.fillText('OPERATION', cx, H * 0.45)
-
-    ctx.font = `${Math.round(Math.min(W * .042, Math.max(14, H * .026)))}px sans-serif`
-    ctx.fillStyle = '#96b5cb'
-    const phase = phaseFor(campaign?.stage ?? 1)
-    const total = campaignPhases[campaignPhases.length - 1]!.last
-    ctx.fillText(`第${phase.number}フェーズ　${phase.name}　／　第${campaign?.stage ?? 1}海域（全${total}海域）`, cx, H * .52, W * .9)
-    const caption = campaign && (campaign.unlocked > 1 || campaign.credits > 0)
-      ? `第${campaign.laps + 1}周　／　資金 ${campaign.credits.toLocaleString('ja-JP')}`
-      : '敵艦を撃沈し、資金と装備を持ち帰れ'
-    ctx.fillText(caption, cx, H * .57, W * .9)
-
+    ctx.shadowColor = '#031120'
+    ctx.shadowBlur = 12
+    ctx.shadowOffsetY = 3
+    const size = Math.min(W * .124, H * .112)
+    const baseline = Math.max(H * .14, top * .55 + size * .5)
+    ctx.fillStyle = '#fff6df'
+    ctx.font = `bold ${Math.round(size)}px Georgia, serif`
+    ctx.fillText('BATTLESHIP', cx, baseline, W * .9)
+    ctx.fillStyle = '#ffda95'
+    ctx.font = `bold ${Math.round(size * .39)}px sans-serif`
+    ctx.letterSpacing = `${size * .14}px`
+    ctx.fillText('OPERATION', cx + size * .07, baseline + size * .48)
+    ctx.letterSpacing = '0px'
+    ctx.shadowBlur = 0
+    ctx.shadowOffsetY = 0
     const btnW = Math.min(W * .88, Math.max(240, W * .26))
     const btnH = Math.max(48, Math.min(60, H * .074))
     const btnX = cx - btnW / 2
@@ -108,12 +132,12 @@ export class StartScreen {
     this.btnRegion = { x: btnX, y: btnY, w: btnW, h: btnH }
 
     const active = this.hovered || this.keyboardFocused
-    ctx.fillStyle = active ? '#0284c7' : '#0f2944'
-    roundRect(ctx, btnX, btnY, btnW, btnH, 10)
+    ctx.fillStyle = active ? '#12506b' : '#0f2944'
+    roundRect(ctx, btnX, btnY, btnW, btnH, 5)
     ctx.fill()
-    ctx.strokeStyle = active ? '#38bdf8' : '#1e3a5f'
+    ctx.strokeStyle = active ? '#ffda95' : '#6892ac'
     ctx.lineWidth = 2
-    roundRect(ctx, btnX, btnY, btnW, btnH, 10)
+    roundRect(ctx, btnX, btnY, btnW, btnH, 5)
     ctx.stroke()
     ctx.fillStyle = active ? '#ffffff' : '#7dd3fc'
     ctx.font = `bold ${Math.round(btnH * 0.50)}px sans-serif`
@@ -126,6 +150,7 @@ export class StartScreen {
 
     ctx.fillStyle = '#6f94ab'
     ctx.font = `${Math.round(Math.max(12, H * 0.018))}px sans-serif`
-    ctx.fillText('音楽制作　OpenAI Sound', cx, H * 0.93)
+    ctx.fillText(localMusic ? 'Warship Gunner — Docks Theme' : '音楽制作　OpenAI Sound', cx, H * 0.93, W * 0.9)
+    ctx.restore()
   }
 }

@@ -36,7 +36,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   {
     templateId: 'hull.destroyer.basic',
     shipType: 'destroyer',
-    name: '駆逐艦 I型',
+    name: '駆逐艦 原型',
     className: '汎用駆逐艦',
     minStage: 1,
     hp: 420, armor: 12, maxSpeed: 6.25, turnRate: 0.04,
@@ -50,7 +50,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   {
     templateId: 'hull.dd.improved',
     shipType: 'destroyer',
-    name: '駆逐艦 II型',
+    name: '駆逐艦 II型（旧式）',
     className: '改良型駆逐艦',
     minStage: 3,
     hp: 530, armor: 15, maxSpeed: 6.8, turnRate: 0.043,
@@ -65,7 +65,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   {
     templateId: 'hull.dd.elite',
     shipType: 'destroyer',
-    name: '駆逐艦 III型',
+    name: '駆逐艦 III型（旧式）',
     className: '精鋭駆逐艦',
     minStage: 6,
     hp: 660, armor: 18, maxSpeed: 7.2, turnRate: 0.046,
@@ -83,7 +83,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   {
     templateId: 'hull.cruiser.player',
     shipType: 'cruiser',
-    name: '巡洋艦 I型',
+    name: '巡洋艦 原型',
     className: '軽巡洋艦',
     minStage: 1,
     hp: 760, armor: 35, maxSpeed: 4.4, turnRate: 0.03,
@@ -99,7 +99,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   {
     templateId: 'hull.cl.heavy',
     shipType: 'cruiser',
-    name: '巡洋艦 II型',
+    name: '巡洋艦 II型（旧式）',
     className: '重巡洋艦',
     minStage: 5,
     hp: 980, armor: 42, maxSpeed: 4.0, turnRate: 0.027,
@@ -116,7 +116,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   {
     templateId: 'hull.ca.elite',
     shipType: 'cruiser',
-    name: '巡洋艦 III型',
+    name: '巡洋艦 III型（旧式）',
     className: '精鋭重巡',
     minStage: 8,
     hp: 1200, armor: 50, maxSpeed: 3.6, turnRate: 0.025,
@@ -136,7 +136,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   {
     templateId: 'hull.battleship.basic',
     shipType: 'battleship',
-    name: '戦艦 I型',
+    name: '戦艦 原型',
     className: '標準型戦艦',
     minStage: 1,
     hp: 1400, armor: 65, maxSpeed: 2.6, turnRate: 0.02,
@@ -154,7 +154,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   {
     templateId: 'hull.bb.fast',
     shipType: 'battleship',
-    name: '戦艦 II型',
+    name: '戦艦 II型（旧式）',
     className: '高速戦艦',
     minStage: 7,
     hp: 1650, armor: 70, maxSpeed: 3.8, turnRate: 0.022,
@@ -172,7 +172,7 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   {
     templateId: 'hull.bb.super',
     shipType: 'battleship',
-    name: '戦艦 III型',
+    name: '戦艦 III型（旧式）',
     className: '超弩級戦艦',
     minStage: 9,
     hp: 2100, armor: 85, maxSpeed: 2.5, turnRate: 0.018,

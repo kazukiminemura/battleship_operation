@@ -52,7 +52,9 @@ describe('一斉射撃', () => {
 
   it('includes manual batteries without changing ammo, settings or AA reload speed', () => {
     const s = createInitialState('battleship', 1)
-    s.detectedByPlayer = new Set(s.entities.keys())
+    const enemy = [...s.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy') as ShipEntity
+    enemy.pos = { ...player(s).pos, x: player(s).pos.x + 500 }
+    s.detectedByPlayer = new Set([enemy.id])
     player(s).weapons = player(s).weapons.map(w => ({ ...w, cooldownTick: 12, autoFire: false }))
     const started = prepareRush(s, [order])
     expect(started.rush).toMatchObject({ until: RUSH_TICKS, charge: 0 })

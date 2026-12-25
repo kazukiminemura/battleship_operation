@@ -15,6 +15,7 @@ it.each(['destroyer', 'cruiser', 'battleship'] as const)('backs the %s away from
   ship.angle = 0
   const target = { ...ship, team: 'enemy' as const, id: 'target', pos: { x: 7500, y: 5000, z: 0 }, targetSpeed: 0 }
   state.entities = new Map([[ship.id, ship], [target.id, target]])
+  state.detectedByPlayer.add(target.id)
   const x = ship.pos.x + shipContactDimensions(ship).length / 2 + 3.01
   state.mapObstacles = [{
     id: 'pier', x: x + 6, y: 5000, rx: 6, ry: 400,

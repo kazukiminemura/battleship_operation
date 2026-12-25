@@ -1,4 +1,5 @@
 import { yamatoBatteries } from '../game/rendering/yamato-aa'
+import { gallerySection } from '../game/data/yamato-aa'
 import { yamatoDeckhouses } from '../game/rendering/yamato-fittings'
 import { BLENDER_REFERENCE_LENGTH } from '../game/rendering/blender-battleship'
 import { Box3, Group, Mesh, type Object3D } from 'three'
@@ -96,7 +97,7 @@ export function gunClearance(component: HLGComponentInstance, part: HLGPartDefin
     const l = rotated ? part.footprint.w : part.footprint.h
     const h = part.category === 'bridge' ? 12 : part.category === 'funnel' ? 10 : 3
     const clearance: GunClearance = { body: { x: x - w / 2, y: y - l / 2, z, w, l, h }, barrels: [] }
-    const section = part.category === 'bridge' && !part.partId.includes('.rear.') ? 'bridge' : part.partId === 'part.funnel.large' ? 'funnel' : null
+    const section = part.category === 'bridge' && !part.partId.includes('.rear.') ? 'bridge' : gallerySection(part.partId)
     if (frame.profile.kind === 'battleship' && section) {
       const scale = frame.l / BLENDER_REFERENCE_LENGTH
       const across = scale * spec.beamCells / (2 * frame.w * MOUNT_BEAM_SCALE)

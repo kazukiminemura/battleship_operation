@@ -18,6 +18,22 @@ import { evaluateMission } from './mission'
 import { stepDetection } from './detection'
 import { generateAutoFireCommands } from './player-auto-commands'
 
+// Manual helms can bypass intermediate buoys. Only the flagship opens combat.
+function advanceApproach(state: CombatState): CombatState {
+  const path = state.entryPath
+  if (!path?.length) return state
+  const ship = state.entities.get('ship.player')
+  if (ship?.kind !== 'ship' || ship.destroyed) return state
+  const distance = (p: { x: number; y: number }) => Math.hypot(p.x - ship.pos.x, p.y - ship.pos.y)
+  const reached = distance(path[path.length - 1]!) <= 400
+  const contact = [...state.entities.values()].some(e =>
+    e.kind === 'ship' && e.team === 'enemy' && !e.destroyed && distance(e.pos) <= 4000)
+  if (reached || contact) return { ...state, entryPath: [], engagementTick: state.tick }
+  let passed = 0
+  while (passed < path.length && distance(path[passed]!) <= 400) passed++
+  return passed ? { ...state, entryPath: path.slice(passed) } : state
+}
+
 export function combatStep(
   state: CombatState,
   commands: Command[],
@@ -31,7 +47,7 @@ export function combatStep(
 
   s = prepareOperation(s, commands)
   s = stepDamageControl(s, commands)
-  s = stepSuperweapon(s)
+  if (!s.entryPath?.length) s = stepSuperweapon(s)
 
   // 1.5. update current visibility before command generation
   s = stepDetection(s)
@@ -59,7 +75,13 @@ export function combatStep(
   s = applyCommands(s, effectiveCmds.filter(direct), rng)
 
   // 3. auto-fire commands for weapons in auto mode
-  const automatic = generateAutoFireCommands(s, undefined, effectiveCmds)
+  let survey: typeof s.metrics.fireSurvey
+  const automatic = generateAutoFireCommands(s, undefined, effectiveCmds, (slot, reason) => {
+    survey ??= { ...s.metrics.fireSurvey }
+    const previous = survey[slot] ?? { arc: 0, range: 0 }
+    survey[slot] = { ...previous, [reason]: previous[reason] + 1 }
+  })
+  if (survey) s = { ...s, metrics: { ...s.metrics, fireSurvey: survey } }
   s = applyCommands(s, automatic.filter(direct), rng)
 
   // 4. generate and apply AI commands
@@ -71,7 +93,8 @@ export function combatStep(
   // 5. movement step
   s = stepMovementAndCollisions(s)
 
-  s = stepAircraft(s)
+  if (!s.entryPath?.length) s = stepAircraft(s)
+  s = advanceApproach(s)
 
   // 5.5. detection update (uses current positions after movement)
   s = stepDetection(s)
@@ -112,6 +135,7 @@ function applyCommands(state: CombatState, commands: Command[], rng: RngStreams)
   for (const cmd of commands) {
     const ship = s.entities.get(cmd.actorId)
     if (!ship || ship.kind !== 'ship' || ship.destroyed) continue
+    if (s.entryPath?.length && ship.team === 'enemy') continue
 
     let updated: ShipEntity | undefined
     if (cmd.type === 'speed.up') updated = applySpeedUpCommand(ship)

@@ -1,0 +1,98 @@
+import { bridgeModels, equipmentSeries } from './equipment-series'
+
+export const systemLabels = {
+  command: '指揮能力', accuracy: '射撃精度', concentration: '射撃集中度',
+  sonar: '水中索敵', radar: 'レーダー性能', electronic: '電子戦能力',
+  aaControl: '対空管制', fireControl: '消火能力', pumping: '排水能力',
+  reload: '装填能力', ammunition: '弾薬搭載能力', stealth: '隠密性能',
+  steering: '操舵性能', acceleration: '加速性能', barrier: '防壁耐久値',
+}
+export type SystemKey = keyof typeof systemLabels
+export type SystemRatings = Record<SystemKey, number>
+export const systemKeys = Object.keys(systemLabels) as SystemKey[]
+
+export function systemEffect(key: SystemKey, points = 100): string {
+  const half = points / 2
+  switch (key) {
+    case 'command': return `僚艦の隊形修正時間と砲の散布角を${half}%縮小`
+    case 'accuracy': return `砲の散布角を${half}%縮小`
+    case 'concentration': return `連装・複数砲座の散布角をさらに${half}%縮小`
+    case 'sonar': return `接近する敵魚雷を${(points * 30).toLocaleString('ja-JP')}m以内で警告`
+    case 'radar': return `索敵距離+${half}%（妨害中を除く）`
+    case 'electronic': return `自艦を狙う敵ミサイルの照準誤差+${points}%`
+    case 'aaControl': return `対空迎撃の命中判定半径+${half}%`
+    case 'fireControl': return `消火速度+${points}%`
+    case 'pumping': return `排水速度+${points}%`
+    case 'reload': return `装填速度+${half}%`
+    case 'ammunition': return `最大弾数+${half}%（四捨五入）`
+    case 'stealth': return `敵艦に発見される距離を${half}%短縮`
+    case 'steering': return `旋回速度+${half}%`
+    case 'acceleration': return `加減速+${points}%`
+    case 'barrier': return `装甲軽減後の被害を合計${points} HP吸収（再生なし）`
+  }
+}
+
+type Bonus = Partial<SystemRatings>
+const ratings = new Map<string, Bonus>()
+
+// Each mark interpolates from the first model to the final model, inclusive.
+function register(id: string, initial: Bonus, final = initial) {
+  const models = equipmentSeries(id)
+  if (!models.length) ratings.set(id, initial)
+  models.forEach((model, index) => {
+    const bonus: Bonus = {}
+    for (const key of systemKeys) {
+      const start = initial[key]
+      if (start === undefined) continue
+      const value = Math.round(start + ((final[key] ?? start) - start) * index / Math.max(1, models.length - 1))
+      if (value) bonus[key] = value
+    }
+    ratings.set(model.id, bonus)
+  })
+}
+
+for (const [index, hull] of ['dd', 'ca', 'bb'].entries()) {
+  register('part.bridge.' + hull, { command: (index + 1) * 10, ...(index && { aaControl: index * 5 }) })
+}
+for (const bridge of bridgeModels) {
+  const command = 12 + 8 * bridge.command
+  const aaControl = 5 * bridge.aaControl
+  register(bridge.partId, { command, aaControl }, { command: command + 20, aaControl: aaControl + 10 })
+}
+
+register('part.aux.radar', { radar: 20, aaControl: 5 })
+register('part.aux.radio-sight', { accuracy: 20, aaControl: 5 }, { accuracy: 60, aaControl: 15 })
+register('part.aux.sonar', { sonar: 20 }, { sonar: 100 })
+register('part.aux.fire-delay', { concentration: 20 }, { concentration: 60 })
+register('part.aux.convergence', { concentration: 30, accuracy: 10 }, { concentration: 80, accuracy: 30 })
+register('part.aux.autoload.gamma', { reload: 20 }, { reload: 60 })
+register('part.aux.damage-control', { fireControl: 30 }, { fireControl: 100 })
+register('part.aux.flood-control', { pumping: 30 }, { pumping: 100 })
+register('part.aux.radio-jammer', { electronic: 30 }, { electronic: 100 })
+register('part.aux.em-barrier', { barrier: 30 }, { barrier: 100 })
+register('part.aux.ammo-magazine', { ammunition: 60 })
+register('part.aux.burst-control', { reload: 25, concentration: 40 })
+register('part.aux.auto-loader', { reload: 40, ammunition: 20 })
+register('part.aux.infinite-loader', { reload: 70, ammunition: 80 })
+register('part.aux.fantasy-radar', { radar: 60, accuracy: 20 })
+register('part.aux.satellite-vision', { radar: 80, accuracy: 30 })
+register('part.aux.perfect-aim', { accuracy: 80, concentration: 20 })
+register('part.aux.gravity-stabilizer', { concentration: 50, steering: 20 })
+register('part.aux.steering', { steering: 80 })
+register('part.aux.thruster', { acceleration: 100, steering: 20 })
+register('part.aux.optical-camo', { stealth: 100 })
+register('part.aux.aegis', { aaControl: 80, radar: 30 })
+
+export function partRatings(partId: string): Bonus {
+  return ratings.get(partId) ?? {}
+}
+
+export function systemRatings(components: readonly { partId: string }[]): SystemRatings {
+  const total = Object.fromEntries(systemKeys.map(key => [key, 0])) as SystemRatings
+  for (const { partId } of components) {
+    const bonus = ratings.get(partId)
+    if (!bonus) continue
+    for (const key of systemKeys) total[key] = Math.min(100, total[key] + (bonus[key] ?? 0))
+  }
+  return total
+}

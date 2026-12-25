@@ -25,7 +25,7 @@ it('eases the opening patrol without changing the shared template or second lap'
   expect(ship(outfitFleet(base, { ...p, laps: 1 }), destroyer).hp).toBe(Math.round(standard.hp * 1.2))
 })
 
-it('arms the second chapter patrols only, preserves escorts and stacks elite firepower', () => {
+it('arms the heavy patrols, preserves escorts and stacks elite firepower', () => {
   for (const { stage } of STATIC_DATA.stages) {
     const base = createInitialState('cruiser', stage)
     const fleet = outfitFleet(base, { ...initialProgress(), stage, unlocked: stage, escorts: ['guard'],
@@ -34,20 +34,25 @@ it('arms the second chapter patrols only, preserves escorts and stacks elite fir
     for (const e of fleet.entities.values()) {
       if (e.kind !== 'ship' || e.team !== 'enemy') continue
       expect(e.hp).toBe(e.maxHp)
-      expect(e.weapons[0]!.damageRate).toBe(1.25)
+      for (const w of e.weapons) {
+        const heavy = w.id === 'weapon.gun.203mm.patrol'
+        const shell = heavy && stage >= 21 ? (stage >= 31 ? 1.7 : 1.45) : 1
+        expect(w.damageRate).toBeCloseTo(1.25 * shell)
+      }
       if (e.templateId === 'hull.cruiser.basic') {
-        expect(e.weapons[0]!.id).toBe(stage >= 11 && stage <= 19 ? 'weapon.gun.203mm' : 'weapon.gun.152mm.twin')
+        expect(e.weapons[0]!.id).toBe(stage >= 11 && stage !== 20 ? 'weapon.gun.203mm.patrol' : 'weapon.gun.152mm.twin')
       }
     }
   }
 })
 
-it('ramps up the nine flagships and keeps the three superweapon encounters distinct', () => {
+it('ramps up the nine flagships and keeps the six superweapon encounters distinct', () => {
   function hp(stage: number) {
     const fleet = outfitFleet(createInitialState('battleship', stage), { ...initialProgress(), stage, unlocked: stage })
     return ship(fleet, FLAGSHIP_ID).maxHp
   }
   expect(hp(10)).toBeLessThan(hp(20))
   expect(hp(20)).toBeLessThan(hp(30))
+  for (const stage of [40, 50, 60]) expect(hp(stage)).toBeGreaterThan(hp(stage - 10))
   for (let i = 21; i < 30; i++) expect(hp(i)).toBeLessThan(hp(i + 1))
 })

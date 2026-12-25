@@ -24,24 +24,42 @@ export function effectiveDetectionRange(baseRange: number, weather: WeatherCondi
   return baseRange
 }
 
+export function observerRange(ship: ShipEntity, weather: WeatherCondition) {
+  if (ship.damageControl?.jam) return 300
+  return effectiveDetectionRange(ship.detectionRange, weather) * (1 + (ship.systems?.radar ?? 0) / 200)
+}
+
 export function fleetObservers(state: CombatState) {
   return [...state.entities.values()]
     .filter((e): e is ShipEntity => e.kind === 'ship' && e.team === 'player' && !e.destroyed)
-    .map(ship => ({ pos: ship.pos, range: ship.damageControl?.jam ? 300 : effectiveDetectionRange(ship.detectionRange, state.weather) }))
+    .map(ship => ({ pos: ship.pos, range: observerRange(ship, state.weather) }))
 }
 
 export function stepDetection(state: CombatState): CombatState {
   const player = state.entities.get('ship.player') as ShipEntity | undefined
   if (!player || player.destroyed) {
-    return { ...state, detectedByPlayer: new Set(), enemyContacts: new Map(state.enemyContacts) }
+    return { ...state, sonarContact: undefined, detectedByPlayer: new Set(), enemyContacts: new Map(state.enemyContacts) }
   }
 
   const observers = fleetObservers(state)
+  const sonarRange = (player.systems?.sonar ?? 0) * 30
+  let sonarContact: CombatState['sonarContact']
 
   const newDetected = new Set<string>()
   const newContacts = new Map<string, EnemyContact>(state.enemyContacts)
 
   for (const entity of state.entities.values()) {
+    if (sonarRange && entity.kind === 'projectile' && !entity.destroyed && entity.weaponType === 'torpedo') {
+      const owner = state.entities.get(entity.ownerId)
+      if (owner?.kind !== 'ship' || owner.team !== 'enemy') continue
+      const dx = entity.pos.x - player.pos.x, dy = entity.pos.y - player.pos.y
+      if (dx * (entity.vel.x - player.vel.x) + dy * (entity.vel.y - player.vel.y) >= 0) continue
+      const distance = Math.hypot(dx, dy)
+      if (distance <= sonarRange && (!sonarContact || distance < sonarContact.distance)) {
+        sonarContact = { pos: { ...entity.pos }, distance }
+      }
+      continue
+    }
     if (entity.kind !== 'ship' && entity.kind !== 'building' && entity.kind !== 'aircraft') continue
     const visibleWreck = entity.kind === 'aircraft' && (entity.phase === 'crashing' || entity.phase === 'crashed')
     if (entity.team !== 'enemy' || (entity.destroyed && !visibleWreck)) continue
@@ -63,7 +81,7 @@ export function stepDetection(state: CombatState): CombatState {
     }
   }
 
-  return { ...state, detectedByPlayer: newDetected, enemyContacts: newContacts }
+  return { ...state, sonarContact, detectedByPlayer: newDetected, enemyContacts: newContacts }
 }
 
 // Returns true if the enemy ship can detect the player this tick
@@ -72,5 +90,5 @@ export function enemyCanDetectPlayer(enemy: ShipEntity, player: ShipEntity, weat
   const dy = player.pos.y - enemy.pos.y
   const dist = Math.sqrt(dx * dx + dy * dy)
   const effectiveRange = enemy.damageControl?.jam || player.damageControl?.smoke ? 300 : effectiveDetectionRange(enemy.detectionRange, weather)
-  return dist <= effectiveRange
+  return dist <= effectiveRange * (1 - (player.systems?.stealth ?? 0) / 200)
 }

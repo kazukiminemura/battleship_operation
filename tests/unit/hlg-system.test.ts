@@ -108,12 +108,16 @@ describe('freeform ship design system', () => {
     expect(validateHLGDesign(battleship, design).some(warning => warning.includes('配置区画'))).toBe(true)
   })
 
-  it('calculates weight, propulsion, exhaust and deployment readiness', () => {
-    const design = defaultHLGDesign(battleship)
-    const stats = calculateHLGStats(battleship, design)
+  it.each(HULL_CATALOG)('fits the small bridge and light propulsion on $templateId', hull => {
+    const design = defaultHLGDesign(hull)
+    expect(design.components.filter(c => c.category !== 'weapon').map(c => c.partId).sort()).toEqual([
+      'part.boiler.light', 'part.bridge.dd', 'part.funnel.small', 'part.turbine.light',
+    ])
+    const stats = calculateHLGStats(hull, design)
     expect(stats.totalWeight).toBeGreaterThan(0)
-    expect(stats.powerProvided).toBeGreaterThan(0)
+    expect(stats.powerProvided).toBeGreaterThan(stats.powerRequired)
     expect(stats.smokeProvided).toBeGreaterThanOrEqual(stats.smokeRequired)
+    expect(stats.galleryPower).toBe(0)
     expect(stats.canDeploy).toBe(true)
   })
 

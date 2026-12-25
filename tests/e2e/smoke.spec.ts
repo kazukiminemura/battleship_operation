@@ -23,6 +23,12 @@ test('wheel, keys and buttons zoom the map while the viewport and HUD stay fixed
   const viewport = () => page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio, visualViewport?.scale])
   const original = await viewport()
   const panel = await zoom.boundingBox()
+  const barTop = await page.evaluate(async () => {
+    const { commandLayout } = await import('/src/game/ui/command-layout.ts')
+    return innerHeight - commandLayout(innerWidth).height
+  })
+  expect(panel?.x).toBe(12)
+  expect(panel!.y + panel!.height).toBe(barTop - 8)
   await page.mouse.move(640, 340)
   await page.mouse.wheel(0, -100)
   await expect(reset).toHaveText('1.10×')
@@ -73,7 +79,7 @@ test('D toggles the debug map and FPS counter, while Ctrl+Shift+D and Ctrl+D lea
   await page.keyboard.press('d')
   await expect(fps).toBeHidden()
   await page.keyboard.press('Enter')
-  await expect(page.locator('.sd-root')).toBeVisible()
+  await expect(page.locator('.home-port')).toBeVisible()
 })
 
 test('battle HUD shows one set of instruments and one direction per target', async ({ page }) => {
@@ -105,7 +111,7 @@ test('battle HUD shows one set of instruments and one direction per target', asy
   expect(labels.filter(label => label.includes('ボス出現'))).toHaveLength(1)
   expect(labels.some(label => label.includes('最寄りの敵艦'))).toBe(false)
   expect(labels.filter(label => label === '船首')).toHaveLength(1)
-  expect(labels).toContain('針路 000')
+  expect(labels.some(label => label.startsWith('針路'))).toBe(false)
   expect(labels.some(label => label.includes(' kt → '))).toBe(true)
 })
 
@@ -123,12 +129,14 @@ test('world chart view follows the camera and zoom inside the sea border', async
     let cameraX = 8000
     const hud = new HUD(canvas, undefined, (x: number, y: number) =>
       [cameraX + (x - 640) * 5 / zoom, 8000 + (y - 389) * 5 / zoom])
+    const { commandLayout } = await import('/src/game/ui/command-layout.ts')
+    const mapCenterY = canvas.height - commandLayout(canvas.width).height - 14 - 80
     const frames: number[][] = []
     for (const [scale, x] of [[1, 8000], [2, 8000], [2, 9000]]) {
       zoom = scale
       cameraX = x
       hud.render(state, 0, 16000, true)
-      const pixels = ctx.getImageData(936, 546, 160, 1).data
+      const pixels = ctx.getImageData(936, mapCenterY, 160, 1).data
       const edges = []
       for (let i = 0; i < 160; i++) {
         if (pixels[i * 4]! > 150 && pixels[i * 4 + 2]! > 160) edges.push(i)
@@ -210,7 +218,7 @@ test('battle orders share the left edge and block shots only on the relocated pa
   for (const [index, panel] of panels.entries()) {
     expect(panel.rows).toHaveLength(4)
     expect(panel.rows.map(row => row.x)).toEqual(Array(4).fill(index === 0 ? 22 : 16))
-    expect(panel.rows[0]!.y).toBeGreaterThan(index === 0 ? 245 : 101)
+    expect(panel.rows[0]!.y).toBeGreaterThan(index === 0 ? 310 : 101)
     expect(panel.blocked).toBe(true)
     if (index === 0) expect(panel.centreFree).toBe(true)
   }

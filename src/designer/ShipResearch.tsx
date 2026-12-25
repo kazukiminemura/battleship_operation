@@ -2,9 +2,7 @@ import { useState } from 'react'
 import { NationalResearch } from './NationalResearch'
 import { ResearchIcon } from './ResearchIcon'
 import type { CampaignProgress } from '../game/campaign/progress'
-import { developHull, hullCosts, hullSeries } from '../game/campaign/hull-research'
-import { designHullSize } from '../game/data/hull-size'
-import { modelDimensions } from '../game/data/ship-dimensions'
+import { NATIONAL_HULLS } from '../game/data/hull-catalog'
 import { developShip, hasShip, shipProjects } from '../game/campaign/ship-research'
 import type { PlayerShipType } from '../game/data/masterdata'
 import './ShipResearch.css'
@@ -14,7 +12,7 @@ interface Props {
   onChange: (next: CampaignProgress) => void
 }
 
-export function ShipPurchase({ type, progress, onChange }: Props & { type: PlayerShipType }) {
+function ShipPurchase({ type, progress, onChange }: Props & { type: PlayerShipType }) {
   const { requires, name, cost } = shipProjects[type]
   if (!requires || hasShip(progress, type)) return null
   const short = cost - progress.credits
@@ -27,52 +25,38 @@ export function ShipPurchase({ type, progress, onChange }: Props & { type: Playe
   </button>
 }
 
-function HullBranch({ type, progress, onChange }: Props & { type: PlayerShipType }) {
-  const level = progress.hullLevels[type]
-  return <div className="sd-hull-branch">
-    {hullSeries(type).map((hull, index) => {
-      const { l, w } = modelDimensions(hull.templateId, type)
-      const { maxWeight } = designHullSize(hull.templateId)
-      const cost = hullCosts[type][index - 1] ?? 0
-      const short = cost - progress.credits
-      const owned = level > index
-      return <div className="sd-hull-level" key={hull.templateId}>
-        <span><ResearchIcon name={type} />{hull.name}<small>{l} × {w} m　{maxWeight.toLocaleString('ja-JP')} t</small></span>
-        {owned ? <b>開発済</b> : <button type="button" aria-label={hull.name + 'を開発　' + cost}
-          data-hull-project={hull.templateId} disabled={index !== level || short > 0}
-          onClick={() => onChange(developHull(progress, type, index + 1))}>
-          開発 {cost.toLocaleString('ja-JP')}
-          {index !== level ? <small>先にII型を開発</small> : short > 0 && <small>あと {short.toLocaleString('ja-JP')}</small>}
-        </button>}
-      </div>
-    })}
-  </div>
-}
+const classes = ['destroyer', 'cruiser', 'battleship'] as const
 
 export function ShipResearch({ progress, onChange }: Props) {
-  const [national, setNational] = useState(false)
-  return <>
-    <div className="sd-ship-modes" role="group" aria-label="船体開発の種類">
-      <button type="button" aria-pressed={!national} onClick={() => setNational(false)}>
-        <ResearchIcon name="ships" />標準船体
-      </button>
-      <button type="button" aria-pressed={national} onClick={() => setNational(true)}>
-        <ResearchIcon name="cruiser" />各国船体
-      </button>
+  const [family, setFamily] = useState<string>(shipProjects[progress.shipClass].name)
+  const [query, setQuery] = useState('')
+  const selected = NATIONAL_HULLS.find(h => h.national.family === family)?.shipType
+  const owned = new Set(progress.nationalHulls)
+  function choose(value: string) {
+    setFamily(value)
+    setQuery('')
+  }
+  return <div className="sd-ship-tree">
+    <div className="sd-ship-path" role="group" aria-label="艦種の開発順">
+      <h3>艦種開発</h3>
+      {classes.map(type => {
+        const unlocked = hasShip(progress, type)
+        const hulls = NATIONAL_HULLS.filter(h => h.shipType === type)
+        const count = hulls.filter(h => owned.has(h.templateId)).length
+        return <div key={type} className="sd-ship-step">
+          <button type="button" data-ship-branch={type} aria-pressed={selected === type}
+            onClick={() => choose(shipProjects[type].name)}>
+            <span><ResearchIcon name={type} />{shipProjects[type].name}</span>
+            <small>{unlocked ? '原型 開発済　各国 ' + count + '/' + hulls.length : '未解放・船体を見る'}</small>
+          </button>
+          <ShipPurchase type={type} progress={progress} onChange={next => {
+            choose(shipProjects[type].name)
+            onChange(next)
+          }} />
+        </div>
+      })}
     </div>
-    {national ? <NationalResearch progress={progress} onChange={onChange} /> : <StandardResearch progress={progress} onChange={onChange} />}
-  </>
-}
-
-function StandardResearch({ progress, onChange }: Props) {
-  return <>
-    <p>艦種を解禁すると、Ⅰ型から順に大型化できます。</p>
-    <div className="sd-tech-path sd-ship-path">
-      {(['destroyer', 'cruiser', 'battleship'] as const).map(type =>
-        hasShip(progress, type)
-          ? <HullBranch key={type} type={type} progress={progress} onChange={onChange} />
-          : <ShipPurchase key={type} type={type} progress={progress} onChange={onChange} />)}
-    </div>
-    <p>開発した艦は設計図の上の「艦船選択」で選べます。</p>
-  </>
+    <NationalResearch family={family} onFamily={choose} query={query} onQuery={setQuery}
+      types={classes.filter(type => !selected || selected === type)} progress={progress} onChange={onChange} />
+  </div>
 }

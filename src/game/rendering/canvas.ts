@@ -245,7 +245,7 @@ export class CanvasRenderer {
     drawOperationBounds(ctx, state, this.w2s.bind(this), 'battle')
     const aircraft = [...state.entities.values()].filter((entity): entity is AircraftEntity => entity.kind === 'aircraft' && state.detectedByPlayer.has(entity.id))
     this.aircraftEffects.render(ctx, aircraft, this.iso.scale, this.w2s.bind(this), state.tick)
-    for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.w2s.bind(this), state.tick)
+    for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.w2s.bind(this), state.tick, this.iso.tiltFactor)
 
     this.renderAwards(visibleEffects, state)
     const target = state.bonus?.target

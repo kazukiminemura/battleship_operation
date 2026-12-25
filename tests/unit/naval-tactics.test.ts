@@ -1,3 +1,4 @@
+import { getVeteranLoadout } from './veteran-loadout'
 import { describe, expect, it } from 'vitest'
 import { planGunRun } from '../../src/game/simulation/naval-tactics'
 import { generateAiCommands } from '../../src/game/simulation/ai'
@@ -45,10 +46,10 @@ describe('mobile gunnery tactics', () => {
     ['weapon.gun.460mm', 7],
     ['weapon.gun.406mm.twin', 9],
   ] as const)('%s respects reload and ammunition over 30 seconds', (id, expectedVolleys) => {
-    const legacy = id === 'weapon.gun.406mm.twin'
+    const loadout = id === 'weapon.gun.406mm.twin'
       ? [{ id, type: 'gun' as const, name: '40.6cm', ammo: 180, barrels: 3, mount: { x: 0, y: -.82 } }]
-      : undefined
-    let state = createInitialState('battleship', 1, legacy)
+      : getVeteranLoadout('battleship')
+    let state = createInitialState('battleship', 1, loadout)
     const player = state.entities.get('ship.player') as ShipEntity
     const weapon = player.weapons[0]
     if (!weapon) throw new Error('Missing fore turret')

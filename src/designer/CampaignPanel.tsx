@@ -1,17 +1,25 @@
+import { approachFirepower, type Approach } from '../game/data/approach'
+import { approachLabels } from '../game/ui/approach-labels'
+import { masteryGoal, masteryValue } from '../game/campaign/mastery'
 import type { PlayerShipType } from '../game/data/masterdata'
-import { useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef } from 'react'
+import { sortieStage } from '../game/campaign/career'
+import { OperationChart } from '../game/ui/operation-chart'
 import { ResearchTree } from './ResearchTree'
 import { CareerPanel, DifficultyPicker } from './CareerPanel'
 import type { HLGDesign } from './hlg-system'
 import { escortProjects } from '../game/simulation/escorts'
 import { operationBrief } from '../game/simulation/operations'
-import { relics, type CampaignProgress } from '../game/campaign/progress'
+import { approachPayout, relics, type CampaignProgress } from '../game/campaign/progress'
 import { campaignStages } from '../game/data/campaign-stages'
 import { campaignStory } from '../game/data/campaign-story'
 import { campaignPhases, phaseFor } from '../game/data/campaign-phases'
+import { StationNav, type Station } from './StationNav'
 import './CampaignPanel.css'
 
 interface Props {
+  panel: Exclude<Station, 'design'>
+  onSelect: (destination: Station | 'port') => void
   design: HLGDesign
   shipType: PlayerShipType
   progress: CampaignProgress
@@ -27,122 +35,150 @@ const baseEscortOptions = [
 const escortStations = ['左後方', '右後方', '後方']
 const escortName = (label: string) => label.endsWith('艦') ? label : label + '艦'
 
-interface DialogProps {
-  id: 'sea' | 'fleet' | 'tech'
-  title: string
-  summary: ReactNode
-  status?: ReactNode
-  saveFailed: boolean
-  children: ReactNode
+export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed, shipType, design }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
+
+  return <dialog className="sd-campaign" ref={dialog} aria-labelledby="sd-station-title"
+    onCancel={event => { event.preventDefault(); onSelect('port') }}>
+    <header>
+      <StationNav current={panel} onSelect={onSelect} />
+      <span className="sd-campaign-summary" aria-live="polite">
+        {panel === 'sea' && <>第{progress.stage}海域</>}
+        {panel === 'fleet' && <>僚艦 {progress.escorts.length} / {escortStations.length}</>}
+        {panel === 'tech' && <>資金 <strong>{progress.credits.toLocaleString('ja-JP')}</strong></>}
+      </span>
+    </header>
+    {saveFailed && <p role="alert">進行状況を保存できませんでした。再読み込みすると今回の変更が失われる場合があります。</p>}
+    <div className={`sd-campaign-body sd-campaign-${panel}`}>
+      {panel === 'sea' && <SeaOrders progress={progress} onChange={onChange} />}
+      {panel === 'fleet' && <FleetOrders design={design} progress={progress} onChange={onChange} />}
+      {panel === 'tech' && <ResearchTree shipType={shipType} progress={progress} onChange={onChange} />}
+    </div>
+  </dialog>
 }
 
-function CampaignDialog({ id, title, summary, status, children, saveFailed }: DialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const heading = 'sd-' + id + '-heading'
+function ChartPreview({ progress }: Pick<Props, 'progress'>) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const element = canvas.current!
+    const ctx = element.getContext('2d')
+    if (ctx) {
+      const stage = sortieStage(progress, progress.stage)
+      ctx.clearRect(0, 0, element.width, element.height)
+      ctx.save()
+      ctx.scale(2, 2)
+      new OperationChart().draw(ctx, 0, 0, element.width / 2, element.height / 2, stage)
+      ctx.restore()
+    }
+  }, [progress])
+  return <canvas className="sd-route-preview" ref={canvas} width={1000} height={524}
+    role="img" aria-label={`第${progress.stage}海域　進入経路　${approachLabels[progress.approach ?? 'standard']}`} />
+}
+
+function approachAdvice({ stage, owned, equipped }: CampaignProgress) {
+  if (stage >= 50 && owned.includes('flagship-control') && equipped !== 'flagship-control')
+    return '集中砲火には煙幕と変針を。技術開発のレア装備で「旗艦の火器管制装置」を搭載すると最大耐久が15%上がります。'
+  if (stage >= 31) return '敵は進路を予測します。変針や煙幕で砲撃を回避しましょう。'
+  if (stage >= 21) return '敵巡洋艦の重砲に注意。煙幕で狙いを外し、一斉射撃で反撃しましょう。'
+  return '第11海域から経路によって基本報酬が変わります。'
+}
+
+function SeaOrders({ progress, onChange }: Pick<Props, 'progress' | 'onChange'>) {
+  const { stage, unlocked, bestScores } = progress
+  const phase = phaseFor(stage)
+  const route = progress.approach ?? 'standard'
+  const story = campaignStory[stage - 1]!
+  const operation = operationBrief(stage)
   return <>
-    <button type="button" className="sd-campaign-open" data-panel={id} aria-haspopup="dialog"
-      onKeyDown={event => { if (event.code === 'Space') event.stopPropagation() }}
-      onClick={() => dialog.current?.showModal()}>
-      {title} {summary}
-    </button>
-    <dialog className="sd-campaign" ref={dialog} aria-labelledby={heading}>
-      <header>
-        <h2 id={heading}>{title}</h2>
-        {status && <span aria-live="polite">{status}</span>}
-        <button type="button" className="sd-campaign-close" onClick={() => dialog.current?.close()}>閉じる</button>
-      </header>
-      {saveFailed && <p role="alert">進行状況を保存できませんでした。再読み込みすると今回の変更が失われる場合があります。</p>}
-      {children}
-    </dialog>
+    <section>
+      <div className="sd-campaign-label">
+        <label htmlFor="sd-campaign-stage">海域を選択</label>
+        <span>到達 {unlocked} / {campaignStages.length}　周回 {progress.laps + 1}</span>
+      </div>
+      <select id="sd-campaign-stage" aria-label="出撃海域" value={stage}
+        onChange={event => onChange({ ...progress, stage: Number(event.target.value) })}>
+        {campaignPhases.filter(p => p.first <= unlocked).map(p => (
+          <optgroup key={p.number} label={`第${p.number}フェーズ　${p.name}　${p.first}〜${p.last}海域`}>
+            {campaignStages.slice(p.first - 1, Math.min(p.last, unlocked)).map(area => (
+              <option key={area.stage} value={area.stage}>第{area.stage}海域　{campaignStory[area.stage - 1]!.area}　{campaignStory[area.stage - 1]!.title}</option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      <ChartPreview progress={progress} />
+      <div className="sd-operation" aria-live="polite">
+        <h3>{story.area}　{story.title}</h3>
+        <p>{story.briefing}</p>
+        {operation && <p><strong>作戦目標</strong>　{operation}</p>}
+        <p><strong>特別功績</strong>　{masteryGoal(stage)}（勝利時 +{masteryValue(stage)}）</p>
+      </div>
+      <p>第{phase.number}フェーズ　{phase.name}　／　最高スコア　{(bestScores[stage - 1] ?? 0).toLocaleString('ja-JP')}</p>
+    </section>
+    <section>
+      <div className="sd-campaign-label">
+        <label htmlFor="sd-approach">進入経路</label>
+        <span>出撃位置・敵火力・基本報酬</span>
+      </div>
+      <select id="sd-approach" value={route} aria-describedby="sd-approach-info"
+        onChange={event => onChange({ ...progress, approach: event.target.value as Approach })}>
+        {Object.entries(approachLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+      <p id="sd-approach-info" aria-live="polite">
+        {route === 'flank' ? '迂回して進入。'
+          : route === 'direct' ? '正面から突入。'
+            : '標準の経路で進入。'}
+        敵艦火力 {Math.round(approachFirepower[route] * 100)}% ／ 勝利基本報酬 {Math.round(approachPayout(stage, route) * 100)}%
+        <br />合流点の手前でも敵艦まで4kmで交戦開始。
+        {approachAdvice(progress)}
+      </p>
+    </section>
+    <DifficultyPicker progress={progress} onChange={onChange} />
   </>
 }
 
-export function CampaignPanel({ shipType, progress, onChange, saveFailed, design }: Props) {
-  const { stage, unlocked, bestScores, equipped, escorts } = progress
-  const phase = phaseFor(stage)
-  const story = campaignStory[stage - 1]!
-  const operation = operationBrief(stage)
-  const credits = progress.credits.toLocaleString('ja-JP')
-  const owned = relics.filter(relic => progress.owned.includes(relic.id))
+function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'progress' | 'onChange'>) {
+  const { equipped, escorts } = progress
+  const activeRelic = relics.find(relic => relic.id === equipped)
   const developed = escortProjects.filter(role => progress.equipment.includes(role.id))
   const escortOptions = [...baseEscortOptions, ...developed]
-  return <nav className="sd-campaign-nav" aria-label="作戦準備">
-    <CampaignDialog id="sea" title="出撃海域" saveFailed={saveFailed}
-      summary={<strong>第{stage}海域<span className="sd-area-name">　{story.area}</span></strong>}>
-      <section>
-        <div className="sd-campaign-label">
-          <label htmlFor="sd-campaign-stage">海域を選択</label>
-          <span>到達 {unlocked} / {campaignStages.length}　周回 {progress.laps + 1}</span>
-        </div>
-        <select id="sd-campaign-stage" aria-label="出撃海域" value={stage}
-          onChange={event => onChange({ ...progress, stage: Number(event.target.value) })}>
-          {campaignPhases.filter(p => p.first <= unlocked).map(p => (
-            <optgroup key={p.number} label={`第${p.number}フェーズ　${p.name}　${p.first}〜${p.last}海域`}>
-              {campaignStages.slice(p.first - 1, Math.min(p.last, unlocked)).map(area => (
-                <option key={area.stage} value={area.stage}>第{area.stage}海域　{campaignStory[area.stage - 1]!.area}　{campaignStory[area.stage - 1]!.title}</option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-        <div className="sd-operation" aria-live="polite">
-          <h3>{story.area}　{story.title}</h3>
-          <p>{story.briefing}</p>
-          {operation && <p><strong>作戦目標</strong>　{operation}</p>}
-        </div>
-        <p>第{phase.number}フェーズ　{phase.name}　／　最高スコア　{(bestScores[stage - 1] ?? 0).toLocaleString('ja-JP')}</p>
-      </section>
-      <DifficultyPicker progress={progress} onChange={onChange} />
-    </CampaignDialog>
-    <CampaignDialog id="fleet" title="艦隊編成" saveFailed={saveFailed}
-      summary={<strong>{escorts.length}/{escortStations.length}</strong>}>
-      <section aria-labelledby="sd-escort-heading">
-        <div className="sd-campaign-label">
-          <h3 id="sd-escort-heading">僚艦</h3>
-          <span aria-live="polite">自艦 1隻 ＋ 僚艦 {escorts.length} / {escortStations.length}隻</span>
-        </div>
-        <p>技術開発 → 改装・僚艦 → 僚艦　{developed.length} / {escortProjects.length} 開発済み</p>
-        <div className="sd-escort-grid sd-escort-options">
-          {escortOptions.map(role => (
-            <button key={role.id} type="button" data-escort={role.id} disabled={escorts.length >= escortStations.length}
-              aria-label={escortName(role.label) + 'を追加　' + role.attack}
-              onClick={() => onChange({ ...progress, escorts: [...escorts, role.id] })}>
-              <b>＋ {role.label}</b><small>{role.attack}</small>
-            </button>
-          ))}
-        </div>
-        <div className="sd-escort-grid">
-          {escortStations.map((station, index) => {
-            const role = escortOptions.find(option => option.id === escorts[index])
-            return role
-              ? <button key={index} type="button" data-remove-escort={index}
-                  aria-label={`僚艦${index + 1}　${station}の${escortName(role.label)}を外す`}
-                  onClick={() => onChange({ ...progress, escorts: escorts.filter((_, i) => i !== index) })}>
-                  <b>{index + 1}　{station}</b><small>{role.label}を外す</small>
-                </button>
-              : <span key={index}>{index + 1}　{station}<small>空き</small></span>
-          })}
-        </div>
-        <p>{escorts.length === escortStations.length ? '入れ替えるには僚艦を外してください。'
-          : escorts.length ? '同じ役割の僚艦も追加できます。' : '現在は単艦で出撃します。役割を選んで僚艦を追加できます。'}</p>
-      </section>
-      <section>
-        <div className="sd-campaign-label"><h3>レア装備</h3><span>所持 {owned.length} / {relics.length}　搭載 {equipped ? 1 : 0} / 1</span></div>
-        {owned.length < relics.length && <p>第{relics.map(r => r.stage).filter(Boolean).join('・')}海域の初勝利、敵艦からの回収、試作開発、周回夜戦で入手できます。</p>}
-        {owned.map(relic => {
-          const active = equipped === relic.id
-          const action = active ? '解除' : equipped ? '換装' : '搭載'
-          return <div className="sd-campaign-row" key={relic.id}>
-            <div><strong>{relic.name}</strong>{active && <span className="sd-campaign-bonus">搭載中</span>}<p>{relic.detail}</p></div>
-            <button type="button" data-relic={relic.id} aria-pressed={active} aria-label={relic.name + 'を' + action}
-              onClick={() => onChange({ ...progress, equipped: active ? null : relic.id })}>{action}</button>
-          </div>
+  return <>
+    <section aria-labelledby="sd-escort-heading">
+      <div className="sd-campaign-label">
+        <h3 id="sd-escort-heading">僚艦</h3>
+        <span aria-live="polite">自艦 1隻 ＋ 僚艦 {escorts.length} / {escortStations.length}隻</span>
+      </div>
+      {progress.career?.difficulty === 'solo' && <p role="status">単艦挑戦中。編成を保存し、僚艦は出撃しません。</p>}
+      <p>技術開発 → 改装・僚艦 → 僚艦　{developed.length} / {escortProjects.length} 開発済み</p>
+      <div className="sd-escort-grid sd-escort-options">
+        {escortOptions.map(role => (
+          <button key={role.id} type="button" data-escort={role.id} disabled={escorts.length >= escortStations.length}
+            aria-label={escortName(role.label) + 'を追加　' + role.attack}
+            onClick={() => onChange({ ...progress, escorts: [...escorts, role.id] })}>
+            <b>＋ {role.label}</b><small>{role.attack}</small>
+          </button>
+        ))}
+      </div>
+      <div className="sd-escort-grid">
+        {escortStations.map((station, index) => {
+          const role = escortOptions.find(option => option.id === escorts[index])
+          return role
+            ? <button key={index} type="button" data-remove-escort={index}
+                aria-label={`僚艦${index + 1}　${station}の${escortName(role.label)}を外す`}
+                onClick={() => onChange({ ...progress, escorts: escorts.filter((_, i) => i !== index) })}>
+                <b>{index + 1}　{station}</b><small>{role.label}を外す</small>
+              </button>
+            : <span key={index}>{index + 1}　{station}<small>空き</small></span>
         })}
-      </section>
-      <CareerPanel design={design} progress={progress} onChange={onChange} />
-    </CampaignDialog>
-    <CampaignDialog id="tech" title="技術開発" saveFailed={saveFailed}
-      summary={<strong>資金 {credits}</strong>} status={<>資金 <strong>{credits}</strong></>}>
-      <ResearchTree shipType={shipType} progress={progress} onChange={onChange} />
-    </CampaignDialog>
-  </nav>
+      </div>
+      <p>{escorts.length === escortStations.length ? '入れ替えるには僚艦を外してください。'
+        : escorts.length ? '同じ役割の僚艦も追加できます。' : '現在は単艦で出撃します。役割を選んで僚艦を追加できます。'}</p>
+      <p>技術開発 → レア装備　{activeRelic ? activeRelic.name + 'を搭載中' : '未搭載'}</p>
+    </section>
+    <CareerPanel design={design} progress={progress} />
+  </>
 }

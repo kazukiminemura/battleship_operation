@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { initialProgress } from '../../src/game/campaign/progress'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { defaultHLGDesign } from '../../src/designer/hlg-system'
-import { LEGACY_STORAGE_KEY, loadDesignerState, PREVIOUS_STORAGE_KEY, saveDesign, STORAGE_KEY } from '../../src/designer/data'
+import { inspectDesignSlot, LEGACY_STORAGE_KEY, loadDesignerState, PREVIOUS_STORAGE_KEY, saveDesign, STORAGE_KEY } from '../../src/designer/data'
 
 const battleship = HULL_CATALOG.find(hull => hull.templateId === 'hull.battleship.basic')!
 
@@ -16,6 +17,36 @@ describe('designer save slots', () => {
       key: (index: number) => Array.from(store.keys())[index] ?? null,
       get length() { return store.size },
     } as Storage
+  })
+
+  it('distinguishes empty, protected and unreadable designs from a loadable slot', () => {
+    const p = initialProgress()
+    const dd = HULL_CATALOG.find(h => h.templateId === 'hull.destroyer.basic')!
+    expect(inspectDesignSlot(1, p)).toMatchObject({ raw: null, name: '空き' })
+    saveDesign(defaultHLGDesign(battleship))
+    const locked = inspectDesignSlot(1, p)
+    expect(locked.name).toBe(battleship.name)
+    expect(locked.blocked).toBeTruthy()
+    expect(locked.design).toBeUndefined()
+    localStorage.setItem(STORAGE_KEY, '{')
+    expect(inspectDesignSlot(1, p)).toMatchObject({ raw: '{', name: '読込できない設計図' })
+    const design = defaultHLGDesign(dd)
+    localStorage.setItem(PREVIOUS_STORAGE_KEY, JSON.stringify({ design }))
+    localStorage.removeItem(STORAGE_KEY)
+    expect(inspectDesignSlot(1, p).design).toEqual(loadDesignerState(dd).design)
+  })
+
+  it('requires a fresh confirmation if a different tab changes the slot', () => {
+    const p = initialProgress()
+    const dd = HULL_CATALOG.find(h => h.templateId === 'hull.destroyer.basic')!
+    const design = defaultHLGDesign(dd)
+    expect(saveDesign(design, 1, p, undefined, null)).toBe(true)
+    const original = inspectDesignSlot(1, p)
+    const replacement = { ...design, components: [] }
+    expect(saveDesign(replacement, 1, p, undefined, null)).toBe(false)
+    expect(saveDesign(replacement, 1, p, undefined, original.raw)).toBe(true)
+    expect(saveDesign(design, 1, p, undefined, original.raw)).toBe(false)
+    expect(inspectDesignSlot(1, p).design?.components).toEqual([])
   })
 
   it('keeps four save slots isolated', () => {

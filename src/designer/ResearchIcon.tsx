@@ -15,6 +15,7 @@ const symbols = {
   lightning: <path d="M14 2 4 14h7l-1 8 10-13h-7z" />,
   torpedo: <g transform="rotate(-35 12 12)"><path d="M6 9h11q4 0 6 3-2 3-6 3H6l-4 2V7zM16 9v6M7 9v6M1 12h4"/></g>,
   missile: <path d="M6 14 15 5q3-2 7-3-1 4-3 7l-9 9zM10 10H5l-3 4h4m8 0v5l-4 3v-4m4-12 4 4M3 21l4-4" />,
+  engine: <><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M12 10V4l4 2m-2 6h6l-2 4m-6-2v6l-4-2m2-6H4l2-4"/></>,
   defense: <path d="M4 20v-3a7 7 0 0 1 14 0v3zM2 21h19M10 10l6-8m-2 9 6-8M6 6V2M4 4h4" />,
   mine: <><circle cx="12" cy="12" r="7"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M9 10l2-2"/></>,
   guided: <path d="M2 19h6l4-7 3 3 6-11m-6 1 6-1 1 6M2 15h3M3 22h7" />,
@@ -51,7 +52,7 @@ export const projectIcons = {
   missile: ['burst', 'missile', 'sonar', 'guided', 'vls'],
   special: ['lightning', 'laser', 'magnet', 'atom', 'wave'],
   systems: ['radar', 'target', 'repair', 'reload', 'armor'],
-} satisfies Record<typeof equipmentTreeIds[number], [IconName, IconName, IconName, IconName, IconName]>
+} satisfies Partial<Record<typeof equipmentTreeIds[number], IconName[]>>
 
 export function ResearchIcon({ name }: { name: IconName }) {
   return <svg aria-hidden="true" focusable="false" className="sd-research-icon" viewBox="0 0 24 24"

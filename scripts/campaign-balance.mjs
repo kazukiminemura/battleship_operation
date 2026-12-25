@@ -12,7 +12,7 @@ try {
   const { createRngStreams } = await load('game/simulation/random')
   const { combatStep } = await load('game/simulation/combat')
   const { TICKS_PER_SECOND } = await load('game/simulation/ticker')
-  const [first = 1, last = 30, trials = 3] = process.argv.slice(2).map(Number)
+  const [first = 1, last = STATIC_DATA.stages.length, trials = 3] = process.argv.slice(2).map(Number)
   if (![first, last, trials].every(Number.isSafeInteger) || first < 1 || last > STATIC_DATA.stages.length ||
     first > last || trials < 1) throw new Error('Expected first stage, last stage and trial count (e.g. 1 30 3)')
   const fleet = ['guard', 'aa', 'torpedo']
@@ -24,13 +24,13 @@ try {
       const design = defaultHLGDesign(hull)
       const stats = calculateHLGStats(hull, design)
       if (!stats.canDeploy) throw new Error(hull.name + stats.warnings)
-      const level = profile === 'solo' ? 0 : Math.floor((stage - 1) / 6)
+      const level = profile === 'solo' ? 0 : Math.min(5, Math.floor((stage - 1) / 6))
       const progress = { ...initialProgress(), stage, unlocked: stage, shipClass: type,
         levels: { guns: level, hull: level, reload: level },
         escorts: profile === 'solo' ? [] : fleet.slice(0, Math.floor(stage / 3)) }
       const mission = createInitialState(type, stage, designToLoadout(design, hull), hull.templateId,
         stats.armorDefense, designTowerMount(hull, design), designLayoutFromHLG(hull, design), stats.speed)
-      const start = withTurretGeometry(outfitFleet(mission, progress, design))
+      const start = withTurretGeometry(outfitFleet(mission, progress, design, stats))
       for (let i = 0; i < trials; i++) {
         const seed = 12345 + stage * 1009 + i * 9973
         const rng = createRngStreams(seed)

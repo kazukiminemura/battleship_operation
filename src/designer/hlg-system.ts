@@ -1,4 +1,9 @@
+import { engineSeries, type EngineType } from '../game/data/propulsion'
+import { exhaustParts } from '../game/data/exhaust'
+import { isMetricLauncher } from '../game/rendering/metric-armament'
 import { designHullSize } from '../game/data/hull-size'
+import { systemRatings, type SystemRatings } from '../game/data/system-ratings'
+import { bridgeMark, bridgeModels, equipmentSeries } from '../game/data/equipment-series'
 import { specifications } from '../game/data/extended-weapons'
 import { isDebugBattery } from '../game/data/debug-batteries'
 import { TICKS_PER_SECOND } from '../game/simulation/ticker'
@@ -8,10 +13,10 @@ import { DESIGN_CELL_METERS, normalizedMountHeight } from '../game/data/gun-moun
 import { barrelsInterfere, bodiesInterfere, gunClearance, cellToMount, previewWeapon } from './gun-clearance'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { PlayerShipType, WeaponTemplate } from '../game/data/masterdata'
-import { MAX_WEAPON_SLOTS, type WeaponType } from '../game/simulation/types'
+import { MAX_MAIN_GUN_BARRELS, MAX_WEAPON_SLOTS, type WeaponType } from '../game/simulation/types'
 import { WEAPON_SHOP } from '../game/data/weapon-shop'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
-import { getDefaultLoadout, PLAYER_AMMO_MULTIPLIER } from '../game/data/weapon-catalog'
+import { getDefaultLoadout, PLAYER_AMMO_MULTIPLIER, retiredGunId, starterGun, starterGunPart } from '../game/data/weapon-catalog'
 import type { DesignedWeapon, ShipDesignLayout } from '../game/data/ship-design-layout'
 
 export type HLGComponentCategory = 'weapon' | 'bridge' | 'funnel' | 'boiler' | 'turbine' | 'aux' | 'armor'
@@ -22,6 +27,8 @@ export type HLGFootprint = { w: number; h: number }
 export type ArmorDefenseKey = 'none' | '10cm' | '12cm' | '14cm' | '15cm' | '20cm' | '25cm' | '31cm' | '36cm' | '38cm' | '41cm' | '43cm' | '46cm' | '51cm' | '56cm' | '61cm'
 
 export interface HLGPartDefinition {
+  engineType?: EngineType
+  seriesId?: string
   weaponFamily?: string
   weaponDescription?: string
   partId: string
@@ -74,6 +81,7 @@ export interface HLGGridSpec {
 }
 
 export interface HLGStats {
+  systems: SystemRatings
   galleryPower: number
   totalWeight: number
   maxWeight: number
@@ -137,7 +145,6 @@ export const ARMOR_DEFENSE_OPTIONS: ArmorDefenseOption[] = [
 const ARMOR_OPTION_BY_KEY: Record<ArmorDefenseKey, ArmorDefenseOption> = Object.fromEntries(ARMOR_DEFENSE_OPTIONS.map(option => [option.key, option])) as Record<ArmorDefenseKey, ArmorDefenseOption>
 
 const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?: number; reload: number; accuracy: number; barrels: number }> = {
-  'weapon.gun.127mm.twin': { weight: 300, firepower: 20, reload: 7, accuracy: 0.80, barrels: 2 },
   'weapon.gun.127mm.ap': { weight: 360, firepower: 27, reload: 7.5, accuracy: 0.76, barrels: 2 },
   'weapon.gun.152mm.twin': { weight: 520, firepower: 38, reload: 10, accuracy: 0.78, barrels: 2 },
   'weapon.gun.203mm': { weight: 850, firepower: 65, reload: 15, accuracy: 0.75, barrels: 1 },
@@ -169,7 +176,7 @@ const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?
   'weapon.torpedo.supersonic': { weight: 360, firepower: 150, reload: 65, accuracy: 0.94, barrels: 2 },
   'weapon.torpedo.photon': { weight: 520, firepower: 240, reload: 90, accuracy: 0.92, barrels: 2 },
   'weapon.torpedo.quantum': { weight: 700, firepower: 320, reload: 110, accuracy: 0.90, barrels: 2 },
-  'weapon.aa.20mm.dd': { weight: 30, antiAir: 30, reload: 0.4, accuracy: 0.70, barrels: 2 },
+  'weapon.aa.20mm.dd': { weight: 30, antiAir: 10, reload: 0.4, accuracy: 0.70, barrels: 1 },
   'weapon.aa.cruiser': { weight: 65, antiAir: 50, reload: 0.8, accuracy: 0.72, barrels: 2 },
   'weapon.aa.heavy': { weight: 120, antiAir: 72, reload: 1.5, accuracy: 0.75, barrels: 2 },
   'weapon.aa.sam.cl': { weight: 150, antiAir: 95, reload: 10, accuracy: 0.88, barrels: 2 },
@@ -191,15 +198,20 @@ const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?
   'weapon.missile.rocket.20cm': { weight: 260, firepower: 88, antiAir: 18, reload: 12, accuracy: 0.66, barrels: 12 },
 }
 
-const INSPIRED_BRIDGE_PARTS: HLGPartDefinition[] = [
-  { partId: 'part.bridge.dd.front.jp', name: '駆逐前艦橋（日）', category: 'bridge', footprint: scaledFootprint(3, 3), weight: 210, cost: 520, allowedShipClasses: ['destroyer'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 1, aaControl: 1 } },
-  { partId: 'part.bridge.dd.rear.us', name: '駆逐後艦橋（米）', category: 'bridge', footprint: scaledFootprint(3, 2), weight: 170, cost: 460, allowedShipClasses: ['destroyer'], allowedZones: ['mid', 'aft', 'deck'], provides: { command: 1 } },
-  { partId: 'part.bridge.ca.front.uk', name: '巡洋前艦橋（英）', category: 'bridge', footprint: scaledFootprint(4, 4), weight: 560, cost: 980, allowedShipClasses: ['cruiser'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 2, aaControl: 2 } },
-  { partId: 'part.bridge.ca.rear.de', name: '巡洋後艦橋（独）', category: 'bridge', footprint: scaledFootprint(4, 3), weight: 430, cost: 820, allowedShipClasses: ['cruiser'], allowedZones: ['mid', 'aft', 'deck'], provides: { command: 1, aaControl: 1 } },
-  { partId: 'part.bridge.bb.front.jp', name: '戦艦前艦橋（日）', category: 'bridge', footprint: scaledFootprint(5, 5), weight: 980, cost: 1600, allowedShipClasses: ['battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 3, aaControl: 2 } },
-  { partId: 'part.bridge.bb.front.us', name: '戦艦前艦橋（米）', category: 'bridge', footprint: scaledFootprint(5, 4), weight: 940, cost: 1550, allowedShipClasses: ['battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 3, aaControl: 3 } },
-  { partId: 'part.bridge.bb.rear.uk', name: '戦艦後艦橋（英）', category: 'bridge', footprint: scaledFootprint(4, 4), weight: 720, cost: 1200, allowedShipClasses: ['battleship'], allowedZones: ['mid', 'aft', 'deck'], provides: { command: 2, aaControl: 1 } },
-]
+const bridgeClasses = { dd: 'destroyer', ca: 'cruiser', bb: 'battleship' } as const
+const bridgeNames = { dd: '駆逐', ca: '巡洋', bb: '戦艦' }
+const bridgeCountries = { jp: '日', us: '米', uk: '英', de: '独' }
+const INSPIRED_BRIDGE_PARTS: HLGPartDefinition[] = bridgeModels.map(model => ({
+  partId: model.partId,
+  name: bridgeNames[model.hull] + (model.position === 'front' ? '前' : '後') + '艦橋（' + bridgeCountries[model.country] + '）',
+  category: 'bridge',
+  footprint: scaledFootprint(...model.footprint),
+  weight: model.weight,
+  cost: model.cost,
+  allowedShipClasses: [bridgeClasses[model.hull]],
+  allowedZones: model.position === 'front' ? ['fore', 'mid', 'deck'] : ['mid', 'aft', 'deck'],
+  provides: model.aaControl ? { command: model.command, aaControl: model.aaControl } : { command: model.command },
+}))
 
 const INSPIRED_AUX_PARTS: HLGPartDefinition[] = [
   { partId: 'part.aux.em-barrier', name: '電磁防壁III', category: 'aux', footprint: scaledFootprint(3, 3), weight: 480, cost: 1300, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'internal'], requires: { power: 35 }, provides: { command: 1 } },
@@ -231,24 +243,44 @@ const powerSizes: Record<WeaponType, [minimum: number, width: number, length: nu
   missile: [[275, 5, 5], [200, 4, 4], [135, 3, 3]],
 }
 
+function expandSeries(base: HLGPartDefinition): HLGPartDefinition[] {
+  const variants = equipmentSeries(base.partId)
+  if (!variants.length) return [base]
+  const original = variants.findIndex(variant => variant.id === base.partId)
+  const name = base.name.replace(/(III|VI|γ)$/, '')
+  return variants.map(({ id, mark }, index) => ({
+    ...base, seriesId: base.partId, partId: id, name: base.category === 'bridge' ? name.replace('（', bridgeMark(mark) + '（') : name + mark,
+    // One step saves 2% of the original model's tonnage, rounded to whole tonnes.
+    weight: Math.round(base.weight * (1 + (original - index) * .02)),
+  }))
+}
+
+const engineParts = engineSeries.flatMap(({ key, models }) => models.map((model, index): HLGPartDefinition => {
+  const boiler = key === 'boiler'
+  const size = index === 0 && (boiler || key === 'turbine') ? 3 : 4
+  return {
+    partId: model.partId, name: model.name, engineType: key, category: boiler ? 'boiler' : 'turbine',
+    footprint: scaledFootprint(size, boiler ? size : size - 1),
+    weight: model.weight, cost: 500 + 400 * index,
+    allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['mid', 'aft', 'internal'],
+    requires: { power: model.requiredPower, funnelCapacity: model.exhaust }, provides: { power: model.power },
+  }
+}))
+
 export const HLG_PARTS: HLGPartDefinition[] = [
   ...WEAPON_SHOP.map(toWeaponPart),
-  { partId: 'part.bridge.dd', name: '小型艦橋', category: 'bridge', footprint: scaledFootprint(3, 3), weight: 180, cost: 400, allowedShipClasses: ['destroyer', 'cruiser'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 1 } },
+  { partId: 'part.bridge.dd', name: '小型艦橋', category: 'bridge', footprint: scaledFootprint(3, 3), weight: 180, cost: 400, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 1 } },
   { partId: 'part.bridge.ca', name: '大型艦橋', category: 'bridge', footprint: scaledFootprint(4, 4), weight: 520, cost: 900, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 2, aaControl: 1 } },
   { partId: 'part.bridge.bb', name: '戦艦艦橋', category: 'bridge', footprint: scaledFootprint(5, 5), weight: 900, cost: 1400, allowedShipClasses: ['battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 3, aaControl: 2 } },
-  ...INSPIRED_BRIDGE_PARTS,
-  { partId: 'part.funnel.small', name: '小型煙突', category: 'funnel', footprint: scaledFootprint(2, 2), weight: 90, cost: 180, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['mid', 'aft', 'deck'], provides: { smokeExhaust: 35 } },
-  { partId: 'part.funnel.large', name: '大型煙突', category: 'funnel', footprint: scaledFootprint(3, 3), weight: 220, cost: 360, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'aft', 'deck'], provides: { smokeExhaust: 75 } },
-  { partId: 'part.boiler.light', name: '軽量ボイラー', category: 'boiler', footprint: scaledFootprint(3, 3), weight: 420, cost: 500, allowedShipClasses: ['destroyer', 'cruiser'], allowedZones: ['mid', 'aft', 'internal'], requires: { funnelCapacity: 25 }, provides: { power: 55 } },
-  { partId: 'part.boiler.heavy', name: '重油専焼ボイラー', category: 'boiler', footprint: scaledFootprint(4, 4), weight: 900, cost: 900, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'aft', 'internal'], requires: { funnelCapacity: 45 }, provides: { power: 110 } },
-  { partId: 'part.turbine.light', name: '軽量タービン', category: 'turbine', footprint: scaledFootprint(3, 2), weight: 360, cost: 500, allowedShipClasses: ['destroyer', 'cruiser'], allowedZones: ['mid', 'aft', 'internal'], requires: { power: 30 }, provides: { power: 20 } },
-  { partId: 'part.turbine.heavy', name: '大出力タービン', category: 'turbine', footprint: scaledFootprint(4, 3), weight: 780, cost: 900, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'aft', 'internal'], requires: { power: 60 }, provides: { power: 45 } },
+  ...INSPIRED_BRIDGE_PARTS.flatMap(expandSeries),
+  ...exhaustParts(scaledFootprint),
+  ...engineParts,
   { partId: 'part.aux.radar', name: '射撃管制レーダー', category: 'aux', footprint: scaledFootprint(2, 2), weight: 80, cost: 350, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { aaControl: 1 } },
   { partId: 'part.aux.perfect-aim', name: '必中演算装置', category: 'aux', footprint: scaledFootprint(3, 2), weight: 240, cost: 1800, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 1, aaControl: 2, accuracyAssist: 1.0 } },
   { partId: 'part.aux.fantasy-radar', name: '超越照準レーダー', category: 'aux', footprint: scaledFootprint(3, 3), weight: 180, cost: 1200, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { aaControl: 3, accuracyAssist: 0.18 } },
   { partId: 'part.aux.gravity-stabilizer', name: '重力安定装置', category: 'aux', footprint: scaledFootprint(4, 3), weight: 520, cost: 1600, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'internal'], requires: { power: 40 }, provides: { accuracyAssist: 0.12 } },
   { partId: 'part.aux.auto-loader', name: '無限装填補助機', category: 'aux', footprint: scaledFootprint(3, 3), weight: 420, cost: 1500, allowedShipClasses: ['battleship'], allowedZones: ['mid', 'aft', 'internal'], requires: { power: 35 }, provides: { command: 1 } },
-  ...INSPIRED_AUX_PARTS,
+  ...INSPIRED_AUX_PARTS.flatMap(expandSeries),
   { partId: 'part.armor.bulkhead', name: '防御区画', category: 'armor', footprint: scaledFootprint(4, 3), weight: 700, cost: 500, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'internal'] },
 ]
 
@@ -287,9 +319,32 @@ export function cloneHLGDesign(design: HLGDesign): HLGDesign {
   }
 }
 
+export function mainGunCount(part: HLGPartDefinition, barrels = part.barrels): number {
+  return clamp(Math.round(Number.isFinite(barrels) ? barrels! : part.barrels ?? 1), 1, MAX_MAIN_GUN_BARRELS)
+}
+
+export function mountedWeight(part: HLGPartDefinition, barrels?: number): number {
+  if (part.type !== 'gun') return part.weight
+  // The housing is shared. Each extra barrel adds 20% of a single mount's mass.
+  return Math.round(part.weight * (4 + mainGunCount(part, barrels)) / (4 + mainGunCount(part)))
+}
+
+export function slotBarrels(design: HLGDesign, part: HLGPartDefinition, slot?: number) {
+  if (part.type !== 'gun' || slot == null) return part.barrels
+  return mainGunCount(part, design.components.find(c => c.weaponSlot === slot && c.partId === part.partId)?.barrels)
+}
+
 export function normalizeHLGDesign(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
   const cloned = cloneHLGDesign(design)
-  cloned.components = cloned.components.map(component => component.mountHeight === undefined ? component : ({ ...component, mountHeight: normalizedMountHeight(component.mountHeight) }))
+  for (const component of cloned.components) {
+    if (component.partId === 'part.weapon.' + retiredGunId) {
+      component.partId = starterGunPart
+      component.barrels = starterGun.barrels
+    }
+    const part = HLG_PART_BY_ID[component.partId]
+    if (part?.type === 'gun') component.barrels = mainGunCount(part, component.barrels)
+    if (component.mountHeight !== undefined) component.mountHeight = normalizedMountHeight(component.mountHeight)
+  }
   cloned.armorPlan = normalizeArmorPlan(cloned.armorPlan)
   if (cloned.gridVersion === HLG_GRID_VERSION) return restoreLayout(hull, cloned)
   const spec = hlgGridSpec(hull)
@@ -335,8 +390,12 @@ function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
 
 export function equipAuxiliary(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition): HLGDesign {
   if (part.category !== 'aux' || !part.allowedShipClasses.includes(hull.shipType)) return design
-  const item = makeComponent(part, { c: 0, r: 0 }, 0)
-  const next = { ...design, components: [...design.components, item] }
+  const previous = part.seriesId && design.components.find(c => HLG_PART_BY_ID[c.partId]?.seriesId === part.seriesId)
+  if (previous && previous.partId === part.partId) return design
+  const components = previous
+    ? design.components.map(c => c === previous ? { ...c, partId: part.partId } : c)
+    : [...design.components, makeComponent(part, { c: 0, r: 0 }, 0)]
+  const next = { ...design, components }
   return calculateWeight(hull, next) <= designHullSize(hull.templateId).maxWeight ? next : design
 }
 
@@ -357,16 +416,16 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
   let auxPowerRequired = 0
   let smokeProvided = 0
   let smokeRequired = 0
-  let command = 0
-  let accuracyAssist = 0
+  const systems = systemRatings(design.components)
 
   for (const component of design.components) {
     const part = HLG_PART_BY_ID[component.partId]
     if (!part) continue
     const section = SHIP_SHAPES[hull.templateId] === 'battleship' && gallerySection(part.partId)
     if (section) galleryPower += galleryRating(section)
-    totalWeight += part.weight
-    totalFirepower += part.firepower ?? 0
+    totalWeight += mountedWeight(part, component.barrels)
+    const multiplier = part.type === 'gun' ? mainGunCount(part, component.barrels) / mainGunCount(part) : 1
+    totalFirepower += (part.firepower ?? 0) * multiplier
     totalAntiAir += part.antiAir ?? 0
     if (part.type) {
       accuracySum += part.accuracy ?? 0.75
@@ -374,15 +433,14 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
     }
     powerProvided += part.provides?.power ?? 0
     smokeProvided += part.provides?.smokeExhaust ?? 0
-    command += part.provides?.command ?? 0
-    accuracyAssist = Math.max(accuracyAssist, part.provides?.accuracyAssist ?? 0)
     powerRequired += part.requires?.power ?? 0
     smokeRequired += part.requires?.funnelCapacity ?? 0
-    if (part.category === 'boiler') boilerPowerProvided += part.provides?.power ?? 0
-    if (part.category === 'turbine') {
+    // Self-contained engines supply their own power. Count their output once.
+    if (part.engineType === 'turbine') {
       turbinePowerRequired += part.requires?.power ?? 0
       turbinePowerProvided += part.provides?.power ?? 0
     } else {
+      if (part.engineType) boilerPowerProvided += part.provides?.power ?? 0
       auxPowerRequired += part.requires?.power ?? 0
     }
   }
@@ -391,29 +449,32 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
   const weightRatio = Math.min(1.5, totalWeight / maxWeight)
   const propulsion = Math.max(0, powerProvided - powerRequired)
   const propulsionRatio = Math.min(1.25, propulsion / propulsionTarget(hull.shipType))
+  const needsSteam = turbinePowerRequired > 0
   const hasBoiler = design.components.some(c => c.category === 'boiler')
+  const hasPowerSource = hasBoiler || (!needsSteam && boilerPowerProvided > 0)
   const hasTurbine = design.components.some(c => c.category === 'turbine')
-  const speed = hasBoiler && hasTurbine
+  const speed = hasPowerSource && hasTurbine
     ? Math.max(4, hull.maxSpeed * 10 * (0.42 + propulsionRatio * 0.72) * (1 - Math.min(0.45, weightRatio * 0.28)))
     : 0
   const turnRate = Math.max(0.4, hull.turnRate * 1000 * (1 - Math.min(0.55, weightRatio * 0.34)))
   const systemWarnings = [
-    command <= 0 ? '艦橋がありません' : null,
+    systems.command <= 0 ? '艦橋がありません' : null,
     smokeProvided < smokeRequired ? '排煙能力が不足しています' : null,
-    !hasBoiler ? '主缶がありません' : null,
+    !hasPowerSource ? (needsSteam ? '蒸気タービンにはボイラーが必要です' : '主缶がありません') : null,
     !hasTurbine ? '主機がありません' : null,
     totalWeight > maxWeight ? '重量超過です' : null,
   ].filter((value): value is string => !!value)
 
   return {
+    systems,
     totalWeight,
     maxWeight,
     galleryPower,
     totalFirepower: totalFirepower + galleryPower,
     totalAntiAir: totalAntiAir + galleryPower,
-    avgAccuracy: weaponCount ? Math.min(1, accuracyAssist >= 1 ? 1 : accuracySum / weaponCount + accuracyAssist) : 0,
+    avgAccuracy: weaponCount ? accuracySum / weaponCount : 0,
     speed,
-    turnRate,
+    turnRate: turnRate * (1 + systems.steering / 200),
     powerRequired,
     powerProvided,
     boilerPowerProvided,
@@ -422,7 +483,7 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
     auxPowerRequired,
     smokeRequired,
     smokeProvided,
-    command,
+    command: systems.command,
     armorDefense: armor.belt.armorDefense,
     deckDefense: armor.deck.armorDefense,
     underwaterDefense: armor.belt.underwaterDefense,
@@ -454,9 +515,20 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
     if (slotPart && slotPart !== part.partId) warnings.push(`兵装スロット${slot + 1}に複数種類の兵装があります`)
     weaponSlots.set(slot, part.partId)
   }
+  const auxiliarySeries = new Map<string, string>()
   for (const { component, part } of placements) {
     if (!part.allowedShipClasses.includes(hull.shipType)) warnings.push(`${part.name}はこの艦種に搭載できません`)
-    if (part.category === 'aux') continue
+    if (part.category === 'aux') {
+      if (part.seriesId) {
+        // Designs saved before numbered research could carry several identical originals.
+        const previous = auxiliarySeries.get(part.seriesId)
+        if (previous && (previous !== part.seriesId || part.partId !== part.seriesId)) {
+          warnings.push(`${part.name}と同系統の補助兵装は1基までです`)
+        }
+        auxiliarySeries.set(part.seriesId, part.partId)
+      }
+      continue
+    }
     if (centerlineOnly(part) && component.cell.c !== spec.centerC) warnings.push(part.name + 'は中心線上に配置してください')
     if (!isPlacementInsideHull(hull, component, part)) warnings.push(`${part.name}が船体外にはみ出しています`)
     if (!isZoneAllowed(hull, component, part)) warnings.push(`${part.name}の配置区画が不正です`)
@@ -487,7 +559,7 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
   return [...new Set(warnings)]
 }
 
-export function canPlaceHLGPart(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mountHeight = 0, barrels = part.barrels): boolean {
+export function canPlaceHLGPart(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot)): boolean {
   if (part.category === 'aux' || (centerlineOnly(part) && cell.c !== hlgGridSpec(hull).centerC)) return false
   const component = { ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels }
   const temp = { ...design, components: [...design.components, component] }
@@ -553,21 +625,33 @@ export function designLayoutFromHLG(hull: HullCatalogEntry, design: HLGDesign): 
   }
 }
 
+// Use the same longitudinal origin as the mount exported to combat.
+export function placementRotation(spec: HLGGridSpec, part: HLGPartDefinition, cell: HLGCell, fallback: HLGRotation = 0): HLGRotation {
+  if (!part.type) return fallback
+  const aft = cellToMount(cell.c, cell.r, spec).y > 0
+  // Metric torpedo tubes are modelled across the deck at zero degrees.
+  if (isMetricLauncher(part.partId.replace('part.weapon.', ''))) return aft ? 270 : 90
+  return aft ? 180 : 0
+}
+
 function addStandardWeapons(hull: HullCatalogEntry, spec: HLGGridSpec, components: HLGComponentInstance[]): void {
-  for (const [slot, weapon] of getDefaultLoadout(hull.shipType).entries()) {
+  // Reserve space for large launchers before fitting the smaller AA batteries.
+  const start = components.length
+  const slots = [...getDefaultLoadout(hull.shipType).entries()]
+  slots.sort(([, a], [, b]) => Number(a.type === 'aa') - Number(b.type === 'aa'))
+  for (const [slot, weapon] of slots) {
     const part = HLG_PART_BY_ID[`part.weapon.${weapon.id}`]
     if (!part) throw new Error(`Unknown standard weapon: ${weapon.id}`)
     for (const entry of weapon.mounts ?? []) {
       const mount = entry.mount
       if (!mount) throw new Error(`Missing standard mount: ${weapon.id}`)
       const preferred = { c: Math.round(spec.centerC + mount.x * spec.beamCells / 2), r: Math.round(spec.topR - .5 + (mount.y + 1) * (spec.lengthCells - 1) / 2) }
-      // Torpedo footprints run across the unrotated grid. Stow the tubes fore-and-aft.
-      const rotation: HLGRotation = part.type === 'torpedo' ? (mount.x < 0 ? 270 : 90) : mount.x < -.2 ? 270 : mount.x > .2 ? 90 : mount.y > .5 ? 180 : 0
-      const cell = findNearestValidCell(hull, { ...blankDesign(hull), components }, part, preferred, rotation, slot, entry.mountHeight, entry.barrels)
+      const cell = findNearestValidCell(hull, { ...blankDesign(hull), components }, part, preferred, undefined, slot, entry.mountHeight, entry.barrels)
       if (!cell) throw new Error(`Standard armament does not fit ${hull.templateId}: ${part.name}`)
-      components.push({ ...makeComponent(part, cell, rotation, slot), barrels: entry.barrels, mountHeight: entry.mountHeight })
+      components.push({ ...makeComponent(part, cell, placementRotation(spec, part, cell), slot), barrels: entry.barrels, mountHeight: entry.mountHeight })
     }
   }
+  components.push(...components.splice(start).sort((a, b) => a.weaponSlot! - b.weaponSlot!))
 }
 
 export function towerMountFromHLG(hull: HullCatalogEntry, design: HLGDesign): { x: number; y: number } {
@@ -634,12 +718,12 @@ export function migrateLegacyDesignerState(hull: HullCatalogEntry, legacy: unkno
     const entry = record.design?.[slot.id]
     const weaponId = typeof entry === 'string' ? entry : entry?.weaponId
     if (!weaponId) continue
-    const part = HLG_PART_BY_ID[`part.weapon.${weaponId}`]
+    const part = HLG_PART_BY_ID[weaponId === retiredGunId ? starterGunPart : 'part.weapon.' + weaponId]
     if (!part) continue
     const preferred = record.layout?.slotCells?.[slot.id] ?? legacySlotToCell(hull, slot.x, slot.y)
     // An explicit legacy choice replaces its slot, even when all preset slots are full.
     const remaining = design.components.filter(component => component.weaponSlot !== index)
-    const barrels = typeof entry === 'object' ? entry.barrels ?? part.barrels : part.barrels
+    const barrels = weaponId !== retiredGunId && typeof entry === 'object' ? entry.barrels ?? part.barrels : part.barrels
     const cell = findNearestValidCell(hull, { ...design, components: remaining }, part, preferred, 0, index, 0, barrels)
     if (!cell) continue
     design.components = [...remaining, { ...makeComponent(part, cell, 0, index), barrels }]
@@ -725,16 +809,15 @@ function shipClassesForWeapon(id: string): PlayerShipType[] {
 }
 
 function defaultPartsForClass(shipClass: PlayerShipType): Array<{ partId: string; y: number; rotation?: HLGRotation }> {
-  const dd = shipClass === 'destroyer'
   return [
-    { partId: `part.bridge.${dd ? 'dd' : shipClass === 'cruiser' ? 'ca' : 'bb'}`, y: shipClass === 'battleship' ? -.035 : -.12 },
-    { partId: `part.funnel.${dd ? 'small' : 'large'}`, y: dd ? -.05 : shipClass === 'battleship' ? .235 : .15 },
-    { partId: `part.boiler.${dd ? 'light' : 'heavy'}`, y: .13 },
-    { partId: `part.turbine.${shipClass === 'battleship' ? 'heavy' : 'light'}`, y: .30, rotation: 90 },
+    { partId: 'part.bridge.dd', y: shipClass === 'battleship' ? -.035 : -.12 },
+    { partId: 'part.funnel.small', y: shipClass === 'destroyer' ? -.05 : shipClass === 'battleship' ? .235 : .15 },
+    { partId: 'part.boiler.light', y: .13 },
+    { partId: 'part.turbine.light', y: .30, rotation: 90 },
   ]
 }
 
-export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, preferred: HLGCell, rotation: HLGRotation = 0, weaponSlot = nextAvailableWeaponSlot(design.components), mountHeight = 0, barrels = part.barrels): HLGCell | null {
+export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, preferred: HLGCell, rotation?: HLGRotation, weaponSlot = nextAvailableWeaponSlot(design.components), mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot)): HLGCell | null {
   const spec = hlgGridSpec(hull)
   if (part.category === 'aux') return null
   if (centerlineOnly(part)) {
@@ -742,22 +825,21 @@ export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, 
     for (let distance = 0; distance < spec.rows; distance++) {
       for (const r of distance ? [row - distance, row + distance] : [row]) {
         const cell = { c: spec.centerC, r }
-        if (r >= 0 && r < spec.rows && canPlaceHLGPart(hull, design, part, cell, rotation)) return cell
+        if (r >= 0 && r < spec.rows && canPlaceHLGPart(hull, design, part, cell, rotation ?? placementRotation(spec, part, cell), weaponSlot, mountHeight, barrels)) return cell
       }
     }
     return null
   }
   const clamped = { c: clamp(preferred.c, 0, spec.cols - 1), r: clamp(preferred.r, 0, spec.rows - 1) }
-  const candidates: HLGCell[] = [clamped]
-  for (let radius = 1; radius <= 24; radius++) {
-    for (let dr = -radius; dr <= radius; dr++) {
-      for (let dc = -radius; dc <= radius; dc++) {
-        if (Math.abs(dc) !== radius && Math.abs(dr) !== radius) continue
-        candidates.push({ c: clamped.c + dc, r: clamped.r + dr })
-      }
+  const candidates: HLGCell[] = []
+  for (let r = Math.max(0, clamped.r - 24); r <= Math.min(spec.rows - 1, clamped.r + 24); r++) {
+    for (let c = Math.max(0, clamped.c - 24); c <= Math.min(spec.cols - 1, clamped.c + 24); c++) {
+      candidates.push({ c, r })
     }
   }
-  return candidates.find(cell => canPlaceHLGPart(hull, design, part, cell, rotation, weaponSlot, mountHeight, barrels)) ?? null
+  const distance = (cell: HLGCell) => (cell.r - clamped.r) ** 2 + (cell.c - clamped.c) ** 2
+  candidates.sort((a, b) => distance(a) - distance(b))
+  return candidates.find(cell => canPlaceHLGPart(hull, design, part, cell, rotation ?? placementRotation(spec, part, cell), weaponSlot, mountHeight, barrels)) ?? null
 }
 
 export function blankDesign(hull: HullCatalogEntry): HLGDesign {
@@ -846,7 +928,10 @@ function isZoneAllowed(hull: HullCatalogEntry, component: HLGComponentInstance, 
 }
 
 function calculateWeight(hull: HullCatalogEntry, design: HLGDesign): number {
-  return calculateArmorStats(hull, design).weight + design.components.reduce((sum, component) => sum + (HLG_PART_BY_ID[component.partId]?.weight ?? 0), 0)
+  return calculateArmorStats(hull, design).weight + design.components.reduce((sum, component) => {
+    const part = HLG_PART_BY_ID[component.partId]
+    return sum + (part ? mountedWeight(part, component.barrels) : 0)
+  }, 0)
 }
 
 function calculateArmorStats(hull: HullCatalogEntry | null, design: HLGDesign): {

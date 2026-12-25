@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { yamatoFittings } from './yamato-fittings'
+import { gallerySection } from '../data/yamato-aa'
 import type { DesignedStructure } from '../data/ship-design-layout'
-import type { HistoricalShipProfile } from './historical-ship-profiles'
+import { historicalProfile, type HistoricalShipProfile } from './historical-ship-profiles'
 import { addHistoricalSuperstructure } from './historical-superstructure'
 import { bowSheer } from './naval-geometry'
 import { blenderShipPart, BLENDER_REFERENCE_LENGTH } from './blender-battleship'
@@ -27,22 +28,28 @@ export function addDesignedStructures(parent: THREE.Group, parts: readonly Desig
     const width = Math.max(0.08, beam * part.footprint.beam * 0.60)
     const depth = Math.max(0.10, length * part.footprint.length * 0.84)
     const scale = length / BLENDER_REFERENCE_LENGTH
+    // Combat derives the actual AA mounts from these meshes.
+    const gallery = profile.kind === 'battleship' && gallerySection(part.partId)
     if (part.category === 'bridge') {
-      addHistoricalSuperstructure(group, profile, length, beam, 0, { x: 0, y: 0 }, materials, [], 'bridgeOnly')
-      if (profile.kind === 'battleship' && !part.partId.includes('.rear.')) {
+      const bridge = part.partId === 'part.bridge.dd' ? historicalProfile('destroyer')
+        : part.partId === 'part.bridge.ca' ? historicalProfile('cruiser') : profile
+      addHistoricalSuperstructure(group, bridge, length, beam, 0, { x: 0, y: 0 }, materials, [], 'bridgeOnly')
+      if (gallery === 'bridge') {
         group.add(yamatoFittings('bridge', materials, scale))
         continue
       }
       // Keep the base inside the design footprint. Upper galleries may overhang.
-      const base = profile.kind === 'destroyer' ? .84 : profile.kind === 'cruiser' ? 1.08 : 1.04
+      const base = bridge.kind === 'destroyer' ? .84 : bridge.kind === 'cruiser' ? 1.08 : 1.04
       const fit = Math.min(1, depth / (length * base / BLENDER_REFERENCE_LENGTH))
       group.scale.x = fit
       group.scale.z = fit
       if (part.partId.includes('.rear.')) group.scale.y = 0.72
     } else if (part.category === 'funnel') {
-      const h = length * profile.funnelHeight * (part.partId.includes('small') ? 0.8 : 1)
-      const funnel = blenderShipPart(profile.kind, 'funnel')
-      if (profile.kind === 'battleship' && part.partId === 'part.funnel.large') {
+      const small = part.partId.startsWith('part.funnel.small')
+      const stack = small ? historicalProfile('destroyer') : profile
+      const h = length * stack.funnelHeight * (small ? 0.8 : 1)
+      const funnel = blenderShipPart(stack.kind, 'funnel')
+      if (gallery === 'funnel') {
         funnel.scale.setScalar(scale)
         funnel.position.y = .256 * scale
         group.add(yamatoFittings('funnel', materials, scale))

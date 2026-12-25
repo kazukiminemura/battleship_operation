@@ -25,7 +25,7 @@ export const galleryGuns = {
 } as const
 
 export function gallerySection(partId: string): Section | undefined {
-  if (partId === 'part.funnel.large') return 'funnel'
+  if (partId.startsWith('part.funnel.large')) return 'funnel'
   if (partId.startsWith('part.bridge.bb') && !partId.includes('.rear.')) return 'bridge'
 }
 

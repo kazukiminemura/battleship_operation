@@ -6,6 +6,7 @@ export interface SavedDesignerState {
 }
 
 export interface PrepResult {
+  saveSlot?: import('../game/storage/save-keys').DesignSaveSlot
   templateId?: string
   shipType: PlayerShipType
   loadout: WeaponTemplate[]

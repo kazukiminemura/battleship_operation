@@ -43,9 +43,14 @@ export function shipImpact(ship: ShipEntity, shot: ProjectileEntity, radius: num
   const penetration = heavy ? .55 : torpedo ? .75 : 1
   const damage = light && ship.maxSpeed >= 3.5 && ship.armor < 30 ? shot.damage * 1.25 : shot.damage
   // Apply penetration for this impact only. Never alter the target's permanent armour.
-  const hp = applyDamage({ ...ship, armor: ship.armor * penetration }, damage).hp
-  const next = checkDestroyed({ ...ship, hp })
-  if (next.destroyed || damage <= 0) return next
+  const next = checkDestroyed(applyDamage(ship, damage, penetration))
+  const hp = next.hp
+  if (ship.id === 'ship.player' && hp < ship.hp) {
+    const { x, y } = hitPoint(ship, shot, radius)
+    const zone = y <= -.5 ? '艦首' : y >= .5 ? '艦尾' : x < 0 ? '左舷' : '右舷'
+    next.directHits = { ...ship.directHits, [zone]: (ship.directHits?.[zone] ?? 0) + ship.hp - hp }
+  }
+  if (next.destroyed || hp >= ship.hp) return next
   const d = ship.damageControl ? { ...ship.damageControl } : initialControl()
   const source = { sourceId: shot.ownerId, weaponId: id }
   if (signal && !d.immunity) {
@@ -53,6 +58,16 @@ export function shipImpact(ship: ShipEntity, shot: ProjectileEntity, radius: num
     d.immunity = 8 * second
   }
   const loss = ship.hp - hp
+  // A penetrating hit in the weak zone destroys the special system for this battle.
+  if (ship.superweapon && !ship.brokenSection && (heavy || torpedo || shot.weaponType === 'missile') && loss >= 30) {
+    const { y } = hitPoint(ship, shot, radius)
+    if (ship.superweapon === '疾風' && y >= .35) next.brokenSection = '機関'
+    if (ship.superweapon === '天蓋' && Math.abs(y) < .35) next.brokenSection = '飛行甲板'
+    if (ship.superweapon === '大和城' && y <= -.35) {
+      next.brokenSection = '誘導弾発射機'
+      next.weapons = ship.weapons.map(w => w.type === 'missile' ? { ...w, ammo: 0 } : w)
+    }
+  }
   if (torpedo && loss >= 10) {
     d.flood = 16 * second
     d.floodSource = source

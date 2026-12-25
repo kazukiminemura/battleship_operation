@@ -1,5 +1,8 @@
+import { BGM_TRACKS, bossTrackIndex, type BgmMode } from './music-tracks'
 import { traceFor } from '../data/extended-weapons'
 import type { CombatEvent, WeaponType } from '../simulation/types'
+import dockCloseUrl from '../../assets/audio/ui/dock-close.wav?url'
+import dockOpenUrl from '../../assets/audio/ui/dock-open.wav?url'
 import buttonUrl from '../../assets/audio/ui/bridge-switch.wav?url'
 import surfaceExplosionUrl from '../../assets/audio/soundeffect-lab/bomb4.mp3?url'
 import heavyExplosionUrl from '../../assets/audio/soundeffect-lab/big-explosion1.mp3?url'
@@ -8,24 +11,12 @@ import cannon06Url from '../../assets/audio/cannon/cannon-06.mp3?url'
 import cannon08Url from '../../assets/audio/cannon/cannon-08.mp3?url'
 import cannon09Url from '../../assets/audio/cannon/cannon-09.mp3?url'
 import cannon09bUrl from '../../assets/audio/cannon/cannon-09b.mp3?url'
-import titleBgmUrl from '../../assets/audio/patrol/dawn-fleet.mp3?url'
-import prepBgmUrl from '../../assets/audio/patrol/dockyard.mp3?url'
-import prepAltBgmUrl from '../../assets/audio/patrol/chart-room.mp3?url'
-import introBgmUrl from '../../assets/audio/patrol/night-patrol.mp3?url'
 import torpedoUrl from '../../assets/audio/patrol/torpedo.wav?url'
-import bossBattleBgmUrl from '../../assets/audio/patrol/iron-tempest.mp3?url'
-import normalBgmUrl from '../../assets/audio/patrol/breakwater.mp3?url'
-import normalAltBgmUrl from '../../assets/audio/patrol/crosscurrent.mp3?url'
-import normalAlt2BgmUrl from '../../assets/audio/patrol/daybreak.mp3?url'
-import bossBgmUrl from '../../assets/audio/patrol/black-signal.mp3?url'
-import resultsBgmUrl from '../../assets/audio/patrol/homeward.mp3?url'
-import defeatBgmUrl from '../../assets/audio/patrol/last-watch.mp3?url'
 import { inferWeaponSoundClass, inferWeaponType, type WeaponSoundClass } from './weapon-audio'
 
 type ExplosionSample = keyof typeof EXPLOSION_SAMPLE_URLS
 type LaunchSample = keyof typeof LAUNCH_SAMPLE_URLS
 type SpeedDirection = 'up' | 'down'
-type BgmMode = 'title' | 'prep' | 'intro' | 'cruise' | 'normal' | 'boss' | 'bossBattle' | 'results' | 'defeat'
 
 const EXPLOSION_SAMPLE_URLS = {
   surface: surfaceExplosionUrl,
@@ -41,18 +32,6 @@ const LAUNCH_SAMPLE_URLS = {
   thunder: cannon09bUrl,
 } as const
 
-const BGM_TRACKS: Record<BgmMode, { urls: string[], volume: number }> = {
-  title:   { urls: [titleBgmUrl],                                                volume: 0.42 },
-  prep:    { urls: [prepBgmUrl, prepAltBgmUrl],                                  volume: 0.30 },
-  intro:   { urls: [introBgmUrl],                                                volume: 0.36 },
-  cruise:  { urls: [introBgmUrl], volume: 0.24 },
-  normal:  { urls: [normalBgmUrl, normalAltBgmUrl, normalAlt2BgmUrl], volume: 0.44 },
-  boss:    { urls: [bossBgmUrl],                                                 volume: 0.52 },
-  bossBattle: { urls: [bossBattleBgmUrl], volume: 0.52 },
-  defeat:  { urls: [defeatBgmUrl], volume: 0.24 },
-  results: { urls: [resultsBgmUrl],                                              volume: 0.36 },
-}
-
 export class SoundSystem {
   private actx: AudioContext | null = null
   private bus: DynamicsCompressorNode | null = null
@@ -63,6 +42,7 @@ export class SoundSystem {
   private launchLoads: Partial<Record<LaunchSample, Promise<AudioBuffer | null>>> = {}
   private bgmEnabled = false
   private buttonBuffer: Promise<AudioBuffer | null> | undefined
+  private readonly dockBuffers: Partial<Record<'close' | 'open', AudioBuffer>> = {}
   private lastButtonTime = -Infinity
   private effectsGain: GainNode | null = null
   private eventDestination: AudioNode | null = null
@@ -107,8 +87,10 @@ export class SoundSystem {
     const previousMode = this.bgmMode
     this.bgmMode = mode
     if (enabled === this.bgmEnabled) {
-      if (enabled && this.bgmAudio && previousMode === 'intro' && mode === 'cruise') {
-        // The briefing and approach share the same loop. Keep its playback position.
+      if (enabled && this.bgmAudio && previousMode !== mode &&
+          !BGM_TRACKS[previousMode].playlist && !BGM_TRACKS[mode].playlist &&
+          this.trackUrl(previousMode) === this.trackUrl(mode)) {
+        // Preserve playback when consecutive screens share one loop.
         this.updateMusicVolume()
       } else if (enabled && previousMode !== mode) {
         this.restartBgm()
@@ -130,7 +112,14 @@ export class SoundSystem {
     return this.bgmEnabled
   }
 
+  beginBriefing(stage: number, enabled: boolean): void {
+    this.bgmTrackIndex.intro = (stage - 1) % BGM_TRACKS.intro.urls.length
+    this.setBgmEnabled(enabled, 'intro')
+  }
+
   beginSortie(stage: number, enabled: boolean): void {
+    this.bgmTrackIndex.cruise = (stage - 1) % BGM_TRACKS.cruise.urls.length
+    this.bgmTrackIndex.bossBattle = bossTrackIndex(stage)
     this.bgmTrackIndex.normal = (stage - 1) % BGM_TRACKS.normal.urls.length
     this.setBgmEnabled(enabled, 'cruise')
   }
@@ -309,6 +298,19 @@ export class SoundSystem {
     })
   }
 
+  playDockDoor(action: 'close' | 'open'): void {
+    if (this.paused || this.effectsVolume === 0) return
+    const ctx = this.getUiContext()
+    const buffer = this.dockBuffers[action]
+    // Never play a late impact after the doors have moved on.
+    if (!buffer || ctx?.state !== 'running') return
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.playbackRate.value = action === 'close' ? .84 : .9
+    source.connect(this.getEffectsDestination())
+    source.start()
+  }
+
   playDesignSelect(): void {
     const ctx = this.getUiContext()
     if (!ctx) return
@@ -395,10 +397,13 @@ export class SoundSystem {
       this.effectsGain.gain.value = this.paused ? 0 : this.effectsVolume
       this.effectsGain.connect(this.bus)
       const context = this.actx
-      this.buttonBuffer = fetch(buttonUrl)
+      const loadUi = (url: string) => fetch(url)
         .then(response => response.arrayBuffer())
         .then(data => context.decodeAudioData(data))
         .catch(() => null)
+      this.buttonBuffer = loadUi(buttonUrl)
+      void loadUi(dockCloseUrl).then(buffer => { if (buffer) this.dockBuffers.close = buffer })
+      void loadUi(dockOpenUrl).then(buffer => { if (buffer) this.dockBuffers.open = buffer })
       this.preloadExplosionSamples(this.actx)
       this.preloadLaunchSamples(this.actx)
     }
@@ -438,17 +443,21 @@ export class SoundSystem {
     return this.bgmMode === 'boss' || this.bgmMode === 'bossBattle' ? 150 : 700
   }
 
+  private trackUrl(mode: BgmMode): string {
+    const { urls } = BGM_TRACKS[mode]
+    return urls[this.bgmTrackIndex[mode] % urls.length]!
+  }
+
   private startBgm(): void {
     if (!this.bgmEnabled || this.paused) return
     const track = BGM_TRACKS[this.bgmMode]
-    const url = track.urls[this.bgmTrackIndex[this.bgmMode] % track.urls.length]!
     if (!this.bgmAudio) {
-      const audio = new Audio(url)
-      audio.loop = track.urls.length === 1
+      const audio = new Audio(this.trackUrl(this.bgmMode))
+      audio.loop = !track.playlist
       audio.preload = 'auto'
       audio.volume = 0
       const mode = this.bgmMode
-      audio.onended = () => this.playNextBgmTrack(mode)
+      if (track.playlist) audio.onended = () => this.playNextBgmTrack(mode)
       this.bgmAudio = audio
     }
     const audio = this.bgmAudio

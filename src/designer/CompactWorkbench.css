@@ -5,7 +5,7 @@
 .sd-root--design .sd-workshop-nav { padding: 4px 8px; }
 .sd-root--design .sd-workshop-nav button { padding: 4px 10px; font-size: 11px; }
 .sd-root--design .sd-workbench { display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 25vw, 310px); grid-template-rows: minmax(0, 1fr); grid-template-areas: 'drawing inspector'; flex: 1 1 0; min-height: 0; overflow: hidden; }
-.sd-root--design .sd-center { display: flex; flex-direction: column; width: auto; min-height: 0; padding: 6px 12px; overflow: hidden; }
+.sd-root--design .sd-center { display: flex; flex-direction: column; width: auto; min-height: 0; padding: 6px 12px; overflow: hidden; background-color: #0b2937; background-image: linear-gradient(#66a1b00d 1px, transparent 1px), linear-gradient(90deg, #66a1b00d 1px, transparent 1px), linear-gradient(#66a1b015 1px, transparent 1px), linear-gradient(90deg, #66a1b015 1px, transparent 1px); background-size: 8px 8px, 8px 8px, 40px 40px, 40px 40px; }
 .sd-root--design .sd-hull-tabs { margin: 0 0 3px; overflow-x: auto; gap: 4px; }
 .sd-root--design .sd-hull-tab { padding: 3px 7px; font-size: 10px; white-space: nowrap; }
 .sd-root--design .sd-drawing-toolbar { gap: 4px 8px; padding: 0 0 5px; font-size: 10px; }
@@ -21,7 +21,7 @@
 .sd-root--design .sd-blueprint > svg { flex: 1 1 0; height: 0; min-height: 0; width: 100%; overflow: hidden; }
 .sd-root--design .sd-drawing-caption { flex: 0 0 auto; padding: 3px 2px; font-size: 9px; }
 .sd-plan-viewport { container-type: size; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 0; min-width: 0; padding: 5px 14px 14px; box-sizing: border-box; }
-.sd-root--design .sd-hlg-grid-wrap { flex: 0 1 auto; max-width: 100%; min-width: 0; min-height: 0; }
+.sd-root--design .sd-hlg-grid-wrap { flex: 0 1 auto; max-width: 100%; min-width: 0; min-height: 0; position: relative; }
 .sd-root--design .sd-3d-preview { display: flex; flex-direction: column; min-height: 0; height: 100%; padding: 0; }
 .sd-root--design .sd-3d-preview-header { padding: 3px 6px; flex: 0 0 auto; }
 .sd-root--design .sd-3d-preview-title { font-size: 10px; }
@@ -48,11 +48,126 @@
 .sd-aux-card [data-remove-aux]:hover { border-color: #ffd3b9; }
 .sd-root--design .sd-equipment-dock { padding: 0; border: 0; overflow: visible; max-height: none; width: auto; }
 .sd-root--design .sd-equipment-heading { font-size: 10px; gap: 4px; }
-.sd-root--design .sd-loadout-slot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sd-mounted {
+  min-width: 0;
+  flex: none;
+  background: #10232d;
+  border-top: 1px solid #506b71;
+  color: #d5e8ef;
+  font-size: 12px;
+}
+.sd-mounted .sd-loadout-slots { background: transparent; border: 0; padding: 5px 8px; }
+.sd-mounted .sd-loadout-slots-title { color: #ffda88; font-size: inherit; }
+.sd-mounted .sd-loadout-slot-cell {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: #0a1a23;
+  border-color: #45616e;
+  color: #a0bac6;
+  cursor: pointer;
+  font-size: 11px;
+}
+.sd-mounted .sd-loadout-slot-index { color: inherit; font-size: inherit; }
+.sd-mounted .sd-loadout-slot-cell--filled { background: #1d3949; color: #eff9ff; border-color: #537b8c; }
+.sd-mounted .sd-loadout-slot-cell--filled .sd-loadout-slot-index { color: #ffda88; }
+.sd-mounted .sd-loadout-slot-cell--selected { background: #504123; border-color: #ffda88; }
+.sd-mounted button:is(:hover, :focus-visible) { outline: 2px solid #8ce5ff; outline-offset: -2px; }
+.sd-mounted-aux { display: flex; align-items: center; gap: 8px; padding: 0 8px 4px; }
+.sd-mounted-aux strong { flex: none; color: #83ead8; }
+.sd-mounted-aux ul {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.sd-mounted-aux button, .sd-refit button, .sd-refit input, .sd-refit select {
+  flex: none;
+  background: #193747;
+  color: #edfaff;
+  font: inherit;
+  border: 1px solid #537b8c;
+  border-radius: 4px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.sd-mounted-aux button { color: #abf3e3; min-height: 26px; padding: 2px 6px; }
+.sd-refit {
+  width: min(840px, 96vw);
+  max-height: 85dvh;
+  box-sizing: border-box;
+  margin: auto;
+  padding: 14px;
+  border: 1px solid #658899;
+  border-radius: 6px;
+  background: #10232d;
+  color: #eaf5ff;
+  font-size: 14px;
+}
+.sd-refit[open] { display: flex; flex-direction: column; gap: 10px; }
+.sd-refit::backdrop { background: #03131ccc; }
+.sd-refit header, .sd-refit-current, .sd-refit-barrels {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.sd-refit-current { flex-wrap: wrap; color: #ffda88; }
+.sd-refit-current strong { margin-right: auto; }
+.sd-refit-current button { color: #ffc6b5; border-color: #ae7767; }
+.sd-refit button { min-height: 36px; }
+.sd-refit input { width: 100%; box-sizing: border-box; padding: 8px; margin-top: 6px; cursor: text; }
+.sd-refit [role="alert"] { color: #ffbfa5; }
+.sd-refit-options { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; }
+.sd-refit-options button { text-align: left; }
+.sd-refit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2.1fr) repeat(2, 1.2fr) repeat(3, 1fr);
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  gap: 6px;
+  line-height: 1.5;
+}
+.sd-refit-row span { text-align: right; white-space: nowrap; }
+.sd-refit-row small { display: block; color: #abd0df; font-size: 11px; }
+.sd-refit-installed, .sd-refit-preview { padding: 5px 9px; border-radius: 4px; }
+.sd-refit-installed { background: #423b26; color: #ffe0a2; }
+.sd-refit-preview { background: #123e40; color: #a1fae0; }
+.sd-refit-barrels { flex-wrap: wrap; }
+.sd-refit-barrels select { min-height: 36px; }
+.sd-refit-barrels button { color: #a1fae0; border-color: #65cfc0; }
+@media (max-width: 760px) {
+  .sd-refit { padding: 8px; max-height: 94dvh; font-size: 12px; }
+  .sd-refit[open] { gap: 5px; }
+  .sd-refit-row { grid-template-columns: 1.25fr 1.25fr repeat(3, 1fr); gap: 3px; font-size: clamp(10px, 2.9vw, 13px); }
+  .sd-refit-row strong { grid-column: 1 / -1; font-size: 12px; }
+  .sd-refit-row small { font-size: 10px; }
+  .sd-refit-row span { white-space: normal; overflow-wrap: anywhere; }
+  .sd-refit-options button.sd-refit-row { font-size: clamp(10px, 2.9vw, 13px); }
+}
+@media (max-height: 610px) {
+  .sd-refit-options { overflow-y: visible; }
+  .sd-refit { overflow-y: auto; }
+}
+.sd-refit button:is(:hover, :focus-visible) { border-color: #8ce5ff; background: #244c60; }
+@media (max-width: 1179px) {
+  .sd-mounted .sd-loadout-slot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 760px), (max-height: 499px) {
+  .sd-mounted { font-size: 11px; }
+  .sd-mounted .sd-loadout-slots { padding: 3px 5px; }
+  .sd-mounted .sd-loadout-slot-grid { gap: 2px; }
+  .sd-mounted .sd-loadout-slot-cell { height: 26px; gap: 3px; padding: 2px; }
+  .sd-mounted-aux { padding: 0 5px 3px; gap: 5px; }
+  .sd-mounted-aux button { min-height: 24px; }
+}
+@media (max-height: 499px) {
+  .sd-mounted .sd-loadout-slot-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
 .sd-root--design .sd-loadout-groups { grid-template-columns: minmax(0, 1fr); }
 .sd-design-status { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 5px 8px; background: #0a1820; border-top: 1px solid #506b71; color: #b9ccc6; font-size: 10px; }
-.sd-design-status button { border: 1px solid #526e70; border-radius: 3px; background: #18342f; padding: 3px 8px; color: #aee1ab; font: inherit; cursor: pointer; }
-.sd-design-status .has-warning { color: #ffbf8c; background: #49382a; border-color: #af815b; }
 @media (max-width: 760px) {
  .sd-root--design .sd-header-title { display: none; }
  .sd-root--design .sd-header-actions { flex-wrap: wrap; gap: 3px; }
@@ -72,7 +187,6 @@
  .sd-design-status { padding: 3px 5px; font-size: 9px; }
 }
 /* Blueprint linework: the same silhouettes with no opaque faces. */
-.sd-root--design .sd-center { background-color: #0b2937; background-image: linear-gradient(#66a1b00d 1px, transparent 1px), linear-gradient(90deg, #66a1b00d 1px, transparent 1px), linear-gradient(#66a1b015 1px, transparent 1px), linear-gradient(90deg, #66a1b015 1px, transparent 1px); background-size: 8px 8px, 8px 8px, 40px 40px, 40px 40px; }
 .sd-root--design .sd-part-plan, .sd-root--design .sd-part-symbol, .sd-root--design .sd-part-elevation { color: #c9bc62; }
 .sd-root--design [data-category='bridge'], .sd-root--design [data-category='funnel'] { color: #a6bec1; }
 .sd-root--design [data-category='boiler'], .sd-root--design [data-category='turbine'], .sd-root--design [data-category='aux'] { color: #4dbbc3; }
@@ -127,7 +241,6 @@
 .sd-root--design .sd-fitting-outline { stroke-width: .95px; }
 .sd-root--design .sd-drawing-detail, .sd-root--design .sd-drawing-detail * { stroke-width: .4px; opacity: .8; }
 
-.sd-root--design .sd-hlg-grid-wrap { position: relative; }
 .sd-root--design .sd-hlg-centerline { background: #9bbac657; box-shadow: none; }
 .sd-root--design .sd-plan-viewport { padding: 0; }
 .sd-root--design .sd-hlg-arc-overlay { overflow: visible; }
@@ -149,10 +262,8 @@
 @media (max-width: 999px), (max-height: 499px) {
   .sd-root .sd-header { min-height: 48px; padding: 4px 6px; }
   .sd-root--design .sd-header-title { display: none; }
-  .sd-root .sd-campaign-open { font-size: 12px; min-height: 38px; }
   .sd-root .sd-header .sd-btn { font-size: 12px; padding: 0 7px; min-height: 38px; display: grid; place-items: center; }
   .sd-root .sd-btn-deploy { min-width: 54px; font-weight: bold; }
-  .sd-save-slot { width: 30px; height: 32px; font-size: 12px; }
   .sd-root--design .sd-workshop-nav button, .sd-root--design .sd-drawing-toolbar button,
   .sd-inspector-tabs button, .sd-selection-toolbar button, .sd-selection-toolbar select {
     min-height: 34px; min-width: 32px; font-size: 12px;
@@ -172,7 +283,9 @@
 }
 @media (max-width: 760px) and (min-height: 500px) {
   .sd-root--design .sd-header-actions { width: 100%; justify-content: space-between; }
-  .sd-root--design .sd-drawing-toolbar { flex-wrap: wrap; flex-basis: 80px; align-content: start; }
+  @media (min-height: 640px) {
+    .sd-root--design .sd-drawing-toolbar { flex-wrap: wrap; flex-basis: 80px; align-content: start; }
+  }
   .sd-selection-toolbar { gap: 4px; }
   .sd-selection-actions { gap: 2px; }
   .sd-selection-actions button, .sd-selection-actions select { padding-inline: 3px; }
@@ -194,5 +307,7 @@
 }
 @media (max-width: 700px) {
   .sd-root .sd-header-actions .sd-btn { padding-inline: 4px; }
-  .sd-save-slot { width: clamp(22px, 7vw, 30px); }
 }
+
+.sd-empty-parts { padding: 8px; line-height: 1.6; color: #c8dfe7; }
+.sd-empty-parts button { width: 100%; min-height: 44px; }

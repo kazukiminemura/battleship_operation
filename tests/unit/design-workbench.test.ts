@@ -19,6 +19,17 @@ function placementFixture() {
 }
 
 describe('drafting workbench edits', () => {
+  it('turns both mounts aft only after crossing the middle of the hull', () => {
+    const { design, cell, pair } = placementFixture()
+    const { topR, lengthCells } = hlgGridSpec(hull)
+    const middle = { ...cell, r: topR + lengthCells / 2 - 1 }
+    const centered = mirrorWeaponEdit(hull, { ...design, components: pair }, pair[0]!, middle).design
+    expect(centered.components.map(c => c.rotation)).toEqual([0, 0])
+    const aft = mirrorWeaponEdit(hull, centered, centered.components[0]!, { ...middle, r: middle.r + 1 })
+    expect(aft.status).toBe('paired')
+    expect(aft.design.components.map(c => c.rotation)).toEqual([180, 180])
+  })
+
   it('mirrors an existing mount and reuses its partner on the next move', () => {
     const { design, cell, pair } = placementFixture()
     const source = { ...pair[0]!, cell: { ...cell, c: hlgGridSpec(hull).centerC }, mountHeight: 4, barrels: 2, rotation: 270 as const }
@@ -29,7 +40,7 @@ describe('drafting workbench edits', () => {
     const edit = mirrorWeaponEdit(hull, original, source, cell)
     expect(edit.status).toBe('added')
     const [left, right] = edit.design.components
-    expect(right).toMatchObject({ cell: mirroredPlacementCell(hull, cell), rotation: 90, mountHeight: 4, barrels: 2, weaponSlot: 0 })
+    expect(right).toMatchObject({ cell: mirroredPlacementCell(hull, cell), rotation: 0, mountHeight: 4, barrels: 2, weaponSlot: 0 })
     expect(right!.instanceId).not.toBe(source.instanceId)
     const next = mirrorWeaponEdit(hull, edit.design, left!, { ...cell, r: cell.r + 1 })
     expect(next.status).toBe('paired')

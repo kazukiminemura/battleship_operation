@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { crewLevel, designKey, developPrototype, difficultyOf, enemies, medals, newCareer,
-  nightTarget, prototypeCost, salvage, type Difficulty, type ServiceRecord } from '../game/campaign/career'
+import { crewLevel, designKey, difficultyOf, enemies, medals, newCareer,
+  nightTarget, salvage, type Difficulty, type ServiceRecord } from '../game/campaign/career'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { hullById } from '../game/data/hull-catalog'
 import { WEAPON_SHOP } from '../game/data/weapon-shop'
@@ -23,11 +23,12 @@ export function DifficultyPicker({ progress, onChange }: Props) {
       ...progress, career: { ...c, difficulty: event.target.value as Difficulty },
     })}>
       <option value="normal">通常</option>
+      <option value="solo">単艦挑戦　僚艦なし ／ 勝利資金 +50%</option>
       <option value="elite">精鋭　敵艦火力 +25% ／ 勝利資金 +30%</option>
       <option value="night" disabled={!progress.laps}>周回夜戦　敵艦火力 +40% ／ 勝利資金 +60%</option>
     </select>
-    <p>精鋭と周回夜戦ではレア回収率が2倍。難度は次回も引き継ぎます。</p>
-    <p>{progress.laps ? '周回夜戦は夜間固定。第1海域は専用マップ「双礁水道」に変わります。' : '第30海域をクリアすると周回夜戦を解禁。'}
+    <p>単艦挑戦・精鋭・周回夜戦ではレア回収率が2倍。難度は次回も引き継ぎます。</p>
+    <p>{progress.laps ? '周回では勝利ごとに追加任務を再抽選。周回夜戦は夜間固定。第1海域は専用マップ「双礁水道」に変わります。' : '第60海域をクリアすると周回夜戦を解禁。'}
       異なる{nightTarget}海域の夜戦勝利で夜光照準器を入手します。</p>
     {c.nightWins.length > 0 && <p>夜戦制覇済み　{c.nightWins.join('・')} 海域</p>}
   </section>
@@ -43,14 +44,13 @@ function History({ record }: { record: ServiceRecord }) {
   </>
 }
 
-export function CareerPanel({ progress, onChange, design }: Props & { design: HLGDesign }) {
+export function CareerPanel({ progress, design }: Pick<Props, 'progress'> & { design: HLGDesign }) {
   const c = progress.career ?? newCareer()
   const key = designKey(design, design.hullTemplateId)
   const current = c.records.find(r => r.key === key)
   const [expanded, setExpanded] = useState(false)
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
-  const built = progress.owned.includes('prototype')
   const used = new Set(c.weapons)
   return <>
     <section className="sd-archive">
@@ -61,16 +61,6 @@ export function CareerPanel({ progress, onChange, design }: Props & { design: HL
         <p>不沈艦は残耐久20%以下で勝利、武勲艦は30隻撃沈、巨艦狩りは超兵器撃沈、歴戦の艦は12勝で授章。</p>
         {c.records.filter(r => r !== current).map(r => <div className="sd-log" key={r.key}><History record={r} /></div>)}
       </details>
-    </section>
-    <section>
-      <div className="sd-campaign-label"><h3>回収部品・試作開発</h3><span>部品 {c.scrap}　設計図 {c.plans}</span></div>
-      <p>勝利時に撃沈1隻につき部品1点、超兵器1隻につき設計図1枚を回収。</p>
-      <div className="sd-campaign-row">
-        <div><strong>試製二段徹甲弾</strong><p>主砲・副砲威力 +45%。開発後はレア装備で搭載。</p>
-          {!built && <p>必要な部品 {prototypeCost.scrap}点 ／ 設計図 {prototypeCost.plans}枚</p>}</div>
-        <button type="button" disabled={built || c.scrap < prototypeCost.scrap || c.plans < prototypeCost.plans}
-          onClick={() => onChange(developPrototype(progress))}>{built ? '開発済み' : '試作する'}</button>
-      </div>
     </section>
     <section className="sd-archive">
       <div className="sd-campaign-label"><h3>図鑑</h3>

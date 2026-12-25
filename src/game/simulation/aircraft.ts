@@ -3,9 +3,19 @@ import type { AircraftEntity, CombatState, ProjectileEntity } from './types'
 import { TICKS_PER_SECOND } from './ticker'
 import { isOnLand } from './movement'
 
-export function sortie(id: string, homeId: string, bornTick: number, x: number, y: number, angle: number): AircraftEntity {
+type Airframe = NonNullable<AircraftEntity['airframe']>
+
+// World units and radians per tick. Keep similar turning radii within each pair.
+const flightProfiles: Record<Airframe, { speed: number, turnRate: number }> = {
+  bomber:   { speed: 8, turnRate: .035 },
+  heavy:    { speed: 7, turnRate: .031 },
+  attacker: { speed: 12, turnRate: .075 },
+  fighter:  { speed: 13, turnRate: .085 },
+}
+
+export function sortie(id: string, homeId: string, bornTick: number, x: number, y: number, angle: number, airframe: Airframe): AircraftEntity {
   return {
-    kind: 'aircraft', id, homeId, bornTick, pos: { x, y, z: 0 },
+    kind: 'aircraft', id, homeId, bornTick, airframe, pos: { x, y, z: 0 },
     vel: { x: 0, y: 0, z: 0 }, angle,
     hp: 28, maxHp: 28, team: 'enemy', destroyed: false, phase: 'takeoff',
   }
@@ -18,15 +28,17 @@ export function stepAircraft(state: CombatState): CombatState {
   const entities = new Map(state.entities)
   const events = [...state.eventLog]
   const interval = 18 * TICKS_PER_SECOND
+  const elapsed = state.tick - (state.engagementTick ?? 0)
   for (const base of state.entities.values()) {
     if (base.kind !== 'building' || base.destroyed || !base.templateId.includes('airfield')) continue
     const airborne = [...entities.values()].filter(e => e.kind === 'aircraft' && e.homeId === base.id && !e.destroyed).length
-    if (state.tick % interval !== 90 || airborne >= 3) continue
+    if (elapsed % interval !== 90 || airborne >= 3) continue
     const id = `aircraft:${base.id}:${state.tick}`
     if (entities.has(id)) continue
     const [x, y] = airfieldPoint(base, -airfield.threshold, 0)
     const [fx, fy] = airfieldAxes(base, 1, 0)
-    const plane = sortie(id, base.id, state.tick, x, y, Math.atan2(fy, fx))
+    const airframe = Math.floor(elapsed / interval) % 2 === 0 ? 'bomber' : 'heavy'
+    const plane = sortie(id, base.id, state.tick, x, y, Math.atan2(fy, fx), airframe)
     entities.set(id, plane)
     events.push({ tick: state.tick, type: 'entity.spawned', sourceId: base.id, targetId: id, position: { ...plane.pos } })
   }
@@ -52,8 +64,9 @@ export function stepAircraft(state: CombatState): CombatState {
     const home = entities.get(plane.homeId)
     const age = state.tick - plane.bornTick
     const carrier = home?.kind === 'ship'
+    const profile = flightProfiles[plane.airframe ?? (carrier ? 'attacker' : 'bomber')]
     if (plane.phase === 'takeoff') {
-      const speed = carrier ? Math.min(12, 2 + age * .3) : Math.min(8, 1.2 + age * .12)
+      const speed = Math.min(profile.speed, carrier ? 2 + age * .3 : 1.2 + age * .12)
       plane.vel.x = speed * Math.cos(plane.angle)
       plane.vel.y = speed * Math.sin(plane.angle)
       plane.pos.x += plane.vel.x
@@ -67,8 +80,7 @@ export function stepAircraft(state: CombatState): CombatState {
       const distance = Math.hypot(dx, dy)
       const desired = Math.atan2(dy, dx)
       const turn = Math.atan2(Math.sin(desired - plane.angle), Math.cos(desired - plane.angle))
-      const turnRate = carrier ? .075 : .035
-      const speed = carrier ? 12 : 8
+      const { turnRate, speed } = profile
       plane.angle += Math.max(-turnRate, Math.min(turnRate, turn))
       plane.vel = { x: Math.cos(plane.angle) * speed, y: Math.sin(plane.angle) * speed, z: 0 }
       plane.pos.x += plane.vel.x

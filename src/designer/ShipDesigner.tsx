@@ -6,14 +6,18 @@ import { HullPlanOutline } from './HullPlanOutline'
 import { PartPlanDrawing } from './PartDrawing'
 import { GUN_MOUNT_HEIGHTS, isGunMount, normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import { GunBarrelOverlay } from './GunBarrelOverlay'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Ship3DPreview } from './Ship3DPreview'
 import { HayateDock } from './HayateDock'
 import { HAYATE_ID } from '../game/data/hayate'
 import { availableHulls, canUseHull } from '../game/campaign/hull-research'
+import { HomePort } from './HomePort'
+import { StationNav, type Station } from './StationNav'
+import { DesignSaves } from './DesignSaves'
 import { CampaignPanel } from './CampaignPanel'
 import { neededResearch } from './equipment-access'
+import { isStarterPart } from './equipment-catalog'
 import { initialProgress, type CampaignProgress } from '../game/campaign/progress'
 import { WeightGauge } from './WeightGauge'
 import { ShipBlueprint, PartSymbol } from './ShipBlueprint'
@@ -24,14 +28,12 @@ import {
   enlargeDesign,
   createDesignForHull,
   createDesignFromPrepResult,
-  DESIGN_SAVE_SLOTS,
   type DesignSaveSlot,
   designToLoadout,
   designTowerMount,
   getHullsByClass,
   loadDesignerState,
   savedHullIndex,
-  saveDesign,
 } from './data'
 import {
   HLG_PARTS,
@@ -40,7 +42,7 @@ import {
   blankDesign,
   canPlaceHLGPart,
   centerlineOnly,
-  equipAuxiliary,
+  equipAuxiliary, mainGunCount, mountedWeight, slotBarrels,
   validateHLGDesign,
   cloneHLGDesign,
   componentRect,
@@ -49,6 +51,7 @@ import {
   hlgCellIsInsideHull,
   hlgCellZones,
   hlgGridSpec,
+  placementRotation,
   makeComponent,
   rotateFootprint,
   type HLGCell,
@@ -60,7 +63,11 @@ import {
   type ArmorDefenseKey,
 } from './hlg-system'
 import type { PlayerShipType } from '../game/data/masterdata'
-import { MAX_WEAPON_SLOTS } from '../game/simulation/types'
+import { salvoSize } from '../game/simulation/weapons'
+import { researchWeapon, systemRows } from './research-stats'
+import { partRatings, systemEffect } from '../game/data/system-ratings'
+import { TICKS_PER_SECOND } from '../game/simulation/ticker'
+import { MAX_MAIN_GUN_BARRELS, MAX_WEAPON_SLOTS } from '../game/simulation/types'
 import type { PrepResult } from './types'
 import { firingArcForWeapon, firingArcLabel, type FiringArc } from '../game/simulation/firing-arcs'
 import './ShipDesigner.css'
@@ -72,15 +79,17 @@ import { quickOutfit } from './quick-outfit'
 import { optimalOutfit } from './optimal-outfit'
 
 interface Props {
+  move: (destination: 'port' | Station, changeScreen: () => void) => void
   onClose?: () => void
   onConfirm?: (result: PrepResult) => void
   initialResult?: PrepResult | null
+  startAtPort?: boolean
   stage?: number
   campaign?: CampaignProgress
   onCampaignChange?: (progress: CampaignProgress) => boolean
 }
 
-type Step = 'design' | 'hayate'
+type Step = 'port' | Station | 'hayate'
 type PaletteDragState = { partId: string; x: number; y: number }
 type PaletteDropState = PaletteDragState & { id: number }
 
@@ -112,7 +121,7 @@ const WEAPON_TYPE_LABEL: Record<NonNullable<HLGPartDefinition['type']>, string> 
 function partSystemMeta(part: HLGPartDefinition): string {
   const notes: string[] = []
   if (part.provides?.power) {
-    notes.push(part.category === 'turbine' ? `推進 +${part.provides.power}` : `出力 +${part.provides.power}`)
+    notes.push(part.engineType === 'turbine' ? `推進 +${part.provides.power}` : `出力 +${part.provides.power}`)
   }
   if (part.requires?.power) notes.push(`出力要求 ${part.requires.power}`)
   if (part.provides?.smokeExhaust) notes.push(`排煙 +${part.provides.smokeExhaust}`)
@@ -120,7 +129,12 @@ function partSystemMeta(part: HLGPartDefinition): string {
   return notes.length ? ` / ${notes.join(' / ')}` : ''
 }
 
-export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: initialStage = 1, campaign, onCampaignChange }: Props) {
+function PartRatings({ part }: { part: HLGPartDefinition }) {
+  const rows = systemRows(partRatings(part.partId))
+  return <span className="sd-part-ratings">{rows.map(row => row.label + ' +' + row.value).join(' ／ ')}</span>
+}
+
+export function ShipDesigner({ move, onClose, onConfirm, initialResult = null, startAtPort = true, stage: initialStage = 1, campaign, onCampaignChange }: Props) {
   const [progress, setProgress] = useState(() => campaign ?? { ...initialProgress(), stage: initialStage, unlocked: initialStage })
   const [saveFailed, setSaveFailed] = useState(false)
   const changeCampaign = (next: CampaignProgress) => {
@@ -138,7 +152,16 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
   const initialDesign = canResume
     ? createDesignFromPrepResult(initialResult) : loadDesignerState(initialHull).design
 
-  const [step, setStep] = useState<Step>(initialResult?.templateId === HAYATE_ID ? 'hayate' : 'design')
+  const [step, setStep] = useState<Step>(initialResult?.templateId === HAYATE_ID ? 'hayate' : startAtPort ? 'port' : 'design')
+  const previousStep = useRef(step)
+  useLayoutEffect(() => {
+    const from = previousStep.current
+    previousStep.current = step
+    if (from === step) return
+    if (step === 'port') document.querySelector<HTMLElement>(`.home-port [data-panel="${from}"]`)?.focus()
+    else document.getElementById('sd-station-title')?.focus()
+  }, [step])
+
   const [shipType, setShipType] = useState<PlayerShipType>(initialShipType)
   const hullDrafts = useRef(new Map<string, HLGDesign>())
   const { design, setDesign, resetDesign, undo, redo, canUndo, canRedo } = useDesignHistory(createDesignForHull(initialHull, initialDesign))
@@ -156,16 +179,22 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null)
   const [selectedWeaponSlot, setSelectedWeaponSlot] = useState<number | null>(null)
   const [partFilter, setPartFilter] = useState<HLGComponentCategory | 'all'>('all')
-  const [collapsedFamilies, setCollapsedFamilies] = useState(() => new Set(
-    HLG_PARTS.flatMap(part => part.weaponFamily && !Object.values(WEAPON_TYPE_LABEL).includes(part.weaponFamily) ? [part.weaponFamily] : []),
-  ))
+  const [collapsedFamilies, setCollapsedFamilies] = useState(() => {
+    const collapsed = new Set(HLG_PARTS.flatMap(part =>
+      part.weaponFamily && !Object.values(WEAPON_TYPE_LABEL).includes(part.weaponFamily) ? [part.weaponFamily] : []))
+    for (const part of HLG_PARTS) {
+      if (part.weaponFamily && isStarterPart(part.partId, shipType)) collapsed.delete(part.weaponFamily)
+    }
+    return collapsed
+  })
   const [collapsedResults, setCollapsedResults] = useState<Set<string>>(() => new Set())
   const [draggingPartId, setDraggingPartId] = useState<string | null>(null)
   const [paletteDrag, setPaletteDrag] = useState<PaletteDragState | null>(null)
   const [paletteDrop, setPaletteDrop] = useState<PaletteDropState | null>(null)
   const paletteDragRef = useRef<PaletteDragState | null>(null)
   const paletteDropIdRef = useRef(0)
-  const [saveSlot, setSaveSlot] = useState<DesignSaveSlot>(1)
+  const [saveSlot, setSaveSlot] = useState<DesignSaveSlot>(initialResult?.saveSlot ?? 1)
+  const deployRequest = useRef<(() => void) | null>(null)
 
   const shipChoices = useMemo(() => SHIP_OPTIONS.map(option => {
     const hulls = availableHulls(progress, option.type)
@@ -209,7 +238,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
         return mirrorWeaponEdit(hull, design, source, movePreview.cell, true).design
       }
     }
-    return previewDesignMove(design, movePreview)
+    return previewDesignMove(design, movePreview, hlgGridSpec(hull))
   }, [design, movePreview, hull, mirrorMove])
   const refitLines = useMemo(() => refitDrawing(hull, drawingDesign, progress.refits), [hull, drawingDesign, progress.refits])
   const blocked = useMemo(() => gunObstructions(hull, drawingDesign), [hull, drawingDesign])
@@ -242,7 +271,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     const spec = hlgGridSpec(hull)
     for (let r = 0; r < spec.rows; r++) {
       for (let c = 0; c < spec.cols; c++) {
-        if (hlgCellIsInsideHull(hull, { c, r }) && canPlaceHLGPart(hull, design, selectedPart, { c, r }, 0, selectedPlacementSlot ?? undefined, placementHeight)) {
+        if (hlgCellIsInsideHull(hull, { c, r }) && canPlaceHLGPart(hull, design, selectedPart, { c, r }, placementRotation(spec, selectedPart, { c, r }), selectedPlacementSlot ?? undefined, placementHeight)) {
           valid.add(r * spec.cols + c)
         }
       }
@@ -365,6 +394,8 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
       ' ／ 重量 +' + Math.round(after.totalWeight - stats.totalWeight) + ' t')
   }
 
+  const [editing, setEditing] = useState<{ slot: number } | { aux: HLGPartDefinition | null } | null>(null)
+  const weaponSlots = useMemo(() => weaponSlotItems(design), [design])
   const auxiliaries = useMemo(() => {
     const groups = new Map<HLGPartDefinition, HLGComponentInstance[]>()
     for (const item of design.components) {
@@ -379,14 +410,20 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
   const auxiliaryCard = (part: HLGPartDefinition) => {
     const equipped = auxiliaries.get(part) ?? []
     const last = equipped.at(-1)
+    const previous = part.seriesId && !last && [...auxiliaries.keys()].find(p => p.seriesId === part.seriesId)
+    const replacing = !!previous
     const equip = () => {
+      if (previous && auxiliaries.get(previous)!.length > 1) {
+        showToast('同じ型の装備を1基まで減らしてから換装してください')
+        return
+      }
       const next = equipAuxiliary(hull, design, part)
       if (next === design) {
         showToast(stats.totalWeight + part.weight > stats.maxWeight ? '重量超過です。軽い部品を選んでください' : '設計を確認してください')
         return
       }
       replaceDesign(next)
-      showToast(part.name + 'を装備しました')
+      showToast(part.name + (replacing ? 'に換装しました' : 'を装備しました'))
     }
     const remove = () => {
       replaceDesign({ ...design, components: design.components.filter(item => item !== last) })
@@ -394,10 +431,11 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     }
     return <div className="sd-aux-card" key={part.partId}>
       <button type="button" className="sd-hlg-part" data-equip-aux={part.partId}
-        aria-label={part.name + 'を装備'} disabled={!availableParts.includes(part)} onClick={equip}>
+        aria-label={part.name + (replacing ? 'に換装' : 'を装備')} disabled={!availableParts.includes(part) || !!(part.seriesId && last)} onClick={equip}>
         <PartSymbol part={part} />
-        <span className="sd-hlg-part-kind">＋ 装備　{last ? equipped.length + '基搭載中' : '未装備'}</span>
+        <span className="sd-hlg-part-kind">{replacing ? '換装' : last ? (part.seriesId ? '' : '＋ 装備　') + equipped.length + '基搭載中' : '＋ 装備　未装備'}</span>
         <span className="sd-hlg-part-name">{part.name}</span>
+        <PartRatings part={part} />
         <span className="sd-hlg-part-meta">内装 ／ {part.weight}t{partSystemMeta(part)}</span>
       </button>
       {last && <button type="button" data-remove-aux={part.partId} aria-label={part.name + 'を1基外す'} onClick={remove}>外す</button>}
@@ -412,7 +450,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
   }
 
   const explainPlacement = (part: HLGPartDefinition, cell: HLGCell, slot?: number) => {
-    const component = { ...makeComponent(part, cell, 0, slot), mountHeight: placementHeight }
+    const component = { ...makeComponent(part, cell, placementRotation(hlgGridSpec(hull), part, cell), slot), mountHeight: placementHeight }
     const preview = { ...design, components: [...design.components, component] }
     const reason = validateHLGDesign(hull, preview)[0] ?? '重量超過です。軽い部品を選んでください'
     showToast(reason)
@@ -467,7 +505,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     if (!part || part.category === 'aux' || !availableParts.includes(part)) return false
     setSelectedPartId(part.partId)
     setLayer(designerLayerForPart(part))
-    const rotation: HLGRotation = 0
+    const rotation = placementRotation(hlgGridSpec(hull), part, cell)
     const weaponSlot = resolveWeaponSlotForPart(part)
     if (weaponSlot === null) return false
     if (!canPlaceHLGPart(hull, design, part, cell, rotation, weaponSlot, placementHeight)) {
@@ -578,14 +616,15 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     const part = component ? HLG_PART_BY_ID[component.partId] : undefined
     if (!component || !part) return false
     const without = { ...design, components: design.components.filter(item => item.instanceId !== instanceId) }
-    if (!canPlaceHLGPart(hull, without, part, cell, component.rotation, component.weaponSlot, component.mountHeight, component.barrels)) {
+    const rotation = placementRotation(hlgGridSpec(hull), part, cell, component.rotation)
+    if (!canPlaceHLGPart(hull, without, part, cell, rotation, component.weaponSlot, component.mountHeight, component.barrels)) {
       showToast('移動先には配置できません')
       return false
     }
     if (mirrorMove(component, cell)) {
       if (!applyMirror(component, cell)) return false
     } else {
-      setDesign({ ...design, components: design.components.map(item => item === component ? { ...item, cell } : item) })
+      setDesign({ ...design, components: design.components.map(item => item === component ? { ...item, cell, rotation } : item) })
     }
     selectComponent(instanceId)
     return true
@@ -600,8 +639,9 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     const component = design.components.find(item => item.instanceId === instanceId)
     const part = component ? HLG_PART_BY_ID[component.partId] : undefined
     if (!component || !part || !availableParts.includes(part)) return false
-    if (!canPlaceHLGPart(hull, design, part, cell, component.rotation, component.weaponSlot, component.mountHeight, component.barrels)) return false
-    const copied = { ...makeComponent(part, cell, component.rotation, component.weaponSlot), barrels: component.barrels, mountHeight: component.mountHeight }
+    const rotation = placementRotation(hlgGridSpec(hull), part, cell, component.rotation)
+    if (!canPlaceHLGPart(hull, design, part, cell, rotation, component.weaponSlot, component.mountHeight, component.barrels)) return false
+    const copied = { ...makeComponent(part, cell, rotation, component.weaponSlot), barrels: component.barrels, mountHeight: component.mountHeight }
     setDesign(prev => ({
       ...prev,
       components: [...prev.components, copied],
@@ -611,21 +651,20 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
   }
 
   const handleAddGroupedPart = (slotIndex: number) => {
-    const slot = weaponSlotItems(design)[slotIndex]
+    const slot = weaponSlots[slotIndex]
     const partId = slot?.part?.partId
     if (!partId) return
     const part = HLG_PART_BY_ID[partId]
     if (!part) return
     const existing = design.components.filter(component => component.weaponSlot === slotIndex)
     const preferred = preferredCellForGroupedPart(hull, part, existing.at(-1))
-    const rotation = existing.at(-1)?.rotation ?? 0
     const height = isGunMount(part.type) ? existing.at(-1)?.mountHeight ?? placementHeight : 0
-    const cell = findNearestValidCell(hull, design, part, preferred, rotation, slotIndex, height)
+    const cell = findNearestValidCell(hull, design, part, preferred, undefined, slotIndex, height)
     if (!cell) {
       showToast('追加できる空き位置がありません')
       return
     }
-    const component = { ...makeComponent(part, cell, rotation, slotIndex), mountHeight: height }
+    const component = { ...makeComponent(part, cell, placementRotation(hlgGridSpec(hull), part, cell), slotIndex), barrels: slotBarrels(design, part, slotIndex), mountHeight: height }
     setDesign(prev => ({ ...prev, components: [...prev.components, component] }))
     setSelectedPartId(null)
     setSelectedWeaponSlot(slotIndex)
@@ -648,11 +687,51 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
   }
 
   const handleSelectWeaponSlot = (slotIndex: number) => {
-    const slot = weaponSlotItems(design)[slotIndex]
+    setEditing({ slot: slotIndex })
+    const slot = weaponSlots[slotIndex]
     setSelectedWeaponSlot(slotIndex)
     setLayer('deck')
     setSelectedPartId(null)
     setSelectedComponentId(slot?.components.at(-1)?.instanceId ?? null)
+  }
+
+  const editedSlot = editing && 'slot' in editing ? weaponSlots[editing.slot] : undefined
+  const editedAux = editing && 'aux' in editing ? editing.aux : null
+  const targets = editedSlot?.components ?? (editedAux && auxiliaries.get(editedAux)) ?? []
+  const applyRefit = (part: HLGPartDefinition | null, all = false, requestedBarrels?: number): string => {
+    const removed = all || (part && editedSlot) ? targets : targets.slice(-1)
+    const base = { ...design, components: design.components.filter(item => !removed.includes(item)) }
+    let next = base
+    if (part) {
+      if (!availableParts.includes(part)) return 'この艦に搭載できない装備です'
+      if (editedSlot && part.type) {
+        const spec = hlgGridSpec(hull)
+        const barrels = part.type === 'gun' ? mainGunCount(part, requestedBarrels) : part.barrels
+        if (targets.length) {
+          next = { ...design, components: design.components.map(item => targets.includes(item) ? {
+            ...item, partId: part.partId, category: part.category, barrels,
+            rotation: part.partId === item.partId ? item.rotation : placementRotation(spec, part, item.cell),
+            mountHeight: isGunMount(part.type) ? item.mountHeight ?? 0 : 0,
+          } : item) }
+        } else {
+          const cell = findNearestValidCell(hull, design, part, preferredCellForGroupedPart(hull, part), undefined, editedSlot.slot, 0, barrels)
+          if (!cell) return '重量または配置に余裕がありません'
+          next = { ...design, components: [...design.components, { ...makeComponent(part, cell, placementRotation(spec, part, cell), editedSlot.slot), barrels }] }
+        }
+        const issue = validateHLGDesign(hull, next)[0]
+        if (issue) return issue
+        if (calcStats(next, hull).totalWeight > stats.maxWeight) return '重量超過です。軽い兵装を選んでください'
+      } else if (!editedSlot && part.category === 'aux') {
+        if (part.seriesId && base.components.some(item => HLG_PART_BY_ID[item.partId]?.seriesId === part.seriesId)) {
+          return '同じ系列の補助兵装は1基までです。装備中の項目から換装してください'
+        }
+        next = equipAuxiliary(hull, base, part)
+        if (next === base) return '重量超過です。軽い補助兵装を選んでください'
+      } else return '装備の種類が一致しません'
+    }
+    replaceDesign(next)
+    showToast(part ? part.name + (targets.length ? 'に換装しました' : 'を装備しました') : removed.length + '基外しました')
+    return ''
   }
 
   const handleReset = () => {
@@ -677,30 +756,34 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     setSelectedWeaponSlot(null)
     showToast('兵装をすべてリセットしました')
   }
-  const handleSave = () => {
-    showToast(saveDesign(design, saveSlot, progress)
-      ? `自由配置設計を保存しました: ${saveSlot}`
-      : '保存できません。未解禁の艦を保護しているか、保存領域が使えません')
-  }
-  const handleLoad = () => {
-    const saved = hulls[savedHullIndex(hulls, saveSlot)]
-    if (!saved) { showToast('この艦種で読み込める設計がありません'); return }
-    replaceDesign(loadDesignerState(saved, saveSlot).design, saved !== hull)
-    showToast(`自由配置設計を読み込みました: ${saveSlot}`)
+  const loadBlueprint = (next: HLGDesign) => {
+    hullDrafts.current.clear()
+    setShipType(next.shipClass)
+    replaceDesign(next, true)
+    changeMode('quick')
+    setPlacementHeight(0)
   }
 
+  const visit = (destination: 'port' | Station) => move(destination, () => setStep(destination))
   const handleDeploy = useCallback(() => {
     if (!onConfirm || !canUseHull(progress, hull) || design.hullTemplateId !== hull.templateId) return
     if (!stats.canDeploy) {
-      clearSelection()
-      setSideTab('stats')
-      showToast(stats.warnings[0] ?? '設計を確認してください')
+      const showWarnings = () => {
+        setStep('design')
+        clearSelection()
+        setSideTab('stats')
+        showToast(stats.warnings[0] ?? '設計を確認してください')
+      }
+      if (step === 'design') showWarnings()
+      else move('design', showWarnings)
       return
     }
-    // Keep older blueprints intact while the player earns their missing technologies.
-    saveDesign(design, saveSlot, progress, saved =>
-      !saved.components.some(c => neededResearch(c.partId, saved.shipClass, progress)))
-    onConfirm({
+    deployRequest.current?.()
+  }, [design, hull, onConfirm, stats, clearSelection, progress, step, move])
+
+  const confirmDeploy = () => {
+    onConfirm?.({
+      saveSlot,
       templateId: hull.templateId,
       shipType: hull.shipType,
       loadout: designToLoadout(design, hull),
@@ -708,12 +791,13 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
       hlgDesign: cloneHLGDesign(design),
       towerMount: designTowerMount(hull, design),
     })
-  }, [design, hull, onConfirm, saveSlot, stats, clearSelection, progress])
+  }
 
   useEffect(() => {
-    if (step !== 'design') return
+    if (step !== 'design' && step !== 'port') return
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || isTextEntryTarget(event.target) || document.querySelector('.sd-campaign[open]')) return
+      if (event.repeat || isTextEntryTarget(event.target) || document.querySelector('dialog[open]')) return
+      if (step === 'port' && event.code !== 'Space') return
       if ((event.ctrlKey || event.metaKey) && (event.code === 'KeyZ' || event.code === 'KeyY')) {
         event.preventDefault()
         clearSelection()
@@ -735,32 +819,33 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
   }, [handleDeploy, onConfirm, step, undo, redo, clearSelection])
 
   if (step === 'hayate') {
-    return <HayateDock onBack={() => setStep('design')} onConfirm={onConfirm} />
+    return <HayateDock onBack={() => visit('design')} onConfirm={onConfirm} />
+  }
+
+  const saves = <DesignSaves design={design} progress={progress} slot={saveSlot}
+    onSlot={slot => { if (slot !== saveSlot) hullDrafts.current.clear(); setSaveSlot(slot) }}
+    onLoad={loadBlueprint} onDeploy={confirmDeploy} onMessage={showToast} deployRequest={deployRequest} />
+
+  if (step !== 'design') {
+    return <div className="sd-root">
+      <HomePort progress={progress} ship={hull.name}
+        flagship={<Ship3DPreview inPort hull={hull} design={design} refits={progress.refits} armorBonus={stats.armorDefense} />}
+        speed={stats.speed} ready={stats.canDeploy}
+        saves={saves} onSelect={visit} onDeploy={handleDeploy} onTitle={onClose} />
+      {step !== 'port' && <CampaignPanel key={step} panel={step} onSelect={visit}
+        design={design} shipType={shipType} progress={progress} onChange={changeCampaign} saveFailed={saveFailed} />}
+      <div key={hull.templateId} id="sd-toast" className="sd-toast" aria-live="polite" />
+    </div>
   }
 
   return (
     <div className="sd-root sd-root--design">
       <header className="sd-header">
-        <div className="sd-header-title">艦船設計局</div>
-        <CampaignPanel design={design} shipType={shipType} progress={progress} onChange={changeCampaign} saveFailed={saveFailed} />
+        <StationNav current="design" onSelect={visit} />
         <div className="sd-header-actions">
-          <div className="sd-save-slots" aria-label="保存スロット">
-            {DESIGN_SAVE_SLOTS.map(slot => (
-              <button
-                key={slot}
-                className={`sd-save-slot${saveSlot === slot ? ' sd-save-slot--active' : ''}`}
-                onClick={() => { if (slot !== saveSlot) hullDrafts.current.clear(); setSaveSlot(slot) }}
-                type="button"
-              >
-                {slot}
-              </button>
-            ))}
-          </div>
-          <button className="sd-btn" onClick={handleSave}>保存</button>
-          <button className="sd-btn" onClick={handleLoad}>読込</button>
+          {saves}
           <details className="sd-design-menu"><summary className="sd-btn">操作 ▾</summary><div>
             <button className="sd-btn sd-btn-danger" onClick={handleResetWeapons}>兵装リセット</button>
-            {onClose && <button className="sd-btn sd-btn-back" onClick={onClose}>タイトルへ</button>}
           </div></details>
           {onConfirm && <button className="sd-btn sd-btn-deploy" data-ready={stats.canDeploy} onClick={handleDeploy}>{stats.canDeploy ? '出撃' : '要修正'}</button>}
         </div>
@@ -863,7 +948,7 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
         </main>
 
         <aside className="sd-inspector" aria-label="設計パネル">
-          {quick ? <QuickDesign stats={stats} feedback={notice || (design.components.length ? '' : '「おまかせ」で一括配置するか、「手動設計」で部品を選んでください。')} onAdd={addQuick} onAuto={autoOutfit} onReset={handleReset} /> : <>
+          {quick ? <QuickDesign stats={stats} feedback={notice || (design.components.length ? '' : '「おまかせ」で一括配置するか、「手動設計」で部品を選んでください。')} onAdd={addQuick} onAuto={autoOutfit} /> : <>
           <div className="sd-inspector-tabs" role="group" aria-label="設計パネル切替">
             {([['parts', '部品'], ['loadout', '搭載'], ['stats', '性能'], ['armor', '防御']] as const).map(([key, label]) => <button type="button" key={key} id={`sd-tab-${key}`} aria-pressed={sideTab === key} aria-controls="sd-inspector-content" onClick={() => { clearSelection(); setSideTab(key) }}>{label}{key === 'stats' && stats.warnings.length > 0 ? ` (${stats.warnings.length})` : ''}</button>)}
           </div>
@@ -887,7 +972,14 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
               setCollapsedResults(new Set())
             }} placeholder="部品名・分類名" />
           </div>
-          <div className="sd-hlg-part-list">{paletteGroups.length === 0 && <p>{lockedMatch ? `${lockedMatch.name}は「技術開発 → ${neededResearch(lockedMatch.partId, shipType, progress)}」で解禁` : '該当する部品はありません'}</p>}
+          <div className="sd-hlg-part-list">{paletteGroups.length === 0 && <div className="sd-empty-parts">
+            <p role="status">{lockedMatch ? `${lockedMatch.name}は「技術開発 → ${neededResearch(lockedMatch.partId, shipType, progress)}」で解禁` : '該当する部品はありません'}</p>
+            <button type="button" onClick={() => {
+              setPartFilter('all')
+              setPartSearch('')
+              setCollapsedResults(new Set())
+            }}>すべての部品を表示</button>
+          </div>}
             {paletteGroups.map(group => (
               <div className={`sd-hlg-part-group${collapsedPaletteGroups.has(group.label) ? ' sd-hlg-part-group--collapsed' : ''}`} key={group.label}>
                 <button className="sd-hlg-part-group-title" type="button" aria-expanded={!collapsedPaletteGroups.has(group.label)} onClick={() => togglePaletteGroup(group.label)}>
@@ -904,8 +996,9 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
                     onClick={() => choosePart(part)}
                   >
                     <PartSymbol part={part} />
-                    <span className="sd-hlg-part-kind">{partTypeLabel(part)}</span>
+                    <span className="sd-hlg-part-kind">{partTypeLabel(part)}{isStarterPart(part.partId, shipType) && ' · 初期開発済'}</span>
                     <span className="sd-hlg-part-name">{part.name}</span>
+                    {part.category === 'bridge' && <PartRatings part={part} />}
                     <span className="sd-hlg-part-meta">{part.footprint.w}x{part.footprint.h} / {part.weight}t{partSystemMeta(part)}</span>
                   </button>
                 ))}
@@ -917,11 +1010,9 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
             {sideTab === 'loadout' && (        <section className="sd-equipment-dock" aria-label="搭載兵装表">
           <div className="sd-equipment-heading"><strong>{hull.name}</strong><span>搭載 {design.components.length} 基 ／ 重量 {Math.round(stats.totalWeight).toLocaleString()} / {stats.maxWeight.toLocaleString()} t ／ {stats.speed.toFixed(1)} kt</span></div>
             <GroupedLoadoutPanel
-              design={design}
+              weaponSlots={weaponSlots}
               selectedPartId={selectedComponent?.partId ?? selectedPart?.partId ?? null}
-              selectedWeaponSlot={selectedWeaponSlot}
               onSelect={handleSelectGroupedPart}
-              onSelectSlot={handleSelectWeaponSlot}
               onAdd={handleAddGroupedPart}
               onRemove={handleRemoveGroupedPart}
               auxiliaryCards={[...auxiliaries.keys()].map(auxiliaryCard)}
@@ -935,7 +1026,30 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
         </aside>
       </div>
 
-      <footer className="sd-design-status"><span>{hull.name} · {design.components.length}基</span><span>重量 {Math.round(stats.totalWeight).toLocaleString()} / {stats.maxWeight.toLocaleString()}t</span><span>{stats.speed.toFixed(1)}kt · 火力 {stats.totalFirepower.toFixed(0)}</span><button type="button" className={stats.canDeploy ? 'is-ready' : 'has-warning'} onClick={() => changeMode('stats')}>{stats.canDeploy ? '✓ 出撃可能' : `⚠ 設計を確認 (${stats.warnings.length})`}</button></footer>
+      <section className="sd-mounted" aria-label="搭載状況">
+        <WeaponSlotStrip slots={weaponSlots} selectedWeaponSlot={selectedWeaponSlot} onSelect={handleSelectWeaponSlot} />
+        <div className="sd-mounted-aux">
+          <strong>補助兵装</strong>
+          <button type="button" aria-haspopup="dialog" onClick={() => setEditing({ aux: null })}>＋ 追加</button>
+          <ul aria-label="補助兵装一覧">
+            {auxiliaries.size ? [...auxiliaries].map(([part, items]) => (
+              <li key={part.partId}>
+                <button type="button" aria-haspopup="dialog" onClick={() => setEditing({ aux: part })}>{part.name} ×{items.length}</button>
+              </li>
+            )) : <li>未装備</li>}
+          </ul>
+        </div>
+      </section>
+      {editing && <RefitDialog
+        title={editedSlot ? `兵装スロット${editedSlot.slot + 1}` : '補助兵装'}
+        current={editedSlot?.part ?? editedAux}
+        count={targets.length}
+        currentBarrels={targets[0]?.barrels}
+        choices={availableParts.filter(part => editedSlot ? !!part.type : part.category === 'aux')}
+        onApply={applyRefit}
+        onClose={() => setEditing(null)}
+      />}
+      <footer className="sd-design-status"><span>{hull.name} · {design.components.length}基</span><span>重量 {Math.round(stats.totalWeight).toLocaleString()} / {stats.maxWeight.toLocaleString()}t</span><span>{stats.speed.toFixed(1)}kt · 火力 {stats.totalFirepower.toFixed(0)}</span></footer>
       <div id="sd-toast" className="sd-toast" aria-live="polite" />
     </div>
   )
@@ -1076,7 +1190,7 @@ function HLGGrid({
     const part = component ? HLG_PART_BY_ID[component.partId] : undefined
     if (!component || !part) return false
     const without = { ...design, components: design.components.filter(item => item.instanceId !== instanceId) }
-    return canPlaceHLGPart(hull, copying ? design : without, part, cell, component.rotation, component.weaponSlot, component.mountHeight, component.barrels)
+    return canPlaceHLGPart(hull, copying ? design : without, part, cell, placementRotation(spec, part, cell, component.rotation), component.weaponSlot, component.mountHeight, component.barrels)
   }
 
   const beginDrag = (event: ReactPointerEvent<HTMLButtonElement>, component: HLGComponentInstance) => {
@@ -1253,13 +1367,13 @@ function HLGGrid({
         <HullPlanOutline hull={hull} design={overlayDesign} refitPlan={refitPlan} selectedId={selectedComponentId} showMachinery={layer === 'deck'} />
         {cells}
         {layer === 'deck' && <GunBarrelOverlay hull={hull} design={overlayDesign} selectedId={selectedComponentId}
-          preview={selectedPart && placementPreviewCell && !componentAtCell(design, placementPreviewCell, selectedPart) ? { partId: selectedPart.partId, category: selectedPart.category, cell: placementPreviewCell, rotation: 0, barrels: selectedPart.barrels, instanceId: 'barrel-preview', mountHeight: placementHeight } : undefined} />}
+          preview={selectedPart && placementPreviewCell && !componentAtCell(design, placementPreviewCell, selectedPart) ? { partId: selectedPart.partId, category: selectedPart.category, cell: placementPreviewCell, rotation: placementRotation(spec, selectedPart, placementPreviewCell), barrels: selectedPart.barrels, instanceId: 'barrel-preview', mountHeight: placementHeight } : undefined} />}
         <div
           className="sd-hlg-centerline"
           style={{ gridColumn: `1 / span ${spec.rows}`, gridRow: `${spec.centerC + 1}` }}
         />
         {selectedPart && placementPreviewCell && !componentAtCell(design, placementPreviewCell, selectedPart) && (() => {
-          const rotation: HLGRotation = 0
+          const rotation = placementRotation(spec, selectedPart, placementPreviewCell)
           const footprint = rotateFootprint(selectedPart.footprint, rotation)
           const previewComponent: HLGComponentInstance = {
             instanceId: 'placement-preview',
@@ -1319,8 +1433,8 @@ function HLGGrid({
         {design.components.map(component => {
           const part = HLG_PART_BY_ID[component.partId]
           if (!part || part.category === 'aux' || designerLayerForPart(part) !== layer) return null
-          const footprint = rotateFootprint(part.footprint, component.rotation)
           const displayedComponent = drawingDesign.components.find(item => item.instanceId === component.instanceId) ?? component
+          const footprint = rotateFootprint(part.footprint, displayedComponent.rotation)
           const rect = componentRect(displayedComponent, part)
           return (
             <button
@@ -1353,8 +1467,9 @@ function HLGGrid({
           const source = design.components.find(component => component.instanceId === drag.id)
           const part = source ? HLG_PART_BY_ID[source.partId] : undefined
           if (!source || !part) return null
-          const footprint = rotateFootprint(part.footprint, source.rotation)
-          const rect = componentRect({ ...source, cell: drag.cell }, part)
+          const rotation = placementRotation(spec, part, drag.cell, source.rotation)
+          const footprint = rotateFootprint(part.footprint, rotation)
+          const rect = componentRect({ ...source, cell: drag.cell, rotation }, part)
           return (
             <div
               className={`sd-hlg-copy-ghost sd-hlg-component--${source.category}${drag.deleteCandidate ? ' sd-hlg-copy-ghost--delete' : ''}${!drag.valid && !drag.deleteCandidate ? ' sd-hlg-copy-ghost--invalid' : ''}`}
@@ -1447,7 +1562,7 @@ function HLGStatsPanel({ stats }: { stats: ReturnType<typeof calcStats> }) {
         <StatRow label="総火力" value={stats.totalFirepower.toFixed(0)} color="#f97316" />
         <StatRow label="対空力" value={stats.totalAntiAir.toFixed(0)} color="#4ade80" />
         {stats.galleryPower > 0 && <StatRow label="うち自動対空" value={String(stats.galleryPower)} color="#4ade80" />}
-        <StatRow label="平均命中" value={`${(stats.avgAccuracy * 100).toFixed(1)}%`} color="#38bdf8" />
+        <StatRow label="砲の散布角縮小" value={`${stats.systems.accuracy / 2}%`} color="#38bdf8" />
         <StatRow label="推定速力" value={`${stats.speed.toFixed(1)} kt`} color="#a78bfa" />
         <StatRow label="旋回性能" value={stats.turnRate.toFixed(1)} color="#fb923c" />
         <StatRow label="機関出力" value={`${stats.powerProvided}/${stats.powerRequired}`} color="#22c55e" />
@@ -1455,6 +1570,20 @@ function HLGStatsPanel({ stats }: { stats: ReturnType<typeof calcStats> }) {
         <StatRow label="装甲防御" value={`${stats.armorDefense}%`} color="#facc15" />
         <StatRow label="水中防御" value={`${stats.underwaterDefense}%`} color="#38bdf8" />
       </div>
+
+      <section className="sd-system-totals" aria-label="艦船設備の合計">
+        <div className="sd-section-title">艦船設備の合計</div>
+        <p>各能力は100で上限。項目を開くと現在の効果と上限を確認できます。</p>
+        {systemRows(stats.systems).map(row => <details key={row.key} data-system={row.key}>
+          <summary>
+            <span>{row.label}</span>
+            <b>{row.value} / 100</b>
+            <span className="sd-system-meter" aria-hidden="true"><i style={{ width: row.value + '%' }} /></span>
+          </summary>
+          <p>{row.value ? '現在　' + systemEffect(row.key, row.value) : '現在は効果なし'}
+            {row.value < 100 && <><br />100で{row.effect}</>}</p>
+        </details>)}
+      </section>
 
       <EngineBalancePanel stats={stats} />
 
@@ -1540,13 +1669,13 @@ function EngineBalancePanel({ stats }: { stats: ReturnType<typeof calcStats> }) 
     <div className="sd-engine-balance">
       <div className="sd-section-title">機関バランス</div>
       <EngineBalanceRow
-        label="主缶出力"
+        label="機関出力"
         value={`${stats.boilerPowerProvided} / 要求 ${stats.turbinePowerRequired + stats.auxPowerRequired}`}
         balance={boilerBalance}
         ratio={stats.boilerPowerProvided / boilerDemand}
       />
       <EngineBalanceRow
-        label="主機"
+        label="蒸気タービン"
         value={`要求 ${stats.turbinePowerRequired} / 推進 +${stats.turbinePowerProvided}`}
         balance={stats.boilerPowerProvided - stats.turbinePowerRequired}
         ratio={stats.turbinePowerRequired ? stats.boilerPowerProvided / stats.turbinePowerRequired : 1}
@@ -1558,7 +1687,7 @@ function EngineBalancePanel({ stats }: { stats: ReturnType<typeof calcStats> }) 
         ratio={stats.smokeProvided / smokeDemand}
       />
       <div className="sd-engine-note">
-        主缶は出力を作り排煙を要求、主機は出力を使って推進力を出します。
+        蒸気タービンにはボイラーが必要です。ガスタービンと原子力は主缶・主機を兼ねます。
       </div>
     </div>
   )
@@ -1592,30 +1721,24 @@ function EngineBalanceRow({
 
 function GroupedLoadoutPanel({
   auxiliaryCards,
-  design,
+  weaponSlots,
   selectedPartId,
-  selectedWeaponSlot,
   onSelect,
-  onSelectSlot,
   onAdd,
   onRemove,
 }: {
   auxiliaryCards: ReactNode[]
-  design: HLGDesign
+  weaponSlots: WeaponSlotItem[]
   selectedPartId: string | null
-  selectedWeaponSlot: number | null
   onSelect: (slotIndex: number) => void
-  onSelectSlot: (slotIndex: number) => void
   onAdd: (slotIndex: number) => void
   onRemove: (slotIndex: number) => void
 }) {
-  const weaponSlots = useMemo(() => weaponSlotItems(design), [design])
   const armaments = weaponSlots
     .filter((slot): slot is WeaponSlotItem & { part: HLGPartDefinition } => !!slot.part)
     .sort((a, b) => loadoutGroupSort(a.part) - loadoutGroupSort(b.part) || a.slot - b.slot)
   return (
     <section className="sd-loadout-panel">
-      <WeaponSlotStrip slots={weaponSlots} selectedPartId={selectedPartId} selectedWeaponSlot={selectedWeaponSlot} onSelect={onSelectSlot} />
       <div className="sd-loadout-groups">
         <GroupedLoadoutColumn title="兵装" groups={armaments} selectedPartId={selectedPartId} onSelect={onSelect} onAdd={onAdd} onRemove={onRemove} />
         <div className="sd-loadout-group-column">
@@ -1627,14 +1750,91 @@ function GroupedLoadoutPanel({
   )
 }
 
+function barrelLabel(count: number) {
+  return count === 1 ? '単装' : count + '連装'
+}
+
+function refitName(part: HLGPartDefinition, barrels?: number) {
+  return part.type === 'gun' ? part.name.replace(/(?:単装|[2-7]?連装)砲$/, '砲') + ' · ' + barrelLabel(mainGunCount(part, barrels)) : part.name
+}
+
+function RefitStats({ part, barrels }: { part: HLGPartDefinition; barrels?: number }) {
+  const config = researchWeapon(part)
+  const shots = part.type ? salvoSize(part.type, barrels ?? part.barrels ?? 1) : 0
+  const damage = (n: number) => config && [config.damageMin, config.damageMax].map(value => +(value * n).toFixed(1)).join('〜')
+  const stats = config ? [
+    ['攻撃力 / 発', damage(1)], ['一斉射 / 基', damage(shots)], ['射程', config.maxRange],
+    ['装填時間', +(config.cooldown / TICKS_PER_SECOND).toFixed(2) + '秒'],
+  ] : [
+    ...systemRows(partRatings(part.partId)).map(row => [row.label, '+' + row.value]),
+    ['必要電力', part.requires?.power ?? 0],
+  ]
+  stats.push(['重量 / 基', mountedWeight(part, barrels) + ' t'])
+  return <>
+    <strong>{refitName(part, barrels)}</strong>
+    {stats.map(([label, value]) => <span key={label}><small>{label}</small>{value}</span>)}
+  </>
+}
+
+function RefitDialog({ title, current, count, currentBarrels, choices, onApply, onClose }: {
+  title: string
+  current: HLGPartDefinition | null
+  count: number
+  currentBarrels?: number
+  choices: HLGPartDefinition[]
+  onApply: (part: HLGPartDefinition | null, all?: boolean, barrels?: number) => string
+  onClose: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const installed = current?.type === 'gun' ? mainGunCount(current, currentBarrels) : undefined
+  const [barrels, setBarrels] = useState(installed ?? 0)
+  useLayoutEffect(() => { dialog.current?.showModal() }, [])
+  const apply = (part: HLGPartDefinition | null, all = false) => {
+    const message = onApply(part, all, barrels || undefined)
+    if (message) setError(message)
+    else dialog.current?.close()
+  }
+  const matches = choices.filter(part => part !== current && normalizePartSearch(part.name).includes(normalizePartSearch(search)))
+  const changeCount = current && installed && barrels !== installed
+  return (
+    <dialog ref={dialog} className="sd-refit" aria-label={title} onClose={onClose}>
+      <header><strong>{title}</strong><button type="button" onClick={() => dialog.current?.close()}>閉じる</button></header>
+      {current && <div className="sd-refit-current">
+        <strong>現在の装備 · {count}基</strong>
+        <button type="button" onClick={() => apply(null)}>1基外す</button>
+        {count > 1 && <button type="button" onClick={() => apply(null, true)}>全{count}基外す</button>}
+      </div>}
+      {current && <div className="sd-refit-row sd-refit-installed"><RefitStats part={current} barrels={currentBarrels} /></div>}
+      {choices.some(part => part.type === 'gun') && <div className="sd-refit-barrels">
+        <label>主砲の砲身数 <select value={barrels} onChange={event => { setBarrels(Number(event.target.value)); setError('') }}>
+          {!installed && <option value={0}>標準</option>}
+          {Array.from({ length: MAX_MAIN_GUN_BARRELS }, (_, i) => <option key={i} value={i + 1}>{barrelLabel(i + 1)}</option>)}
+        </select></label>
+        {changeCount && <button type="button" onClick={() => apply(current)}>現在の主砲を{barrelLabel(barrels)}に変更</button>}
+      </div>}
+      {changeCount && <div className="sd-refit-row sd-refit-preview"><RefitStats part={current} barrels={barrels} /></div>}
+      <label>{current ? current.type ? `同じ位置で${count}基を換装` : '1基を換装' : '1基を追加'}
+        <input type="search" placeholder="装備名で検索" value={search} onChange={e => setSearch(e.target.value)} />
+      </label>
+      {error && <div role="alert">{error}</div>}
+      <div className="sd-refit-options">
+        {matches.map(part => <button className="sd-refit-row" type="button" key={part.partId} onClick={() => apply(part)}>
+          <RefitStats part={part} barrels={part.type === 'gun' ? barrels || undefined : part.barrels} />
+        </button>)}
+        {!matches.length && <span>候補がありません</span>}
+      </div>
+    </dialog>
+  )
+}
+
 function WeaponSlotStrip({
   slots,
-  selectedPartId,
   selectedWeaponSlot,
   onSelect,
 }: {
   slots: WeaponSlotItem[]
-  selectedPartId: string | null
   selectedWeaponSlot: number | null
   onSelect: (slotIndex: number) => void
 }) {
@@ -1644,17 +1844,21 @@ function WeaponSlotStrip({
       <div className="sd-loadout-slots-title">兵装スロット {used}/{MAX_WEAPON_SLOTS}</div>
       <div className="sd-loadout-slot-grid">
         {slots.map((part, index) => {
-          const selected = selectedWeaponSlot === index || part.part?.partId === selectedPartId && part.slot === selectedWeaponSlot
+          const selected = selectedWeaponSlot === index
           return (
             <button
               key={index}
               className={`sd-loadout-slot-cell${part.part ? ' sd-loadout-slot-cell--filled' : ''}${selected ? ' sd-loadout-slot-cell--selected' : ''}`}
               type="button"
               onClick={() => onSelect(index)}
+              aria-pressed={selected}
+              aria-haspopup="dialog"
+              title={part.part ? `${refitName(part.part, part.components[0]?.barrels)} ×${part.count}` : undefined}
               aria-label={`兵装スロット${index + 1}${part.part ? ` ${part.part.name}` : ' 空'}`}
             >
               <span className="sd-loadout-slot-index">{index + 1}</span>
-              <span className="sd-loadout-slot-name">{part.part ? `${shortSlotPartName(part.part)} x${part.count}` : '空'}</span>
+              <span className="sd-loadout-slot-name">{part.part ? shortSlotPartName(part.part) + (part.part.type === 'gun' ? ' ' + barrelLabel(mainGunCount(part.part, part.components[0]?.barrels)) : '') : '空'}</span>
+              {part.part && <span>×{part.count}</span>}
             </button>
           )
         })}
@@ -1698,10 +1902,10 @@ function GroupedLoadoutColumn({
           }}
         >
           <div className="sd-loadout-group-main">
-            <span className="sd-loadout-group-name">{group.part.name}</span>
+            <span className="sd-loadout-group-name">{refitName(group.part, group.components[0]?.barrels)}</span>
             <span className="sd-loadout-group-meta">
               {group.part.footprint.w}x{group.part.footprint.h}
-              {group.part.weight ? ` / ${group.part.weight}t` : ''}
+              {group.part.weight ? ` / ${mountedWeight(group.part, group.components[0]?.barrels)}t` : ''}
             </span>
           </div>
           <div className="sd-loadout-group-count">S{group.slot + 1} / {group.count}基</div>
@@ -1867,7 +2071,7 @@ function shortSlotPartName(part: HLGPartDefinition): string {
     .replace('速射副砲', '速副')
     .replace('対空砲', '対空')
     .replace('ミサイル', 'MSL')
-    .slice(0, 6)
+    .split(/[ (（]/)[0]!
 }
 
 function preferredCellForGroupedPart(

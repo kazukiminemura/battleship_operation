@@ -39,6 +39,9 @@ describe('phase-ending superweapons', () => {
     const pair = combatStep({ ...start, tick: 89 }, [], createRngStreams(1), STATIC_DATA)
     expect(planes(start)).toHaveLength(0)
     expect(planes(pair)).toHaveLength(2)
+    expect(planes(pair).map(p => p.airframe)).toEqual(['attacker', 'fighter'])
+    const airborne = stepAircraft({ ...pair, tick: 140 })
+    expect(planes(airborne).map(p => Math.round(Math.hypot(p.vel.x, p.vel.y)))).toEqual([12, 13])
     expect(pair.eventLog.filter(e => e.sourceId === FLAGSHIP_ID && e.type === 'entity.spawned')).toHaveLength(2)
     expect(planes(stepSuperweapon(pair))).toHaveLength(2)
     const next = { ...pair, tick: 450 }

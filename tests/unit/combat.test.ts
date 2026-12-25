@@ -1,3 +1,4 @@
+import { getVeteranLoadout } from './veteran-loadout'
 import { describe, expect, it } from 'vitest'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { combatStep } from '../../src/game/simulation/combat'
@@ -27,7 +28,7 @@ describe('combatStep', () => {
     expect(next.eventLog.some(e =>
       e.type === 'weapon.fired' &&
       e.sourceId === 'ship.player' &&
-      e.weaponId === 'weapon.gun.127mm.twin'
+      e.weaponId === 'weapon.gun.100mm.l30'
     )).toBe(true)
   })
 
@@ -258,7 +259,7 @@ describe('combatStep', () => {
   })
 
   it('blocks port and starboard secondary guns outside their side arcs', () => {
-    const state = createInitialState('battleship')
+    const state = createInitialState('battleship', 1, getVeteranLoadout('battleship'))
     const entities = new Map(state.entities)
     const player = entities.get('ship.player') as ShipEntity
     const weapons = player.weapons.map(w => ({ ...w, autoFire: false }))
@@ -289,7 +290,7 @@ describe('combatStep', () => {
   })
 
   it('lets side secondary guns fire into their allowed side arc', () => {
-    const state = createInitialState('battleship')
+    const state = createInitialState('battleship', 1, getVeteranLoadout('battleship'))
     const entities = new Map(state.entities)
     const player = entities.get('ship.player') as ShipEntity
     const weapons = player.weapons.map(w => ({ ...w, autoFire: false }))
@@ -321,7 +322,7 @@ describe('combatStep', () => {
   })
 
   it('auto-fires starboard secondary guns through their own slot', () => {
-    const state = createInitialState('battleship')
+    const state = createInitialState('battleship', 1, getVeteranLoadout('battleship'))
     const entities = new Map(state.entities)
     const player = entities.get('ship.player') as ShipEntity
     const weapons = player.weapons.map((w, i) => ({ ...w, autoFire: i === 4 }))

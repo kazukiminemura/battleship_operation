@@ -36,7 +36,7 @@ it('uses three separate targets on the same tick, reserving close targets for sh
 })
 
 it('maintains distribution across reloads and refocuses after a loss of contact or kill', () => {
-  const { state, ship, enemies } = encounter([500, 900, 1200])
+  const { state, ship, enemies } = encounter([500, 700, 900])
   const targets = () => generateAutoFireCommands(state).map(c => c.target)
   expect(targets()).toEqual(enemies.map(e => e.pos))
   ship.weapons[0]!.cooldownTick = 10
@@ -47,7 +47,7 @@ it('maintains distribution across reloads and refocuses after a loss of contact 
 })
 
 it('reserves the manually aimed enemy and distributes the other slots in salvo mode', () => {
-  const { state, ship, enemies } = encounter([500, 900, 1200])
+  const { state, ship, enemies } = encounter([500, 700, 900])
   for (const w of ship.weapons) w.autoFire = false
   const commands = generateAutoFireCommands(state, true, [
     { type: 'fire.slot', tick: 1, actorId: ship.id, value: 2, target: enemies[0]!.pos },

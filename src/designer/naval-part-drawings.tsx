@@ -1,4 +1,5 @@
 import type { HLGPartDefinition } from './hlg-system'
+import { barrelPitch } from '../game/rendering/barrel-layout'
 
 /** Orthographic ship fittings: left is forward, coordinates stay in their mount footprint. */
 export function TurretPlan({ barrels, light }: { barrels: number; light: boolean }) {
@@ -15,7 +16,7 @@ export function TurretPlan({ barrels, light }: { barrels: number; light: boolean
       {barrels > 1 && <path d="M40 46H62V55H40ZM43 48H59V53H43Z" />}
     </g>
     {Array.from({ length: barrels }, (_, i) => {
-      const y = 50 + (i - (barrels - 1) / 2) * 18
+      const y = 50 + (i - (barrels - 1) / 2) * barrelPitch(barrels, 68, 18)
       return <g key={i}><path d={`M12 ${y - 4}H22V${y + 4}H12M15 ${y - 3}V${y + 3}`} /><path className="sd-drawing-detail" d={`M23 ${y - 5}q8 5 0 10`} /></g>
     })}
   </>

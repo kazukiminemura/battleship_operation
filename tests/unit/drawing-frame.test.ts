@@ -10,7 +10,7 @@ describe('metric orthographic ship drawings', () => {
     if (!hull) throw new Error('Missing battleship')
     const frame = drawingFrame(hull)
     const design = defaultHLGDesign(hull)
-    const guns = design.components.filter(c => c.partId.endsWith('gun.460mm'))
+    const guns = design.components.filter(c => HLG_PART_BY_ID[c.partId]?.type === 'gun')
     const bow = guns[0], aft = guns[2]
     if (!bow || !aft) throw new Error('Missing main battery')
     expect(frame.origin(bow).x).toBeGreaterThan(frame.origin(aft).x)

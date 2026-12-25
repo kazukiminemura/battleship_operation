@@ -12,7 +12,6 @@ export interface ShopWeapon extends WeaponTemplate {
 
 export const WEAPON_SHOP: ShopWeapon[] = [
   // ── Guns ────────────────────────────────────────────────────────────────
-  { id: 'weapon.gun.127mm.twin',  name: '12.7cm HE 連装砲', type: 'gun', ammo: 220, desc: '高発射速度・汎用榴弾',   cost: 300,  minStage: 1 },
   { id: 'weapon.gun.127mm.ap',    name: '12.7cm AP 連装砲', type: 'gun', ammo: 160, desc: '徹甲弾・高威力・長射程', cost: 380,  minStage: 1 },
   { id: 'weapon.gun.152mm.twin',  name: '15.2cm 連装砲',    type: 'gun', ammo: 160, desc: '均衡型・連射性能良好',   cost: 500,  minStage: 3 },
   { id: 'weapon.gun.203mm',       name: '20.3cm 重砲',      type: 'gun', ammo:  90, desc: '重砲・高威力・長射程',   cost: 700,  minStage: 4 },
@@ -50,7 +49,7 @@ export const WEAPON_SHOP: ShopWeapon[] = [
   { id: 'weapon.torpedo.quantum',      name: '量子魚雷', type: 'torpedo', ammo: 10, desc: '特殊魚雷・最大級火力', cost: 2300, minStage: 7 },
 
   // ── AA ──────────────────────────────────────────────────────────────────
-  { id: 'weapon.aa.20mm.dd',  name: '20mm 機銃',     type: 'aa', ammo: 1200, desc: '超高発射速度・豊富な弾薬', cost: 200,  minStage: 1 },
+  { id: 'weapon.aa.20mm.dd',  name: '20mm 機銃', family: '機銃', type: 'aa', ammo: 1200, desc: '超高発射速度・豊富な弾薬', cost: 200,  minStage: 1 },
   { id: 'weapon.aa.cruiser',  name: '40mm 対空砲',   type: 'aa', ammo: 600,  desc: '高威力・中射程',           cost: 350,  minStage: 1 },
   { id: 'weapon.aa.heavy',    name: '重対空砲',       type: 'aa', ammo: 1200, desc: '汎用高威力対空砲',         cost: 500,  minStage: 5 },
   { id: 'weapon.aa.sam.cl',   name: '艦対空 SAM',    type: 'aa', ammo: 60,   desc: '超長射程・高高度対応',     cost: 700,  minStage: 5 },
