@@ -1753,10 +1753,11 @@ export class CanvasRenderer {
       const barY = cy - hPx - 12
       const hpRatio = Math.max(0, Math.min(1, ship.hp / ship.maxHp))
       const accent = ship.team === 'player' ? '94,234,212' : '250,204,21'
+      const boss = ship.team === 'enemy' && ship.templateId === 'hull.enemy.boss.dreadnought'
       const compact = (this.viewport.compact || this.zoomLevel < 1) && ship.team !== 'player'
 
       ctx.save()
-      if (!compact) {
+      if (!compact && (boss || ship.team === 'player')) {
         ctx.globalCompositeOperation = 'screen'
         ctx.strokeStyle = `rgba(${accent},0.30)`
         ctx.lineWidth = 1
@@ -1776,21 +1777,23 @@ export class CanvasRenderer {
       ctx.lineWidth = 0.8
       ctx.strokeRect(cx - barW / 2 - 1, barY - 1, barW + 2, 6)
 
+      if (ship.team === 'enemy' && !boss) {
+        ctx.restore()
+        continue
+      }
       ctx.font = 'bold 10px monospace'
       ctx.fillStyle = `rgba(${accent},0.72)`
       ctx.textAlign = 'left'
-      if (ship.team === 'enemy') {
-        const boss = ship.templateId === 'hull.enemy.boss.dreadnought'
-        const label = boss ? 'BOSS' : 'Enemy'
+      if (boss) {
         const x = compact ? cx + barW / 2 + 3 : cx + barW * 1.07
         const y = compact ? barY + 5 : barY - 14
-        ctx.font = boss ? 'bold 13px sans-serif' : 'bold 11px sans-serif'
+        ctx.font = 'bold 13px sans-serif'
         ctx.strokeStyle = '#150f16'
         ctx.lineWidth = 3
         ctx.lineJoin = 'round'
-        ctx.strokeText(label, x, y)
-        ctx.fillStyle = boss ? '#ffaff1' : '#ffda64'
-        ctx.fillText(label, x, y)
+        ctx.strokeText('BOSS', x, y)
+        ctx.fillStyle = '#ffaff1'
+        ctx.fillText('BOSS', x, y)
       } else if (ship.id.startsWith('ship.escort.')) ctx.fillText('僚' + ship.id.slice(-1), cx + barW / 2 + 3, barY + 5)
       else ctx.fillText(ship.id === 'ship.transport' ? '輸送' : 'ALLY', cx + barW * 1.07, barY - 14)
       ctx.restore()

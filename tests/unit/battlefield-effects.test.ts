@@ -92,7 +92,7 @@ it('shows a large tank fireball and two delayed bursts for one fuel explosion', 
   expect(render([pulse], 96)).toHaveLength(0)
 })
 
-it.each([1, .8])('labels the flagship and regular enemies at zoom %s', zoomLevel => {
+it.each([1, .8])('labels only the flagship among enemies at zoom %s', zoomLevel => {
   const battle = createInitialState('destroyer', 10)
   const ships = [...battle.entities.values()].filter(e => e.kind === 'ship')
   const labels: string[] = []
@@ -103,6 +103,6 @@ it.each([1, .8])('labels the flagship and regular enemies at zoom %s', zoomLevel
   })
   renderer.renderShipStatusOverlays(ships)
   expect(labels.filter(label => label === 'BOSS')).toHaveLength(1)
-  expect(labels.filter(label => label === 'Enemy')).toHaveLength(ships.filter(s => s.team === 'enemy').length - 1)
+  expect(labels).not.toContain('Enemy')
   expect(labels).toContain('ALLY')
 })

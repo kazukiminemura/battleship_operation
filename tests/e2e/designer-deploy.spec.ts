@@ -21,11 +21,6 @@ async function openDesigner(page: Page, shipClass?: 'cruiser' | 'battleship'): P
   await expect(page.locator('.sd-ship-select')).toHaveCount(0)
 }
 
-async function openShipSelection(page: Page) {
-  await page.locator('.sd-design-menu summary').click()
-  await page.getByRole('button', { name: '艦種選択画面へ' }).click()
-}
-
 test('initialise restores only the current hull and supports undo in both design modes', async ({ page }, testInfo) => {
   await openDesigner(page, 'cruiser')
   const picker = page.getByLabel('艦船選択')
@@ -105,12 +100,14 @@ test('deploy stays clickable while the audio panel is present', async ({ page })
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
 
-test('title button on the ship select step stays clickable', async ({ page }) => {
+test('designer menu returns to title without ship selection or missile boat shortcuts', async ({ page }) => {
   await openDesigner(page)
-  await openShipSelection(page)
-  await expect(page.locator('.sd-ship-card:enabled')).toHaveCount(1)
-  await expect(page.locator('.sd-ship-card:enabled')).toContainText('駆逐艦')
-  await expect(page.locator('.sd-ship-card-class')).toHaveText(['駆逐艦 I型', '巡洋艦 I型', '戦艦 I型'])
+  const picker = page.getByLabel('艦船選択')
+  await expect(picker).toHaveValue('hull.destroyer.basic')
+  await expect(picker.locator('option:enabled')).toHaveText(['駆逐艦 I型'])
+  await page.locator('.sd-design-menu summary').click()
+  await expect(page.locator('.sd-design-menu')).not.toContainText('艦種選択')
+  await expect(page.locator('.sd-design-menu')).not.toContainText('ミサイル艇')
   await page.getByRole('button', { name: 'タイトルへ' }).click()
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
@@ -118,8 +115,7 @@ test('title button on the ship select step stays clickable', async ({ page }) =>
 for (const name of ['駆逐艦 I型', '巡洋艦 I型', '戦艦 I型']) {
   test(`${name} elevation has a raised stern and a continuous underwater bow`, async ({ page }) => {
     await openDesigner(page, name === '駆逐艦 I型' ? undefined : name === '巡洋艦 I型' ? 'cruiser' : 'battleship')
-    await openShipSelection(page)
-    await page.locator('.sd-ship-card').filter({ hasText: name }).click()
+    await page.getByLabel('艦船選択').selectOption({ label: name })
     const profile = await page.locator('.sd-blueprint svg > path').first().evaluate(node => {
       const path = node as SVGPathElement
       const outline = path.getAttribute('d')!.split('Z')[0]!
@@ -140,8 +136,7 @@ for (const name of ['駆逐艦 I型', '巡洋艦 I型', '戦艦 I型']) {
 
 test('automatic AA uses the weapon colour in both battleship drawings', async ({ page }) => {
   await openDesigner(page, 'battleship')
-  await openShipSelection(page)
-  await page.locator('.sd-ship-card').filter({ hasText: '戦艦 I型' }).click()
+  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
   for (const view of ['.sd-blueprint', '.sd-hull-plan-outline']) {
     const batteries = page.locator(view + ' path[data-battery="auto-aa"]')
     await expect(batteries).toHaveCount(2)
@@ -154,8 +149,7 @@ test('automatic AA uses the weapon colour in both battleship drawings', async ({
 
 test('battleship rejects a new turret between the two forward guns', async ({ page }) => {
   await openDesigner(page, 'battleship')
-  await openShipSelection(page)
-  await page.locator('.sd-ship-card').filter({ hasText: '戦艦 I型' }).click()
+  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
   await expect(page.getByRole('combobox', { name: '艦船選択' })).toHaveValue('hull.battleship.basic')
   const mounts = page.locator('button.sd-hlg-component--weapon')
   await expect(mounts).toHaveCount(17)
@@ -188,8 +182,7 @@ test('weapon family search accepts full-width input and reveals matching mounts'
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 1900, shipClass: 'battleship' })))
   await openDesigner(page)
-  await openShipSelection(page)
-  await page.locator('.sd-ship-card').last().click()
+  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
   await page.getByRole('button', { name: '手動設計' }).click()
   const search = page.getByRole('searchbox')
   await search.fill('４６ｃｍ ６５口径')
@@ -227,8 +220,7 @@ test('research unlocks one battery and preserves the selected sea and recovered 
     stage: 2, unlocked: 2, shipClass: 'battleship', credits: 1405, owned: ['loader'],
   })))
   await openDesigner(page)
-  await openShipSelection(page)
-  await page.locator('.sd-ship-card').last().click()
+  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
   await page.getByRole('button', { name: '手動設計' }).click()
   const search = page.getByRole('searchbox')
   await search.fill('研究開発')
@@ -257,8 +249,7 @@ test('research unlocks one battery and preserves the selected sea and recovered 
   await page.getByRole('button', { name: '閉じる', exact: true }).click()
   await expect(names).toHaveText(['閃光レールガン'])
   await openDesigner(page)
-  await openShipSelection(page)
-  await page.locator('.sd-ship-card').last().click()
+  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
   await page.locator('[data-panel="sea"]').click()
   await expect(area).toHaveValue('1')
   await page.keyboard.press('Escape')
@@ -439,30 +430,27 @@ test('ship research requires cruiser first and persists both classes across relo
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 4000, unlocked: 7 })))
   await openDesigner(page)
-  await openShipSelection(page)
-  const cards = page.locator('.sd-ship-card')
-  await expect(cards.nth(1)).toBeDisabled()
-  await expect(cards.last()).toBeDisabled()
-  await expect(page.getByRole('button', { name: /戦艦を開発/ })).toBeDisabled()
-  await cards.first().click()
+  const picker = page.getByRole('combobox', { name: '艦船選択' })
+  await expect(picker.locator('option[value="cruiser"]')).toHaveJSProperty('disabled', true)
+  await expect(picker.locator('option[value="battleship"]')).toHaveJSProperty('disabled', true)
   await page.locator('[data-panel="tech"]').click()
   await page.getByRole('button', { name: '艦種開発' }).click()
+  await expect(page.getByRole('button', { name: /戦艦を開発/ })).toBeDisabled()
   await page.getByRole('button', { name: /^巡洋艦を開発/ }).click()
   await expect(page.locator('.sd-campaign[open] header strong')).toHaveText('3,000')
   await page.getByRole('button', { name: '閉じる', exact: true }).click()
-  const picker = page.getByRole('combobox', { name: '艦船選択' })
   await picker.selectOption('hull.cruiser.player')
   await expect(page.locator('.sd-design-status')).toContainText('巡洋艦 I型')
-  await page.locator('.sd-design-menu summary').click()
-  await page.getByRole('button', { name: '艦種選択画面へ' }).click()
-  await expect(cards.nth(1)).toBeEnabled()
-  await expect(cards.last()).toBeDisabled()
+  await expect(picker.locator('option[value="battleship"]')).toHaveJSProperty('disabled', true)
+  await page.locator('[data-panel="tech"]').click()
+  await page.getByRole('button', { name: '艦種開発' }).click()
   await page.getByRole('button', { name: /戦艦を開発/ }).click()
-  await expect(page.locator('.sd-ship-select-title')).toContainText('資金 0')
+  await expect(page.locator('.sd-campaign[open] header strong')).toHaveText('0')
   await openDesigner(page)
-  await openShipSelection(page)
-  await expect(page.locator('.sd-ship-card:enabled')).toHaveCount(3)
-  await cards.last().click()
+  for (const id of ['hull.destroyer.basic', 'hull.cruiser.player', 'hull.battleship.basic']) {
+    await expect(picker.locator(`option[value="${id}"]`)).toHaveJSProperty('disabled', false)
+  }
+  await picker.selectOption('hull.battleship.basic')
   await expect(page.locator('.sd-design-status')).toContainText('戦艦 I型')
   await expect(page.locator('.sd-btn-deploy')).toHaveText('出撃')
 })

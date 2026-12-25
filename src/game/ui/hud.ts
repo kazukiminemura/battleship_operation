@@ -733,6 +733,7 @@ export class HUD {
     }
 
     // enemy blips
+    const radarShips = new Set<string>()
     for (const entity of state.entities.values()) {
       if (entity.kind !== 'ship' && entity.kind !== 'aircraft') continue
       const ship = entity as ShipEntity
@@ -752,6 +753,7 @@ export class HUD {
 
       // スイープ前（未探知）は描画しない
       if (signal <= 0) continue
+      if (entity.kind === 'ship') radarShips.add(ship.id)
 
       // pulsing outer ring
       ctx.beginPath()
@@ -774,7 +776,7 @@ export class HUD {
     }
 
     // player blip
-    drawOperationBounds(ctx, state, toRadar, 'radar')
+    drawOperationBounds(ctx, state, toRadar, 'radar', radarShips)
     plotOrders(ctx, state, toRadar)
     const [px, py] = toRadar(player.pos.x, player.pos.y)
     ctx.beginPath()

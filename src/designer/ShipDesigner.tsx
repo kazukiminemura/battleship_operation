@@ -10,10 +10,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Ship3DPreview } from './Ship3DPreview'
 import { HayateDock } from './HayateDock'
-import { HAYATE_HULL, HAYATE_ID } from '../game/data/hayate'
+import { HAYATE_ID } from '../game/data/hayate'
 import { availableHulls, canUseHull } from '../game/campaign/hull-research'
-import { hasShip } from '../game/campaign/ship-research'
-import { ShipPurchase } from './ShipResearch'
 import { CampaignPanel } from './CampaignPanel'
 import { neededResearch } from './equipment-access'
 import { initialProgress, type CampaignProgress } from '../game/campaign/progress'
@@ -82,14 +80,14 @@ interface Props {
   onCampaignChange?: (progress: CampaignProgress) => boolean
 }
 
-type Step = 'ship-select' | 'design' | 'hayate'
+type Step = 'design' | 'hayate'
 type PaletteDragState = { partId: string; x: number; y: number }
 type PaletteDropState = PaletteDragState & { id: number }
 
-const SHIP_OPTIONS: { type: PlayerShipType; name: string; desc: string; hpLabel: string; speedLabel: string }[] = [
-  { type: 'destroyer', name: '駆逐艦', desc: '高速・小型船体\n軽兵装と魚雷を密に配置', hpLabel: '低', speedLabel: '高速' },
-  { type: 'cruiser', name: '巡洋艦', desc: '中型船体\n砲・魚雷・誘導兵器を両立', hpLabel: '中', speedLabel: '中速' },
-  { type: 'battleship', name: '戦艦', desc: '大型船体\n重砲・装甲・大出力機関', hpLabel: '最大', speedLabel: '低速' },
+const SHIP_OPTIONS: { type: PlayerShipType; name: string }[] = [
+  { type: 'destroyer', name: '駆逐艦' },
+  { type: 'cruiser', name: '巡洋艦' },
+  { type: 'battleship', name: '戦艦' },
 ]
 
 const CATEGORY_LABEL: Record<HLGComponentCategory | 'all', string> = {
@@ -130,7 +128,6 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     setSaveFailed(onCampaignChange?.(next) === false)
   }
   // Replaying an earlier stage keeps all earned hulls and the current design.
-  const { stage, unlocked } = progress
   const [initialHull] = useState(() => {
     const options = SHIP_OPTIONS.flatMap(({ type }) => availableHulls(progress, type))
     return options.find(h => h.templateId === initialResult?.templateId && h.shipType === initialResult.shipType)
@@ -419,22 +416,6 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     const preview = { ...design, components: [...design.components, component] }
     const reason = validateHLGDesign(hull, preview)[0] ?? '重量超過です。軽い部品を選んでください'
     showToast(reason)
-  }
-
-  const handleSelectShip = (type: PlayerShipType) => {
-    if (!hasShip(progress, type)) return
-    const options = availableHulls(progress, type)
-    const nextHull = options[savedHullIndex(options, saveSlot)] ?? options[0]!
-    setShipType(type)
-    hullDrafts.current.clear()
-    replaceDesign(loadDesignerState(nextHull, saveSlot).design, true)
-    setDrawingView('plan')
-    setLayer('deck')
-    setPlacementHeight(0)
-    setPartSearch('')
-    setPartFilter('all')
-    setSideTab('quick')
-    setStep('design')
   }
 
   const handleSelectHull = (templateId: string) => {
@@ -757,42 +738,6 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
     return <HayateDock onBack={() => setStep('design')} onConfirm={onConfirm} />
   }
 
-  if (step === 'ship-select') {
-    return (
-      <div className="sd-root">
-        <header className="sd-header">
-          <div className="sd-header-title">艦船設計局</div>
-          {onClose && <button className="sd-btn sd-btn-back" onClick={onClose}>タイトルへ</button>}
-        </header>
-        <div className="sd-ship-select">
-          <div className="sd-ship-select-title">艦種を選択
-            <small aria-live="polite">資金 {progress.credits.toLocaleString('ja-JP')}　{progress.shipClass === 'battleship'
-              ? '全艦種を使用できます' : '艦種開発　駆逐艦 → 巡洋艦 → 戦艦'}</small>
-            {saveFailed && <small role="alert">保存できませんでした。再読み込みすると開発状況が失われます。</small>}
-          </div>
-          <div className="sd-ship-cards">
-            {SHIP_OPTIONS.map(opt => (
-              <div key={opt.type} className="sd-ship-choice">
-              <button type="button" disabled={!hasShip(progress, opt.type)} className="sd-ship-card" onClick={() => handleSelectShip(opt.type)}>
-                <div className="sd-ship-card-class">{stage === 1 ? getHullsByClass(opt.type, unlocked)[0]?.name : opt.name}</div>
-                <div className="sd-ship-card-desc">{opt.desc}</div>
-                {!hasShip(progress, opt.type) ? <span className="sd-ship-locked">未開発</span> : <div className="sd-ship-card-badges">
-                  <span className="sd-ship-badge sd-ship-badge--hp">耐久 {opt.hpLabel}</span>
-                  <span className="sd-ship-badge sd-ship-badge--spd">速力 {opt.speedLabel}</span>
-                </div>}
-              </button>
-              <ShipPurchase type={opt.type} progress={progress} onChange={changeCampaign} />
-              </div>
-            ))}
-          </div>
-          <button type="button" className="sd-btn sd-hayate-choice" onClick={() => setStep('hayate')}>
-            {HAYATE_HULL.name}　固定装備で出撃
-          </button>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="sd-root sd-root--design">
       <header className="sd-header">
@@ -816,8 +761,6 @@ export function ShipDesigner({ onClose, onConfirm, initialResult = null, stage: 
           <details className="sd-design-menu"><summary className="sd-btn">操作 ▾</summary><div>
             <button className="sd-btn sd-btn-danger" onClick={handleResetWeapons}>兵装リセット</button>
             {onClose && <button className="sd-btn sd-btn-back" onClick={onClose}>タイトルへ</button>}
-            <button className="sd-btn sd-btn-back" onClick={() => setStep('ship-select')}>艦種選択画面へ</button>
-            <button className="sd-btn" onClick={() => setStep('hayate')}>{HAYATE_HULL.name}</button>
           </div></details>
           {onConfirm && <button className="sd-btn sd-btn-deploy" data-ready={stats.canDeploy} onClick={handleDeploy}>{stats.canDeploy ? '出撃' : '要修正'}</button>}
         </div>

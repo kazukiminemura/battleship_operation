@@ -10,7 +10,7 @@ const areas = { recon: '偵察', withdraw: '退避', defend: '防衛' }
 
 // An objective with a radius has an exact distance check. Other targets get
 // corner brackets only, so they cannot be mistaken for a capture area.
-export function operationBounds(state: CombatState, surface: Surface): Marker[] {
+export function operationBounds(state: CombatState, surface: Surface, radarShips?: ReadonlySet<string>): Marker[] {
   const player = state.entities.get('ship.player')
   if (state.stage >= 90 || state.missionResult !== 'none' || player?.kind !== 'ship') return []
   const marks: Marker[] = []
@@ -32,24 +32,26 @@ export function operationBounds(state: CombatState, surface: Surface): Marker[] 
 
   // Briefing shows the published deployment. In combat never point to a
   // hidden ship or follow a lost contact. Radar contacts use their own sweep.
-  if (surface !== 'radar' && (!marks.length || task?.kind === 'intercept')) {
-    let ship: Vec3 | undefined, building: Vec3 | undefined, boss: Vec3 | undefined
-    const distance = (p: Vec3 | undefined) => p ? Math.hypot(player.pos.x - p.x, player.pos.y - p.y) : Infinity
-    for (const e of state.entities.values()) {
-      if ((e.kind !== 'ship' && e.kind !== 'building') || e.destroyed || e.team !== 'enemy') continue
-      if (surface !== 'briefing' && !state.detectedByPlayer.has(e.id)) continue
-      if (e.kind === 'ship') {
-        if (e.id === FLAGSHIP_ID) boss = e.pos
-        if (distance(e.pos) < distance(ship)) ship = e.pos
-      } else if (state.facilityGoal && distance(e.pos) < distance(building)) building = e.pos
+  const showFacility = surface !== 'radar' && !marks.length && state.facilityGoal
+  let facility: Vec3 | undefined
+  let nearest = Infinity
+  for (const e of state.entities.values()) {
+    if ((e.kind !== 'ship' && e.kind !== 'building') || e.destroyed || e.team !== 'enemy') continue
+    if (surface !== 'briefing' && !state.detectedByPlayer.has(e.id)) continue
+    if (e.kind === 'building') {
+      if (!showFacility) continue
+      const distance = Math.hypot(player.pos.x - e.pos.x, player.pos.y - e.pos.y)
+      if (distance < nearest) { nearest = distance; facility = e.pos }
+      continue
     }
-    if (!marks.length) {
-      if (boss) marks.push({ pos: boss, label: state.flagshipGoal ? '旗艦' : '決戦' })
-      else if (!state.flagshipGoal && ship) marks.push({ pos: ship, label: '撃沈目標' })
-      if (building) marks.push({ pos: building, label: '施設' })
-    }
-    if (task?.kind === 'intercept' && ship) marks.push({ pos: ship, label: '迎撃', bonus: true })
+    if (surface === 'radar' && !radarShips?.has(e.id)) continue
+    const flagship = e.id === FLAGSHIP_ID
+    const intercept = task?.kind === 'intercept'
+    if (state.flagshipGoal && !flagship && !intercept) continue
+    const label = flagship ? (state.flagshipGoal ? '旗艦' : '決戦') : intercept ? '迎撃' : '撃沈目標'
+    marks.push({ pos: e.pos, label, bonus: intercept })
   }
+  if (facility) marks.push({ pos: facility, label: '施設' })
   if (task?.target) {
     if (task.kind === 'recover') marks.push({ pos: task.target, label: '回収', bonus: true, radius: RECOVERY_RANGE })
     else marks.push({ pos: task.target, label: task.kind === 'fuel' ? '燃料庫' : '滑走路', bonus: true })
@@ -66,10 +68,10 @@ export function projectedRadii(project: Project, pos: Vec3, radius: number) {
   return [Math.hypot(ax - x, bx - x), Math.hypot(ay - y, by - y)] as const
 }
 
-export function drawOperationBounds(ctx: CanvasRenderingContext2D, state: CombatState, project: Project, surface: Surface) {
+export function drawOperationBounds(ctx: CanvasRenderingContext2D, state: CombatState, project: Project, surface: Surface, radarShips?: ReadonlySet<string>) {
   const battle = surface === 'battle'
   const small = surface === 'map' || surface === 'radar'
-  const marks = operationBounds(state, surface)
+  const marks = operationBounds(state, surface, radarShips)
   if (!marks.length) return
   ctx.save()
   ctx.lineJoin = 'round'

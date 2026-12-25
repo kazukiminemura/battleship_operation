@@ -63,3 +63,34 @@ it('matches physical distances on north-up and isometric charts at different zoo
     expect(ry).toBeCloseTo(rx * .6)
   }
 })
+
+it('marks each sinking target once, including escorts on boss stages and alternate victory routes', () => {
+  for (let stage = 1; stage <= 30; stage++) {
+    const state = start(stage)
+    const ships = [...state.entities.values()].filter(e => e.kind === 'ship' && e.team === 'enemy'
+      && (!state.flagshipGoal || e.id === FLAGSHIP_ID))
+    state.detectedByPlayer = new Set(ships.map(ship => ship.id))
+    for (const surface of ['briefing', 'battle', 'map', 'radar'] as const) {
+      const marks = operationBounds(state, surface, state.detectedByPlayer)
+      for (const ship of ships) {
+        if (ship.kind === 'ship') expect(marks.filter(mark => mark.pos === ship.pos), stage + ':' + surface).toHaveLength(1)
+      }
+    }
+  }
+})
+
+it('marks all intercept candidates and drops sunk, unseen and unswept ships', () => {
+  const state = start(21)
+  const ships = [...state.entities.values()].filter(e => e.kind === 'ship' && e.team === 'enemy')
+  const [first, second] = ships
+  if (first?.kind !== 'ship' || second?.kind !== 'ship') throw new Error('Missing fleet')
+  state.detectedByPlayer = new Set(ships.map(s => s.id))
+  state.bonus = { kind: 'intercept', status: 'active', deadline: 900, progress: 0, required: 3, reward: 750, initialKills: 0 }
+  expect(operationBounds(state, 'battle')).toHaveLength(ships.length)
+  expect(operationBounds(state, 'radar', new Set([first.id]))).toMatchObject([{ pos: first.pos }])
+  first.destroyed = true
+  state.detectedByPlayer.delete(second.id)
+  expect(operationBounds(state, 'map')).toHaveLength(ships.length - 2)
+  state.bonus.status = 'complete'
+  expect(operationBounds(state, 'battle').every(mark => mark.label === '旗艦')).toBe(true)
+})
