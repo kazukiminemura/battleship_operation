@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { crewLevel, designKey, developPrototype, medals, newCareer } from '../../src/game/campaign/career'
 import { initialProgress, outfitFleet, settleMission, type CampaignProgress } from '../../src/game/campaign/progress'
 import { loadProgress } from '../../src/game/campaign/storage'
+import { enemyClasses } from '../../src/game/data/enemy-formation'
 import { createInitialState } from '../../src/game/data/masterdata'
 import type { CombatState, ShipEntity } from '../../src/game/simulation/types'
 import type { HLGDesign } from '../../src/designer/hlg-system'
@@ -36,9 +37,20 @@ describe('campaign career', () => {
     expect(player(outfitFleet(s, p, same)).weapons[0]?.reloadRate).toBeCloseTo(1.02)
     expect(player(outfitFleet(s, p, modified)).weapons[0]?.reloadRate).toBe(1)
     expect(p.career!.weapons.length).toBeGreaterThan(0)
-    expect(p.career!.enemies).toEqual(['hull.enemy.destroyer.basic'])
+    expect(p.career!.enemies).toEqual(['hull.enemy.boat', 'hull.enemy.patrol'])
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(p) })
     expect(loadProgress()).toEqual(p)
+  })
+  it('records new hulls at their debut and retains their discoveries after loading', () => {
+    let p = initialProgress()
+    for (const { templateId, debut } of enemyClasses) {
+      const result = settleMission({ ...p, stage: debut, unlocked: debut }, battle(debut))
+      if (!result) throw new Error('No mission result')
+      p = result.progress
+      expect(p.career?.enemies).toContain(templateId)
+    }
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(p) })
+    expect(loadProgress().career?.enemies).toEqual(p.career?.enemies)
   })
   it('salvages only on victory, rerolls reproducibly and never duplicates a rare drop', () => {
     const s = battle()
@@ -102,7 +114,7 @@ describe('campaign career', () => {
     p = { ...p, laps: 1 }
     const night = outfitFleet(s, p)
     expect(night.weather).toBe('night')
-    expect((night.entities.get('ship.enemy.destroyer.01') as ShipEntity).weapons[0]?.damageRate).toBe(1.4)
+    expect((night.entities.get('ship.enemy.boat.01') as ShipEntity).weapons[0]?.damageRate).toBe(1.4)
     for (const stage of [1, 1, 2]) p = settleMission({ ...p, stage }, battle(stage))!.progress
     expect(p.owned).not.toContain('night-sight')
     expect(settleMission(p, battle(3))!.progress.owned).toContain('night-sight')

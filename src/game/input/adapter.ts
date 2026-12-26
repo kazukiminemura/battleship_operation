@@ -16,7 +16,7 @@ export interface InputFeedback {
 export class InputAdapter {
   private commands: Command[] = []
   private keys = new Set<string>()
-  private weaponMode: WeaponMode = 0
+  private weaponMode: WeaponMode = -1
   private aimPoint: Vec3 | null = null
   private canvas: HTMLCanvasElement
   private renderer: CanvasRenderer
@@ -114,7 +114,8 @@ export class InputAdapter {
       this.keys.add(e.code)
       if (e.code.startsWith('Arrow')) e.preventDefault()
 
-      if (e.code.startsWith('Digit')) {
+      if (!e.repeat && e.code === 'Digit0') this.clearWeaponSelection()
+      if (!e.repeat && e.code.startsWith('Digit')) {
         const slot = Number(e.code.slice(5)) - 1
         if (slot >= 0 && slot < MAX_WEAPON_SLOTS) this.selectWeaponMode(slot)
       }
@@ -186,7 +187,7 @@ export class InputAdapter {
   }
 
   private updateAim(): void {
-    if (!this.pointer) return
+    if (!this.pointer || this.weaponMode < 0) return
     const rect = this.canvas.getBoundingClientRect()
     const x = this.pointer.x - rect.left, y = this.pointer.y - rect.top
     if (this.feedback.canFireAt && !this.feedback.canFireAt(x, y)) { this.aimPoint = null; return }
@@ -200,9 +201,22 @@ export class InputAdapter {
 
   selectWeaponMode(weaponMode: WeaponMode): void {
     if (weaponMode < 0 || weaponMode >= MAX_WEAPON_SLOTS) return
-    if (this.weaponMode === weaponMode) return
+    if (this.feedback.hasWeapon && !this.feedback.hasWeapon(weaponMode)) return
+    if (this.weaponMode === weaponMode) return this.clearWeaponSelection()
+    this.commands = this.commands.filter(command => command.type !== 'fire.slot')
     this.weaponMode = weaponMode
     this.feedback.onWeaponSelected?.(weaponMode)
+    this.updateAim()
+  }
+
+  clearWeaponSelection(): void {
+    if (this.weaponMode < 0) return
+    this.weaponMode = -1
+    this.fireHeld = false
+    this.fireTouch = null
+    this.aimPoint = null
+    this.commands = this.commands.filter(command => command.type !== 'fire.slot')
+    this.feedback.onWeaponSelected?.(-1)
   }
 
   performControl(action: string): void {
@@ -215,13 +229,10 @@ export class InputAdapter {
     } else if (action === 'turn.left' || action === 'turn.right') {
       this.commands.push({ tick: 0, actorId: 'ship.player', type: 'rotate', value: action === 'turn.left' ? -0.12 : 0.12 })
     } else if (action === 'weapon.next') {
-      for (let offset = 1; offset < MAX_WEAPON_SLOTS; offset++) {
-        const slot = (this.weaponMode + offset) % MAX_WEAPON_SLOTS
-        if (!this.feedback.hasWeapon || this.feedback.hasWeapon(slot)) {
-          this.selectWeaponMode(slot)
-          break
-        }
+      for (let slot = this.weaponMode + 1; slot < MAX_WEAPON_SLOTS; slot++) {
+        if (!this.feedback.hasWeapon || this.feedback.hasWeapon(slot)) return this.selectWeaponMode(slot)
       }
+      this.clearWeaponSelection()
     }
   }
 

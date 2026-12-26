@@ -10,6 +10,8 @@ interface Props {
   progress: CampaignProgress
   ship: string
   flagship: ReactNode
+  guide: ReactNode
+  recommended?: Station
   speed: number
   ready: boolean
   saves: ReactNode
@@ -18,7 +20,7 @@ interface Props {
   onTitle?: () => void
 }
 
-export function HomePort({ progress, ship, flagship, speed, ready, saves, onSelect, onDeploy, onTitle }: Props) {
+export function HomePort({ progress, ship, flagship, guide, recommended, speed, ready, saves, onSelect, onDeploy, onTitle }: Props) {
   const mission = campaignStory[progress.stage - 1]!
   const difficulty = difficultyOf(progress)
   const nightRoute = difficulty === 'night' && progress.stage === 1
@@ -31,9 +33,10 @@ export function HomePort({ progress, ship, flagship, speed, ready, saves, onSele
       {onTitle && <button type="button" onClick={onTitle}>タイトルへ</button>}
     </header>
     {flagship}
+    {guide}
     <nav aria-label="母港施設">
       {stations.map(([key, title, icon]) =>
-        <button key={key} data-panel={key} type="button" aria-label={title} onClick={() => onSelect(key)}>
+        <button key={key} data-panel={key} data-recommended={recommended === key} type="button" aria-label={title} onClick={() => onSelect(key)}>
           <svg viewBox="0 0 32 32" aria-hidden="true" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" fill="none"><path d={icon} /></svg>
           <span>{title}</span>
           {key === 'fleet' && <small>{progress.escorts.length}/3</small>}

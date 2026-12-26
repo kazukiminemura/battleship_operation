@@ -19,6 +19,14 @@ describe('battle navigation', () => {
     expect(enemyNavigation(detected, player).boss).toBeUndefined()
   })
 
+  it('identifies the class and grade of the nearest detected enemy', () => {
+    const state = createInitialState('destroyer', 4)
+    const player = state.entities.get('ship.player') as ShipEntity
+    const boat = [...state.entities.values()].find(e => e.kind === 'ship' && e.templateId === 'hull.enemy.torpedo-boat') as ShipEntity
+    boat.pos = { ...player.pos, x: player.pos.x + 120 }
+    expect(enemyNavigation(stepDetection(state), player).nearest?.label).toBe('水雷艇 原型')
+  })
+
   it('prefers live contacts, then uses only the last fix until expiry', () => {
     const state = stepDetection(createInitialState())
     const player = state.entities.get('ship.player') as ShipEntity

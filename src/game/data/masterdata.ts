@@ -1,3 +1,6 @@
+import { coastalBatteries } from './coastal-battery'
+import { enemyClasses, gradePatrol } from './enemy-classes'
+import { enemyFormation, type Opening } from './enemy-formation'
 import { FLAGSHIP_ID } from '../simulation/mission'
 import { debugBatteries } from './debug-batteries'
 import { HAYATE_HULL, HAYATE_ID, HAYATE_WEAPONS } from './hayate'
@@ -66,6 +69,7 @@ export interface StageDefinition {
   entryPath?: { x: number; y: number }[]
   stage: number
   name: string
+  opening?: Opening
   destroyers: number
   cruisers: number
   buildings: number
@@ -119,6 +123,10 @@ STATIC_DATA.ships[HAYATE_ID] = {
   id: HAYATE_ID, hp: HAYATE_HULL.hp, armor: HAYATE_HULL.armor,
   maxSpeed: HAYATE_HULL.maxSpeed, turnRate: HAYATE_HULL.turnRate,
   detectionRange: 2600, weapons: HAYATE_WEAPONS,
+}
+
+for (const { templateId, template } of enemyClasses) {
+  STATIC_DATA.ships[templateId] = { id: templateId, ...template }
 }
 
 for (const { templateId, shipType, hp, armor, maxSpeed, turnRate } of NATIONAL_HULLS) {
@@ -246,28 +254,15 @@ export function createInitialState(
     : armoredShip
   entities.set('ship.player', finalPlayer)
 
-  for (const [index, x, y, angle] of makeEnemyFormation(stage, 0, stage.destroyers)) {
-    const id = `ship.enemy.destroyer.${String(index + 1).padStart(2, '0')}`
-    entities.set(id, makeShipFromTemplate({
-      id,
-      templateId: 'hull.enemy.destroyer.basic',
-      x,
-      y,
-      angle,
-      team: 'enemy',
-    }))
-  }
-
-  for (const [index, x, y, angle] of makeEnemyFormation(stage, stage.destroyers, stage.cruisers)) {
-    const id = `ship.enemy.cruiser.${String(index + 1).padStart(2, '0')}`
-    entities.set(id, makeShipFromTemplate({
-      id,
-      templateId: 'hull.cruiser.basic',
-      x,
-      y,
-      angle,
-      team: 'enemy',
-    }))
+  let offset = 0
+  for (const { role, templateId, count } of enemyFormation(stage)) {
+    for (const [index, x, y, heading] of makeEnemyFormation(stage, offset, count)) {
+      const id = `ship.enemy.${role}.${String(index + 1).padStart(2, '0')}`
+      const angle = stage.opening === 'convoy' ? Math.PI : heading
+      const patrol = makeShipFromTemplate({ id, templateId, x, y, angle, team: 'enemy' })
+      entities.set(id, gradePatrol(patrol, stage.stage))
+    }
+    offset += count
   }
 
   if (stage.boss) {
@@ -295,6 +290,7 @@ export function createInitialState(
     tick: 0,
     stage: stage.stage,
     stageName: stage.name,
+    opening: stage.opening,
     entryPath: stage.entryPath,
     approachRoute: stage.approachRoute,
     facilityGoal: stage.facilityGoal,
@@ -435,6 +431,7 @@ function makeStageBuildings(stage: StageDefinition): [string, number, number, nu
     buildings.push([`building.stage${stage.stage}.port.${i}`, port.x + site.x, port.y + site.y,
       site.hp, site.radius, site.templateId])
   })
+  buildings.push(...coastalBatteries(stage.stage, port))
   return buildings
 }
 

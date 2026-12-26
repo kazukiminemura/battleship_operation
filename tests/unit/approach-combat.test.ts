@@ -10,7 +10,7 @@ import { createRngStreams } from '../../src/game/simulation/random'
 import type { CombatState, ShipEntity } from '../../src/game/simulation/types'
 
 function approach() {
-  const state = createInitialState('destroyer', 20)
+  const state = createInitialState('destroyer', 50)
   const player = state.entities.get('ship.player') as ShipEntity
   const boss = state.entities.get(FLAGSHIP_ID) as ShipEntity
   const runway = [...state.entities.values()].find(e => e.kind === 'building' && e.templateId.includes('airfield'))!

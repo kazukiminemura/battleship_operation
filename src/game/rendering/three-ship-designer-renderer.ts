@@ -1,6 +1,7 @@
 import { buildRefitModel } from './refit-model'
 import { HAYATE_ID } from '../data/hayate'
 import { buildHayate } from './hayate-model'
+import { coastalVessel } from './coastal-vessels'
 import { hasAircraftStations, signalRigging } from './yamato-deck'
 import { yamatoStern } from './yamato-stern'
 import * as THREE from 'three'
@@ -13,7 +14,7 @@ import { addDesignedStructures } from './designed-structures'
 import type { DesignedStructure } from '../data/ship-design-layout'
 import type { HullCatalogEntry } from '../data/hull-catalog'
 import { addWeapon, shipFrame, MATERIALS, MOUNT_LENGTH_SCALE, MOUNT_BEAM_SCALE } from './weapon-model'
-import { finishedHull, hasFlightDeck } from './national-fittings'
+import { enemyDeckLayout, finishedHull, flightDeckHeight, hasFlightDeck } from './national-fittings'
 import type { DesignedWeapon as ShipDesignerPreviewWeapon } from '../data/ship-design-layout'
 
 export type { ShipDesignerPreviewWeapon }
@@ -243,7 +244,10 @@ export function designerCameraDistance(shipLength: number, aspect = 2): number {
 
 export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
   if (config.hull.templateId === HAYATE_ID) return buildHayate()
+  const vessel = coastalVessel(config)
+  if (vessel) return vessel
   const frame = shipFrame(config.hull, config.armorBonus)
+  const layout = enemyDeckLayout(config.hull)
   const { shape, profile, l, w, h } = frame
   const ship = new THREE.Group()
   ship.name = config.hull.name
@@ -262,18 +266,29 @@ export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
     ship.userData.designInspiration = 'Green-hat plush snowman with red-green scarf'
   } else if (config.structures !== undefined) {
     addDesignedStructures(ship, config.structures, profile, l, w, h, MATERIALS)
-  } else addHistoricalSuperstructure(ship, profile, l, w, h * 0.44, config.towerMount, MATERIALS,
+  } else if (layout !== 'carrier' && layout !== 'submarine') addHistoricalSuperstructure(ship, profile, l, w, h * 0.44, config.towerMount, MATERIALS,
     config.weapons.map(weapon => ({
       x: -weapon.mount.y * l * MOUNT_LENGTH_SCALE,
       z: weapon.mount.x * w * MOUNT_BEAM_SCALE,
       radius: weapon.type === 'gun' ? profile.gunScale * 0.43 : 0.13,
-    })), shape === 'battleship' ? 'yamato' : 'standard')
+    })), layout === 'hybrid' ? 'bridgeOnly' : shape === 'battleship' ? 'yamato' : 'standard')
 
   if (shape === 'battleship') {
     if (!hasFlightDeck(config.hull) && hasAircraftStations(frame, config.weapons, config.structures ?? [])) ship.add(yamatoStern(l))
     if (config.structures) ship.add(signalRigging(frame, config.structures))
   }
-  for (const weapon of config.weapons) addWeapon(ship, weapon, frame)
+  for (const weapon of config.weapons) {
+    // A bow tube is internal. Keep its firing pivot in the pressure hull.
+    if (layout === 'submarine' && weapon.type === 'torpedo') {
+      const tube = new THREE.Group()
+      tube.name = weapon.name
+      tube.position.set(-weapon.mount.y * l * MOUNT_LENGTH_SCALE, 0, weapon.mount.x * w * MOUNT_BEAM_SCALE)
+      tube.userData = { weaponId: weapon.id, weaponType: weapon.type, baseRotationY: 0, canTraverse: false }
+      ship.add(tube)
+    } else if (layout === 'carrier' || (layout === 'hybrid' && weapon.mount.y > .24)) {
+      addWeapon(ship, weapon, frame, h * .44 * flightDeckHeight(layout))
+    } else addWeapon(ship, weapon, frame)
+  }
 
   if (config.refits?.length) {
     const fittings = buildRefitModel(config)

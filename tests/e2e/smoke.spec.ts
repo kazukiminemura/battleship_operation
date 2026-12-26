@@ -156,16 +156,25 @@ test('Space cycles once per press and P freezes weapon selection until resumed',
   await page.evaluate(async url => {
     const { HUD } = await import(/* @vite-ignore */ url)
     const render = HUD.prototype.render
-    HUD.prototype.render = function (state: unknown, slot: number, ...args: unknown[]) {
+    HUD.prototype.render = function (state: import('../../src/game/simulation/types').CombatState, slot: number, ...args: unknown[]) {
       document.documentElement.dataset.weapon = String(slot)
+      const ship = state.entities.get('ship.player')
+      if (ship?.kind !== 'ship') throw new Error('Missing flagship')
+      document.documentElement.dataset.fireModes = ship.weapons.slice(0, 2).map(w => w.autoFire ? 'A' : 'M').join('')
       return render.call(this, state, slot, ...args)
     }
   }, (await hud).url())
   const slot = (n: number) => expect(page.locator('html')).toHaveAttribute('data-weapon', String(n))
   const zoom = page.locator('#combat-zoom')
+  const modes = (value: string) => expect(page.locator('html')).toHaveAttribute('data-fire-modes', value)
+  await slot(-1)
+  await modes('AA')
+  await page.keyboard.press('1')
   await slot(0)
+  await modes('MA')
   await page.keyboard.down('Space')
   await slot(1)
+  await modes('AM')
   await page.keyboard.down('Space')
   await page.keyboard.up('Space')
   await page.keyboard.press('p')
@@ -176,6 +185,30 @@ test('Space cycles once per press and P freezes weapon selection until resumed',
   await slot(1)
   await page.keyboard.press('Space')
   await slot(2)
+  await modes('AA')
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Space')
+    await expect(page.locator('html')).not.toHaveAttribute('data-weapon', String(2 + i))
+    if (await page.locator('html').getAttribute('data-weapon') === '-1') break
+  }
+  await slot(-1)
+  await page.keyboard.press('Space')
+  await slot(0)
+  await modes('MA')
+  await page.keyboard.press('1')
+  await slot(-1)
+  await page.mouse.click(200, 20)
+  await modes('MA')
+  await page.mouse.click(200, 20)
+  await slot(-1)
+  await modes('AA')
+  await page.mouse.click(200, 66)
+  await modes('MA')
+  await page.keyboard.press('1')
+  await slot(0)
+  await page.keyboard.press('0')
+  await slot(-1)
+  await modes('MA')
 })
 
 test('battle orders share the left edge and block shots only on the relocated panel', async ({ page }) => {

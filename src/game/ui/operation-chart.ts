@@ -1,3 +1,5 @@
+import { fleetLines } from './enemy-roster'
+import { openingOrders } from '../data/enemy-formation'
 import { approachLabels } from './approach-labels'
 import { drawOperationBounds, operationBounds } from '../rendering/operation-bounds'
 import { operationBrief, operationTarget, prepareOperation } from '../simulation/operations'
@@ -44,11 +46,13 @@ export class OperationChart {
     text(`第${phase.number}フェーズ　${phase.name}  /  第${stage.stage}海域`, .10, .022, '#79b9d1')
     text(campaignStory[stage.stage - 1]!.area + '　作戦海図', .165, .037, '#e0f5ff')
     text(stage.approach, .22, .022)
-    const goal = stage.flagshipGoal ? '敵旗艦の撃沈'
+    const goal = stage.opening ? openingOrders[stage.opening] : stage.flagshipGoal ? '敵旗艦の撃沈'
       : stage.facilityGoal ? `施設${stage.facilityGoal}%破壊 または 敵艦全滅` : '敵艦全滅'
     text('目標　' + (operationBrief(stage.stage) || goal), .275, .022, '#ffda85')
-    text('▲ 駆逐艦  ' + stage.destroyers + ' 隻', .33, .023, '#ff8780')
-    text('▲ 巡洋艦  ' + stage.cruisers + ' 隻' + (stage.boss ? '　◎ 敵旗艦  1 隻' : ''), .385, .023, '#c5a6ff')
+    const fleet = fleetLines(stage)
+    fleet.forEach((line, i) => {
+      text('▲ ' + line, .31 + i * .13 / fleet.length, .022, '#ffaaa2')
+    })
     box(.43, .19)
     ctx.textAlign = 'center'
     ctx.translate(width / 2, 0)

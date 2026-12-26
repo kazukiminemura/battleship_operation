@@ -10,7 +10,7 @@ describe('stepProjectiles', () => {
     const island = { id: 'pier', x: 1004, y: 1000, rx: 1, ry: 10,
       points: polygon ? [{ x: 1003, y: 990 }, { x: 1005, y: 990 }, { x: 1005, y: 1010 }, { x: 1003, y: 1010 }] : undefined }
     state.mapObstacles = [island]
-    const enemy = state.entities.get('ship.enemy.destroyer.01') as ShipEntity
+    const enemy = state.entities.get('ship.enemy.boat.01') as ShipEntity
     enemy.pos = { x: 1009, y: 1000, z: 0 }
     const round: ProjectileEntity = {
       id: 'torp', kind: 'projectile', weaponType: 'torpedo', ownerId: 'ship.player',
@@ -30,7 +30,7 @@ describe('stepProjectiles', () => {
   it('checks hits along the projectile path before lifetime miss effects', () => {
     const state = createInitialState()
     const entities = new Map(state.entities)
-    const enemy = entities.get('ship.enemy.destroyer.01') as ShipEntity
+    const enemy = entities.get('ship.enemy.boat.01') as ShipEntity
 
     const projectile: ProjectileEntity = {
       kind: 'projectile',
@@ -63,7 +63,7 @@ describe('stepProjectiles', () => {
   ] as const)('lets machine guns destroy %s threats', (weaponType, weaponId) => {
     const state = createInitialState()
     const entities = new Map(state.entities)
-    const enemy = entities.get('ship.enemy.destroyer.01') as ShipEntity
+    const enemy = entities.get('ship.enemy.boat.01') as ShipEntity
 
     const aaProjectile: ProjectileEntity = {
       kind: 'projectile',

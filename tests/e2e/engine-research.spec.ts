@@ -58,7 +58,7 @@ test('engine research preserves separate boiler, turbine, gas and nuclear upgrad
   await expect(model('funnel.large.7')).toBeDisabled()
   const credits = page.locator('.sd-campaign-summary strong')
   const balance = await credits.innerText()
-  expect(Number(balance.replaceAll(',', ''))).toBe(10000 - 500 - 1000 - 150 - 150 - 100 - 200)
+  expect(Number(balance.replaceAll(',', ''))).toBe(10000 - 300 - 650 - 100 - 100 - 70 - 130)
   await openResearch()
   await expect(credits).toHaveText(balance)
   for (const [id, next] of upgrades) {
@@ -74,7 +74,7 @@ test('engine research preserves separate boiler, turbine, gas and nuclear upgrad
   await page.locator('[data-panel="design"]').click()
   await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
   await page.getByRole('button', { name: '手動設計' }).click()
-  await page.getByRole('button', { name: '船内機関' }).click()
+  await page.getByRole('button', { name: '機関設計' }).click()
   for (const category of ['boiler', 'turbine']) {
     await page.locator('button.sd-hlg-component--' + category).click()
     await page.locator('.sd-selection-delete').click()
@@ -82,6 +82,8 @@ test('engine research preserves separate boiler, turbine, gas and nuclear upgrad
   await expect(page.locator('.sd-btn-deploy')).toHaveText('要修正')
   await page.getByRole('searchbox').fill('ガスタービン')
   await page.locator('button.sd-hlg-part').click()
+  // The wide battleship deck defaults to paired placement. Fit one researched turbine.
+  await page.getByLabel('左右対称配置').uncheck()
   await page.getByRole('button', { name: '候補に置く' }).click()
   await expect(page.locator('button.sd-hlg-component[aria-label*="ガスタービン"]')).toHaveCount(1)
   await page.getByRole('button', { name: '出撃', exact: true }).click()

@@ -165,6 +165,21 @@
       { "id": "weapon.missile.antiship.bb",           "name": "ホリデーミサイル", "type": "missile",   "ammo": 92 }
     ]
   },
+  "hull.enemy.boat": {
+    "id": "hull.enemy.boat",
+    "hp": 42, "armor": 1, "maxSpeed": 5.2, "turnRate": 0.078, "detectionRange": 1350,
+    "weapons": [{ "id": "weapon.gun.40mm.boat", "name": "40mm単装砲", "type": "gun", "ammo": 40 }]
+  },
+  "hull.enemy.patrol": {
+    "id": "hull.enemy.patrol",
+    "hp": 68, "armor": 4, "maxSpeed": 4.2, "turnRate": 0.06, "detectionRange": 1500,
+    "weapons": [{ "id": "weapon.gun.76mm.patrol", "name": "76mm単装砲", "type": "gun", "ammo": 40 }]
+  },
+  "hull.enemy.transport": {
+    "id": "hull.enemy.transport",
+    "hp": 155, "armor": 3, "maxSpeed": 1.9, "turnRate": 0.023, "detectionRange": 1100,
+    "weapons": []
+  },
   "hull.enemy.destroyer.basic": {
     "id": "hull.enemy.destroyer.basic",
     "hp": 105,

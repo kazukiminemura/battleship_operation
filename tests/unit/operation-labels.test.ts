@@ -23,5 +23,5 @@ it('keeps all target frames but shares overlapping captions and avoids the touch
   } as unknown as CanvasRenderingContext2D
   drawOperationBounds(ctx, state, (x, y) => [x, y], 'battle')
   expect(corners).toBe(positions.length * 4)
-  expect(labels).toEqual([['撃沈目標', 100], ['撃沈目標', 200]])
+  expect(labels).toEqual([['高速ボート・撃沈目標', 100], ['高速ボート・撃沈目標', 200]])
 })

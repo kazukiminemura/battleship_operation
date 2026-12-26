@@ -1,5 +1,5 @@
 import {
-  audioSettingsKey, campaignKey, DESIGN_SAVE_SLOTS, legacyDesignKey,
+  audioSettingsKey, campaignKey, battleGuideKey, portGuideKey, DESIGN_SAVE_SLOTS, legacyDesignKey,
   oldLayoutKey, previousDesignKey, storageKeyForSlot,
 } from './save-keys'
 
@@ -7,7 +7,7 @@ import {
 const resetKeys = [
   ...DESIGN_SAVE_SLOTS.map(storageKeyForSlot),
   previousDesignKey, oldLayoutKey, legacyDesignKey,
-  audioSettingsKey, campaignKey,
+  audioSettingsKey, campaignKey, battleGuideKey, portGuideKey,
 ]
 
 export function resetGameData(storage: Pick<Storage, 'removeItem'>): void {

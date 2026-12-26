@@ -34,16 +34,21 @@ describe('clickable command controls', () => {
     return new InputAdapter(canvas, {} as CanvasRenderer, { hasWeapon })
   }
 
-  it('skips empty slots, wraps and stays put when unequipped', () => {
+  it('skips empty slots and cycles through no selection before restarting', () => {
     const slots = new Set([0, 4])
     const input = makeInput(slot => slots.has(slot))
+    expect(input.getWeaponMode()).toBe(-1)
+    input.performControl('weapon.next')
+    expect(input.getWeaponMode()).toBe(0)
     input.performControl('weapon.next')
     expect(input.getWeaponMode()).toBe(4)
+    input.performControl('weapon.next')
+    expect(input.getWeaponMode()).toBe(-1)
     input.performControl('weapon.next')
     expect(input.getWeaponMode()).toBe(0)
     slots.clear()
     input.performControl('weapon.next')
-    expect(input.getWeaponMode()).toBe(0)
+    expect(input.getWeaponMode()).toBe(-1)
   })
 
   it('queues speed and steering commands, never accidental shots', () => {
@@ -58,6 +63,8 @@ describe('clickable command controls', () => {
   it('selects and cycles weapons and suppresses controls while suspended', () => {
     const input = makeInput()
     input.selectWeaponMode(7)
+    input.performControl('weapon.next')
+    expect(input.getWeaponMode()).toBe(-1)
     input.performControl('weapon.next')
     expect(input.getWeaponMode()).toBe(0)
     input.setSuspended(true)

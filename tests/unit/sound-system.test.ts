@@ -237,6 +237,22 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(Music.all[0]!.volume).toBe(0)
   })
 
+  it.each([100, 203, 460])('keeps a %i mm salvo short and free of sustained tones', caliber => {
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    const oscillators = vi.spyOn(ctx, 'createOscillator')
+    const sources = vi.spyOn(ctx, 'createBufferSource')
+    const filters = vi.spyOn(ctx, 'createBiquadFilter')
+    const sample = { duration: 4 }
+    Object.assign(sound, { launchBuffers: { light: sample, heavy: sample, thunder: sample } })
+    sound.processEvents([{ ...fired(1), weaponId: `weapon.gun.${caliber}mm`, salvoCount: 3 }], 1)
+    expect(oscillators).not.toHaveBeenCalled()
+    expect(filters.mock.results.some(({ value }) => value.type === 'highpass' && value.frequency.value === 110)).toBe(true)
+    const shots = sources.mock.results.filter(({ value }) => value.buffer === sample)
+    expect(shots).toHaveLength(3)
+    for (const { value } of shots) expect(value.stop.mock.calls[0][0]).toBeLessThan(0.8)
+  })
+
   it('uses screen-space left/right for the isometric camera', () => {
     const sound = new SoundSystem()
     const ctx = sound.getAudioContext() as unknown as Context

@@ -326,10 +326,10 @@ describe('combatStep', () => {
     const entities = new Map(state.entities)
     const player = entities.get('ship.player') as ShipEntity
     const weapons = player.weapons.map((w, i) => ({ ...w, autoFire: i === 4 }))
-    const enemy = entities.get('ship.enemy.destroyer.01') as ShipEntity
+    const enemy = entities.get('ship.enemy.boat.01') as ShipEntity
 
     for (const [id, entity] of entities) {
-      if (id !== 'ship.player' && id !== 'ship.enemy.destroyer.01') entities.delete(id)
+      if (id !== 'ship.player' && id !== 'ship.enemy.boat.01') entities.delete(id)
       if (entity.kind === 'building') entities.delete(id)
     }
 
@@ -338,7 +338,7 @@ describe('combatStep', () => {
       angle: 0,
       weapons,
     })
-    entities.set('ship.enemy.destroyer.01', {
+    entities.set('ship.enemy.boat.01', {
       ...enemy,
       pos: { x: player.pos.x, y: player.pos.y + 700, z: 0 },
     })

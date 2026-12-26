@@ -61,7 +61,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     const metricId = proj.aircraftOnly ? 'aa' : proj.weaponId ?? proj.weaponType
     const owner = entities.get(proj.ownerId)
     const aaFactor = owner?.kind === 'ship' ? 1 + (owner.systems?.aaControl ?? 0) / 200 : 1
-    const ownerTeam = owner && (owner.kind === 'ship' || owner.kind === 'aircraft') ? owner.team : undefined
+    const ownerTeam = owner && 'team' in owner && owner.team !== 'neutral' ? owner.team : undefined
     let hit = false
 
     if (proj.weaponType === 'aa' && !proj.aircraftOnly) {

@@ -2,6 +2,9 @@ import { approachLabels } from './approach-labels'
 import { masteryGoal } from '../campaign/mastery'
 import { fortifiedCruisers } from '../campaign/balance'
 import { operationBrief } from '../simulation/operations'
+import { FIRST_AIR_STAGE } from '../data/coastal-battery'
+import { enemyRoster, fleetLines } from './enemy-roster'
+import { openingBrief } from '../data/enemy-formation'
 import { portSites } from '../data/port'
 import { HAYATE_ID, HAYATE_HULL } from '../data/hayate'
 import { OperationChart } from './operation-chart'
@@ -14,7 +17,7 @@ import { roundRect } from '../rendering/canvas-utils'
 
 const SORTIE_KEY = 'SPACE'
 
-type BtnId = 'sortie' | 'chart' | 'weapon' | 'design'
+type BtnId = 'sortie' | 'chart' | 'weapon' | 'design' | 'port'
 
 interface Region { id: BtnId; x: number; y: number; w: number; h: number }
 
@@ -78,6 +81,7 @@ export class StageIntroScreen {
   checkKeyDown(e: KeyboardEvent): BtnId | null {
     if (!e.altKey && !e.repeat) {
       if (e.code === 'KeyM' || (this.expanded && e.code === 'Escape')) return this.select('chart')
+      if (e.code === 'Escape') return 'port'
       if (this.expanded && e.code === 'KeyB') return 'design'
       if (this.expanded && e.code === 'KeyR') return this.select('weapon')
     }
@@ -197,24 +201,24 @@ export class StageIntroScreen {
     ctx.fillText('特別功績　' + masteryGoal(stage.stage), leftX + leftW * .08, panelY + panelH * .96, leftW * .84)
 
     this.drawPanel(ctx, midX, panelY, midW, panelH, '敵情')
-    const rowH = panelH * 0.115
     const rows: [string, number, string][] = [
-      ['駆逐艦', stage.destroyers, '#60a5fa'],
-      ['巡洋艦', stage.cruisers,   '#a78bfa'],
+      ...enemyRoster(stage).map(({ label, count, boss }, i): [string, number, string] =>
+        [label, count, boss ? '#ef4444' : i === 0 ? '#60a5fa' : '#a78bfa']),
       ['陸上施設', stage.buildings + 1 + portSites.length, '#f97316'],
     ]
-    if (stage.boss) rows.push([stage.flagshipGoal ? '敵旗艦' : '超兵器', 1, '#ef4444'])
+    if (stage.stage < FIRST_AIR_STAGE) rows.push(['沿岸砲台', 1, '#ffad99'])
+    const rowH = panelH * Math.min(.11, .49 / rows.length)
 
     for (let i = 0; i < rows.length; i++) {
       const [label, count, color] = rows[i]!
-      const rowY = panelY + panelH * 0.27 + i * rowH
+      const rowY = panelY + panelH * .18 + (i + .78) * rowH
       ctx.textAlign = 'left'
       ctx.fillStyle = '#a1bcd0'
-      ctx.font = `${Math.round(H * 0.022)}px sans-serif`
+      ctx.font = `${Math.round(Math.min(H * .022, rowH * .8))}px sans-serif`
       ctx.fillText(label, midX + midW * 0.10, rowY, midW * .60)
       ctx.textAlign = 'right'
       ctx.fillStyle = count > 0 ? color : '#334155'
-      ctx.font = `bold ${Math.round(H * 0.028)}px monospace`
+      ctx.font = `bold ${Math.round(Math.min(H * .028, rowH * .85))}px monospace`
       ctx.fillText(count > 0 ? `x${count}` : '-', midX + midW * 0.90, rowY)
     }
 
@@ -254,11 +258,25 @@ export class StageIntroScreen {
     const btnH = H * 0.082
     const btnX = cx - btnW / 2
     const btnY = Math.min(H - btnH - H * 0.052, panelY + panelH + H * 0.045)
+    const portW = W * .18
     const hovSortie = this.hovered === 'sortie'
     this.regions = [
+      { id: 'port', x: leftX, y: btnY, w: portW, h: btnH },
       { id: 'sortie', x: btnX, y: btnY, w: btnW, h: btnH },
       { id: 'chart', x: rightX, y: panelY, w: rightW, h: panelH * .66 },
     ]
+
+    const hovPort = this.hovered === 'port'
+    ctx.fillStyle = hovPort ? '#0d4568' : '#0a1c30'
+    ctx.strokeStyle = hovPort ? '#7dd3fc' : '#346080'
+    ctx.lineWidth = 2
+    roundRect(ctx, leftX, btnY, portW, btnH, 10)
+    ctx.fill()
+    ctx.stroke()
+    ctx.textAlign = 'center'
+    ctx.fillStyle = hovPort ? '#ffffff' : '#afe4ff'
+    ctx.font = `bold ${Math.round(btnH * .34)}px sans-serif`
+    ctx.fillText('母港に戻る [Esc]', leftX + portW / 2, btnY + btnH * .62, portW * .9)
 
     ctx.fillStyle = hovSortie ? (isBoss ? '#b91c1c' : '#0284c7') : (isBoss ? '#450a0a' : '#0f2944')
     roundRect(ctx, btnX, btnY, btnW, btnH, 10)
@@ -333,22 +351,27 @@ export class StageIntroScreen {
     } else {
       ctx.font = `${font}px sans-serif`
       ctx.fillStyle = '#daebf5'
-      wrapText(ctx, copy.commander, pad, 84, col - 8, line, 4)
-      const y = 87 + line * 4
+      const fleet = fleetLines(stage)
+      const commanderRows = Math.max(1, 5 - fleet.length)
+      wrapText(ctx, copy.commander, pad, 84, col - 8, line, commanderRows)
+      const y = 87 + line * commanderRows
       text(copy.objective, y, '#ffdc83')
-      text(`駆逐艦 ${stage.destroyers}　巡洋艦 ${stage.cruisers}　施設 ${stage.buildings + 1 + portSites.length}${stage.boss ? '　旗艦 1' : ''}`, y + line * 1.3, '#ffad99')
-      text(stage.stage === 1 ? '舵を押しながら、別の指で海面を長押しして射撃。' : copy.intel[stage.boss && !stage.flagshipGoal ? 0 : 1]!, y + line * 2.5)
-      text(`${shipName}　${copy.tactics[0]}`, y + line * 3.5, '#88e6d9')
-      if (portrait || bottom > y + line * 4.5 + 8) text('特別功績　' + masteryGoal(stage.stage), y + line * 4.5, '#83ead2')
+      fleet.forEach((label, i) => { text(label, y + line * (i + 1), '#ffad99') })
+      const facilitiesY = 87 + line * 6
+      text(`${stage.stage < FIRST_AIR_STAGE ? '砲台 1　' : ''}施設 ${stage.buildings + 1 + portSites.length}`, facilitiesY, '#ffad99')
+      text(stage.stage === 1 ? '舵を押しながら、別の指で海面を長押しして射撃。' : copy.intel[stage.boss && !stage.flagshipGoal ? 0 : 1]!, facilitiesY + line)
+      if (portrait || bottom > facilitiesY + line * 2 + 8) text(`${shipName}　${copy.tactics[0]}`, facilitiesY + line * 2, '#88e6d9')
+      if (portrait || bottom > facilitiesY + line * 3 + 8) text('特別功績　' + masteryGoal(stage.stage), facilitiesY + line * 3, '#83ead2')
     }
     if (mapH >= 70) {
       this.chart.draw(ctx, mapX, mapY, mapW, mapH, stage, this.expanded ? info.range : undefined)
       this.regions.push({ id: 'chart', x: mapX, y: mapY, w: mapW, h: mapH })
     }
-    const unit = (width - 16) / 4
-    button('design', '設計', pad, bottom, unit)
-    button('chart', this.expanded ? '説明' : '海図', pad + unit + 8, bottom, unit)
-    button('sortie', '出撃', pad + unit * 2 + 16, bottom, unit * 2)
+    const unit = (width - 24) / 5
+    button('port', '母港', pad, bottom, unit)
+    button('design', '設計', pad + unit + 8, bottom, unit)
+    button('chart', this.expanded ? '説明' : '海図', pad + unit * 2 + 16, bottom, unit)
+    button('sortie', '出撃', pad + unit * 3 + 24, bottom, unit * 2)
     ctx.textAlign = 'center'
     ctx.font = '10px sans-serif'
     ctx.fillStyle = '#9cb3c6'
@@ -387,7 +410,8 @@ function makeBriefing(stage: StageDefinition, shipType: PlayerShipType): Briefin
   const story = campaignStory[stage.stage - 1]!
   const tactics = new Map([
     [10, '疾風の艦尾機関を破壊して突撃を阻止。'],
-    [20, '天蓋の中央飛行甲板を破壊して発艦を阻止。'],
+    [20, '天蓋の砲撃に注意。護衛艦も撃沈せよ。'],
+    [31, 'ここから敵機が飛来。対空砲で迎撃せよ。'],
     [30, '大和城の艦首発射機を狙え。残り35%で雷撃。'],
     [40, '疾風の艦尾機関を狙え。残り45%で近接雷撃。'],
     [50, '天蓋の中央飛行甲板を狙え。耐久半減で誘導弾。'],
@@ -407,12 +431,12 @@ function makeBriefing(stage: StageDefinition, shipType: PlayerShipType): Briefin
   return {
     title: stage.stage === 1 && stage.weather === 'night' ? '周回夜戦　双礁水道' : `第${stage.stage}話　${story.title}`,
     commander: story.briefing,
-    objective: operationBrief(stage.stage) || (stage.flagshipGoal
+    objective: stage.opening ? openingBrief(stage.opening) : operationBrief(stage.stage) || (stage.flagshipGoal
       ? '敵旗艦を撃沈すれば勝利。護衛艦は残っていてもよい。'
       : stage.facilityGoal
         ? `敵施設の${stage.facilityGoal}%を破壊、または敵艦隊を全滅させる。`
         : '敵艦艇を全て撃沈する。陸上施設の破壊は任意。'),
-    intel: [tactics.get(stage.stage) ?? threat, terrain],
+    intel: [tactics.get(stage.stage) ?? (stage.opening ? '軍港の沿岸砲台は艦砲で破壊できます。' : threat), terrain],
     tactics: [
       shipType === 'destroyer' ? '速度を活かして外周から削る。' : shipType === 'cruiser' ? '中距離を維持して火力を集中。' : '正面火力で敵隊列を崩す。',
       stage.flagshipGoal ? '海図の丸で囲まれた艦が敵旗艦です。' : '軍港の燃料タンクを狙うと隣のタンクに誘爆。',

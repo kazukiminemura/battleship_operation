@@ -20,11 +20,24 @@ test('audio settings persist and mute preserves independent channel levels', asy
   expect(saved).toEqual({ music: 0.01, effects: 0.8, voice: 0.9, muted: false })
 })
 
-test('combat audio follows speed, pauses with music, and stays silent when muted', async ({ page }, testInfo) => {
+test('combat has no continuous engine tone, pauses with music, and stays silent when muted', async ({ page }, testInfo) => {
   test.setTimeout(60_000)
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(() => {
+    // Short cues schedule their stop immediately. Continuous engines never did.
+    const running = new Set<OscillatorNode>()
+    const start = OscillatorNode.prototype.start
+    const stop = OscillatorNode.prototype.stop
+    OscillatorNode.prototype.start = function (when) {
+      running.add(this)
+      start.call(this, when)
+    }
+    OscillatorNode.prototype.stop = function (when) {
+      running.delete(this)
+      stop.call(this, when)
+    }
+    Object.defineProperty(window, 'continuousTones', { get: () => running.size })
     const NativeAudio = window.Audio
     const media: HTMLAudioElement[] = []
     ;(window as any).__testMedia = media
@@ -35,47 +48,40 @@ test('combat audio follows speed, pauses with music, and stays silent when muted
   // Vite may add ?t=... after an edit. Importing the bare path would patch a different prototype.
   const moduleRequest = (path: string) => page.waitForRequest(request =>
     request.resourceType() === 'script' && new URL(request.url()).pathname === path)
-  const [ambience, sound] = await Promise.all([
-    moduleRequest('/src/game/audio/naval-ambience.ts'),
+  const [sound] = await Promise.all([
     moduleRequest('/src/game/audio/sounds.ts'),
     page.goto('/?debug=map'),
   ])
-  await page.evaluate(async ({ ambienceModule, soundModule }) => {
-    // Observe existing production methods; no debug API is shipped in the game.
-    const { NavalAmbience } = await import(/* @vite-ignore */ ambienceModule)
-    const update = NavalAmbience.prototype.update
-    NavalAmbience.prototype.update = function(ship: any, active: boolean) {
-      ;(window as any).__testPropulsion = { speed: ship?.speed, active }
-      return update.call(this, ship, active)
-    }
+  const continuousTones = () => page.evaluate(() => Reflect.get(window, 'continuousTones'))
+  await page.evaluate(async ({ soundModule }) => {
     const { SoundSystem } = await import(/* @vite-ignore */ soundModule)
     const pause = SoundSystem.prototype.setPaused
     SoundSystem.prototype.setPaused = function(paused: boolean) {
       ;(window as any).__testSound = this
       return pause.call(this, paused)
     }
-  }, { ambienceModule: ambience.url(), soundModule: sound.url() })
+  }, { soundModule: sound.url() })
   await page.locator('canvas#game-canvas').click({ position: { x: 600, y: 350 } })
-  await expect.poll(() => page.evaluate(() => (window as any).__testPropulsion?.active)).toBe(true)
+  await expect.poll(() => page.evaluate(() => (window as any).__testSound?.paused)).toBe(false)
   await expect.poll(() => page.evaluate(() => (window as any).__testMedia.some((audio: HTMLAudioElement) =>
     audio.src.includes('black-signal.mp3') && audio.loop && !audio.paused && audio.currentTime > 0 && audio.volume > 0,
   ))).toBe(true)
   await page.keyboard.press('ArrowUp')
-  await expect.poll(() => page.evaluate(() => Math.abs((window as any).__testPropulsion?.speed ?? 0))).toBeGreaterThan(0)
+  expect(await continuousTones()).toBe(0)
   await page.keyboard.press('KeyP')
-  await expect.poll(() => page.evaluate(() => (window as any).__testPropulsion?.active)).toBe(false)
+  expect(await continuousTones()).toBe(0)
   await expect.poll(() => page.evaluate(() => (window as any).__testMedia.every((audio: HTMLAudioElement) => audio.paused))).toBe(true)
   await page.keyboard.press('KeyP')
-  await expect.poll(() => page.evaluate(() => (window as any).__testPropulsion?.active)).toBe(true)
+  await expect.poll(() => page.evaluate(() => (window as any).__testSound?.paused)).toBe(false)
   await page.getByText('音設定', { exact: true }).click()
   await page.screenshot({ path: testInfo.outputPath('audio-settings.png') })
   await page.getByRole('checkbox', { name: 'すべての音を消す' }).check()
   await expect.poll(() => page.evaluate(() => Math.max(0, ...(window as any).__testMedia.filter((audio: HTMLAudioElement) => !audio.paused && !audio.ended).map((audio: HTMLAudioElement) => audio.volume)))).toBe(0)
   await expect.poll(() => page.evaluate(() => (window as any).__testSound.getEffectsDestination().gain.value)).toBeLessThan(0.0001)
-  // Return to title and ensure engine/wash do not persist through the screen change.
+  // Returning to title must not start a continuous tone either.
   await page.locator('canvas#game-canvas').click({ position: { x: 700, y: 400 } })
   await page.keyboard.press('KeyR')
-  await expect.poll(() => page.evaluate(() => (window as any).__testPropulsion?.active)).toBe(false)
+  expect(await continuousTones()).toBe(0)
   expect(errors).toEqual([])
 })
 

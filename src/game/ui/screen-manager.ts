@@ -109,7 +109,7 @@ export class ScreenManager {
     this.d.briefingVoice.stop()
     this.d.sound.setBgmEnabled(this.d.sound.isBgmEnabled(), 'prep')
     if (!this.designerRoot) this.designerRoot = createRoot(el)
-    this.designerRoot.render(createElement(ShipDesigner, { move: this.move, onClose, onConfirm, initialResult, stage, campaign, onCampaignChange, startAtPort }))
+    this.designerRoot.render(createElement(ShipDesigner, { move: this.move, onPlaced: () => this.d.sound.playDesignPlace(), onClose, onConfirm, initialResult, stage, campaign, onCampaignChange, startAtPort }))
   }
 
   closeDesigner(restoreToStart = true): void {

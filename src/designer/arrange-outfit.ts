@@ -29,7 +29,7 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
   const row = (fraction: number) => spec.topR + Math.round(fraction * (lengthCells - 1) - .5)
 
   // Validate both sides together, including the actual 3D barrel and deck clearances.
-  function place(items: Component[], fraction: number, rotation: HLGRotation = 0, gun = false) {
+  function place(items: Component[], fraction: number, rotation?: HLGRotation, gun = false) {
     const target = row(fraction)
     let fallback: Component[] | undefined
     const offsets = items.length === 2
@@ -61,13 +61,14 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
     return true
   }
 
-  const engineRow = (i: number) => .5 + i * .075
   const boilers = group('boiler')
   const funnels = group('funnel')
+  // Reserve the last central station for the turbine, behind all boilers.
+  const engineRow = (i: number) => .5 + i * (.15 / Math.max(2, boilers.length))
   for (const [i, boiler] of boilers.entries()) {
     if (!place([boiler], engineRow(i))) return null
   }
-  if (!place(group('turbine'), engineRow(boilers.length), 90)) return null
+  if (!place(group('turbine'), engineRow(boilers.length))) return null
   if (!place(group('bridge'), hull.shipType === 'battleship' ? .47 : .43)) return null
   for (const [i, funnel] of funnels.entries()) {
     if (!place([funnel], engineRow(i))) return null

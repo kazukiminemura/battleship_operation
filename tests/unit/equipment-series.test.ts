@@ -62,7 +62,10 @@ describe('bridge and auxiliary equipment marks', () => {
       const hull = HULL_CATALOG.find(h => h.shipType === front.allowedShipClasses[0] && h.minStage === 1)!
       const layout = blankDesign(hull)
       const { centerC, topR, lengthCells } = hlgGridSpec(hull)
-      for (const [part, fraction] of [[front, .3], [rear, .7]] as const) {
+      // Both bridge types must fit inside the central zone, including their edges.
+      for (const [part, fraction, outside] of [[front, .4, .3], [rear, .6, .7]] as const) {
+        const excluded = { c: centerC, r: topR + Math.round(lengthCells * outside) }
+        expect(canPlaceHLGPart(hull, layout, part, excluded, 0), part.partId).toBe(false)
         const cell = { c: centerC, r: topR + Math.round(lengthCells * fraction) }
         expect(canPlaceHLGPart(hull, layout, part, cell, 0), part.partId).toBe(true)
         layout.components.push(makeComponent(part, cell, 0))
@@ -86,7 +89,7 @@ describe('bridge and auxiliary equipment marks', () => {
       expect(series[0]?.id).toBe(id)
       const base = HLG_PART_BY_ID[id]!
       expect(base.allowedShipClasses).toEqual([ship])
-      expect(base.allowedZones).toEqual(branch.endsWith('front') ? ['fore', 'mid', 'deck'] : ['mid', 'aft', 'deck'])
+      expect(base.allowedZones).toEqual(['mid', 'deck'])
       for (const [index, variant] of series.entries()) {
         const part = HLG_PART_BY_ID[variant.id]!
         expect(part.seriesId).toBe(id)

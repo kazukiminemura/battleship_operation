@@ -79,7 +79,7 @@ export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = []): 
     : [{ id: w.instanceId, slot, index: 0 }])
   let visual = 0
   for (const node of model.children) {
-    if (!node.visible || node.name === 'blender-hull' || node.name === 'yukimura-snowman') continue
+    if (!node.visible || node.name === 'blender-hull' || node.name === 'coastal-hull' || node.name === 'yukimura-snowman') continue
     if (!(node instanceof Group && node.userData.weaponId)) {
       if (node.name.startsWith('gun-pedestal-')) fixed.push(bounds(new Box3().setFromObject(node, true)))
       else fixed.push(...structureBoxes(node))

@@ -11,6 +11,7 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
       CanvasRenderingContext2D.prototype.fillText = function (label, x, y, maxWidth) {
         if (this.canvas.id === 'game-canvas') {
           if (label === 'スタート' || label === '出撃' || label === '一時停止' || label === '再開') this.canvas.dataset.action = label
+          if (label === '未選択' || label === '手動中') this.canvas.dataset.selection = label
           if (label === '自動' || label === '手動') {
             if (x < innerWidth * (innerWidth < 620 ? .2 : .55)) this.canvas.dataset.helm = label
           }
@@ -36,6 +37,13 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     await tap(width * .78, height - 48)
     await expect(zoom).toBeVisible({ timeout: 12000 })
     await expect(canvas).toHaveAttribute('data-helm', '自動')
+    await expect(canvas).toHaveAttribute('data-selection', '未選択')
+    const pitch = (width - 6) / (width < 620 ? 5 : 9)
+    const selectX = 5 + (width < 620 ? 1.5 : 5.5) * pitch
+    await tap(selectX, height - 28)
+    await expect(canvas).toHaveAttribute('data-selection', '手動中')
+    await tap(selectX + pitch, height - 28)
+    await expect(canvas).toHaveAttribute('data-selection', '未選択')
     await tap(40, height - (width < 620 ? 78 : 28))
     await expect(canvas).toHaveAttribute('data-helm', '手動')
     await expect(canvas).toHaveAttribute('data-entry', /[→↘↓↙←↖↑↗].*m$/)

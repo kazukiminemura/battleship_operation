@@ -1,4 +1,4 @@
-import { DESIGN_CELL_METERS, isGunMount, normalizedMountHeight, type GunMountGeometry } from '../data/gun-mount-geometry'
+import { isGunMount, normalizedMountHeight, type GunMountGeometry } from '../data/gun-mount-geometry'
 import * as THREE from 'three'
 import type { DesignedWeapon as ShipDesignerPreviewWeapon } from '../data/ship-design-layout'
 import type { HullCatalogEntry } from '../data/hull-catalog'
@@ -30,7 +30,9 @@ export function shipFrame(hull: HullCatalogEntry, armorBonus = 0) {
   const l = dims.l * MODEL_UNITS_PER_METRE
   const profile = historicalProfile(shape)
   const w = l / shipLengthToBeam(shape, hull.templateId)
-  const h = l * profile.freeboard / 0.44
+  const h = hull.templateId.startsWith('hull.enemy.') && shape !== 'boss'
+    ? dims.h * MODEL_UNITS_PER_METRE / .44
+    : l * profile.freeboard / .44
   return { shape, profile, l, w, h }
 }
 
@@ -45,30 +47,32 @@ export function deckRise(y: number, h: number) {
   return bowSheer(.5 - y * MOUNT_LENGTH_SCALE, h)
 }
 
-export function addWeapon(ship: THREE.Group, weapon: ShipDesignerPreviewWeapon, { l, w, h, profile }: ReturnType<typeof shipFrame>) {
-  const dimensions = weapon.designDimensions
-  const lengthUnits = dimensions ? l * MOUNT_LENGTH_SCALE * 2 / ((Math.ceil(dimensions.length / DESIGN_CELL_METERS) - 1) * DESIGN_CELL_METERS) : l / 242
-  const beamUnits = dimensions ? w * MOUNT_BEAM_SCALE * 2 / dimensions.beam : lengthUnits
-  const sideways = weapon.rotation === 90 || weapon.rotation === 270
-  const geometryScale = { forward: sideways ? beamUnits : lengthUnits, side: sideways ? lengthUnits : beamUnits, vertical: lengthUnits }
+export function addWeapon(ship: THREE.Group, weapon: ShipDesignerPreviewWeapon, { l, w, h, profile }: ReturnType<typeof shipFrame>,
+  seatY = h * .44 + deckRise(weapon.mount.y, h)) {
+  // Grid compression positions mounts only. Rotating a weapon must not stretch it.
+  const units = weapon.designDimensions ? MODEL_UNITS_PER_METRE : l / 242
   const equipment = metricArmament(weapon.id, barrelsFor(weapon))
-  const mount = equipment?.model ?? createWeapon(weapon, profile.kind, geometryScale)
-  const weaponScale = equipment || weapon.gunGeometry ? 1 : weapon.type === 'gun' ? profile.gunScale : Math.min(0.85, profile.gunScale)
-  // Metric kits and custom gun housings already have their physical dimensions.
-  mount.scale.setScalar(equipment ? weaponScale : weaponScale * (weapon.launcherScale ?? 1))
+  const mount = equipment?.model ?? createWeapon(weapon, profile.kind, units)
+  // Generic meshes are .78 and .46 units long. Start near an 8 m tube
+  // or a 3.75 m missile rack, then apply the designer's size tier.
+  const launcherScale = weapon.launcherScale ?? 1
+  const weaponScale = equipment || weapon.gunGeometry ? 1
+    : weapon.type === 'torpedo' ? 8 * MODEL_UNITS_PER_METRE / .78 * launcherScale
+    : weapon.type === 'missile' ? 3.75 * MODEL_UNITS_PER_METRE / .46 * launcherScale
+    : weapon.type === 'gun' ? profile.gunScale : Math.min(0.85, profile.gunScale)
+  mount.scale.setScalar(weaponScale)
   mount.name = weapon.name
   const aftPair = profile.kind === 'destroyer' && weapon.mount.y > .55 && weapon.mount.y < .75
   const superfiring = weapon.type === 'gun' && Math.abs(weapon.mount.x) < .1 &&
     (aftPair || (weapon.mount.y < -.2 && weapon.mount.y > -.6))
-  const barbetteHeight = isGunMount(weapon.type) && weapon.mountHeight !== undefined ? normalizedMountHeight(weapon.mountHeight) * (equipment ? MODEL_UNITS_PER_METRE : lengthUnits) : superfiring ? profile.gunScale * (aftPair ? .31 : .24) : 0
+  const barbetteHeight = isGunMount(weapon.type) && weapon.mountHeight !== undefined ? normalizedMountHeight(weapon.mountHeight) * (equipment ? MODEL_UNITS_PER_METRE : units) : superfiring ? profile.gunScale * (aftPair ? .31 : .24) : 0
   if (barbetteHeight > 0) {
-    const radius = equipment ? equipment.width * .435 : weapon.gunGeometry ? Math.min(weapon.gunGeometry.bodyWidth * geometryScale.side, weapon.gunGeometry.bodyLength * geometryScale.forward) * .4 : profile.gunScale * .35
+    const radius = equipment ? equipment.width * .435 : weapon.gunGeometry ? Math.min(weapon.gunGeometry.bodyWidth * units, weapon.gunGeometry.bodyLength * units) * .4 : profile.gunScale * .35
     const barbette = mesh(new THREE.CylinderGeometry(radius, radius, barbetteHeight, 24), MATERIALS.hull)
     barbette.name = `gun-pedestal-${weapon.instanceId ?? weapon.id}`
-    barbette.position.set(-weapon.mount.y * l * MOUNT_LENGTH_SCALE, h * 0.44 + deckRise(weapon.mount.y, h) + barbetteHeight / 2, weapon.mount.x * w * MOUNT_BEAM_SCALE)
+    barbette.position.set(-weapon.mount.y * l * MOUNT_LENGTH_SCALE, seatY + barbetteHeight / 2, weapon.mount.x * w * MOUNT_BEAM_SCALE)
     ship.add(barbette)
   }
-  const seatY = h * 0.44 + deckRise(weapon.mount.y, h)
   mount.position.set(-weapon.mount.y * l * MOUNT_LENGTH_SCALE, seatY + (equipment || weapon.gunGeometry ? 0 : 0.06 * weaponScale) + barbetteHeight, weapon.mount.x * w * MOUNT_BEAM_SCALE)
   // The designer stores an unrotated torpedo rack crosswise, guns facing forward.
   const yaw = weapon.rotation === undefined
@@ -88,9 +92,7 @@ export function addWeapon(ship: THREE.Group, weapon: ShipDesignerPreviewWeapon, 
   ship.add(mount)
 }
 
-interface GunModelScale { forward: number; side: number; vertical: number }
-
-function createWeapon(weapon: ShipDesignerPreviewWeapon, kind: FleetKind, modelScale: GunModelScale): THREE.Group {
+function createWeapon(weapon: ShipDesignerPreviewWeapon, kind: FleetKind, modelScale: number): THREE.Group {
   const barrels = barrelsFor(weapon)
   if (weapon.gunGeometry) return gunTurret(1, barrels, weapon.type === 'gun' ? kind : undefined, { geometry: weapon.gunGeometry, scale: modelScale })
   if (weapon.type === 'torpedo') return torpedoLauncher(barrels)
@@ -116,7 +118,7 @@ function selectionRing(radius: number): THREE.Mesh {
 }
 
 
-function gunTurret(scale: number, barrels: number, kind: FleetKind | undefined, blueprint?: { geometry: GunMountGeometry; scale: GunModelScale }): THREE.Group {
+function gunTurret(scale: number, barrels: number, kind: FleetKind | undefined, blueprint?: { geometry: GunMountGeometry; scale: number }): THREE.Group {
   const group = new THREE.Group()
   const housing = new THREE.Group()
   housing.name = 'gun-turret-housing'
@@ -141,10 +143,10 @@ function gunTurret(scale: number, barrels: number, kind: FleetKind | undefined, 
     const { geometry: g, scale: units } = blueprint
     const bounds = new THREE.Box3().setFromObject(housing)
     const size = bounds.getSize(new THREE.Vector3())
-    housing.scale.set(g.bodyWidth * units.side / size.x, g.bodyHeight * units.vertical / size.y, g.bodyLength * units.forward / size.z)
+    housing.scale.set(g.bodyWidth * units / size.x, g.bodyHeight * units / size.y, g.bodyLength * units / size.z)
     const center = bounds.getCenter(new THREE.Vector3())
     housing.position.set(-center.x * housing.scale.x, -bounds.min.y * housing.scale.y, -center.z * housing.scale.z)
-    const spacing = barrelPitch(barrels, g.bodyWidth, g.barrelSpacing) * units.side
+    const spacing = barrelPitch(barrels, g.bodyWidth, g.barrelSpacing) * units
     for (let i = 0; i < barrels; i++) {
       if (kind) {
         // Blender tube runs from -0.19 to -1.25 along Z with its axis at Y=.23.
@@ -153,21 +155,21 @@ function gunTurret(scale: number, barrels: number, kind: FleetKind | undefined, 
         tube.position.set(0, -.23, .72)
         barrel.add(tube)
         // The Blender breech sleeve is .1524 units across, wider than the bore.
-        const radial = Math.min(g.barrelRadius * units.vertical / .037, barrels > 4 ? spacing / .16 : Infinity)
-        barrel.scale.set(radial, radial, g.barrelLength * units.forward / 1.06)
+        const radial = Math.min(g.barrelRadius * units / .037, barrels > 4 ? spacing / .16 : Infinity)
+        barrel.scale.set(radial, radial, g.barrelLength * units / 1.06)
         barrel.name = `gun-barrel-${i + 1}`
-        barrel.position.set((i - (barrels - 1) / 2) * spacing, g.barrelHeight * units.vertical, -(g.barrelRoot + g.barrelLength / 2) * units.forward)
+        barrel.position.set((i - (barrels - 1) / 2) * spacing, g.barrelHeight * units, -(g.barrelRoot + g.barrelLength / 2) * units)
         group.add(barrel)
         continue
       }
-      const barrel = mesh(new THREE.CylinderGeometry(g.barrelRadius * units.vertical * .75, g.barrelRadius * units.vertical, g.barrelLength * units.forward, 16), MATERIALS.metal)
+      const barrel = mesh(new THREE.CylinderGeometry(g.barrelRadius * units * .75, g.barrelRadius * units, g.barrelLength * units, 16), MATERIALS.metal)
       barrel.name = `gun-barrel-${i + 1}`
       barrel.rotation.x = Math.PI / 2
-      barrel.position.set((i - (barrels - 1) / 2) * spacing, g.barrelHeight * units.vertical, -(g.barrelRoot + g.barrelLength / 2) * units.forward)
+      barrel.position.set((i - (barrels - 1) / 2) * spacing, g.barrelHeight * units, -(g.barrelRoot + g.barrelLength / 2) * units)
       group.add(barrel)
-      const bore = mesh(new THREE.CircleGeometry(g.barrelRadius * units.vertical * .6, 12), MATERIALS.dark)
+      const bore = mesh(new THREE.CircleGeometry(g.barrelRadius * units * .6, 12), MATERIALS.dark)
       bore.rotation.y = Math.PI
-      bore.position.set(barrel.position.x, barrel.position.y, -(g.barrelRoot + g.barrelLength) * units.forward - .001)
+      bore.position.set(barrel.position.x, barrel.position.y, -(g.barrelRoot + g.barrelLength) * units - .001)
       bore.name = barrel.name
       group.add(bore)
     }

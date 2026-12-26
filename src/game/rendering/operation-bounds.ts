@@ -8,7 +8,7 @@ type Surface = 'battle' | 'briefing' | 'map' | 'radar'
 type Project = (x: number, y: number) => [number, number]
 type Marker = { pos: Vec3; label: string; radius?: number; bonus?: boolean }
 const areas = { recon: '偵察', withdraw: '退避', defend: '防衛' }
-const fleetLabel = (mark: Marker) => mark.label === '撃沈目標' || mark.label === '迎撃'
+const fleetLabel = (mark: Marker) => mark.label.endsWith('撃沈目標') || mark.label === '迎撃'
 
 // An objective with a radius has an exact distance check. Other targets get
 // corner brackets only, so they cannot be mistaken for a capture area.
@@ -49,10 +49,12 @@ export function operationBounds(state: CombatState, surface: Surface, radarShips
       continue
     }
     if (surface === 'radar' && !radarShips?.has(e.id)) continue
+    if (state.opening === 'convoy' && e.templateId !== 'hull.enemy.transport' && task?.kind !== 'intercept') continue
     const flagship = e.id === FLAGSHIP_ID
     const intercept = task?.kind === 'intercept'
     if (!intercept && (!showShips || (state.flagshipGoal && !flagship))) continue
-    const label = flagship ? (state.flagshipGoal ? '旗艦' : '決戦') : intercept ? '迎撃' : '撃沈目標'
+    const target = e.templateId === 'hull.enemy.boat' ? '高速ボート' : e.templateId === 'hull.enemy.patrol' ? '哨戒艇' : ''
+    const label = flagship ? (state.flagshipGoal ? '旗艦' : '決戦') : intercept ? '迎撃' : target ? target + '・撃沈目標' : '撃沈目標'
     marks.push({ pos: e.pos, label, bonus: intercept })
   }
   if (facility) marks.push({ pos: facility, label: '施設' })

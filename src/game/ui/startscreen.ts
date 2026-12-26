@@ -1,3 +1,4 @@
+import { hudLayout } from '../rendering/battle-viewport'
 import { localMusic } from '../audio/local-music'
 import broadside from '../../assets/title/broadside.webm'
 import poster from '../../assets/title/broadside.webp'
@@ -126,7 +127,8 @@ export class StartScreen {
     ctx.shadowBlur = 0
     ctx.shadowOffsetY = 0
     const btnW = Math.min(W * .88, Math.max(240, W * .26))
-    const btnH = Math.max(48, Math.min(60, H * .074))
+    const { scale: menuScale } = hudLayout({ width: W, height: H })
+    const btnH = Math.max(48, Math.min(60 * menuScale, H * .074))
     const btnX = cx - btnW / 2
     const btnY = H * 0.64
     this.btnRegion = { x: btnX, y: btnY, w: btnW, h: btnH }

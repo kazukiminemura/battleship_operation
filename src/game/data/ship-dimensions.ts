@@ -50,6 +50,32 @@ export const SHIP_SHAPES: Record<string, ShipShapeClass> = {
 // each class's historical reference hull, including draft along the vertical axis.
 type HistoricShape = keyof typeof historicalDimensions
 const enlarged = new Map<string, typeof historicalDimensions[HistoricShape]>([[HAYATE_ID, HAYATE_SIZE]])
+// Fictional enemy hulls in metres. Rendering and hit envelopes share these dimensions.
+function enemyHull(id: string, shape: HistoricShape, length: number, beam: number, draft: number,
+  freeboard = historicalDimensions[shape].freeboard) {
+  const key = `hull.enemy.${id}`
+  SHIP_SHAPES[key] = shape
+  SHIP_DIMS[key] = { l: length, w: beam, h: length * freeboard }
+  enlarged.set(key, { length, beam, draft, freeboard })
+}
+enemyHull('boat', 'destroyer', 42, 7, 1.5, .048)
+enemyHull('patrol', 'destroyer', 68, 9, 2.4, .045)
+enemyHull('transport', 'destroyer', 132, 21, 6, .055)
+enemyHull('torpedo-boat', 'destroyer', 48, 7.6, 1.6, .04)
+enemyHull('missile-boat', 'destroyer', 58, 9.2, 2, .047)
+enemyHull('frigate', 'destroyer', 102, 12, 3.4)
+enemyHull('light-cruiser', 'cruiser', 162, 15, 5)
+enemyHull('heavy-cruiser', 'cruiser', 207, 21, 6.4)
+enemyHull('aa-cruiser', 'cruiser', 178, 18, 5.5)
+enemyHull('battlecruiser', 'battleship', 224, 27, 8)
+enemyHull('battleship', 'battleship', 249, 35, 9.5)
+enemyHull('super-battleship', 'battleship', 286, 42, 11.2)
+enemyHull('light-carrier', 'cruiser', 186, 25, 6)
+enemyHull('carrier', 'battleship', 261, 38, 8.7)
+enemyHull('aviation-battleship', 'battleship', 231, 33, 9.2)
+enemyHull('submarine', 'destroyer', 86, 8, 4.5, .019)
+enemyHull('submarine-carrier', 'destroyer', 124, 12, 6, .021)
+
 for (const hull of ALL_HULLS) {
   if (hull.national) SHIP_SHAPES[hull.templateId] = hull.shipType
   if (hull.minStage === 1 || SHIP_SHAPES[hull.templateId] !== hull.shipType) continue

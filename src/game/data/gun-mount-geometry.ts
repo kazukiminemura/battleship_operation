@@ -18,7 +18,21 @@ export function gunMountGeometry(weaponId: string, type: WeaponType, length: num
   // proportional to their housing. This visual estimate never changes damage.
   const fallback = type === 'gun' ? Math.max(127, 38 * length) : type === 'aa' ? 40 : 127
   const caliber = profile?.caliber ?? (Number(weaponId.match(/(\d+)mm/)?.[1]) || fallback)
-  const bodyHeight = Math.max(1.3, caliber * .0075)
+  // Match the 127, 203 and 460 mm kits (roughly 35 bore diameters across).
+  // Limit overhang on compact mounts and keep super-heavy batteries usable.
+  const compact = type === 'aa' || (type === 'secondary' && caliber <= 76)
+  if (type === 'gun' && width > DESIGN_CELL_METERS) {
+    width = Math.max(width, Math.min(width * 1.7, caliber * .035, 22))
+    length = Math.max(length, Math.min(length * 1.65, width * .8))
+  } else if (compact) {
+    // Leave room for adjacent firing lanes on the narrow side decks.
+    width *= .68
+    length *= .85
+  } else if (type === 'secondary') {
+    length = Math.max(length, width * .65)
+  }
+  const bodyHeight = compact ? Math.max(1.1, width * .36)
+    : Math.max(1.3, 1 + caliber * .009, width * .32)
   const tubeLength = caliber / 1000 * (profile?.barrelLength ?? 40)
   // The bore-length profile includes the portion inside the turret. Draw only the
   // forward tube, and bound its projection for the compact designer housings.

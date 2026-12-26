@@ -181,6 +181,7 @@ export interface CombatState {
   stage: number
   stageName: string
   facilityGoal?: number
+  opening?: import('../data/enemy-formation').Opening
   flagshipGoal?: boolean
   maxStage: number
   weather: WeatherCondition

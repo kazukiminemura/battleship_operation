@@ -12,6 +12,7 @@ import type { StaticData } from '../data/masterdata'
 import { stepMovementAndCollisions, applyMoveCommand, applySpeedUpCommand, applySpeedDownCommand, applyRotateCommand, applyStopCommand } from './movement'
 import { stepWeaponCooldowns, fireWeaponAtSlot } from './weapons'
 import { stepAircraft } from './aircraft'
+import { stepCoastalBattery } from './coastal-battery'
 import { stepProjectiles } from './projectiles'
 import { generateAiCommands, generateAutoPilotCommands } from './ai'
 import { evaluateMission } from './mission'
@@ -93,7 +94,10 @@ export function combatStep(
   // 5. movement step
   s = stepMovementAndCollisions(s)
 
-  if (!s.entryPath?.length) s = stepAircraft(s)
+  if (!s.entryPath?.length) {
+    s = stepCoastalBattery(s)
+    s = stepAircraft(s)
+  }
   s = advanceApproach(s)
 
   // 5.5. detection update (uses current positions after movement)

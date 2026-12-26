@@ -1,4 +1,4 @@
-import { battleViewport } from '../rendering/battle-viewport'
+import { battleViewport, hudLayout } from '../rendering/battle-viewport'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 import type { CombatState } from '../simulation/types'
 import type { Project } from './enemy-navigation'
@@ -64,7 +64,7 @@ export class BossAlert {
   draw(canvas: HTMLCanvasElement, state: CombatState, project: Project) {
     const cue = this.current(state)
     if (!cue) return
-    const { width, height } = canvas
+    const { width, height, scale } = hudLayout(canvas)
     const ctx = canvas.getContext('2d')!
     const { compact, bottom } = battleViewport(width, height)
     const { t, color, sunk, pos } = cue
@@ -97,6 +97,7 @@ export class BossAlert {
       ctx.restore()
     }
 
+    ctx.scale(scale, scale)
     // Leave the centre clear for aiming, and the strip below for subtitles.
     const normalY = height - (compact ? bottom + 57 : 154)
     const resultY = height * (compact ? .5 : .70)

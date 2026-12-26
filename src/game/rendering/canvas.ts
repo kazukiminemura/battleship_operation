@@ -1,4 +1,5 @@
 import { drawOperationBounds } from './operation-bounds'
+import { aimStatus, drawReticle } from './aim-reticle'
 import { traceFor } from '../data/extended-weapons'
 import { drawEnergyTrace, renderEnergyImpacts } from './energy-traces'
 import { fuelTank, isPortSite } from '../data/port'
@@ -6,7 +7,7 @@ import { drawPortSite } from './port-art'
 import { drawWaterImpact } from './water-impact'
 import { destructionScars, drawRunwayDamage } from './runway-damage'
 import { airfield, airfieldSites, airfieldAxes, airfieldPoint } from '../data/airfield'
-import { buildingSite, drawFacility, facilities } from './facility-art'
+import { buildingSite, drawBattery, drawFacility, facilities } from './facility-art'
 import { drawBlast } from './blast-art'
 import { shipInViewport } from './ship-projection'
 import type { AircraftEntity, BuildingEntity, CombatEvent, CombatState, Entity, MapObstacle, ShipEntity, ProjectileEntity, Vec3, WeaponState, WeaponType } from '../simulation/types'
@@ -43,6 +44,7 @@ export class CanvasRenderer {
   private camY = 5000
   private viewport = battleViewport(0, 0)
   private zoomLevel = 1
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   private tiltAngle = 0.6  // カメラ틸ト角度 (ラジアン) - 斜め上から見下ろす角度
   // イベントはシミュレーション毎ティック消去されるためレンダラー側で蓄積
   private effectLog: CombatEvent[] = []
@@ -94,10 +96,9 @@ export class CanvasRenderer {
     const W = this.canvas.width
     this.viewport = battleViewport(W, this.canvas.height)
     const contentH = this.canvas.height - this.viewport.top - this.viewport.bottom
-    // Tactical zoom: keep ships small and show a wider battle area.
-    const baseScale = this.viewport.compact ? Math.min(W / 6900, contentH / 4400) : Math.min(W / 12400, contentH / 7000)
-    // Apply zoom level (zoomLevel > 1 = zoom in, zoomLevel < 1 = zoom out)
-    const scale = baseScale * this.zoomLevel * cameraScale
+    const tacticalScale = this.viewport.compact ? Math.min(W / 6900, contentH / 4400) : Math.min(W / 12400, contentH / 7000)
+    // The default 1× view uses the former 1.5× framing on both layouts.
+    const scale = tacticalScale * 1.5 * this.zoomLevel * cameraScale
     this.iso = {
       scale,
       tiltFactor: Math.sin(this.tiltAngle),
@@ -199,7 +200,7 @@ export class CanvasRenderer {
     }
 
     this.renderWaterSplashes(visibleEffects, state.tick, state.mapObstacles)
-    for (const b of buildings)   this.renderBuilding(b, state.tick)
+    for (const b of buildings) this.renderBuilding(b, state.tick, player?.pos)
     renderEnergyImpacts(ctx, this.w2s.bind(this), visibleEffects, state.tick)
     this.renderMuzzleBursts(visibleEffects, state.tick)
     this.renderShipFires(ships, state.tick)
@@ -269,11 +270,11 @@ export class CanvasRenderer {
       ctx.restore()
     }
 
-    if (selectedWeapon && aimPoint) {
-      const player = state.entities.get('ship.player') as ShipEntity | undefined
-      if (player && !player.destroyed) this.renderAimPointer(player, selectedWeapon, aimPoint, state.mapObstacles)
+    if (selectedWeapon && aimPoint && player && !player.destroyed) {
+      drawReticle(ctx, this.w2s(player.pos.x, player.pos.y), this.w2s(aimPoint.x, aimPoint.y),
+        aimStatus(player, selectedWeapon, aimPoint, state.mapObstacles), this.reducedMotion.matches,
+        this.canvas.height - this.viewport.bottom)
     }
-
   }
 
   // ── water splashes ─────────────────────────────────────────────────────────
@@ -693,7 +694,7 @@ export class CanvasRenderer {
     for (const obstacle of obstacles) this.terrainRenderer.render(this.ctx, obstacle, this.w2s.bind(this), tick)
   }
 
-  private renderBuilding(building: BuildingEntity, tick: number): void {
+  private renderBuilding(building: BuildingEntity, tick: number, target?: Vec3): void {
     const { ctx, iso } = this
     const [cx, cy] = this.w2s(building.pos.x, building.pos.y)
     ctx.save()
@@ -709,7 +710,10 @@ export class CanvasRenderer {
       this.renderAirfield(building, tick)
     } else {
       this.drawIsoBox(building.pos.x, building.pos.y, model.length, model.depth, 1, building.destroyed ? '#494842' : '#777e7c', '#394348')
-      if (!drawFacility(ctx, site, cx, cy, iso.scale, building.destroyed)) {
+      if (site === 'battery') {
+        const [tx, ty] = target ? this.w2s(target.x, target.y) : [cx - 1, cy]
+        drawBattery(ctx, cx, cy, iso.scale, iso.tiltFactor, Math.atan2(ty - cy, tx - cx), building.destroyed)
+      } else if (!drawFacility(ctx, site, cx, cy, iso.scale, building.destroyed)) {
         this.drawIsoBox(building.pos.x, building.pos.y, model.length * .9, model.depth * .8, model.roof, '#8a9494', '#535e61')
       }
     }
@@ -727,6 +731,21 @@ export class CanvasRenderer {
     ctx.fillRect(cx - barW / 2 - 1, barY - 1, barW + 2, 5)
     ctx.fillStyle = hpRatio > 0.5 ? '#22c55e' : hpRatio > 0.25 ? '#eab308' : '#ef4444'
     ctx.fillRect(cx - barW / 2, barY, barW * hpRatio, 3)
+    if (site === 'battery') this.renderTargetLabel('沿岸砲台', cx, barY)
+  }
+
+  private renderTargetLabel(name: string, cx: number, barY: number) {
+    const ctx = this.ctx
+    ctx.save()
+    ctx.font = 'bold 12px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'bottom'
+    ctx.lineWidth = 3
+    ctx.strokeStyle = '#12191e'
+    ctx.strokeText(name, cx, barY - 4)
+    ctx.fillStyle = '#ffda91'
+    ctx.fillText(name, cx, barY - 4)
+    ctx.restore()
   }
 
   private renderAirfield(building: BuildingEntity, tick: number): void {
@@ -1750,7 +1769,11 @@ export class CanvasRenderer {
       const [cx, cy] = this.w2s(ship.pos.x, ship.pos.y)
       const hPx = dim.h * this.iso.scale * 0.9
       const barW = Math.max(12, dim.l * this.iso.scale * 0.65)
-      const barY = cy - hPx - 12
+      const transport = ship.templateId === 'hull.enemy.transport'
+      const barY = transport
+        ? Math.min(this.threeRenderer.shipWaterlinePoint(ship.id, -.5)?.[1] ?? cy,
+          this.threeRenderer.shipWaterlinePoint(ship.id, .5)?.[1] ?? cy) - dim.w * this.iso.scale * 2 - 9
+        : cy - hPx - 12
       const hpRatio = Math.max(0, Math.min(1, ship.hp / ship.maxHp))
       const accent = ship.team === 'player' ? '94,234,212' : '250,204,21'
       const boss = ship.team === 'enemy' && ship.templateId === 'hull.enemy.boss.dreadnought'
@@ -1778,6 +1801,7 @@ export class CanvasRenderer {
       ctx.strokeRect(cx - barW / 2 - 1, barY - 1, barW + 2, 6)
 
       if (ship.team === 'enemy' && !boss) {
+        if (transport) this.renderTargetLabel('輸送船', cx, barY)
         ctx.restore()
         continue
       }
@@ -1794,6 +1818,13 @@ export class CanvasRenderer {
         ctx.strokeText('BOSS', x, y)
         ctx.fillStyle = '#ffaff1'
         ctx.fillText('BOSS', x, y)
+      } else if (ship.id === 'ship.player') {
+        ctx.font = 'bold 12px sans-serif'
+        ctx.strokeStyle = '#061725'
+        ctx.lineWidth = 2
+        ctx.strokeText('自艦', cx + barW * 1.07, barY - 14)
+        ctx.fillStyle = '#90ffec'
+        ctx.fillText('自艦', cx + barW * 1.07, barY - 14)
       } else if (ship.id.startsWith('ship.escort.')) ctx.fillText('僚' + ship.id.slice(-1), cx + barW / 2 + 3, barY + 5)
       else ctx.fillText(ship.id === 'ship.transport' ? '輸送' : 'ALLY', cx + barW * 1.07, barY - 14)
       ctx.restore()
@@ -1839,80 +1870,6 @@ export class CanvasRenderer {
     ctx.setLineDash([5, 4])
     ctx.stroke()
     ctx.setLineDash([])
-  }
-
-  private renderAimPointer(player: ShipEntity, weapon: WeaponState, aimPoint: Vec3, obstacles: readonly MapObstacle[]): void {
-    const { ctx, iso } = this
-    const weaponType = weapon.type
-    const cfg = getWeaponConfig(weapon.id, weaponType)
-    const dx = aimPoint.x - player.pos.x
-    const dy = aimPoint.y - player.pos.y
-    const dist = Math.sqrt(dx * dx + dy * dy)
-    const inRange = dist <= cfg.maxRange
-    const blocked = weaponType === 'torpedo' && isOnLand(aimPoint.x, aimPoint.y, obstacles)
-    const color = !inRange || blocked ? '#ef4444' : '#f8fafc'
-    const accent: Record<WeaponType, string> = {
-      gun:       '#fbbf24',
-      secondary: '#facc15',
-      torpedo:   '#fb923c',
-      aa:        '#67e8f9',
-      missile:   '#c4b5fd',
-    }
-    const [sx, sy] = this.w2s(aimPoint.x, aimPoint.y)
-    const [px, py] = this.w2s(player.pos.x, player.pos.y)
-    const r = Math.max(8, 38 * iso.scale)
-
-    ctx.save()
-    ctx.globalAlpha = 0.95
-    ctx.beginPath()
-    ctx.moveTo(px, py)
-    ctx.lineTo(sx, sy)
-    ctx.strokeStyle = inRange ? 'rgba(226,232,240,0.28)' : 'rgba(239,68,68,0.28)'
-    ctx.lineWidth = 1
-    ctx.setLineDash([7, 6])
-    ctx.stroke()
-    ctx.setLineDash([])
-
-    ctx.save()
-    ctx.translate(sx, sy)
-    ctx.scale(1.55, 0.62)
-    ctx.beginPath()
-    ctx.arc(0, 0, r, 0, Math.PI * 2)
-    ctx.strokeStyle = inRange && !blocked ? 'rgba(248,250,252,0.55)' : 'rgba(239,68,68,0.65)'
-    ctx.lineWidth = 1.2
-    ctx.stroke()
-    ctx.restore()
-
-    ctx.beginPath()
-    ctx.moveTo(sx - r * 1.4, sy)
-    ctx.lineTo(sx - r * 0.45, sy)
-    ctx.moveTo(sx + r * 0.45, sy)
-    ctx.lineTo(sx + r * 1.4, sy)
-    ctx.moveTo(sx, sy - r * 0.9)
-    ctx.lineTo(sx, sy - r * 0.28)
-    ctx.moveTo(sx, sy + r * 0.28)
-    ctx.lineTo(sx, sy + r * 0.9)
-    ctx.strokeStyle = color
-    ctx.lineWidth = 1.5
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.arc(sx, sy, 2.5, 0, Math.PI * 2)
-    ctx.fillStyle = accent[weaponType]
-    ctx.fill()
-
-    if (!inRange || blocked) {
-      ctx.beginPath()
-      ctx.moveTo(sx - r * 0.55, sy - r * 0.45)
-      ctx.lineTo(sx + r * 0.55, sy + r * 0.45)
-      ctx.moveTo(sx + r * 0.55, sy - r * 0.45)
-      ctx.lineTo(sx - r * 0.55, sy + r * 0.45)
-      ctx.strokeStyle = '#ef4444'
-      ctx.lineWidth = 1.4
-      ctx.stroke()
-    }
-
-    ctx.restore()
   }
 
   private renderTacticalAtmosphere(weather: WeatherMode): void {

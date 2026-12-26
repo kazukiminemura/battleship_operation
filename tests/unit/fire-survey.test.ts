@@ -28,7 +28,7 @@ it('counts each ready torpedo slot once per tick and distinguishes range, arc an
   const far = combatStep(start, [], rng, STATIC_DATA)
   expect(far.metrics.fireSurvey?.[0]).toEqual({ range: 1, arc: 0 })
   expect(start.metrics.fireSurvey).toBeUndefined()
-  const enemy = far.entities.get('ship.enemy.destroyer.01') as ShipEntity
+  const enemy = far.entities.get('ship.enemy.boat.01') as ShipEntity
   enemy.pos = { ...player.pos, x: player.pos.x + 800 }
   let near = far
   for (let i = 0; i < TICKS_PER_SECOND; i++) near = combatStep(near, [], rng, STATIC_DATA)

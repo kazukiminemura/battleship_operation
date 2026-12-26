@@ -35,10 +35,11 @@ export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherS
     if (!frame || !button) return
     const box = button.closest('.sd-direct-project')!.getBoundingClientRect()
     const bounds = frame.getBoundingClientRect()
-    if (box.left < bounds.left || box.right > bounds.right) frame.scrollLeft += box.left - bounds.left - 8
+    const scale = bounds.width / (frame.offsetWidth || 1) || 1
+    if (box.left < bounds.left || box.right > bounds.right) frame.scrollLeft += (box.left - bounds.left) / scale - 8
     const list = button.closest<HTMLElement>('.sd-gun-bores') ?? button.closest<HTMLElement>('.sd-lab-stage')!
     const area = list.getBoundingClientRect()
-    if (box.top < area.top + 40 || box.bottom > area.bottom) list.scrollTop += box.top - area.top - 46
+    if (box.top < area.top + 40 * scale || box.bottom > area.bottom) list.scrollTop += (box.top - area.top) / scale - 46
   }, [selected])
 
   function column(index: number, family: number) {

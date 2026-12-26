@@ -1,4 +1,4 @@
-import { battleViewport } from '../rendering/battle-viewport'
+import { battleViewport, hudLayout } from '../rendering/battle-viewport'
 import type { CombatState } from '../simulation/types'
 import { missionObjective } from './battle-orders'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
@@ -41,9 +41,10 @@ export class BattleSequence {
     const { compact } = battleViewport(canvas.width, canvas.height)
     if (!this.active) return
     const ctx = canvas.getContext('2d')!
-    const { width, height } = canvas
+    const { width, height, scale } = hudLayout(canvas)
     const objective = missionObjective(state)
     ctx.save()
+    ctx.scale(scale, scale)
     ctx.textAlign = 'center'
     const won = state.missionResult === 'completed'
     const fade = this.ending ? 1 - Math.min(1, this.remaining / 22) : Math.max(0, (this.remaining - 31) / 14)

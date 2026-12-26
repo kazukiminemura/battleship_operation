@@ -13,16 +13,17 @@ function ship(s: CombatState, id: string) {
 
 const destroyer = 'ship.enemy.destroyer.01'
 it('eases the opening patrol without changing the shared template or second lap', () => {
+  const boat = 'ship.enemy.boat.01'
   const base = createInitialState()
   const p = initialProgress()
-  const standard = ship(base, destroyer)
-  const first = ship(outfitFleet(base, p), destroyer)
+  const standard = ship(base, boat)
+  const first = ship(outfitFleet(base, p), boat)
   const second = ship(outfitFleet(createInitialState('destroyer', 2), { ...p, stage: 2, unlocked: 2 }), destroyer)
   expect(first.hp).toBeLessThan(second.hp)
-  expect(second.hp).toBeLessThan(standard.hp)
+  expect(second.hp).toBeLessThan(ship(createInitialState('destroyer', 2), destroyer).hp)
   expect(first.weapons[0]!.reloadRate).toBeLessThan(second.weapons[0]!.reloadRate!)
   expect(standard.weapons[0]!.reloadRate).toBeUndefined()
-  expect(ship(outfitFleet(base, { ...p, laps: 1 }), destroyer).hp).toBe(Math.round(standard.hp * 1.2))
+  expect(ship(outfitFleet(base, { ...p, laps: 1 }), boat).hp).toBe(Math.round(standard.hp * 1.2))
 })
 
 it('arms the heavy patrols, preserves escorts and stacks elite firepower', () => {
@@ -36,13 +37,24 @@ it('arms the heavy patrols, preserves escorts and stacks elite firepower', () =>
       expect(e.hp).toBe(e.maxHp)
       for (const w of e.weapons) {
         const heavy = w.id === 'weapon.gun.203mm.patrol'
-        const shell = heavy && stage >= 21 ? (stage >= 31 ? 1.7 : 1.45) : 1
+        const shell = heavy && stage >= 21 ? (stage >= 41 ? 1.7 : stage >= 31 ? 1.5 : 1.2) : 1
         expect(w.damageRate).toBeCloseTo(1.25 * shell)
       }
       if (e.templateId === 'hull.cruiser.basic') {
         expect(e.weapons[0]!.id).toBe(stage >= 11 && stage !== 20 ? 'weapon.gun.203mm.patrol' : 'weapon.gun.152mm.twin')
       }
     }
+  }
+})
+
+it('keeps the return voyage patrols stronger without a simultaneous reload and hull spike', () => {
+  for (const [stage, hp, reload] of [[10, 1.1, 1.05], [30, 1.25, 1.25], [31, 1.35, 1.4],
+    [50, 1.45, 1.55], [60, 1.55, 1.7]] as const) {
+    const start = createInitialState('battleship', stage)
+    const fleet = outfitFleet(start, { ...initialProgress(), stage, unlocked: stage })
+    const enemy = ship(fleet, destroyer)
+    expect(enemy.maxHp).toBe(Math.round(ship(start, destroyer).maxHp * hp))
+    expect(enemy.weapons[0]?.reloadRate).toBe(reload)
   }
 })
 

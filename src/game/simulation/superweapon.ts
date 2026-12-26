@@ -1,4 +1,5 @@
-import { sortie } from './aircraft'
+import { launchCarrierWing } from './aircraft'
+import { FIRST_AIR_STAGE } from '../data/coastal-battery'
 import { FLAGSHIP_ID } from './mission'
 import { TICKS_PER_SECOND } from './ticker'
 import type { CombatState, ShipEntity, WeaponType } from './types'
@@ -13,7 +14,7 @@ export function superweaponMode(stage: number, hpRatio: number, tick: number, br
     return tick % (12 * TICKS_PER_SECOND) < 8 * TICKS_PER_SECOND ? 'dash' : 'recover'
   }
   if (stage === 20 || stage === 50) {
-    if (hpRatio > .5 && broken !== '飛行甲板') return 'launch'
+    if (stage >= FIRST_AIR_STAGE && hpRatio > .5 && broken !== '飛行甲板') return 'launch'
     return stage === 50 && hpRatio <= .5 ? 'missile' : 'grounded'
   }
   if (stage === 60 && hpRatio > .8) return 'launch'
@@ -62,31 +63,6 @@ function configure(state: CombatState, ship: ShipEntity, mode: Mode): CombatStat
   return { ...state, entities }
 }
 
-function launchPair(state: CombatState, ship: ShipEntity): CombatState {
-  const player = state.entities.get('ship.player')
-  if (player?.kind !== 'ship' || player.destroyed) return state
-  let capacity = 4
-  for (const e of state.entities.values()) {
-    if (e.kind === 'aircraft' && e.homeId === ship.id && !e.destroyed) capacity--
-  }
-  if (capacity <= 0) return state
-  const entities = new Map(state.entities)
-  const eventLog = [...state.eventLog]
-  const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
-  for (const offset of [-26, 26]) {
-    if (!capacity) break
-    const id = `aircraft:${ship.id}:${state.tick}:${offset}`
-    if (entities.has(id)) continue
-    const x = ship.pos.x - 80 * c - offset * s
-    const y = ship.pos.y - 80 * s + offset * c
-    const plane = sortie(id, ship.id, state.tick, x, y, ship.angle, offset < 0 ? 'attacker' : 'fighter')
-    entities.set(id, plane)
-    eventLog.push({ tick: state.tick, type: 'entity.spawned', sourceId: ship.id, targetId: id, position: { ...plane.pos } })
-    capacity--
-  }
-  return { ...state, entities, eventLog }
-}
-
 function update(state: CombatState, allowLaunch: boolean): CombatState {
   const ship = state.entities.get(FLAGSHIP_ID)
   if (state.missionResult !== 'none' || ship?.kind !== 'ship' || ship.team !== 'enemy' || ship.destroyed) return state
@@ -95,7 +71,7 @@ function update(state: CombatState, allowLaunch: boolean): CombatState {
   if (!mode) return state
   const next = configure(state, ship, mode)
   if (allowLaunch && mode === 'launch' && elapsed % (12 * TICKS_PER_SECOND) === 3 * TICKS_PER_SECOND) {
-    return launchPair(next, ship)
+    return launchCarrierWing(next, ship, 4, [-26, 26])
   }
   return next
 }

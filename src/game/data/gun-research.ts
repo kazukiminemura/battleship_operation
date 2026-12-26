@@ -1,8 +1,8 @@
 import { bores, gunSizes, lengths } from './gun-sizes'
 
 // The diameter and length tracks share the first short gun. Each pair unlocks a mount.
-const boreCosts = [150, 150, 200, 250, 300, 350, 400, 500, 600, 800, 1000, 1200]
-const lengthCosts = [150, 150, 200, 250, 350, 500, 700, 1000, 1500]
+const boreCosts = [0, 60, 110, 130, 160, 180, 200, 300, 400, 500, 700, 850]
+const lengthCosts = [0, 100, 150, 200, 250, 350, 450, 650, 900]
 const boreId = (index: number) => 'artillery-' + [1, 2, 3, 5][Math.floor(index / 3)] + '.' + (index % 3 + 1)
 const lengthId = (index: number) => 'artillery-4.' + index
 const boreLevel = (index: number) => boreId(index) + '@bore'

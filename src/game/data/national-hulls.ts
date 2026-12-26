@@ -12,7 +12,7 @@ const classes: Record<string, PlayerShipType> = {
   駆逐艦: 'destroyer', 巡洋艦: 'cruiser', 戦艦: 'battleship', 航空戦艦: 'battleship',
   空母: 'cruiser', 潜水艦: 'cruiser', 潜水空母: 'cruiser',
 }
-const priceBase = { destroyer: 300, cruiser: 600, battleship: 1000 }
+const priceBase = { destroyer: 200, cruiser: 350, battleship: 600 }
 const idFor = (id: string) => 'hull.national.' + id
 const round = (n: number, scale: number) => Math.round(n * scale) / scale
 
@@ -21,8 +21,8 @@ export function nationalHulls(standard: HullCatalogEntry[]) {
     const shipType = classes[row.family]!
     const base = standard.find(h => h.shipType === shipType)!
     const nation = nations[row.id.slice(0, 2) as keyof typeof nations]
-    // Compress the reference table's eight-digit prices into campaign rewards.
-    const cost = 50 * Math.round((priceBase[shipType] + Math.pow(row.price, .36) * 15 + row.hp * .35) / 50)
+    // Keep even the largest hull below a final research tier while preserving price differences.
+    const cost = 50 * Math.round((priceBase[shipType] + Math.cbrt(row.price) * 11 + row.hp * .2) / 50)
     const speed = row.family.includes('潜水') ? .91 : row.family.includes('空母') ? .95 : 1
     const protection = row.family.includes('潜水') ? .64 : row.family.includes('空母') ? .78 : 1
     return {

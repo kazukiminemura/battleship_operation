@@ -20,6 +20,7 @@ test('choose night difficulty and develop, equip and retain prototype shells in 
     await expect(mode).toHaveValue('night')
     if (first) {
       await page.getByRole('combobox', { name: '出撃海域' }).selectOption('5')
+      await expect(page.locator('.sd-operation')).toContainText('水雷艇 原型×1')
       await expect(page.getByRole('dialog', { name: '作戦海図', exact: true })).toContainText('輸送船を30秒守る')
     }
     const facilities = page.getByRole('navigation', { name: '施設移動' })
@@ -36,6 +37,10 @@ test('choose night difficulty and develop, equip and retain prototype shells in 
     await expect(page.locator('.dock-transition')).toHaveCount(0)
     await expect(page.getByRole('dialog', { name: '艦隊編成', exact: true })).toContainText('試製二段徹甲弾を搭載中')
     await expect(page.getByRole('heading', { name: '回収部品・試作開発' })).toHaveCount(0)
+    const enemyIndex = page.getByText('撃沈した敵艦', { exact: false })
+    await enemyIndex.click()
+    await expect(page.getByText('潜水空母（第55海域〜）')).toBeVisible()
+    await enemyIndex.click()
     await page.getByText('実戦に持ち込んだ兵装', { exact: false }).click()
     await page.getByRole('combobox', { name: '兵装の記録' }).selectOption('used')
     await expect(page.locator('.sd-codex p')).toHaveCount(1)

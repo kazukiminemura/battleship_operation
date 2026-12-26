@@ -23,6 +23,7 @@ const descriptions = {
 }
 
 export function masteryGoal(stage: number): string {
+  if (campaignStages[stage - 1]?.opening === 'convoy') return '60秒以内に輸送船団撃破'
   return campaignStages[stage - 1] ? descriptions[challenge(stage)] : ''
 }
 

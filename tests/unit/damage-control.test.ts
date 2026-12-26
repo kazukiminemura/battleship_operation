@@ -12,10 +12,10 @@ import type { CombatState, ProjectileEntity, ShipEntity } from '../../src/game/s
 import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 
 const player = (s: CombatState) => s.entities.get('ship.player') as ShipEntity
-const enemy = (s: CombatState) => s.entities.get('ship.enemy.destroyer.01') as ShipEntity
+const enemy = (s: CombatState) => s.entities.get('ship.enemy.boat.01') as ShipEntity
 const shot = (ship: ShipEntity, weaponId = 'weapon.gun.406mm.l60'): ProjectileEntity => ({
   kind: 'projectile', id: 'test', pos: { ...ship.pos }, vel: { x: -10, y: 0, z: 0 },
-  ownerId: 'ship.enemy.destroyer.01', weaponType: 'gun', weaponId,
+  ownerId: 'ship.enemy.boat.01', weaponType: 'gun', weaponId,
   damage: 125, lifetime: 1, initialLifetime: 1, maxHeight: 0, destroyed: false,
 })
 

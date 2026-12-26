@@ -15,6 +15,7 @@ function dimensions(frame: number, metresPerUnit: number, slabX: number, slabY: 
 
 // Frame, slab and height values are from scripts/blender/build_facilities.py.
 export const facilities = {
+  battery: dimensions(110, .25, 64, 64, 27, 34),
   hangar: dimensions(138, .375, 76, 56, 36, 36, 1.4),
   tower: dimensions(82, .25, 38, 36, 69, 88),
   command: dimensions(220, .25, 117, 94, 70, 97),
@@ -23,6 +24,7 @@ export const facilities = {
 } as const
 
 export function buildingSite(templateId: string) {
+  if (templateId === 'building.battery') return 'battery'
   if (templateId.includes('airfield')) return 'airfield'
   if (templateId.includes('radar')) return 'radar'
   if (templateId.includes('depot')) return 'depot'

@@ -4,6 +4,7 @@ import { yamatoDeckhouses } from '../game/rendering/yamato-fittings'
 import { BLENDER_REFERENCE_LENGTH } from '../game/rendering/blender-battleship'
 import { Box3, Group, Mesh, type Object3D } from 'three'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
+import { hullMetres } from '../game/data/ship-dimensions'
 import type { DesignedWeapon } from '../game/data/ship-design-layout'
 import { addWeapon, deckRise, MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE, shipFrame } from '../game/rendering/weapon-model'
 import { MODEL_UNITS_PER_METRE } from '../game/rendering/metric-armament'
@@ -13,6 +14,42 @@ import type { HLGComponentInstance, HLGPartDefinition, HLGGridSpec } from './hlg
 interface Box { x: number; y: number; z: number; w: number; l: number; h: number }
 export interface GunClearance { body: Box | null; housing?: Box; barrels: Box[]; decks?: Box[] }
 const measured = new Map<string, GunClearance>()
+
+// The side drawing's turret ring descends one metre below the waterline.
+// Find the last station with that much draft on hullElevation's rising stern
+// (960-unit elevation). Stop at the shaft exit even on deep-draft hulls.
+const aftLimits = new Map<number, number>()
+function aftRingLimit(draft: number): number {
+  const cached = aftLimits.get(draft)
+  if (cached !== undefined) return cached
+  const cubic = (t: number, a: number, b: number, c: number, d: number) =>
+    (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t ** 2 * c + t ** 3 * d
+  let low = 0, high = 1
+  for (let i = 0; i < 16; i++) {
+    const t = (low + high) / 2
+    if (cubic(t, .55, .375, .22, .18) * draft >= 1) low = t
+    else high = t
+  }
+  const limit = cubic(low, 376, 390, 401, 420) / 960
+  aftLimits.set(draft, limit)
+  return limit
+}
+
+/** Test the below-deck ring and the measured gun base, excluding projecting barrels. */
+export function mainGunFitsHull(hull: HullCatalogEntry, spec: HLGGridSpec, body: Box, ring: { top: number; h: number }): boolean {
+  const frame = shipFrame(hull)
+  const pitch = MOUNT_LENGTH_SCALE * 2 / (spec.lengthCells - 1)
+  const along = (row: number) => (row - spec.topR) * pitch - MOUNT_LENGTH_SCALE
+  const aft = along(body.y + body.l), fore = along(body.y)
+  const offset = Math.max(Math.abs(body.x - spec.centerC - .5), Math.abs(body.x + body.w - spec.centerC - .5))
+  const halfWidth = offset * MOUNT_BEAM_SCALE * 2 / spec.beamCells
+  // Same deck loft as scripts/blender/build_battleship.py, measured at both ends of the base.
+  const dd = frame.profile.kind === 'destroyer'
+  const stern = Math.sqrt(1 - (1 - Math.min(1, (.5 - aft) / (dd ? .30 : .22))) ** 2)
+  const bow = Math.sin(Math.min(1, (.5 + fore) / (dd ? .42 : .36)) * Math.PI / 2) ** .85
+  const draft = hullMetres(hull.templateId, frame.profile.kind).draft
+  return along(ring.top + ring.h) <= aftRingLimit(draft) && halfWidth <= .5 * Math.min(stern, bow)
+}
 
 export function componentGunGeometry(part: HLGPartDefinition) {
   return part.type && isGunMount(part.type) ? gunMountGeometry(part.partId.replace('part.weapon.', ''), part.type, part.footprint.h * DESIGN_CELL_METERS, part.footprint.w * DESIGN_CELL_METERS) : undefined

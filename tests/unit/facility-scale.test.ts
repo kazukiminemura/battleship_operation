@@ -44,7 +44,7 @@ it('keeps the runway on land in all stages and the debug map', () => {
 })
 
 it.each([false, true])('registers threshold hits and stops launches after destruction (debug %s)', debug => {
-  const state = debug ? createDebugState() : createInitialState()
+  const state = debug ? createDebugState() : createInitialState('destroyer', 31)
   const base = [...state.entities.values()].find(e => e.kind === 'building' && e.templateId.includes('airfield')) as BuildingEntity
   const launch = stepAircraft({ ...state, tick: 90 })
   const [startX, startY] = airfieldPoint(base, -airfield.threshold, 0)

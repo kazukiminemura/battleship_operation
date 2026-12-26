@@ -68,9 +68,9 @@ export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, 
   control('command:speed.down', '− 減速')
   control('command:speed.up', '＋ 増速')
   control('toggle-autopilot', '操艦', ship.autoPilot ? '自動' : '手動', ship.autoPilot)
-  control('select:' + ((slot + 1) % Math.max(1, ship.weapons.length)), (slot + 1) + ' ' + weaponLabel + ' ›',
-    !weapon ? '切替' : !weapon.ammo ? '弾切れ' : weaponFault(ship, slot) || (weapon.cooldownTick > 0 ? '装填中' : '残 ' + weapon.ammo))
-  control('toggle:' + slot, '個別射撃', weapon?.autoFire ? '自動' : '手動', weapon?.autoFire)
+  control('command:weapon.next', weapon ? (slot + 1) + ' ' + weaponLabel + ' ›' : '兵装選択',
+    !weapon ? '未選択' : !weapon.ammo ? '弾切れ' : weaponFault(ship, slot) || (weapon.cooldownTick > 0 ? '装填中' : '残 ' + weapon.ammo), !!weapon)
+  control('clear-weapon', '選択解除', weapon ? '手動中' : '—', !!weapon)
   const all = ship.weapons.length > 0 && ship.weapons.every(w => w.autoFire)
   control('toggle-all', '全砲自動', all ? 'ON' : 'OFF', all)
   control('command:rush', '一斉射撃', active ? '発動中' : rush?.armed ? '取消' : rush?.charge === 100 ? '発動' : (rush?.charge ?? 0) + '%', active || rush?.armed || rush?.charge === 100)

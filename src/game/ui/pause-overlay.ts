@@ -1,4 +1,5 @@
 import { drawAccessKeyHint } from './accesskeys'
+import { hudLayout, screenRegion } from '../rendering/battle-viewport'
 import { roundRect } from '../rendering/canvas-utils'
 
 export type PauseAction = 'resume' | 'title'
@@ -36,8 +37,7 @@ export function renderPauseOverlay(
   const ctx = canvas.getContext('2d')
   if (!ctx) return []
 
-  const W = canvas.width
-  const H = canvas.height
+  const { width: W, height: H, scale } = hudLayout(canvas)
   const cx = W / 2
   const cy = H / 2
   const compact = W < 800 || H < 550
@@ -47,6 +47,7 @@ export function renderPauseOverlay(
   const panelY = cy - panelH / 2
 
   ctx.save()
+  ctx.scale(scale, scale)
   ctx.fillStyle = 'rgba(2,8,14,0.58)'
   ctx.fillRect(0, 0, W, H)
 
@@ -86,10 +87,11 @@ export function renderPauseOverlay(
   ctx.fillText(compact ? 'タイトルへ戻ると今回の戦闘は終了します' : 'P / Esc で再開', cx, panelY + panelH * 0.92, panelW * .94)
   ctx.restore()
 
-  return [
+  const regions: PauseRegion[] = [
     { id: 'resume', x: resumeX, y: btnY, w: btnW, h: btnH },
     { id: 'title',  x: titleX,  y: btnY, w: btnW, h: btnH },
   ]
+  return regions.map(r => screenRegion(r, scale))
 }
 
 function drawPauseButton(

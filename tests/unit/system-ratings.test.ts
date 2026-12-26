@@ -52,7 +52,7 @@ it('extends radar coverage and hides the flagship at the same night distance', (
   const state = createInitialState()
   state.weather = 'night'
   const own = player(state)
-  const target = state.entities.get('ship.enemy.destroyer.01') as ShipEntity
+  const target = state.entities.get('ship.enemy.boat.01') as ShipEntity
   own.detectionRange = target.detectionRange = 1000
   target.pos = { ...own.pos, x: own.pos.x + 1250 }
   expect(stepDetection(state).detectedByPlayer.has(target.id)).toBe(false)
@@ -69,7 +69,7 @@ it('warns only for closing enemy torpedoes and clears stale contacts after refit
   const state = createInitialState()
   const own = player(state)
   const shot: ProjectileEntity = {
-    kind: 'projectile', weaponType: 'torpedo', ownerId: 'ship.enemy.destroyer.01', id: 'incoming',
+    kind: 'projectile', weaponType: 'torpedo', ownerId: 'ship.enemy.boat.01', id: 'incoming',
     pos: { ...own.pos, x: own.pos.x + 601 }, vel: { x: -7, y: 0, z: 0 }, destroyed: false,
     lifetime: 120, initialLifetime: 120, maxHeight: 0, damage: 100,
   }

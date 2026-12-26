@@ -1,3 +1,4 @@
+import { isSubmerged } from './enemy-tactics'
 import type { CombatState, ShipEntity, EnemyContact, WeatherCondition } from './types'
 
 // Contact persistence: ticks to keep last-known position after losing detection
@@ -32,7 +33,7 @@ export function observerRange(ship: ShipEntity, weather: WeatherCondition) {
 export function fleetObservers(state: CombatState) {
   return [...state.entities.values()]
     .filter((e): e is ShipEntity => e.kind === 'ship' && e.team === 'player' && !e.destroyed)
-    .map(ship => ({ pos: ship.pos, range: observerRange(ship, state.weather) }))
+    .map(ship => ({ pos: ship.pos, range: observerRange(ship, state.weather), sonar: Math.max(300, (ship.systems?.sonar ?? 0) * 30) }))
 }
 
 export function stepDetection(state: CombatState): CombatState {
@@ -64,8 +65,9 @@ export function stepDetection(state: CombatState): CombatState {
     const visibleWreck = entity.kind === 'aircraft' && (entity.phase === 'crashing' || entity.phase === 'crashed')
     if (entity.team !== 'enemy' || (entity.destroyed && !visibleWreck)) continue
 
-    if (observers.some(({ pos, range }) =>
-      (entity.pos.x - pos.x) ** 2 + (entity.pos.y - pos.y) ** 2 <= range ** 2)) {
+    const submerged = entity.kind === 'ship' && isSubmerged(entity, state)
+    if (observers.some(({ pos, range, sonar }) =>
+      (entity.pos.x - pos.x) ** 2 + (entity.pos.y - pos.y) ** 2 <= (submerged ? Math.min(range, sonar) : range) ** 2)) {
       newDetected.add(entity.id)
       if (entity.kind === 'ship') {
         newContacts.set(entity.id, { pos: { ...entity.pos }, tick: state.tick })

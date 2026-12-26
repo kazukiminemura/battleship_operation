@@ -1,8 +1,9 @@
+import { enemyLabel } from '../data/enemy-formation'
 import { CONTACT_PERSIST_TICKS } from '../simulation/detection'
 import type { CombatState, ShipEntity, Vec3 } from '../simulation/types'
 
 export type Project = (x: number, y: number) => [number, number]
-interface Contact { pos: Vec3; lost: boolean; distance: number; bossHpPercent: number | undefined }
+interface Contact { label: string; pos: Vec3; lost: boolean; distance: number; bossHpPercent: number | undefined }
 
 export function enemyNavigation(state: CombatState, player: ShipEntity) {
   const contacts: Contact[] = []
@@ -18,7 +19,7 @@ export function enemyNavigation(state: CombatState, player: ShipEntity) {
       const distance = Math.hypot(pos.x - player.pos.x, pos.y - player.pos.y)
       const bossHpPercent = ship.templateId === 'hull.enemy.boss.dreadnought' && !lost
         ? Math.ceil(100 * ship.hp / ship.maxHp) : undefined
-      const contact = { pos, lost, distance, bossHpPercent }
+      const contact = { label: enemyLabel(state.stage, ship.templateId), pos, lost, distance, bossHpPercent }
       if (contact.bossHpPercent && !lost) boss = contact
       contacts.push(contact)
       if (!nearest || (nearest.lost && !lost) || (nearest.lost === lost && distance < nearest.distance)) {

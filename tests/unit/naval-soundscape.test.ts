@@ -2,33 +2,13 @@ import { stepAircraft } from '../../src/game/simulation/aircraft'
 import { describe, expect, it } from 'vitest'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { isShip, type ShipEntity } from '../../src/game/simulation/types'
-import { propulsionMix } from '../../src/game/audio/naval-ambience'
 import { CombatMusicDirector } from '../../src/game/audio/combat-music'
 
 function player() { return createInitialState('destroyer', 1).entities.get('ship.player') as ShipEntity }
 
-describe('naval propulsion sound', () => {
-  it('raises engine pitch with actual speed, including astern', () => {
-    const ship = player()
-    const idle = propulsionMix({ ...ship, speed: 0, targetSpeed: 0 })
-    const ahead = propulsionMix({ ...ship, speed: ship.maxSpeed })
-    const astern = propulsionMix({ ...ship, speed: -ship.maxSpeed })
-    expect(ahead.engineHz).toBeGreaterThan(idle.engineHz)
-    expect(Object.keys(ahead).sort()).toEqual(['engineGain', 'engineHz', 'propellerHz'])
-    expect(astern.propellerHz).toBe(ahead.propellerHz)
-    expect(propulsionMix({ ...ship, destroyed: true }).engineGain).toBe(0)
-  })
-
-  it('uses heavier machinery for battleships', () => {
-    const ship = player()
-    expect(propulsionMix({ ...ship, templateId: 'hull.bb.fast' }).engineHz)
-      .toBeLessThan(propulsionMix(ship).engineHz)
-  })
-})
-
 describe('combat music director', () => {
   it('switches for an attacking aircraft only after detection', () => {
-    const state = stepAircraft({ ...createInitialState(), tick: 90 })
+    const state = stepAircraft({ ...createInitialState('destroyer', 31), tick: 90 })
     const plane = [...state.entities.values()].find(e => e.kind === 'aircraft')
     if (plane?.kind !== 'aircraft') throw new Error('Expected sortie')
     plane.phase = 'attack'

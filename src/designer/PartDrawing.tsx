@@ -4,7 +4,7 @@ import { TurretPlan, TurretElevation, BridgePlan, BridgeElevation, FunnelPlan, F
 import type { HLGPartDefinition, HLGRotation } from './hlg-system'
 
 /** Illustrations stay inside the existing physical footprint; placement uses the original grid. */
-export function PartPlanDrawing({ part, rotation = 0, barrels = part.barrels ?? 1, className = 'sd-part-plan' }: {
+export function PartPlanDrawing({ part, rotation = part.fixedRotation ?? 0, barrels = part.barrels ?? 1, className = 'sd-part-plan' }: {
   part: HLGPartDefinition; rotation?: HLGRotation; barrels?: number; className?: string
 }) {
   const length = part.footprint.h, beam = part.footprint.w

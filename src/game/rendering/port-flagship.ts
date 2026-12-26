@@ -65,7 +65,7 @@ export function mountFlagship(host: HTMLElement, config: ShipDesignerPreviewConf
     const { width, height, top } = host.getBoundingClientRect()
     if (!width || !height) return
     const port = host.parentElement!.getBoundingClientRect()
-    const menu = parseFloat(getComputedStyle(host).paddingLeft)
+    const menu = parseFloat(getComputedStyle(host).paddingLeft) * width / Math.max(1, host.offsetWidth)
     const narrow = menu === 0
     const span = Math.min(width - menu, height * 2)
     const scale = Math.min(devicePixelRatio, 1600 / width, 2)

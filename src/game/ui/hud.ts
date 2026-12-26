@@ -15,12 +15,13 @@ import {
   estimateHullSections,
 } from './hullstatus'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
-import { battleViewport } from '../rendering/battle-viewport'
+import { battleViewport, hudLayout, screenRegion } from '../rendering/battle-viewport'
 import { drawOperationBounds } from '../rendering/operation-bounds'
 import { operationTarget } from '../simulation/operations'
 import { directionLabel, enemyNavigation, type Project } from './enemy-navigation'
 import { drawOrders, plotOrders } from './battle-orders'
 import { drawTouchHud } from './touch-hud'
+import { BattleGuide } from './battle-guide'
 import { drawGalleryStatus } from './gallery-status'
 import { commandLayout, hasEscortControls } from './command-layout'
 
@@ -56,7 +57,9 @@ interface RadarContact {
 }
 
 export class HUD {
+  readonly guide = new BattleGuide()
   private canvas: HTMLCanvasElement
+  private layout: ReturnType<typeof hudLayout>
   private ctx: CanvasRenderingContext2D
   private clickRegions: ClickRegion[] = []
   private showWorld = false
@@ -74,6 +77,7 @@ export class HUD {
 
   constructor(canvas: HTMLCanvasElement, private readonly project?: Project, private readonly unproject?: Project) {
     this.canvas = canvas
+    this.layout = hudLayout(canvas)
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Could not get 2D context')
     this.ctx = ctx
@@ -87,11 +91,13 @@ export class HUD {
     const v = battleViewport(this.canvas.width, this.canvas.height)
     if (v.compact) return y <= v.top || y >= this.canvas.height - v.bottom ||
       this.clickRegions.some(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
-    if (this.clickRegions.some(r => (r.id === 'command:rush' || r.id === 'orders') && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) return true
+    if (this.clickRegions.some(r => (r.id === 'command:rush' || r.id === 'orders' || r.id === 'battle-guide') && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) return true
+    const { width, height, scale } = hudLayout(this.canvas)
+    const bar = height - commandLayout(width).height
     return x >= 0 && x <= this.canvas.width &&
-      (y <= 138 || y >= this.canvas.height - commandLayout(this.canvas.width).height ||
-        (y >= this.canvas.height - commandLayout(this.canvas.width).height - RADAR_SIZE - RADAR_PAD - 2 &&
-          x >= this.canvas.width - 2 * RADAR_SIZE - 2 * RADAR_PAD))
+      (y <= 138 * scale || y >= bar * scale ||
+        (y >= (bar - RADAR_SIZE - RADAR_PAD - 2) * scale &&
+          x >= (width - 2 * RADAR_SIZE - 2 * RADAR_PAD) * scale))
   }
 
   checkAccessKey(e: KeyboardEvent): string | null {
@@ -107,6 +113,13 @@ export class HUD {
     if (!player) return
 
     const v = battleViewport(this.canvas.width, this.canvas.height)
+    this.layout = hudLayout(this.canvas)
+    const { scale } = this.layout
+    const worldToScreen = this.project
+    const project: Project | undefined = worldToScreen && ((x, y) => {
+      const [sx, sy] = worldToScreen(x, y)
+      return [sx / scale, sy / scale]
+    })
     const nav = enemyNavigation(state, player)
     const torpedo = state.sonarContact && this.project
       ? directionLabel(player, state.sonarContact, this.project) : undefined
@@ -118,32 +131,43 @@ export class HUD {
           distance: Math.hypot(objective.x - player.pos.x, objective.y - player.pos.y),
         }, this.project)
       : nav.nearest && nav.nearest !== nav.boss && this.project
-      ? (nav.nearest.lost ? '敵艦 最終位置' : '最寄りの敵艦') + '　' + directionLabel(player, nav.nearest, this.project)
+      ? (nav.nearest.lost ? '敵艦 最終位置' : `最寄りの敵艦　${nav.nearest.label}`) + '　' + directionLabel(player, nav.nearest, this.project)
       : undefined
     const bossDirection = nav.boss && this.project
       ? directionLabel(player, nav.boss, this.project) + '　耐久 ' + nav.boss.bossHpPercent + '%'
       : undefined
+    const renderOrders = () => {
+      if (!showOrders) return
+      drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection, torpedo)
+      this.guide.draw(this.ctx, state, player, this.clickRegions, project, nav.nearest, weaponMode)
+    }
     if (v.compact) {
       const weapon = player.weapons[weaponMode]
       this.clickRegions = drawTouchHud(this.ctx, state, player, weaponMode, subtitle, weapon ? WEAPON_LABELS[weapon.type] : '空')
-      if (showOrders) drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection, torpedo)
+      renderOrders()
       const map = this.clickRegions.find(r => r.id === 'switch-map')!
       if (this.showWorld) this.renderGlobalMap(state, player, worldSize, map)
       else this.renderRadar(state, player, worldSize, map)
       return
     }
     this.clickRegions = []
+    this.ctx.save()
+    this.ctx.scale(scale, scale)
+    this.ctx.textAlign = 'left'
+    this.ctx.textBaseline = 'alphabetic'
     this.renderTopBar(state, player, weaponMode, bgmEnabled, showAccessKeys, autoPilot)
     if (state.rush && state.missionResult === 'none') this.clickRegions.push(drawRush(this.ctx, state.rush, state.tick))
     this.renderRadar(state, player, worldSize)
     this.renderGlobalMap(state, player, worldSize)
-    this.renderBottomBar(state)
-    if (showOrders) drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection, torpedo)
+    this.renderBottomBar(state, weaponMode)
+    renderOrders()
     if (subtitle) this.renderSubtitle(subtitle)
+    this.ctx.restore()
+    if (scale !== 1) this.clickRegions = this.clickRegions.map(r => screenRegion(r, scale))
   }
 
   private renderSubtitle(text: string): void {
-    const { ctx, canvas } = this
+    const { ctx, layout: canvas } = this
     const pad = 16
     const barH = commandLayout(canvas.width).height
     ctx.font = 'bold 17px sans-serif'
@@ -172,7 +196,7 @@ export class HUD {
   }
 
   private renderTopBar(state: CombatState, player: ShipEntity, weaponMode: WeaponMode, bgmEnabled: boolean, showAccessKeys: boolean, autoPilot = false): void {
-    const { ctx, canvas } = this
+    const { ctx, layout: canvas } = this
     const barH = 130
     const coverH = barH + 8
     const pad = 12
@@ -216,7 +240,7 @@ export class HUD {
     const slotY = 4
     const slotH = player.gallery?.length ? 96 : barH - 6
     const availableW = Math.max(0, canvas.width - slotsStartX - allBtnW - sideGap - pad)
-    const slotW = Math.max(70, Math.min(118, (availableW - slotGap * (MAX_WEAPON_SLOTS - 1)) / MAX_WEAPON_SLOTS))
+    const slotW = Math.max(70, Math.min(164, (availableW - slotGap * (MAX_WEAPON_SLOTS - 1)) / MAX_WEAPON_SLOTS))
 
     for (let i = 0; i < MAX_WEAPON_SLOTS; i++) {
       const weapon = player.weapons[i]
@@ -314,7 +338,7 @@ export class HUD {
     ctx.font = 'bold 11px monospace'
     ctx.fillStyle = allAuto ? '#4ade80' : '#f87171'
     ctx.textAlign = 'center'
-    ctx.fillText(allAuto ? 'ALL AUTO' : 'ALL MAN', allBtnX + allBtnW / 2, allBtnY + 16)
+    ctx.fillText(allAuto ? 'ALL AUTO' : player.weapons.some(w => w.autoFire) ? '混在 → 自動' : 'ALL MAN', allBtnX + allBtnW / 2, allBtnY + 16)
     ctx.textAlign = 'left'
     const allRegion = { id: 'toggle-all', x: allBtnX, y: allBtnY, w: allBtnW, h: allBtnH }
     if (showAccessKeys) {
@@ -445,7 +469,7 @@ export class HUD {
   }
 
   private renderRadar(state: CombatState, player: ShipEntity, worldSize: number, map?: ClickRegion): void {
-    const { ctx, canvas } = this
+    const { ctx, layout: canvas } = this
     const rSize = map?.w ?? RADAR_SIZE
     const rX = map?.x ?? canvas.width - RADAR_PAD - RADAR_SIZE
     const rY = map?.y ?? canvas.height - rSize - commandLayout(canvas.width).height - 2 - RADAR_PAD
@@ -747,7 +771,7 @@ export class HUD {
   }
 
   private renderGlobalMap(state: CombatState, player: ShipEntity, worldSize: number, map?: ClickRegion): void {
-    const { ctx, canvas } = this
+    const { ctx, layout: canvas } = this
     const mSize = map?.w ?? RADAR_SIZE
     const mX = map?.x ?? Math.max(RADAR_PAD, canvas.width - RADAR_PAD * 2 - RADAR_SIZE * 2)
     const mY = map?.y ?? canvas.height - mSize - commandLayout(canvas.width).height - 2 - RADAR_PAD
@@ -812,7 +836,7 @@ export class HUD {
       const viewport = battleViewport(width, height)
       const top = viewport.compact ? viewport.top : 138
       const bottom = height - (viewport.compact ? viewport.bottom : commandLayout(width).height)
-      const projectCorner = (x: number, y: number) => toMap(...this.unproject!(x, y))
+      const projectCorner = (x: number, y: number) => toMap(...this.unproject!(x * canvas.scale, y * canvas.scale))
       ctx.save()
       ctx.beginPath()
       ctx.moveTo(...projectCorner(0, top))
@@ -891,8 +915,8 @@ export class HUD {
     }
   }
 
-  private renderBottomBar(state: CombatState): void {
-    const { ctx, canvas } = this
+  private renderBottomBar(state: CombatState, weaponMode: WeaponMode): void {
+    const { ctx, layout: canvas } = this
     const layout = commandLayout(canvas.width, hasEscortControls(state))
     const barH = layout.height
     const y = canvas.height - barH
@@ -917,7 +941,9 @@ export class HUD {
       ctx.font = 'bold 12px sans-serif'
       ctx.fillStyle = '#f8fafc'
       ctx.textAlign = 'center'
-      ctx.fillText(button.label, region.x + region.w / 2, region.y + region.h / 2, region.w - 6)
+      const label = button.id !== 'command:weapon.next' ? button.label
+        : weaponMode < 0 ? '未選択｜Space で選択' : '手動 ' + (weaponMode + 1) + '｜Space 次へ・0 解除'
+      ctx.fillText(label, region.x + region.w / 2, region.y + region.h / 2, region.w - 6)
       this.clickRegions.push(region)
     }
     ctx.textBaseline = 'alphabetic'

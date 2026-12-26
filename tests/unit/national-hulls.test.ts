@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { calculateHLGStats, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout } from '../../src/designer/hlg-system'
 import { availableHulls, developNationalHull, restoreNationalHulls } from '../../src/game/campaign/hull-research'
-import { initialProgress } from '../../src/game/campaign/progress'
+import { initialProgress, MAX_LEVEL, researchCost } from '../../src/game/campaign/progress'
 import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
 import { ALL_HULLS, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
 import { createInitialState } from '../../src/game/data/masterdata'
@@ -34,6 +34,20 @@ it('registers four national branches with stable dependencies and no grants on l
     expect(loadProgress()).toEqual(p)
   } finally {
     vi.unstubAllGlobals()
+  }
+})
+
+it('charges each national hull at its displayed price within the final research budget', () => {
+  const start = { ...initialProgress(), shipClass: 'battleship' as const }
+  for (const { templateId, national: { cost, requires } } of NATIONAL_HULLS) {
+    expect(cost).toBeGreaterThanOrEqual(300)
+    expect(cost).toBeLessThan(researchCost(MAX_LEVEL - 1))
+    expect(cost % 50).toBe(0)
+    const short = { ...start, nationalHulls: requires ? [requires] : [], credits: cost - 1 }
+    expect(developNationalHull(short, templateId)).toBe(short)
+    const purchased = developNationalHull({ ...short, credits: cost }, templateId)
+    expect(purchased.credits).toBe(0)
+    expect(purchased.nationalHulls).toContain(templateId)
   }
 })
 

@@ -1,5 +1,6 @@
 import { engineSeries, type EngineType } from '../game/data/propulsion'
 import { exhaustParts } from '../game/data/exhaust'
+import { isMachinery } from './design-area'
 import { isMetricLauncher } from '../game/rendering/metric-armament'
 import { designHullSize } from '../game/data/hull-size'
 import { systemRatings, type SystemRatings } from '../game/data/system-ratings'
@@ -10,7 +11,7 @@ import { TICKS_PER_SECOND } from '../game/simulation/ticker'
 import { galleryRating, gallerySection } from '../game/data/yamato-aa'
 import { SHIP_SHAPES } from '../game/data/ship-dimensions'
 import { DESIGN_CELL_METERS, normalizedMountHeight } from '../game/data/gun-mount-geometry'
-import { barrelsInterfere, bodiesInterfere, gunClearance, cellToMount, previewWeapon } from './gun-clearance'
+import { barrelsInterfere, bodiesInterfere, gunClearance, cellToMount, mainGunFitsHull, previewWeapon } from './gun-clearance'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { PlayerShipType, WeaponTemplate } from '../game/data/masterdata'
 import { MAX_MAIN_GUN_BARRELS, MAX_WEAPON_SLOTS, type WeaponType } from '../game/simulation/types'
@@ -28,6 +29,7 @@ export type ArmorDefenseKey = 'none' | '10cm' | '12cm' | '14cm' | '15cm' | '20cm
 
 export interface HLGPartDefinition {
   engineType?: EngineType
+  fixedRotation?: HLGRotation
   seriesId?: string
   weaponFamily?: string
   weaponDescription?: string
@@ -58,6 +60,7 @@ export interface HLGComponentInstance {
   rotation: HLGRotation
   barrels?: number
   weaponSlot?: number
+  auxSlot?: number
   mountHeight?: number
 }
 
@@ -209,7 +212,7 @@ const INSPIRED_BRIDGE_PARTS: HLGPartDefinition[] = bridgeModels.map(model => ({
   weight: model.weight,
   cost: model.cost,
   allowedShipClasses: [bridgeClasses[model.hull]],
-  allowedZones: model.position === 'front' ? ['fore', 'mid', 'deck'] : ['mid', 'aft', 'deck'],
+  allowedZones: ['mid', 'deck'],
   provides: model.aaControl ? { command: model.command, aaControl: model.aaControl } : { command: model.command },
 }))
 
@@ -260,18 +263,19 @@ const engineParts = engineSeries.flatMap(({ key, models }) => models.map((model,
   const size = index === 0 && (boiler || key === 'turbine') ? 3 : 4
   return {
     partId: model.partId, name: model.name, engineType: key, category: boiler ? 'boiler' : 'turbine',
+    fixedRotation: key === 'turbine' ? 90 : 0,
     footprint: scaledFootprint(size, boiler ? size : size - 1),
     weight: model.weight, cost: 500 + 400 * index,
-    allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['mid', 'aft', 'internal'],
+    allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['mid', 'internal'],
     requires: { power: model.requiredPower, funnelCapacity: model.exhaust }, provides: { power: model.power },
   }
 }))
 
 export const HLG_PARTS: HLGPartDefinition[] = [
   ...WEAPON_SHOP.map(toWeaponPart),
-  { partId: 'part.bridge.dd', name: '小型艦橋', category: 'bridge', footprint: scaledFootprint(3, 3), weight: 180, cost: 400, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 1 } },
-  { partId: 'part.bridge.ca', name: '大型艦橋', category: 'bridge', footprint: scaledFootprint(4, 4), weight: 520, cost: 900, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 2, aaControl: 1 } },
-  { partId: 'part.bridge.bb', name: '戦艦艦橋', category: 'bridge', footprint: scaledFootprint(5, 5), weight: 900, cost: 1400, allowedShipClasses: ['battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 3, aaControl: 2 } },
+  { partId: 'part.bridge.dd', name: '小型艦橋', category: 'bridge', footprint: scaledFootprint(3, 3), weight: 180, cost: 400, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['mid', 'deck'], provides: { command: 1 } },
+  { partId: 'part.bridge.ca', name: '大型艦橋', category: 'bridge', footprint: scaledFootprint(4, 4), weight: 520, cost: 900, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'deck'], provides: { command: 2, aaControl: 1 } },
+  { partId: 'part.bridge.bb', name: '戦艦艦橋', category: 'bridge', footprint: scaledFootprint(5, 5), weight: 900, cost: 1400, allowedShipClasses: ['battleship'], allowedZones: ['mid', 'deck'], provides: { command: 3, aaControl: 2 } },
   ...INSPIRED_BRIDGE_PARTS.flatMap(expandSeries),
   ...exhaustParts(scaledFootprint),
   ...engineParts,
@@ -303,9 +307,10 @@ export function defaultHLGDesign(hull: HullCatalogEntry): HLGDesign {
     const part = HLG_PART_BY_ID[item.partId]
     if (!part) continue
     const preferred = { c: spec.centerC, r: Math.round(spec.topR - .5 + (item.y + 1) * (spec.lengthCells - 1) / 2) }
-    const cell = findNearestValidCell(hull, { ...blankDesign(hull), components }, part, preferred, item.rotation ?? 0)
+    const rotation = part.fixedRotation ?? 0
+    const cell = findNearestValidCell(hull, { ...blankDesign(hull), components }, part, preferred, rotation)
     if (!cell) continue
-    components.push(makeComponent(part, cell, item.rotation ?? 0, nextAvailableWeaponSlot(components)))
+    components.push(makeComponent(part, cell, rotation, nextAvailableWeaponSlot(components)))
   }
   addStandardWeapons(hull, spec, components)
   return { ...blankDesign(hull), components }
@@ -369,10 +374,19 @@ export function centerlineOnly(part: HLGPartDefinition) {
 // Keep the component format for old saves. Auxiliary equipment occupies no cell.
 function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
   const { centerC } = hlgGridSpec(hull)
+  auxiliarySlots(design).forEach((item, slot) => {
+    if (item) item.auxSlot = slot
+  })
   const components = normalizeWeaponSlots(design.components)
   const shifted = components.filter(c => {
     const part = HLG_PART_BY_ID[c.partId]
-    return part && centerlineOnly(part) && c.cell.c !== centerC
+    if (part?.fixedRotation != null && c.rotation !== part.fixedRotation) {
+      // A corrected footprint may overlap its neighbours. Recheck it before restoring.
+      c.rotation = part.fixedRotation
+      return true
+    }
+    return part && ((centerlineOnly(part) && c.cell.c !== centerC) ||
+      ((isMachinery(part.category) || part.category === 'bridge') && !isZoneAllowed(hull, c, part)))
   })
   if (!shifted.length) return { ...design, components }
   const fixed = components.filter(c => !shifted.includes(c))
@@ -388,13 +402,39 @@ function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
   return { ...design, components }
 }
 
-export function equipAuxiliary(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition): HLGDesign {
+export const MAX_AUX_SLOTS = 8
+
+/** Reserve saved positions first, then fill gaps in save order. Keep legacy overflow removable. */
+export function auxiliarySlots(design: HLGDesign): (HLGComponentInstance | undefined)[] {
+  const slots = Array<HLGComponentInstance | undefined>(MAX_AUX_SLOTS).fill(undefined)
+  const pending: HLGComponentInstance[] = []
+  for (const item of design.components) {
+    if (HLG_PART_BY_ID[item.partId]?.category !== 'aux') continue
+    const slot = item.auxSlot
+    if (slot != null && Number.isInteger(slot) && slot >= 0 && slot < MAX_AUX_SLOTS && !slots[slot]) {
+      slots[slot] = item
+    } else {
+      pending.push(item)
+    }
+  }
+  let next = 0
+  for (const item of pending) {
+    while (slots[next]) next++
+    slots[next++] = item
+  }
+  return slots
+}
+
+export function equipAuxiliary(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, auxSlot?: number): HLGDesign {
   if (part.category !== 'aux' || !part.allowedShipClasses.includes(hull.shipType)) return design
   const previous = part.seriesId && design.components.find(c => HLG_PART_BY_ID[c.partId]?.seriesId === part.seriesId)
-  if (previous && previous.partId === part.partId) return design
+  if (previous && (previous.partId === part.partId || auxSlot !== undefined)) return design
+  const slots = auxiliarySlots(design)
+  const slot = previous ? slots.indexOf(previous) : auxSlot ?? slots.indexOf(undefined)
+  if (!Number.isInteger(slot) || slot < 0 || slot >= MAX_AUX_SLOTS || (!previous && slots[slot])) return design
   const components = previous
-    ? design.components.map(c => c === previous ? { ...c, partId: part.partId } : c)
-    : [...design.components, makeComponent(part, { c: 0, r: 0 }, 0)]
+    ? design.components.map(c => c === previous ? { ...c, partId: part.partId, auxSlot: slot } : c)
+    : [...design.components, { ...makeComponent(part, { c: 0, r: 0 }, 0), auxSlot: slot }]
   const next = { ...design, components }
   return calculateWeight(hull, next) <= designHullSize(hull.templateId).maxWeight ? next : design
 }
@@ -516,6 +556,9 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
     weaponSlots.set(slot, part.partId)
   }
   const auxiliarySeries = new Map<string, string>()
+  if (placements.filter(({ part }) => part.category === 'aux').length > MAX_AUX_SLOTS) {
+    warnings.push(`補助兵装は${MAX_AUX_SLOTS}基までです。超過分を外してください`)
+  }
   for (const { component, part } of placements) {
     if (!part.allowedShipClasses.includes(hull.shipType)) warnings.push(`${part.name}はこの艦種に搭載できません`)
     if (part.category === 'aux') {
@@ -531,13 +574,20 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
     }
     if (centerlineOnly(part) && component.cell.c !== spec.centerC) warnings.push(part.name + 'は中心線上に配置してください')
     if (!isPlacementInsideHull(hull, component, part)) warnings.push(`${part.name}が船体外にはみ出しています`)
-    if (!isZoneAllowed(hull, component, part)) warnings.push(`${part.name}の配置区画が不正です`)
+    if (!isZoneAllowed(hull, component, part)) {
+      warnings.push(isMachinery(part.category) || part.category === 'bridge'
+        ? `${part.name}の配置区画は船体中央部のみです`
+        : `${part.name}の配置区画が不正です`)
+    }
   }
   const checked = placements.filter(p => p.part.category !== 'aux').map(p => ({
     ...p, clearance: gunClearance(p.component, p.part, hull, spec),
     rect: componentRect(p.component, p.part), ring: turretRing(p.component, p.part),
   }))
   for (const [i, a] of checked.entries()) {
+    if (a.part.type === 'gun' && a.ring && a.clearance.body && !mainGunFitsHull(hull, spec, a.clearance.body, a.ring)) {
+      warnings.push(`${a.part.name}の砲台下部が船体外にはみ出します（船体中央へ移動）`)
+    }
     for (let j = i + 1; j < checked.length; j++) {
       const b = checked[j]
       if (!b) continue
@@ -559,11 +609,32 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
   return [...new Set(warnings)]
 }
 
-export function canPlaceHLGPart(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot)): boolean {
-  if (part.category === 'aux' || (centerlineOnly(part) && cell.c !== hlgGridSpec(hull).centerC)) return false
+export function canPlaceHLGPart(...args: Parameters<typeof placementIssue>): boolean {
+  return placementIssue(...args) === undefined
+}
+
+// Hull sections are symmetric and footprints have odd widths. The outer edge
+// of a pair straddling the centreline sits one full part width from the centre.
+function fitsParallelPair(hull: HullCatalogEntry, component: HLGComponentInstance, part: HLGPartDefinition) {
+  const rect = componentRect(component, part)
+  const c = hlgGridSpec(hull).centerC + rect.w
+  for (let r = rect.top; r < rect.top + rect.h; r++) {
+    if (!hlgCellIsInsideHull(hull, { c, r })) return false
+  }
+  return true
+}
+
+export function placementIssue(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot)): string | undefined {
+  if (part.category === 'aux') return '補助兵装は専用スロットに装備してください'
+  if (centerlineOnly(part) && cell.c !== hlgGridSpec(hull).centerC) return `${part.name}は中心線上に配置してください`
   const component = { ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels }
   const temp = { ...design, components: [...design.components, component] }
-  return validateHLGDesign(hull, temp).length === 0 && calculateWeight(hull, temp) <= designHullSize(hull.templateId).maxWeight
+  const issue = validateHLGDesign(hull, temp)[0]
+  if (issue) return issue
+  if (cell.c !== hlgGridSpec(hull).centerC && !fitsParallelPair(hull, component, part)) {
+    return `${part.name}を横に2基並べる幅がないため、中心線上に配置してください`
+  }
+  if (calculateWeight(hull, temp) > designHullSize(hull.templateId).maxWeight) return '重量が上限を超えます'
 }
 
 export function hlgDesignToLoadout(hull: HullCatalogEntry, design: HLGDesign): WeaponTemplate[] {
@@ -627,7 +698,7 @@ export function designLayoutFromHLG(hull: HullCatalogEntry, design: HLGDesign): 
 
 // Use the same longitudinal origin as the mount exported to combat.
 export function placementRotation(spec: HLGGridSpec, part: HLGPartDefinition, cell: HLGCell, fallback: HLGRotation = 0): HLGRotation {
-  if (!part.type) return fallback
+  if (!part.type) return part.fixedRotation ?? fallback
   const aft = cellToMount(cell.c, cell.r, spec).y > 0
   // Metric torpedo tubes are modelled across the deck at zero degrees.
   if (isMetricLauncher(part.partId.replace('part.weapon.', ''))) return aft ? 270 : 90
@@ -682,7 +753,7 @@ export function hlgCellZones(hull: HullCatalogEntry, cell: HLGCell): HLGZone[] {
 }
 
 export function componentRect(component: HLGComponentInstance, part: HLGPartDefinition): { left: number; top: number; w: number; h: number } {
-  const footprint = rotateFootprint(part.footprint, component.rotation)
+  const footprint = rotateFootprint(part.footprint, part.fixedRotation ?? component.rotation)
   return {
     left: component.cell.c + 0.5 - footprint.w / 2,
     top: component.cell.r + 0.5 - footprint.h / 2,
@@ -704,7 +775,7 @@ export function makeComponent(part: HLGPartDefinition, cell: HLGCell, rotation: 
     partId: part.partId,
     category: part.category,
     cell,
-    rotation,
+    rotation: part.fixedRotation ?? rotation,
     barrels: part.barrels,
     weaponSlot: part.type ? clamp(Math.round(weaponSlot ?? 0), 0, MAX_WEAPON_SLOTS - 1) : undefined,
   }
@@ -808,12 +879,12 @@ function shipClassesForWeapon(id: string): PlayerShipType[] {
   return ['destroyer', 'cruiser', 'battleship']
 }
 
-function defaultPartsForClass(shipClass: PlayerShipType): Array<{ partId: string; y: number; rotation?: HLGRotation }> {
+function defaultPartsForClass(shipClass: PlayerShipType): Array<{ partId: string; y: number }> {
   return [
     { partId: 'part.bridge.dd', y: shipClass === 'battleship' ? -.035 : -.12 },
     { partId: 'part.funnel.small', y: shipClass === 'destroyer' ? -.05 : shipClass === 'battleship' ? .235 : .15 },
     { partId: 'part.boiler.light', y: .13 },
-    { partId: 'part.turbine.light', y: .30, rotation: 90 },
+    { partId: 'part.turbine.light', y: .30 },
   ]
 }
 
@@ -832,7 +903,11 @@ export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, 
   }
   const clamped = { c: clamp(preferred.c, 0, spec.cols - 1), r: clamp(preferred.r, 0, spec.rows - 1) }
   const candidates: HLGCell[] = []
-  for (let r = Math.max(0, clamped.r - 24); r <= Math.min(spec.rows - 1, clamped.r + 24); r++) {
+  // Saved machinery can be farther than the normal search radius from midships.
+  const machinery = isMachinery(part.category)
+  const radius = machinery ? spec.rows : 24
+  for (let r = Math.max(0, clamped.r - radius); r <= Math.min(spec.rows - 1, clamped.r + radius); r++) {
+    if (machinery && !hlgCellZones(hull, { c: spec.centerC, r }).includes('mid')) continue
     for (let c = Math.max(0, clamped.c - 24); c <= Math.min(spec.cols - 1, clamped.c + 24); c++) {
       candidates.push({ c, r })
     }

@@ -1,7 +1,8 @@
+import { openingOrders } from '../data/enemy-formation'
 import { ordersTop } from './rush-hud'
 import { damageStatus } from '../simulation/damage-control'
 import { operationBrief, operationStatus, operationTarget } from '../simulation/operations'
-import { battleViewport } from '../rendering/battle-viewport'
+import { battleViewport, hudLayout } from '../rendering/battle-viewport'
 import { FLAGSHIP_ID, flagshipSunk, missionProgress } from '../simulation/mission'
 import { superweaponMode } from '../simulation/superweapon'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
@@ -22,6 +23,7 @@ export function missionObjective(state: CombatState) {
   const objective = operationStatus(state) || operationBrief(state.stage)
   if (objective) return objective
   const p = missionProgress(state)
+  if (state.opening) return openingOrders[state.opening] + '   ' + p.sunk + ' / ' + p.ships
   return state.flagshipGoal
     ? `敵旗艦撃沈   ${flagshipSunk(state) ? 1 : 0} / 1`
     : state.facilityGoal
@@ -30,7 +32,7 @@ export function missionObjective(state: CombatState) {
 }
 
 export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, regions: ClickRegion[], guidance?: string, bossDirection?: string, torpedo?: string) {
-  const { width, height } = ctx.canvas
+  const { width, height } = hudLayout(ctx.canvas)
   const { compact, radar } = battleViewport(width, height)
   const rush = regions.find(r => r.id === 'command:rush')
   const x = compact ? 6 : 12
@@ -86,7 +88,7 @@ export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, re
     const mode = superweaponMode(state.stage, ratio, state.tick - (state.engagementTick ?? 0), boss.brokenSection)
     const hp = bossDirection ? '' : ' ' + Math.ceil(100 * ratio) + '%'
     if (boss.brokenSection && mode !== 'grounded') line(boss.brokenSection + '破壊', '#80fff0')
-    if (mode) line('超兵器「' + boss.superweapon + '」' + hp + '　' + modes[mode], '#ffac8e')
+    if (mode) line('超兵器「' + boss.superweapon + '」' + hp + '　' + (state.stage === 20 ? '砲撃戦' : modes[mode]), '#ffac8e')
   }
   const task = state.bonus
   if (task) {

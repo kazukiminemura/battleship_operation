@@ -1,3 +1,4 @@
+import { enemyClasses } from '../data/enemy-formation'
 import { approachStage } from '../data/approach'
 import type { HLGDesign } from '../../designer/hlg-system'
 import { naturalCoastline } from '../data/coastlines'
@@ -32,8 +33,15 @@ export const newCareer = (): Career => ({
   difficulty: 'normal', victories: 0, scrap: 0, plans: 0, nightWins: [], records: [], weapons: [], enemies: [],
 })
 export const enemies = [
+  { id: 'hull.enemy.boat', name: '高速ボート', loot: 'boost' },
+  { id: 'hull.enemy.patrol', name: '哨戒艇', loot: 'boost' },
+  { id: 'hull.enemy.transport', name: '輸送船', loot: 'jackets' },
   { id: 'hull.enemy.destroyer.basic', name: '駆逐艦', loot: 'boost' },
   { id: 'hull.cruiser.basic', name: '巡洋艦', loot: 'jackets' },
+  ...enemyClasses.map(({ templateId, label, debut, group }) => ({
+    id: templateId, name: label, debut,
+    loot: group === 'screen' ? 'boost' : 'jackets',
+  })),
   { id: 'hull.enemy.boss.dreadnought', name: '弩級旗艦', loot: 'warhead-control' },
   ...['疾風', '天蓋', '大和城'].map(id => ({ id, name: id, loot: 'warhead-control' })),
 ]
@@ -72,7 +80,7 @@ const nightStages = campaignStages.map((stage): StageDefinition => {
     return { ...land, points: naturalCoastline(land, index, .56) }
   })
   return {
-    ...stage, weather: 'night', name: '双礁水道', destroyers: 6, cruisers: 2,
+    ...stage, opening: undefined, weather: 'night', name: '双礁水道', destroyers: 6, cruisers: 2,
     approach: '双礁水道。狭い水道を抜け、北の巡洋艦を叩け。',
     deployment: { x: 3200, y: 10100, angle: -Math.PI / 2 },
     patrols: [[3200, 8850], [3300, 7350], [2780, 6520], [3900, 6280],

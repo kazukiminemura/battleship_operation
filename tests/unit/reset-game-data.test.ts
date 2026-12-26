@@ -13,6 +13,8 @@ describe('game data reset', () => {
       'battleship-designer-v1',
       'battleship.audio-settings.v1',
       'battleship-campaign-v1',
+      'battleship-port-guide-v1',
+      'battleship-battle-guide-v1',
       'battleship-unrelated',
     ])
     resetGameData({ removeItem: key => keys.delete(key) })

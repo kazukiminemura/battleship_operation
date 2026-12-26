@@ -1,5 +1,7 @@
 import { airfield, airfieldPoint, airfieldAxes } from '../data/airfield'
-import type { AircraftEntity, CombatState, ProjectileEntity } from './types'
+import { FIRST_AIR_STAGE } from '../data/coastal-battery'
+import { enemyTactics, isSubmerged } from './enemy-tactics'
+import type { AircraftEntity, CombatState, ProjectileEntity, ShipEntity } from './types'
 import { TICKS_PER_SECOND } from './ticker'
 import { isOnLand } from './movement'
 
@@ -21,18 +23,53 @@ export function sortie(id: string, homeId: string, bornTick: number, x: number, 
   }
 }
 
+export function launchCarrierWing(state: CombatState, ship: ShipEntity, capacity: number, offsets: readonly number[]): CombatState {
+  const player = state.entities.get('ship.player')
+  if (player?.kind !== 'ship' || player.destroyed) return state
+  for (const e of state.entities.values()) {
+    if (e.kind === 'aircraft' && e.homeId === ship.id && !e.destroyed) capacity--
+  }
+  if (capacity <= 0) return state
+  const entities = new Map(state.entities)
+  const eventLog = [...state.eventLog]
+  const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
+  for (const offset of offsets) {
+    if (!capacity) break
+    const id = `aircraft:${ship.id}:${state.tick}:${offset}`
+    if (entities.has(id)) continue
+    const x = ship.pos.x - 80 * c - offset * s
+    const y = ship.pos.y - 80 * s + offset * c
+    const plane = sortie(id, ship.id, state.tick, x, y, ship.angle, offset <= 0 ? 'attacker' : 'fighter')
+    entities.set(id, plane)
+    eventLog.push({ tick: state.tick, type: 'entity.spawned', sourceId: ship.id, targetId: id, position: { ...plane.pos } })
+    capacity--
+  }
+  return { ...state, entities, eventLog }
+}
+
 export function stepAircraft(state: CombatState): CombatState {
   if (state.missionResult !== 'none') return state
   const player = state.entities.get('ship.player')
-  if (!player || player.kind !== 'ship' || player.destroyed) return state
-  const entities = new Map(state.entities)
-  const events = [...state.eventLog]
+  if (player?.kind !== 'ship' || player.destroyed) return state
   const interval = 18 * TICKS_PER_SECOND
   const elapsed = state.tick - (state.engagementTick ?? 0)
-  for (const base of state.entities.values()) {
+  const sortieTime = elapsed / TICKS_PER_SECOND - 5
+  if (state.stage >= FIRST_AIR_STAGE && !state.entryPath?.length && sortieTime >= 0 && Number.isInteger(sortieTime)) {
+    for (const ship of state.entities.values()) {
+      if (ship.kind !== 'ship' || ship.team !== 'enemy' || ship.destroyed || ship.hp <= 0) continue
+      const wing = enemyTactics[ship.templateId]?.wing
+      if (wing && sortieTime % wing.interval === 0 && !isSubmerged(ship, state)) {
+        state = launchCarrierWing(state, ship, wing.capacity, wing.offsets)
+      }
+    }
+  }
+  const entities = new Map(state.entities)
+  const events = [...state.eventLog]
+  const launchWindow = state.stage >= FIRST_AIR_STAGE && elapsed % interval === 90
+  for (const base of launchWindow ? state.entities.values() : []) {
     if (base.kind !== 'building' || base.destroyed || !base.templateId.includes('airfield')) continue
     const airborne = [...entities.values()].filter(e => e.kind === 'aircraft' && e.homeId === base.id && !e.destroyed).length
-    if (elapsed % interval !== 90 || airborne >= 3) continue
+    if (airborne >= 3) continue
     const id = `aircraft:${base.id}:${state.tick}`
     if (entities.has(id)) continue
     const [x, y] = airfieldPoint(base, -airfield.threshold, 0)

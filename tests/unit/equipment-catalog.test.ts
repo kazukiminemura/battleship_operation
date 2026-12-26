@@ -29,7 +29,7 @@ describe('equipment development catalog', () => {
             expect(level.id).toBe(tree.id !== 'artillery' ? level.partIds[0] : reward.id + '@' + suffix)
             expect(level.mark.trim()).not.toBe('')
             expect(level.partIds.length).toBeGreaterThan(0)
-            if (tree.id === 'engine' && isStarterPart(level.id, 'destroyer')) expect(level.cost).toBe(0)
+            if (level.id === 'artillery-1.1@bore' || (tree.id === 'engine' && isStarterPart(level.id, 'destroyer'))) expect(level.cost).toBe(0)
             else expect(level.cost).toBeGreaterThan(0)
             if (tree.id !== 'artillery' && tree.id !== 'systems') {
               expect(level.mark).toMatch(/^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]$/)

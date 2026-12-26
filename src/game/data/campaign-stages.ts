@@ -34,28 +34,28 @@ function theatre(stage: number, port: Site): Pick<StageDefinition, 'airfield' | 
 // Airfield, naval station, outlying coasts and patrol leaders in world units.
 const firstVoyage: StageDefinition[] = [
   {
-    stage: 1, name: 'Outer Patrol', destroyers: 5, cruisers: 0, buildings: 1, weather: 'clear',
+    stage: 1, name: 'Outer Patrol', opening: 'boats', destroyers: 0, cruisers: 0, buildings: 1, weather: 'clear',
     deployment: { x: 5000, y: 9200, angle: -Math.PI / 2 },
-    approach: '正面に敵艦5隻。Fで一斉射撃を予約できます。',
+    approach: '高速ボートと哨戒艇を狙え。Fで一斉射撃を予約。',
     ...theatre(1, [7000,7600]),
     patrols: [[4720,7900], [5650,7510], [4030,6840], [5300,6500], [4780,6070]],
   },
   {
-    stage: 2, name: 'Screening Line', destroyers: 5, cruisers: 0, buildings: 1, weather: 'clear',
+    stage: 2, name: 'Screening Line', opening: 'destroyers', destroyers: 3, cruisers: 0, buildings: 1, weather: 'clear',
     deployment: { x: 2100, y: 4900, angle: 0 },
     approach: '西の礁を盾に渡嘉敷島の北か南へ。',
     ...theatre(2, [6800,10500]),
     patrols: [[4300,5200], [4600,8800], [7950,8100]],
   },
   {
-    stage: 3, name: 'Raider Pack', destroyers: 6, cruisers: 1, buildings: 1, weather: 'rain',
+    stage: 3, name: 'Convoy Intercept', opening: 'convoy', destroyers: 2, cruisers: 0, buildings: 1, weather: 'rain',
     deployment: { x: 8100, y: 3650, angle: Math.PI / 2 },
-    approach: '奄美の北岸は雨。軍港は島の南側です。',
+    approach: '北岸を西進する輸送船団。駆逐艦が手前を護衛。',
     ...theatre(3, [6300,11500]),
-    patrols: [[6850,5300], [4900,5400], [10300,3100], [5800,4250], [11700,3800], [9800,4800]],
+    patrols: [[7200,4750], [8000,4750], [7200,5350], [8000,5350], [8800,5350]],
   },
   {
-    stage: 4, facilityGoal: 50, name: 'Island Guns', destroyers: 8, cruisers: 1, buildings: 2,
+    stage: 4, facilityGoal: 50, name: 'Island Guns', destroyers: 5, cruisers: 1, buildings: 2,
     deployment: { x: 9150, y: 10100, angle: Math.PI },
     approach: '湾の東岸から西へ。北の軍港を狙えます。',
     ...theatre(4, [7600,4900]),
@@ -202,7 +202,8 @@ const firstVoyage: StageDefinition[] = [
   {
     stage: 23, name: 'Silent Watch', destroyers: 11, cruisers: 5, buildings: 3, weather: 'night',
     boss: { x: 10100, y: 10200 }, flagshipGoal: true,
-    deployment: { x: 13000, y: 3000, angle: 2.1588 },
+    // Enter west of the outer patrol so night contacts lead into the bay.
+    deployment: { x: 11600, y: 2700, angle: 2.1588 },
     approach: '旗艦は南方。東の外海から迂回できます。',
     ...theatre(23, [7900,8300]),
     patrols: [[10800,4100], [7700,9800], [4800,12700], [12300,10600], [14400,6900], [9200,13000]],
@@ -216,15 +217,15 @@ const firstVoyage: StageDefinition[] = [
     patrols: [[7500,6400], [8800,10700], [11200,7700], [7100,8900], [12500,10000], [6200,5000]],
   },
   {
-    stage: 25, name: 'Medical Passage', destroyers: 13, cruisers: 5, buildings: 3, weather: 'clear',
-    boss: { x: 3000, y: 9900 }, flagshipGoal: true,
+    stage: 25, name: 'Medical Passage', destroyers: 9, cruisers: 4, buildings: 3, weather: 'clear',
+    boss: { x: 8450, y: 9650 }, flagshipGoal: true,
     deployment: { x: 13000, y: 8000, angle: 2.9538 },
-    approach: '湾を西へ。旗艦は半島の南側です。',
+    approach: '湾を西へ。旗艦は湾中央の南寄りです。',
     ...theatre(25, [5100,7100]),
     patrols: [[10600,8600], [4800,8500], [2300,12100], [8000,12600], [11100,11700], [5100,12500]],
   },
   {
-    stage: 26, name: 'Divided Fleet', destroyers: 13, cruisers: 6, buildings: 3, weather: 'rain',
+    stage: 26, name: 'Divided Fleet', destroyers: 10, cruisers: 4, buildings: 3, weather: 'rain',
     boss: { x: 7600, y: 6800 }, flagshipGoal: true,
     deployment: { x: 12000, y: 12000, angle: -2.2731 },
     approach: '北西の旗艦を狙い、湾奥での包囲を避けます。',
@@ -232,7 +233,7 @@ const firstVoyage: StageDefinition[] = [
     patrols: [[10600,10000], [6300,8700], [9500,5500], [7800,11700], [12000,7300], [9800,13100], [6800,10400]],
   },
   {
-    stage: 27, name: 'Island Shield', destroyers: 13, cruisers: 5, buildings: 3, weather: 'clear',
+    stage: 27, name: 'Island Shield', destroyers: 11, cruisers: 5, buildings: 3, weather: 'clear',
     boss: { x: 9750, y: 4400 }, flagshipGoal: true,
     deployment: { x: 4000, y: 9000, angle: -0.4049 },
     approach: '大島の北に旗艦。北岸を回り込めます。',
@@ -240,7 +241,7 @@ const firstVoyage: StageDefinition[] = [
     patrols: [[6400,8500], [8900,5100], [11700,8200], [5100,5200], [8000,10700], [5500,11000]],
   },
   {
-    stage: 28, name: 'Outer Ring', destroyers: 14, cruisers: 6, buildings: 3, weather: 'night',
+    stage: 28, name: 'Outer Ring', destroyers: 12, cruisers: 5, buildings: 3, weather: 'night',
     boss: { x: 4000, y: 11000 }, flagshipGoal: true,
     deployment: { x: 11000, y: 4000, angle: 2.3562 },
     approach: '南西の旗艦へ。湾中央に護衛隊が展開中。',
@@ -248,7 +249,7 @@ const firstVoyage: StageDefinition[] = [
     patrols: [[9900,6200], [5900,9700], [3900,13300], [5500,4500], [9800,10200], [3200,7400], [7600,11800]],
   },
   {
-    stage: 29, name: 'Last Vanguard', destroyers: 15, cruisers: 6, buildings: 3, weather: 'rain',
+    stage: 29, name: 'Last Vanguard', destroyers: 13, cruisers: 5, buildings: 3, weather: 'rain',
     boss: { x: 8000, y: 3000 }, flagshipGoal: true,
     deployment: { x: 9000, y: 13000, angle: -1.6705 },
     approach: '水道を北上。両岸からの挟撃に注意。',
@@ -256,10 +257,10 @@ const firstVoyage: StageDefinition[] = [
     patrols: [[8500,10600], [9900,4300], [6100,1700], [12100,7600], [11700,11500], [5300,9500], [6200,12300]],
   },
   {
-    stage: 30, name: 'Daybreak', destroyers: 16, cruisers: 7, buildings: 3, weather: 'clear',
-    boss: { x: 11000, y: 4000 },
+    stage: 30, name: 'Daybreak', destroyers: 13, cruisers: 5, buildings: 3, weather: 'clear',
+    boss: { x: 8400, y: 8400 },
     deployment: { x: 4000, y: 14000, angle: -0.9601 },
-    approach: '湾奥の総旗艦と西岸の護衛隊を全て撃沈。',
+    approach: '湾中央の総旗艦と西岸の護衛隊を全て撃沈。',
     ...theatre(30, [2250,9050]),
     patrols: [[5100,11800], [9700,5900], [13300,3900], [6100,4700], [12600,7100], [9700,2700], [2500,10500], [7800,3400]],
   },
@@ -290,18 +291,27 @@ const returnVoyage: Deployment[] = [
   ['Casting Yard', 13, 8, 'rain', '湾の奥まで進み軍港を一斉射撃。', 85],
   ['Night School', 15, 6, 'clear', '南からの回り込みに備え輸送船を守れ。'],
   ['Sounding Line', 14, 8, 'rain', '東の観測点へ。南東からの挟撃に注意。'],
-  ['Broken Canopy', 15, 8, 'night', '南東の航空要塞は艦載機から誘導弾に切り替わる。'],
-  ['Drift Orders', 14, 7, 'rain', '北の敵旗艦に砲撃を集中。'],
+  ['Broken Canopy', 12, 5, 'night', '南東の航空要塞は艦載機から誘導弾に切り替わる。'],
+  ['Drift Orders', 12, 5, 'rain', '北の敵旗艦に砲撃を集中。'],
   ['Silent Docks', 13, 8, 'clear', '北西の軍港と飛行場の両方を叩け。', 80],
   ['Coast Mirrors', 15, 7, 'night', '南西の通信点へ。東岸からの追撃を警戒。'],
-  ['Harbour Bell', 16, 7, 'rain', '防衛点の南側で前衛を迎撃。'],
+  ['Harbour Bell', 10, 5, 'rain', '防衛点の南側で前衛を迎撃。'],
   ['Ward Ship', 14, 8, 'night', '西方の巡洋艦から輸送船を守れ。'],
-  ['Turning Tide', 16, 7, 'clear', '北西の前衛を叩き、北西の退避点へ抜けろ。'],
+  ['Turning Tide', 13, 5, 'clear', '北西の前衛を叩き、北西の退避点へ抜けろ。'],
   ['Dark Beacon', 14, 9, 'night', '大島の陰から飛行場を狙え。', 85],
-  ['Outer Escort', 16, 8, 'rain', '南西の旗艦を撃沈。北岸にも敵あり。'],
-  ['Narrow Gate', 15, 9, 'night', '水道北側の旗艦を護衛から切り離せ。'],
-  ['All Hands Home', 17, 9, 'rain', '北東の大和城と護衛隊を全滅。対空戦闘に備えよ。'],
+  ['Outer Escort', 13, 6, 'rain', '南西の旗艦を撃沈。北岸にも敵あり。'],
+  ['Narrow Gate', 13, 5, 'night', '水道中央の旗艦を護衛から切り離せ。'],
+  ['All Hands Home', 13, 5, 'rain', '北東の大和城と護衛隊を全滅。対空戦闘に備えよ。'],
 ]
+
+// Return-route escorts enter in reverse order. Keep the flagship in open
+// water, clear of the additional patrol ranks and within reach of the route.
+const returnFlagships: Partial<Record<number, Site>> = {
+  50: [9500, 10300],
+  58: [7000, 7400],
+  59: [8300, 7400],
+  60: [11000, 4000],
+}
 
 export const campaignStages: StageDefinition[] = [
   ...firstVoyage,
@@ -309,14 +319,17 @@ export const campaignStages: StageDefinition[] = [
     const chart = firstVoyage[i]!
     const stage = firstVoyage.length + i + 1
     const flagshipGoal = [51, 58, 59].includes(stage)
+    const station = returnFlagships[stage]
     return {
-      ...chart, stage, name, destroyers, cruisers, weather, approach, facilityGoal, flagshipGoal,
-      boss: flagshipGoal || stage % 10 === 0 ? chart.boss : undefined,
+      ...chart, opening: undefined, stage, name, destroyers, cruisers, weather, approach, facilityGoal, flagshipGoal,
+      boss: station ? { x: station[0], y: station[1] } : flagshipGoal || stage % 10 === 0 ? chart.boss : undefined,
       // Attack the battery from the outer sea instead of crossing the island chain a second time.
       deployment: stage === 38 ? { x: 13700, y: 3800, angle: Math.PI } : chart.deployment,
-      patrols: stage === 38
-        ? [[10800,3400], [9600,4900], [8600,2200], [7700,3250], [6500,1900], [5700,3500]]
-        : [...chart.patrols].reverse(),
+      patrols: stage === 33
+        ? [[9800,4800], [11700,3800], [5800,4250], [10300,3100], [4900,5400], [6850,5300]]
+        : stage === 38
+          ? [[10800,3400], [9600,4900], [8600,2200], [7700,3250], [6500,1900], [5700,3500]]
+          : [...chart.patrols].reverse(),
       mapObstacles: chart.mapObstacles.map(o => ({ ...o, id: o.id.replace(/^island\.\d+\./, 'island.' + stage + '.') })),
     }
   }),

@@ -65,7 +65,8 @@ describe('createInitialState', () => {
     const state = createInitialState()
     const buildings = [...state.entities.values()].filter(e => e.kind === 'building') as BuildingEntity[]
 
-    expect(buildings).toHaveLength(20)
+    expect(buildings).toHaveLength(21)
+    expect(buildings.some(b => b.templateId === 'building.battery')).toBe(true)
     expect(buildings.filter(b => b.templateId === 'building.port.tank')).toHaveLength(10)
     expect(buildings.filter(b => b.templateId === 'building.port.warehouse')).toHaveLength(8)
     expect(buildings.map(b => b.id)).toContain('building.stage1.airfield')

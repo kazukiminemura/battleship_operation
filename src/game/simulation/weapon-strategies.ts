@@ -105,6 +105,12 @@ const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
   'weapon.gun.hayate.forward': {
     speed: 32, damageMin: 27, damageMax: 39, lifetime: 50, cooldown: cooldownSeconds(.7), maxRange: 1600,
   },
+  'weapon.gun.40mm.boat': {
+    speed: 25, damageMin: 9, damageMax: 15, lifetime: 40, cooldown: cooldownSeconds(1.6), maxRange: 960,
+  },
+  'weapon.gun.76mm.patrol': {
+    speed: 23, damageMin: 16, damageMax: 24, lifetime: 48, cooldown: cooldownSeconds(1.8), maxRange: 1100,
+  },
   'weapon.missile.hayate': {
     speed: 26, damageMin: 50, damageMax: 75, lifetime: 100, cooldown: cooldownSeconds(8), maxRange: 2600,
   },

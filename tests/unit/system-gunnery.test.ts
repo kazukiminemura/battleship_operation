@@ -11,7 +11,7 @@ import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 function exercise() {
   const state = createInitialState()
   const player = state.entities.get('ship.player') as ShipEntity
-  const enemy = state.entities.get('ship.enemy.destroyer.01') as ShipEntity
+  const enemy = state.entities.get('ship.enemy.boat.01') as ShipEntity
   state.entities = new Map([[player.id, player], [enemy.id, enemy]])
   state.weather = 'clear'
   state.mapObstacles = []

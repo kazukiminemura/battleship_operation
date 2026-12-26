@@ -29,7 +29,9 @@ export function drawingFrame(hull: HullCatalogEntry) {
   const width = spec.rows * pitch
   const height = spec.cols * across
   const left = 500 + DRAWING_LENGTH * MOUNT_LENGTH_SCALE + spec.topR * pitch - width
-  const waterline = 228
+  // Centre the standard mast-to-keel silhouette above the dimension line (y=270).
+  // Keep a fixed baseline so changing equipment never moves the hull under the pointer.
+  const waterline = 196
   const origin = (component: HLGComponentInstance) => {
     const mount = cellToMount(component.cell.c, component.cell.r, spec)
     return {

@@ -68,7 +68,7 @@ export function CareerPanel({ progress, design }: Pick<Props, 'progress'> & { de
       <details><summary>撃沈した敵艦　{c.enemies.length} / {enemies.length}</summary>
         <p>勝利時、撃沈1隻につき通常4%、精鋭・周回夜戦8%でレア装備を回収します。</p>
         {enemies.map(enemy => <p key={enemy.id}>
-          {c.enemies.includes(enemy.id) ? '撃沈済' : '未撃沈'}　{enemy.name} ／ {salvage.find(s => s.id === enemy.loot)?.name}
+          {c.enemies.includes(enemy.id) ? '撃沈済' : '未撃沈'}　{enemy.name}{'debut' in enemy && <>（第{enemy.debut}海域〜）</>} ／ {salvage.find(s => s.id === enemy.loot)?.name}
         </p>)}
       </details>
       <details onToggle={event => setExpanded(event.currentTarget.open)}>

@@ -11,7 +11,7 @@ import type { AircraftEntity, ShipEntity } from '../../src/game/simulation/types
 describe('airfield sorties and irregular coast', () => {
   it('alternates land-based airframes from engagement and caps the wave at three', () => {
     const engagementTick = 600
-    let state = createInitialState()
+    let state = createInitialState('destroyer', 31)
     for (const elapsed of [90, 630, 1170, 1710]) {
       state = stepAircraft({ ...state, engagementTick, tick: engagementTick + elapsed })
     }
@@ -24,7 +24,7 @@ describe('airfield sorties and irregular coast', () => {
   })
 
   it('launches once, climbs, and prevents new sorties from a destroyed base', () => {
-    const initial = { ...createInitialState(), tick: 90 }
+    const initial = { ...createInitialState('destroyer', 31), tick: 90 }
     const next = stepAircraft(initial)
     const plane = [...next.entities.values()].find(e => e.kind === 'aircraft') as AircraftEntity
     expect(plane.phase).toBe('takeoff')

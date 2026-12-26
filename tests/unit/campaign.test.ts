@@ -70,7 +70,7 @@ describe('campaign settlement', () => {
     expect(next.reward).toMatchObject({ lapComplete: true, credits: 981 })
     expect(next.progress).toMatchObject({ laps: 1, stage: 1, unlocked: 60, owned: ['loader', 'ocean-reactor'], equipped: 'loader' })
     const s = createInitialState()
-    const id = 'ship.enemy.destroyer.01'
+    const id = 'ship.enemy.boat.01'
     const before = s.entities.get(id) as ShipEntity
     const after = outfitFleet(s, next.progress).entities.get(id) as ShipEntity
     expect(after.hp).toBe(Math.round(before.hp * 1.2))
@@ -95,7 +95,7 @@ describe('research and recovered equipment', () => {
   })
   it('leaves exactly funded investments at zero and rejects a shortfall at every tier', () => {
     let p = initialProgress()
-    for (const credits of [500, 900, 2400, 5600, 12000]) {
+    for (const credits of [500, 1000, 2200, 4000, 7500]) {
       const short = { ...p, credits: credits - 1 }
       expect(invest(short, 'guns')).toBe(short)
       p = invest({ ...p, credits }, 'guns')
@@ -142,7 +142,7 @@ describe('research specialties', () => {
     expect(investSpecialty(first, 'main-shell')).toBe(first)
     const both = investSpecialty(first, 'secondary-shell')
     expect(both.specialties).toEqual(['main-shell', 'secondary-shell'])
-    expect(both.credits).toBe(ready.credits - 2600)
+    expect(both.credits).toBe(ready.credits - 2400)
     expect(invest(both, 'guns').levels.guns).toBe(3)
     expect(ready.specialties).toEqual([])
   })

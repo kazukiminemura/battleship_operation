@@ -1,4 +1,6 @@
 export const campaignKey = 'battleship-campaign-v1'
+export const portGuideKey = 'battleship-port-guide-v1'
+export const battleGuideKey = 'battleship-battle-guide-v1'
 export const audioSettingsKey = 'battleship.audio-settings.v1'
 
 export const designKey = 'battleship-freeform-designer-v1'

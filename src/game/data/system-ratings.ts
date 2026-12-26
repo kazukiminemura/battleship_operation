@@ -17,7 +17,7 @@ export function systemEffect(key: SystemKey, points = 100): string {
     case 'command': return `僚艦の隊形修正時間と砲の散布角を${half}%縮小`
     case 'accuracy': return `砲の散布角を${half}%縮小`
     case 'concentration': return `連装・複数砲座の散布角をさらに${half}%縮小`
-    case 'sonar': return `接近する敵魚雷を${(points * 30).toLocaleString('ja-JP')}m以内で警告`
+    case 'sonar': return `潜航中の敵艦を探知し、接近する敵魚雷を${(points * 30).toLocaleString('ja-JP')}m以内で警告`
     case 'radar': return `索敵距離+${half}%（妨害中を除く）`
     case 'electronic': return `自艦を狙う敵ミサイルの照準誤差+${points}%`
     case 'aaControl': return `対空迎撃の命中判定半径+${half}%`

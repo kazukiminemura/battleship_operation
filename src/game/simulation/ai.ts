@@ -7,6 +7,8 @@ import { courseBlocked } from './shore-contact'
 import { coastalWaypoint } from './coastal-route'
 import { shipContactDimensions } from './ship-contact'
 import { enemyCanDetectPlayer } from './detection'
+import { enemyTactics, isSubmerged } from './enemy-tactics'
+import { isInterceptableProjectile } from './interception'
 import { planGunRun } from './naval-tactics'
 import { predictLeadPosition } from './player-auto-commands'
 import { superweaponRange } from './superweapon'
@@ -16,6 +18,8 @@ import { TICKS_PER_SECOND as second } from './ticker'
 const RANGE_MARGIN = 0.85
 
 const ENGAGEMENT_RANGES: Record<string, (enemy: ShipEntity) => number> = {
+  'hull.enemy.boat': () => 600,
+  'hull.enemy.patrol': () => 850,
   'hull.enemy.destroyer.basic': enemy => {
     const gun = enemy.weapons.find(weapon => weapon.type === 'gun')
     return (gun ? getWeaponConfig(gun.id, gun.type).maxRange : WEAPON_CONFIGS.gun.maxRange) * .72
@@ -38,8 +42,16 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
   const player = fleet.find(ship => ship.id === 'ship.player') ?? fleet[0]
   if (!player) return commands
   const transport = fleet.find(ship => ship.id === 'ship.transport')
+  const convoy = state.opening === 'convoy' ? enemies.filter(ship => ship.templateId === 'hull.enemy.transport') : []
 
   for (const enemy of enemies) {
+    if (enemy.templateId === 'hull.enemy.transport') {
+      // The northern shipping lane runs west to an anchorage. Stop before
+      // the map edge even if the player never approaches the convoy.
+      const speed = elapsed < 90 * second ? enemy.maxSpeed * .6 : 0
+      commands.push({ tick: state.tick, actorId: enemy.id, type: 'move', value: speed })
+      continue
+    }
     const number = Number(enemy.id.split('.').pop()) || 0
     const distance = (ship: ShipEntity) => Math.hypot(ship.pos.x - enemy.pos.x, ship.pos.y - enemy.pos.y)
     const flagshipDist = enemyCanDetectPlayer(enemy, player, state.weather) ? distance(player) : Infinity
@@ -57,41 +69,64 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
       continue
     }
 
-    const preferredRange = superweaponRange(enemy, state) ?? ENGAGEMENT_RANGES[enemy.templateId]?.(enemy)
+    const tactics = enemyTactics[enemy.templateId]
+    const preferredRange = superweaponRange(enemy, state) ?? tactics?.range(enemy) ?? ENGAGEMENT_RANGES[enemy.templateId]?.(enemy)
     if (preferredRange === undefined) {
       commands.push({ tick: state.tick, actorId: enemy.id, type: 'stop' })
       continue
     }
     // Split the attack: cruisers hunt the transport while destroyers draw the screen.
-    const raider = transport && enemy.templateId === 'hull.cruiser.basic' &&
+    const raider = transport && (tactics?.role === 'raider' || enemy.templateId === 'hull.cruiser.basic') &&
       enemyCanDetectPlayer(enemy, transport, state.weather)
     const focus = raider ? transport : closestDist <= flagshipDist * .75 ? closest : player
-    const anchor = state.operation?.kind === 'defend' && enemy.templateId === 'hull.enemy.destroyer.basic'
+    const screen = tactics?.role === 'screen' || enemy.templateId === 'hull.enemy.destroyer.basic'
+    const anchor = state.operation?.kind === 'defend' && screen
       ? state.operation.target : undefined
-    let maneuver
-    if (anchor) maneuver = planGunRun(enemy, anchor, 540)
+    const cargo = convoy.length && screen
+      ? convoy[Math.min(number, convoy.length) - 1] : undefined
+    let maneuver: ReturnType<typeof planGunRun>
+    if (cargo && (closestDist > 2000 || distance(cargo) > 1500)) {
+      // Match the freighter's velocity at a station on its seaward flank.
+      // Break formation to intercept, but don't chase a decoy across the map.
+      // After a sinking, spread extra escorts astern of the last freighter.
+      const astern = Math.max(0, number - convoy.length) * 650
+      const vx = cargo.vel.x + (cargo.pos.x + astern - enemy.pos.x) / 60
+      const vy = cargo.vel.y + (cargo.pos.y - 600 - enemy.pos.y) / 60
+      const speed = Math.min(enemy.maxSpeed, Math.hypot(vx, vy) / MOVEMENT_SCALE)
+      maneuver = { heading: speed > .01 ? Math.atan2(vy, vx) : enemy.angle, speed }
+    } else if (anchor) maneuver = planGunRun(enemy, anchor, 540)
     else if (closestDist === Infinity) {
       // Without a contact, sweep the central shipping lane independently of the player's position.
       maneuver = planGunRun(enemy, channel, 600 + number % 3 * 320)
     } else if (state.stage >= 11 && number && !raider) {
       const cruiser = enemy.templateId === 'hull.cruiser.basic'
       const range = cruiser && number % 2 === 0 ? 780 : cruiser ? 1750 : preferredRange
-      maneuver = planGunRun(enemy, focus.pos, range)
-      // Split the approach until within direct gunnery range.
-      if (distance(focus) > 3200) maneuver.heading += number % 2 ? .34 : -.34
+      // Once the opening formation disperses, route around headlands instead of
+      // repeatedly steering straight into the coast on long approaches.
+      const distant = distance(focus) > 3200
+      const course = distant && elapsed >= 25 * second
+        ? coastalWaypoint(enemy.pos, focus.pos, state.mapObstacles) : focus.pos
+      maneuver = planGunRun(enemy, course, course === focus.pos ? range : 0)
+      if (course === focus.pos && distant) maneuver.heading += number % 2 ? .34 : -.34
     } else maneuver = planGunRun(enemy, focus.pos, preferredRange)
     const avoidance = shipCollisionAvoidance(enemy, state)
-    const escape = elapsed >= 25 * second && enemy.speed < 1
+    const coastEscape = elapsed >= 25 * second && enemy.speed < 1
       ? coastalManeuver(enemy, state.mapObstacles, maneuver.heading) : undefined
-    const shore = escape ? 0 : obstacleSteer(enemy, state.mapObstacles)
+    const shore = coastEscape ? 0 : obstacleSteer(enemy, state.mapObstacles)
     const angleDiff = normalizeAngle(maneuver.heading - enemy.angle)
-    const steer = escape?.steer ?? (shore || avoidance?.steer || (Math.abs(angleDiff) > .05 ? Math.sign(angleDiff) : 0))
+    const steer = coastEscape?.steer ?? (shore || avoidance?.steer || (Math.abs(angleDiff) > .05 ? Math.sign(angleDiff) : 0))
     if (steer) commands.push({ tick: state.tick, actorId: enemy.id, type: 'rotate', value: steer * enemy.turnRate })
-    commands.push({ tick: state.tick, actorId: enemy.id, type: 'move', value: maneuver.speed * (escape?.speedFactor ?? (shore ? 1 : avoidance?.speedFactor ?? 1)) })
-    for (let slot = 0; slot < enemy.weapons.length; slot++) {
-      const weapon = enemy.weapons[slot]!
+    commands.push({ tick: state.tick, actorId: enemy.id, type: 'move', value: maneuver.speed * (coastEscape?.speedFactor ?? (shore ? 1 : avoidance?.speedFactor ?? 1)) })
+    if (isSubmerged(enemy, state)) continue
+    for (const [slot, weapon] of enemy.weapons.entries()) {
       if (weapon.cooldownTick > 0 || weapon.ammo <= 0) continue
-      const range = getWeaponConfig(weapon.id, weapon.type).maxRange * RANGE_MARGIN
+      const config = getWeaponConfig(weapon.id, weapon.type)
+      const range = config.maxRange * RANGE_MARGIN
+      if (weapon.type === 'aa' && tactics?.role === 'air-defense') {
+        const target = interceptionTarget(state, enemy, range, config.speed)
+        if (target) commands.push({ tick: state.tick, actorId: enemy.id, type: 'fire.slot', value: slot, target })
+        continue
+      }
       if (closestDist > range) continue
       const target = distance(focus) > range ? closest : focus
       commands.push({ tick: state.tick, actorId: enemy.id, type: 'fire.slot', value: slot,
@@ -101,6 +136,23 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
   }
 
   return commands
+}
+
+function interceptionTarget(state: CombatState, ship: ShipEntity, range: number, speed: number) {
+  let target: Vec3 | undefined
+  let nearest = range
+  for (const projectile of state.entities.values()) {
+    if (projectile.kind !== 'projectile' || !isInterceptableProjectile(projectile)) continue
+    const owner = state.entities.get(projectile.ownerId)
+    if (owner?.kind !== 'ship' || owner.team !== 'player') continue
+    const distance = Math.hypot(projectile.pos.x - ship.pos.x, projectile.pos.y - ship.pos.y)
+    if (distance >= nearest) continue
+    const aim = predictLeadPosition(ship.pos, projectile, speed)
+    if (Math.hypot(aim.x - ship.pos.x, aim.y - ship.pos.y) > range) continue
+    nearest = distance
+    target = aim
+  }
+  return target
 }
 
 function enemyAimTarget(

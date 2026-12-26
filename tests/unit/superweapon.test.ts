@@ -34,7 +34,7 @@ describe('phase-ending superweapons', () => {
   })
 
   it('launches two planes at a time, caps at four and stops at half health', () => {
-    const start = createInitialState('destroyer', 20)
+    const start = createInitialState('destroyer', 50)
     expect(boss(start).superweapon).toBe('天蓋')
     const pair = combatStep({ ...start, tick: 89 }, [], createRngStreams(1), STATIC_DATA)
     expect(planes(start)).toHaveLength(0)
@@ -53,7 +53,7 @@ describe('phase-ending superweapons', () => {
   })
 
   it('lets airborne bombers attack once and return to the moving ship', () => {
-    const start = createInitialState('destroyer', 20)
+    const start = createInitialState('destroyer', 50)
     const player = start.entities.get('ship.player') as ShipEntity
     const carrier = boss(start)
     const entities = new Map<string, ShipEntity>([[carrier.id, carrier],

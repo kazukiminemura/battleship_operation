@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
-import { DESIGN_CELL_METERS, gunMountGeometry, normalizedMountHeight } from '../../src/game/data/gun-mount-geometry'
-import { barrelsInterfere, gunClearance as measureClearance } from '../../src/designer/gun-clearance'
+import { MODEL_UNITS_PER_METRE } from '../../src/game/data/ship-dimensions'
+import { gunMountGeometry, normalizedMountHeight } from '../../src/game/data/gun-mount-geometry'
+import { barrelsInterfere, gunClearance as measureClearance, previewWeapon } from '../../src/designer/gun-clearance'
+import { addWeapon, shipFrame } from '../../src/game/rendering/weapon-model'
 import { canPlaceHLGPart, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout, hlgGridSpec, HLG_PART_BY_ID, makeComponent, normalizeHLGDesign, validateHLGDesign } from '../../src/designer/hlg-system'
 import { makePlacementComponents } from '../../src/designer/design-placement'
 import { createInitialState } from '../../src/game/data/masterdata'
@@ -19,6 +21,32 @@ const rear = makeComponent(gun, { c: spec.centerC, r: 80 }, 0, 0)
 const blank = { ...defaultHLGDesign(hull), components: [] }
 
 describe('weapon size by power per shot', () => {
+  function modelSize(id: string, ship = hull, rotation: 0 | 90 = 0) {
+    const part = HLG_PART_BY_ID['part.weapon.weapon.' + id]!
+    const grid = hlgGridSpec(ship)
+    const component = makeComponent(part, { c: grid.centerC, r: 50 }, rotation)
+    const root = new THREE.Group()
+    addWeapon(root, previewWeapon(component, part, grid), shipFrame(ship))
+    return new THREE.Box3().setFromObject(root, true).getSize(new THREE.Vector3())
+  }
+
+  it('increases both width and reach across kit and custom main batteries', () => {
+    const sizes = ['127mm.ap', '203mm', '406mm.twin', '460mm', '508mm.long'].map(id => modelSize('gun.' + id))
+    for (const [i, size] of sizes.slice(1).entries()) {
+      expect(size.x).toBeGreaterThan(sizes[i]!.x)
+      expect(size.z).toBeGreaterThan(sizes[i]!.z)
+    }
+  })
+
+  it.each(['gun.406mm.twin', 'secondary.rapid.76mm', 'aa.20mm.dd', 'torpedo.quantum', 'missile.large'])(
+    'preserves dimensions across deck grids and rotations for %s', id => {
+      const size = modelSize(id)
+      const rotated = modelSize(id, HULL_CATALOG.find(h => h.shipType === 'destroyer')!, 90)
+      expect(rotated.x).toBeCloseTo(size.z, 5)
+      expect(rotated.z).toBeCloseTo(size.x, 5)
+      expect(rotated.y).toBeCloseTo(size.y, 5)
+    })
+
   it.each([
     ['gun.coil.small', 'gun.gravity'],
     ['secondary.rapid.76mm', 'secondary.gatling.356mm'],
@@ -165,13 +193,13 @@ describe('height-aware gun clearance', () => {
     const lowerModel = buildShip({ ...config, weapons: config.weapons.map(w => ({ ...w, mountHeight: 0 })) })
     const raisedMount = raisedModel.children.find(p => p.userData['designInstanceId'] === rear.instanceId)!
     const lowerMount = lowerModel.children.find(p => p.userData['designInstanceId'] === rear.instanceId)!
-    const lengthUnits = Number(raisedModel.userData['waterlineLength']) * .84 / ((spec.lengthCells - 1) * DESIGN_CELL_METERS)
-    expect(raisedMount.position.y - lowerMount.position.y).toBeCloseTo(4 * lengthUnits)
+    // Pedestals and tubes use hull metres, independent of deck grid compression.
+    expect(raisedMount.position.y - lowerMount.position.y).toBeCloseTo(4 * MODEL_UNITS_PER_METRE)
     expect(raisedModel.getObjectByName(`gun-pedestal-${rear.instanceId}`)).toBeDefined()
     const barrel = raisedMount.getObjectByName('gun-barrel-1') as THREE.Mesh
     const g = config.weapons[1]!.gunGeometry!
-    expect(-barrel.position.z).toBeCloseTo((g.barrelRoot + g.barrelLength / 2) * lengthUnits)
-    expect(barrel.position.y).toBeCloseTo(g.barrelHeight * lengthUnits)
+    expect(-barrel.position.z).toBeCloseTo((g.barrelRoot + g.barrelLength / 2) * MODEL_UNITS_PER_METRE)
+    expect(barrel.position.y).toBeCloseTo(g.barrelHeight * MODEL_UNITS_PER_METRE)
     // The full L/45 bore is not an additional 18 m outside a compact turret.
     expect(g.barrelLength).toBeLessThan(.406 * 45 * .8)
     expect(g.barrelRoot + g.barrelLength).toBeLessThanOrEqual(g.bodyLength * 1.8)

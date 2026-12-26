@@ -322,10 +322,12 @@ export class SoundSystem {
   }
 
   playDesignPlace(): void {
+    if (this.paused || this.effectsVolume === 0) return
     const ctx = this.getUiContext()
     if (!ctx) return
     const dst = this.dest()
     const now = ctx.currentTime
+    this.lastButtonTime = now
     filteredNoise(ctx, dst, now + 0.000, 0.048, 'bandpass', 360, 1.0, 0.002, 0.070)
     sineDecay(ctx, dst, now + 0.004, 92, 0.090, 0.004, 0.120)
     pulseTone(ctx, dst, now + 0.050, 520, 0.026, 0.070, 'triangle')
@@ -575,32 +577,11 @@ export class SoundSystem {
       const sampleRate = cannonPlaybackRateForCaliber(caliber, i)
       const sampleVolume = (0.26 + size * 0.30 + heavyMain * 0.22) * stagger
 
-      this.playLaunchSample(sample, t, sampleVolume, sampleRate, caliber >= 300
-        ? { type: 'lowpass', freq: 820 - heavyMain * 320, Q: 0.55 }
-        : { type: 'lowpass', freq: 1500, Q: 0.55 })
-      // Keep the muzzle crack subdued; the gun should read as a blast, not a snap.
-      filteredNoise(ctx, dst, t + 0.000, (0.06 + size * 0.08) * stagger, 'highpass', 900 + size * 550, 0.42, 0.004, 0.030 + size * 0.018)
-      // Propellant blast: slow, broad pressure body.
-      filteredNoise(ctx, dst, t + 0.004, (0.58 + size * 0.72 + heavyMain * 0.30) * stagger, 'bandpass', 145 - size * 58, 0.58, 0.018, 0.260 + size * 0.260)
-      // Deck and air rumble: long low tail for heavy guns.
-      filteredNoise(ctx, dst, t + 0.020, (0.34 + size * 0.52 + heavyMain * 0.44) * stagger, 'lowpass', 82 - size * 38, 0.50, 0.045, 0.760 + size * 0.780 + heavyMain * 0.620)
-      sineDecay(ctx, dst, t + 0.008, 46 - size * 20, (0.48 + size * 0.54 + heavyMain * 0.22) * stagger, 0.018, 0.620 + size * 0.760)
-      sineDecay(ctx, dst, t + 0.030, 92 - size * 32, (0.09 + size * 0.12) * stagger, 0.018, 0.220 + size * 0.180)
-      if (heavyMain > 0) {
-        // Sub-bass pressure wave for large main batteries: felt more than heard.
-        sineDecay(ctx, dst, t + 0.010, 31 - heavyMain * 12, (0.28 + heavyMain * 0.64) * stagger, 0.032, 0.980 + heavyMain * 1.020)
-        sineDecay(ctx, dst, t + 0.060, 20 - heavyMain * 5, (0.16 + heavyMain * 0.34) * stagger, 0.080, 1.400 + heavyMain * 1.100)
-        filteredNoise(ctx, dst, t + 0.055, (0.22 + heavyMain * 0.46) * stagger, 'lowpass', 48 - heavyMain * 18, 0.45, 0.090, 1.200 + heavyMain * 1.000)
-      }
-    }
-
-    // Distant reflection/echo sells large naval guns without turning them into a sci-fi zap.
-    if (caliber >= 200) {
-      filteredNoise(ctx, dst, now + 0.220 + size * 0.100, 0.16 + size * 0.24 + heavyMain * 0.22, 'lowpass', 120 - size * 48, 0.48, 0.100, 0.900 + size * 0.720 + heavyMain * 0.680)
-    }
-    if (heavyMain > 0.55) {
-      this.playExplosionSample('surface', now + 0.000, 0.18 + heavyMain * 0.20, 0.56, { type: 'lowpass', freq: 240 - heavyMain * 90, Q: 0.45 })
-      sineDecay(ctx, dst, now + 0.320, 23 - heavyMain * 5, 0.28 + heavyMain * 0.30, 0.120, 1.700 + heavyMain * 1.100)
+      this.playLaunchSample(sample, t, sampleVolume, sampleRate,
+        { type: 'lowpass', freq: 2400 - size * 900, Q: 0.55 })
+      // A short pressure burst keeps the impact without a pitched engine-like tail.
+      filteredNoise(ctx, dst, t, (0.08 + size * 0.08) * stagger, 'highpass', 900 + size * 550, 0.42, 0.002, 0.040)
+      filteredNoise(ctx, dst, t + 0.004, (0.85 + size * 0.75) * stagger, 'bandpass', 225 - size * 75, 0.68, 0.008, 0.22 + size * 0.12)
     }
   }
 
@@ -791,23 +772,37 @@ export class SoundSystem {
     src.playbackRate.setValueAtTime(playbackRate, start)
 
     const gain = ctx.createGain()
-    const duration = buffer.duration / playbackRate
+    const cannon = sample !== 'torpedo'
+    const duration = Math.min(buffer.duration / playbackRate, cannon ? 0.65 : Infinity)
     gain.gain.setValueAtTime(0, start)
     gain.gain.linearRampToValueAtTime(volume, start + 0.010)
-    gain.gain.setValueAtTime(volume, start + Math.max(0.025, duration - 0.070))
-    gain.gain.linearRampToValueAtTime(0, start + duration)
+    if (cannon) {
+      // The recordings contain sustained bass, especially at battleship playback rates.
+      gain.gain.setValueAtTime(volume, start + Math.min(0.18, duration / 2))
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration)
+    } else {
+      gain.gain.setValueAtTime(volume, start + Math.max(0.025, duration - 0.070))
+      gain.gain.linearRampToValueAtTime(0, start + duration)
+    }
 
+    let output: AudioNode = src
+    if (cannon) {
+      const cut = ctx.createBiquadFilter()
+      cut.type = 'highpass'
+      cut.frequency.value = 110
+      cut.Q.value = 0.7
+      output.connect(cut)
+      output = cut
+    }
     if (filter) {
       const filt = ctx.createBiquadFilter()
       filt.type = filter.type
       filt.frequency.value = filter.freq
       filt.Q.value = filter.Q
-      src.connect(filt)
-      filt.connect(gain)
-    } else {
-      src.connect(gain)
+      output.connect(filt)
+      output = filt
     }
-
+    output.connect(gain)
     gain.connect(this.dest())
     src.start(start)
     src.stop(start + duration + 0.02)

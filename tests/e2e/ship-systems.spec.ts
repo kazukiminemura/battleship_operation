@@ -17,7 +17,7 @@ test('sonar reports approaching hostile torpedoes and the shield shows remaining
     const own = state.entities.get('ship.player')
     state.entities.set(own.id, applyDamage(own, 10, 0))
     const shot = {
-      id: 'incoming', kind: 'projectile', ownerId: 'ship.enemy.destroyer.01', weaponType: 'torpedo',
+      id: 'incoming', kind: 'projectile', ownerId: 'ship.enemy.boat.01', weaponType: 'torpedo',
       pos: { ...own.pos, x: own.pos.x + 550 }, vel: { x: -5, y: 0, z: 0 }, destroyed: false,
       lifetime: 120, initialLifetime: 120, maxHeight: 0, damage: 100,
     }

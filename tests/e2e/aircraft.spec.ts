@@ -13,11 +13,11 @@ test('detected strike aircraft appear over the battlefield and disappear after i
     renderer.setZoom(4)
     const ctx = canvas.getContext('2d')!
     const results: Record<string, number> = {}
-    const base = createInitialState()
+    const base = createInitialState('destroyer', 31)
     for (const state of [
       stepAircraft({ ...base, tick: 90 }),
       stepAircraft({ ...base, tick: 630 }),
-      stepSuperweapon({ ...createInitialState('destroyer', 20), tick: 90 }),
+      stepSuperweapon({ ...createInitialState('destroyer', 50), tick: 90 }),
     ]) {
       for (const plane of state.entities.values()) {
         if (plane.kind !== 'aircraft') continue

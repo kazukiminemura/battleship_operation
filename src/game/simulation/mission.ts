@@ -12,6 +12,7 @@ export function missionProgress(state: CombatState) {
   let ships = 0, sunk = 0, facilities = 0, ruined = 0
   for (const e of state.entities.values()) {
     if (e.kind === 'ship' && e.team === 'enemy') {
+      if (state.opening === 'convoy' && e.templateId !== 'hull.enemy.transport') continue
       ships++
       if (e.destroyed) sunk++
     } else if (e.kind === 'building' && e.team === 'enemy') {

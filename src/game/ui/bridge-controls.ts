@@ -1,6 +1,7 @@
 import { hasEscortControls } from './command-layout'
 import { skillPanel } from './rush-hud'
-import { damageStatus, repairMode, smokeStatus } from '../simulation/damage-control'
+import { damageStatus, repairMode, smokeStatus, SMOKE_COOLDOWN_TICKS } from '../simulation/damage-control'
+import { TICKS_PER_SECOND } from '../simulation/ticker'
 import { fleetOrderLabel, selectedEscort } from '../simulation/escorts'
 import type { CombatState, CommandType } from '../simulation/types'
 import './bridge-controls.css'
@@ -44,6 +45,18 @@ export function createBridgeControls(send: (action: CommandType) => void) {
   }
   const repair = skill('C', 'repair', '応急', '応急班の優先作業を変更　自動 → 消火 → 排水 → 修理')
   const smoke = skill('X', 'smoke', '煙幕', '付近の味方を6秒間、遠距離索敵から隠す')
+  const reload = document.createElement('progress')
+  reload.className = 'smoke-reload'
+  reload.max = SMOKE_COOLDOWN_TICKS
+  reload.setAttribute('aria-label', '煙幕の再装填')
+  smoke.button.append(reload)
+  const summary = document.createElement('small')
+  summary.className = 'smoke-summary'
+  summary.setAttribute('aria-hidden', 'true')
+  const remaining = document.createElement('span')
+  const mini = reload.cloneNode() as HTMLProgressElement
+  summary.append(remaining, mini)
+  bar.append(summary)
   const select = control('Shift+G', 'fleet.select', '指示対象を切り替える　全艦 → 生存中の僚艦')
   const order = control('G', 'fleet.next', '僚艦への指示を切り替える')
   document.body.append(bar)
@@ -63,8 +76,13 @@ export function createBridgeControls(send: (action: CommandType) => void) {
       if (bar.hidden) bar.hidden = false
       label(menu, damageStatus(player) ? '指令 !' : '指令')
       label(repair.status, repairMode(player))
-      const cooling = !!player.damageControl?.cooldown
-      label(smoke.status, player.damageControl?.smoke ? '展開中' : cooling ? smokeStatus(player) : '発動')
+      const ticks = player.damageControl?.cooldown ?? 0
+      const cooling = ticks > 0
+      const seconds = Math.ceil(ticks / TICKS_PER_SECOND)
+      const loaded = SMOKE_COOLDOWN_TICKS - ticks
+      if (reload.value !== loaded) reload.value = mini.value = loaded
+      label(remaining, cooling ? '煙幕 ' + seconds + '秒' : '煙幕 OK')
+      label(smoke.status, player.damageControl?.smoke ? '展開中・再装填' + seconds + '秒' : cooling ? smokeStatus(player) : '発動')
       if (smoke.button.disabled !== cooling) smoke.button.disabled = cooling
       const escort = hasEscortControls(state)
       if (select.hidden === escort) select.hidden = !escort

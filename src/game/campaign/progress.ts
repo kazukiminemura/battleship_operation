@@ -44,7 +44,8 @@ export interface CampaignReward {
   saved: boolean
 }
 
-const researchPrices = [500, 900, 2400, 5600, 12000]
+// Three completed tracks use about half of a first campaign's earnings.
+const researchPrices = [500, 1000, 2200, 4000, 7500]
 export const MAX_LEVEL = researchPrices.length
 export const researchTracks: {id: Research; name: string; detail: string; partId: string}[] = [
   { id: 'guns', name: '砲撃', detail: '主砲・副砲威力', partId: 'part.weapon.weapon.gun.research.flash' },
@@ -52,7 +53,7 @@ export const researchTracks: {id: Research; name: string; detail: string; partId
   { id: 'reload', name: '装填', detail: '装填速度', partId: 'part.weapon.weapon.secondary.research.laser' },
 ]
 export const specialtyLevel = 2
-export const specialtyCost = 1300
+export const specialtyCost = 1200
 interface Specialty {
   id: string
   track: Research

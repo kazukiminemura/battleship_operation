@@ -34,18 +34,47 @@ const white = new THREE.MeshStandardMaterial({ color: 0xf0eace })
 const amber = new THREE.MeshStandardMaterial({ color: 0xf4b52d })
 const orange = new THREE.MeshStandardMaterial({ color: 0xe96d18 })
 
+// Reuse the same silhouettes without assigning the enemies a player nation or unlock.
+const enemyFittings: Record<string, { family: string; bands: number }> = {
+  'hull.enemy.frigate': { family: 'フリゲート', bands: 1 },
+  'hull.enemy.light-cruiser': { family: '軽巡洋艦', bands: 1 },
+  'hull.enemy.heavy-cruiser': { family: '重巡洋艦', bands: 3 },
+  'hull.enemy.aa-cruiser': { family: '防空巡洋艦', bands: 2 },
+  'hull.enemy.battlecruiser': { family: '巡洋戦艦', bands: 1 },
+  'hull.enemy.battleship': { family: '戦艦', bands: 2 },
+  'hull.enemy.super-battleship': { family: '超弩級戦艦', bands: 3 },
+  'hull.enemy.light-carrier': { family: '空母', bands: 1 },
+  'hull.enemy.carrier': { family: '空母', bands: 3 },
+  'hull.enemy.aviation-battleship': { family: '航空戦艦', bands: 2 },
+  'hull.enemy.submarine': { family: '潜水艦', bands: 1 },
+  'hull.enemy.submarine-carrier': { family: '潜水空母', bands: 2 },
+}
+
 export function hasFlightDeck(hull: HullCatalogEntry) {
-  const family = hull.national?.family
+  const family = (hull.national ?? enemyFittings[hull.templateId])?.family
   return family === '空母' || family === '航空戦艦' || family === '潜水空母'
+}
+
+export function enemyDeckLayout(hull: HullCatalogEntry) {
+  const family = enemyFittings[hull.templateId]?.family
+  if (family === '潜水艦' || family === '潜水空母') return 'submarine'
+  if (family === '空母') return 'carrier'
+  if (family === '航空戦艦') return 'hybrid'
+}
+
+// Level flight deck above the forecastle, measured from the waterline in freeboards.
+export function flightDeckHeight(layout: ReturnType<typeof enemyDeckLayout>) {
+  return layout === 'carrier' ? 1.68 : 1.35
 }
 
 /** All additional fittings stay inside the shell group. They never introduce
  * extra weapon pivots or change the traverse clearance of a saved design. */
 export function finishedHull(hull: HullCatalogEntry, frame: Frame) {
   const shell = hullShell(frame)
-  const info = hull.national
+  const info = hull.national ?? enemyFittings[hull.templateId]
   if (!info) return shell
-  const { paint, bands } = liveries[info.country]!
+  const { paint, bands } = 'country' in info ? liveries[info.country] ?? { paint: 0x687a84, bands: 1 }
+    : { paint: 0x687a84, bands: info.bands }
   const sub = info.family === '潜水艦' || info.family === '潜水空母'
   const twin = hull.name.includes('双胴')
   const duck = hull.name.includes('アヒル')
@@ -114,20 +143,34 @@ export function finishedHull(hull: HullCatalogEntry, frame: Frame) {
     for (const x of [.007, .026]) add('periscope', x, 2.61, .27, .004, 1.06, .042, MATERIALS.metal)
     add('scope-head', .032, 3.12, .27, .015, .12, .047, MATERIALS.dark)
   }
+  if (info.family === '防空巡洋艦') {
+    add('radar-mast', -.045, 2.8, 0, .011, 3.6, .09, MATERIALS.metal)
+    add('search-radar', -.045, 4.65, 0, .017, .53, .85, MATERIALS.armor)
+    add('radar-edge', -.045, 4.94, 0, .018, .05, .86, white)
+  }
   const flight = hasFlightDeck(hull)
+  const layout = enemyDeckLayout(hull)
+  const flat = flight && layout !== undefined
+  const lift = flat ? flightDeckHeight(layout) - 1.015 : 0
   if (flight) {
     const end = info.family === '空母' ? .45 : -.1
     const length = end + .47
-    strip('flight-deck', -.47, end, .93, 0, .17, 1, MATERIALS.armor)
+    function runway(name: string, start: number, stop: number, y: number, z: number,
+      height: number, width: number, material: THREE.Material) {
+      if (flat) add(name, (start + stop) / 2, y + lift, z, stop - start, height, width, material)
+      else strip(name, start, stop, y, z, height, width, material)
+    }
+    if (flat) add('hangar', (end - .47) / 2, .79 + lift / 2, 0, length * .88, lift + .2, .78, MATERIALS.metal)
+    runway('flight-deck', -.47, end, .93, 0, .17, 1, MATERIALS.armor)
     for (const side of [-1, 1]) {
-      strip('deck-edge', -.465, end - .005, 1.024, side * .455, .012, .018, white)
+      runway('deck-edge', -.465, end - .005, 1.024, side * .455, .012, .018, white)
     }
     for (let x = -.44; x < end - .02; x += .055) {
-      strip('landing-guide', x, x + .03, 1.024, -.25, .013, .027, amber)
+      runway('landing-guide', x, x + .03, 1.024, -.25, .013, .027, amber)
     }
-    add('island', end - length * .38, 1.44, .41, .076, .88, .145, MATERIALS.metal)
-    add('control-room', end - length * .38, 1.96, .41, .086, .17, .166, MATERIALS.glass)
-    add('island-roof', end - length * .38, 2.09, .41, .09, .09, .17, white)
+    add('island', end - length * .38, 1.44 + lift, .41, .076, .88, .145, MATERIALS.metal)
+    add('control-room', end - length * .38, 1.96 + lift, .41, .086, .17, .166, MATERIALS.glass)
+    add('island-roof', end - length * .38, 2.09 + lift, .41, .09, .09, .17, white)
   }
   if (hull.name.includes('ドリル')) {
     add('drill', .478, .83, 0, .082, 1.08, .27, MATERIALS.metal, cone)
@@ -139,7 +182,7 @@ export function finishedHull(hull: HullCatalogEntry, frame: Frame) {
     for (const side of [-1, 1]) add('eye', .464, 2.55, side * .405, .014, .41, .13, MATERIALS.dark, oval)
   }
   for (let i = 0; i < bands; i++) {
-    add('recognition-band', -.413 + i * .009, flight ? 1.026 : 1.012, 0, .005, .017, .49, white)
+    add('recognition-band', -.413 + i * .009, flight ? 1.026 + lift : 1.012, 0, .005, .017, .49, white)
   }
   shell.add(fittings)
   return shell

@@ -1,8 +1,10 @@
+import { enemyRoster } from '../game/ui/enemy-roster'
+import { openingBrief } from '../game/data/enemy-formation'
 import { approachFirepower, type Approach } from '../game/data/approach'
 import { approachLabels } from '../game/ui/approach-labels'
 import { masteryGoal, masteryValue } from '../game/campaign/mastery'
 import type { PlayerShipType } from '../game/data/masterdata'
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { sortieStage } from '../game/campaign/career'
 import { OperationChart } from '../game/ui/operation-chart'
 import { ResearchTree } from './ResearchTree'
@@ -25,6 +27,7 @@ interface Props {
   progress: CampaignProgress
   onChange: (next: CampaignProgress) => void
   saveFailed: boolean
+  guide: ReactNode
 }
 
 const baseEscortOptions = [
@@ -35,7 +38,7 @@ const baseEscortOptions = [
 const escortStations = ['左後方', '右後方', '後方']
 const escortName = (label: string) => label.endsWith('艦') ? label : label + '艦'
 
-export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed, shipType, design }: Props) {
+export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed, shipType, design, guide }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const element = dialog.current!
@@ -53,6 +56,7 @@ export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed,
         {panel === 'tech' && <>資金 <strong>{progress.credits.toLocaleString('ja-JP')}</strong></>}
       </span>
     </header>
+    {guide}
     {saveFailed && <p role="alert">進行状況を保存できませんでした。再読み込みすると今回の変更が失われる場合があります。</p>}
     <div className={`sd-campaign-body sd-campaign-${panel}`}>
       {panel === 'sea' && <SeaOrders progress={progress} onChange={onChange} />}
@@ -93,7 +97,9 @@ function SeaOrders({ progress, onChange }: Pick<Props, 'progress' | 'onChange'>)
   const phase = phaseFor(stage)
   const route = progress.approach ?? 'standard'
   const story = campaignStory[stage - 1]!
-  const operation = operationBrief(stage)
+  const sortie = sortieStage(progress, stage)
+  const { opening } = sortie
+  const operation = opening ? openingBrief(opening) : operationBrief(stage)
   return <>
     <section>
       <div className="sd-campaign-label">
@@ -115,6 +121,8 @@ function SeaOrders({ progress, onChange }: Pick<Props, 'progress' | 'onChange'>)
         <h3>{story.area}　{story.title}</h3>
         <p>{story.briefing}</p>
         {operation && <p><strong>作戦目標</strong>　{operation}</p>}
+        <p><strong>敵艦隊</strong>　{enemyRoster(sortie).map(enemy =>
+          <span key={enemy.label} style={{ display: 'inline-block' }}>{enemy.label}×{enemy.count}　</span>)}</p>
         <p><strong>特別功績</strong>　{masteryGoal(stage)}（勝利時 +{masteryValue(stage)}）</p>
       </div>
       <p>第{phase.number}フェーズ　{phase.name}　／　最高スコア　{(bestScores[stage - 1] ?? 0).toLocaleString('ja-JP')}</p>

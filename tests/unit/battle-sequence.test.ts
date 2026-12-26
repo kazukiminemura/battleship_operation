@@ -3,7 +3,7 @@ import { createInitialState } from '../../src/game/data/masterdata'
 import { evaluateMission, missionProgress } from '../../src/game/simulation/mission'
 import { BattleSequence } from '../../src/game/ui/battle-sequence'
 
-it.each([[4, 11], [8, 17]] as const)('stage %i accepts its facility quota with hostile ships still afloat', (stage, required) => {
+it.each([[4, 11], [8, 18]] as const)('stage %i accepts its facility quota with hostile ships still afloat', (stage, required) => {
   const state = createInitialState('battleship', stage)
   const sites = [...state.entities.values()].filter(e => e.kind === 'building')
   for (const b of sites.slice(0, required - 1)) Object.assign(b, { hp: 0, destroyed: true })

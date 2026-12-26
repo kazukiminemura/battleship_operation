@@ -4,7 +4,8 @@ export function bindButtonFeedback(root: Document, play: () => void) {
     if (!(event.target instanceof Element)) return
     const control = event.target.closest('button, summary, [role="button"]')
     if (!control || control.matches(':disabled, [aria-disabled="true"]')) return
-    if (control.matches('.sd-hlg-cell:not(.sd-hlg-cell--valid)')) return
+    // Placement feedback comes from the successful edit, including drag and mirror.
+    if (control.matches('.sd-hlg-cell, [data-placement-action]')) return
     play()
   }, true)
   root.addEventListener('change', event => {

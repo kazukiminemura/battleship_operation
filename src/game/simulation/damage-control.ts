@@ -2,6 +2,7 @@ import { TICKS_PER_SECOND as second } from './ticker'
 import type { CombatEvent, CombatState, Command, Entity, Metrics, ShipEntity } from './types'
 
 const priorities = ['自動', '消火', '排水', '修理'] as const
+export const SMOKE_COOLDOWN_TICKS = 30 * second
 
 export interface DamageControl {
   priority: number
@@ -69,7 +70,7 @@ function advance(ship: ShipEntity, cycle: boolean, smoke: boolean): DamageContro
   }
   if (smoke && !d.cooldown) {
     d.smoke = 6 * second
-    d.cooldown = 30 * second
+    d.cooldown = SMOKE_COOLDOWN_TICKS
   }
   // Automatic crews work every task equally. A focused task gets two extra
   // work units while routine repairs continue, even during sustained attacks.

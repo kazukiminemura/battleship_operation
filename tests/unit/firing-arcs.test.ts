@@ -28,7 +28,7 @@ describe('firing arcs', () => {
     const player = state.entities.get('ship.player') as ShipEntity
     player.angle = 0
     player.weapons[0]!.autoFire = true
-    const enemy = state.entities.get('ship.enemy.destroyer.01') as ShipEntity
+    const enemy = state.entities.get('ship.enemy.boat.01') as ShipEntity
     const target = { ...player.pos, y: player.pos.y + side * 400 }
     state.entities.set(enemy.id, { ...enemy, pos: target, vel: { x: 0, y: 0, z: 0 } })
     const commands = generateAutoFireCommands({ ...state, detectedByPlayer: new Set([enemy.id]) })
@@ -61,7 +61,7 @@ describe('firing arcs', () => {
     const state = createInitialState('cruiser')
     const player = state.entities.get('ship.player') as ShipEntity
     const slot = player.weapons.findIndex(w => w.type === 'torpedo')
-    const enemy = state.entities.get('ship.enemy.destroyer.01') as ShipEntity
+    const enemy = state.entities.get('ship.enemy.boat.01') as ShipEntity
     const target = { ...player.pos, y: player.pos.y + side * 500 }
     state.entities.set(player.id, { ...player, angle: 0,
       weapons: player.weapons.map((w, i) => ({ ...w, autoFire: i === slot })) })

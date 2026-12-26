@@ -1,0 +1,80 @@
+.sd-root--design .sd-design-area {
+  display: flex;
+  padding-right: 8px;
+  border-right: 1px solid #54737e;
+}
+.sd-root--design .sd-design-area button {
+  min-height: 34px;
+  padding-inline: 10px;
+  font-size: 13px;
+  font-weight: bold;
+}
+.sd-blueprint-context, .sd-blueprint-context * { pointer-events: none; }
+.sd-installed-engines {
+  padding: 8px 12px;
+  background: #10232d;
+  border-top: 1px solid #506b71;
+  color: #a9edee;
+  font-size: 13px;
+}
+.sd-installed-engines > div {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-top: 6px;
+}
+.sd-installed-engines > div > span {
+  display: flex;
+  align-items: center;
+  padding-block: 8px;
+  border-block: 1px solid transparent;
+}
+.sd-root--design .sd-installed-engines button {
+  flex: none;
+  padding: 8px 12px;
+  color: #f0fdff;
+  background: #1d3949;
+  border: 1px solid #537b8c;
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+.sd-installed-engines small { color: #c1deea; }
+.sd-installed-engines button:is(:hover, :focus-visible),
+.sd-design-area button:is(:hover, :focus-visible) { outline: 2px solid #8ce5ff; outline-offset: -2px; }
+.sd-root--design .sd-design-area button[aria-pressed="true"],
+.sd-root--design .sd-installed-engines button[aria-pressed="true"] {
+  color: #ffdf94;
+  background: #493f2d;
+  border-color: #eac474;
+  box-shadow: inset 0 -3px #eac474;
+}
+@media (max-width: 760px) {
+  .sd-root--design .sd-design-area button { font-size: 12px; padding-inline: 4px; }
+  .sd-installed-engines { padding: 4px 6px; }
+  .sd-installed-engines small { display: block; }
+}
+
+/* Use the same drawing scale when switching between deck and machinery.
+   Reserve the space required by the two equipment strips at each breakpoint. */
+.sd-root--design :is(.sd-mounted, .sd-installed-engines) {
+  box-sizing: border-box;
+  flex: none;
+  block-size: 124px;
+  overflow-y: auto;
+}
+.sd-root--design .sd-installed-engines {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+@media (min-width: 761px) and (max-width: 1179px) {
+  .sd-root--design :is(.sd-mounted, .sd-installed-engines) { block-size: 192px; }
+}
+@media (max-width: 760px) {
+  .sd-root--design :is(.sd-mounted, .sd-installed-engines) { block-size: 132px; }
+}
+@media (max-height: 499px) {
+  .sd-root--design :is(.sd-mounted, .sd-installed-engines) { block-size: 104px; }
+}

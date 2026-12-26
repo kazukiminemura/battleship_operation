@@ -19,6 +19,7 @@ function setup() {
     canFireAt: (x, y) => x > 0 && y > 0,
     touchTurnAt: (x, y) => y > 0 ? undefined : x < 0 ? 'left' : 'right',
   })
+  input.selectWeaponMode(0)
   const pointer = (type: string, clientX = 110, clientY = 220, extra = {}) => {
     const event = Object.assign(new Event(type), { clientX, clientY, button: 0, isPrimary: true, detail: 1, ...extra })
     ;(type === 'pointerup' || type === 'pointercancel' ? windowEvents : canvas).dispatchEvent(event)
@@ -27,6 +28,19 @@ function setup() {
 }
 
 describe('maneuvering while firing', () => {
+  it('clears queued and held shots when the selected slot is pressed again', () => {
+    const { input, pointer } = setup()
+    pointer('pointerdown')
+    input.selectWeaponMode(0)
+    expect(input.getWeaponMode()).toBe(-1)
+    expect(input.getAimPoint()).toBeNull()
+    expect(input.pollCommands(1)).toEqual([])
+    pointer('pointerdown')
+    expect(input.pollCommands(2)).toEqual([])
+    input.selectWeaponMode(1)
+    expect(input.pollCommands(3)).toEqual([])
+  })
+
   it.each([true, false])('keeps both fingers independent with helm first = %s', helmFirst => {
     const { input, pointer } = setup()
     const helm = { pointerType: 'touch', pointerId: 7, isPrimary: helmFirst }

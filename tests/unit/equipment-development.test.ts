@@ -1,6 +1,6 @@
 import { auxiliaryGroups } from '../../src/game/data/auxiliary-research'
 import { describe, expect, it, vi } from 'vitest'
-import { developEquipment, equipmentProjects, hasLevel, restoreEquipment } from '../../src/game/campaign/equipment'
+import { developEquipment, equipmentProjects, fleetProjects, hasLevel, restoreEquipment } from '../../src/game/campaign/equipment'
 import { researchRewards } from '../../src/game/data/research-rewards'
 import { initialProgress } from '../../src/game/campaign/progress'
 import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
@@ -15,10 +15,10 @@ const levels = rewards.flatMap(r => r.levels)
 
 describe('equipment development', () => {
   it.each(['escort', 'frame'])('charges the final %s branch only after saving its full price', tree => {
-    const p = { ...initialProgress(), credits: 2999, equipment: [tree + '-1', tree + '-2'] }
+    const p = { ...initialProgress(), credits: 2199, equipment: [tree + '-1', tree + '-2'] }
     const id = tree + '-4'
     expect(developEquipment(p, id)).toBe(p)
-    expect(developEquipment({ ...p, credits: 3000 }, id)).toMatchObject({ credits: 0, equipment: [...p.equipment, id] })
+    expect(developEquipment({ ...p, credits: 2200 }, id)).toMatchObject({ credits: 0, equipment: [...p.equipment, id] })
   })
 
   it('starts with small guns, machine guns and forward bridges, rejecting obsolete IDs, skips and duplicate purchases', () => {
@@ -65,13 +65,13 @@ describe('equipment development', () => {
     const front = 'part.bridge.dd.front.de'
     const rear = 'part.bridge.dd.rear.de'
     const first = developEquipment(start, front)
-    expect(first.credits).toBe(4850)
+    expect(first.credits).toBe(4950)
     for (const id of [front, 'part.bridge.bb.rear.de', 'part.bridge.dd.rear.uk', front + '.mk3', rear + '.mk2', 'part.aux.damage-control.mk1']) {
       expect(developEquipment(first, id)).toBe(first)
     }
-    expect(developEquipment(first, 'part.aux.sonar').credits).toBe(4700)
+    expect(developEquipment(first, 'part.aux.sonar').credits).toBe(4870)
     const second = developEquipment(first, rear)
-    expect(developEquipment(second, 'part.aux.damage-control.mk1').credits).toBe(4400)
+    expect(developEquipment(second, 'part.aux.damage-control.mk1').credits).toBe(4780)
     expect(restoreEquipment([rear, front + '.mk2', front, rear + '.mk3']).sort()).toEqual([front, front + '.mk2', rear].sort())
     expect(restoreEquipment([rear, front + '.mk2'])).toEqual([])
     const saved = restoreEquipment(['systems-1.2@2', 'systems-1.2@1', 'systems-1.3@1', 'systems-1.3@2'])
@@ -97,10 +97,10 @@ describe('equipment development', () => {
     const sight = 'part.aux.radio-sight.mk1'
     const start = { ...initialProgress(), credits: 4000, equipment: [bridge] }
     const one = developEquipment(start, sonar)
-    expect(one.credits).toBe(3850)
+    expect(one.credits).toBe(3920)
     expect(developEquipment(one, 'part.aux.radio-sight.mk2')).toBe(one)
     expect(developEquipment(one, 'part.aux.perfect-aim')).toBe(one)
-    expect(developEquipment(one, 'part.aux.fantasy-radar').credits).toBe(3050)
+    expect(developEquipment(one, 'part.aux.fantasy-radar').credits).toBe(3760)
     expect(neededResearch(sight, 'destroyer', one)).toContain('補助兵装')
     expect(neededResearch(sonar, 'destroyer', one)).toBeUndefined()
     const old = restoreEquipment(['systems-1.1@2', 'systems-1.1@1', bridge, 'systems-2.1@1'])
@@ -159,6 +159,18 @@ describe('equipment development', () => {
     expect(restoreEquipment(['defense-1.1@1', 'artillery-1.1']).sort()).toEqual(['artillery-1.1', 'defense-1.1@1'])
     expect(restoreEquipment(['missile-3.1', 'missile-1.2', 'missile-1.3']))
       .toEqual(['missile-1.2', 'missile-1.3', 'missile-3.1'])
+  })
+
+  it('prices upgrades above prerequisites and uses the same totals as the purchase catalogue', () => {
+    expect(fleetProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(31000)
+    expect(equipmentProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(98270)
+    const items = [...levels, ...fleetProjects]
+    const prices = new Map(items.map(item => [item.id, item.cost]))
+    for (const item of items) {
+      expect(item.cost === 0, item.id).toBe(hasLevel([], item.id))
+      const previous = item.requires && prices.get(item.requires)
+      if (typeof previous === 'number') expect(item.cost, item.id).toBeGreaterThan(previous)
+    }
   })
 
   it('can buy every model, charges each price once and restores in any order', () => {
@@ -283,12 +295,11 @@ describe('equipment development', () => {
   })
 })
 
-it('separates defense types while keeping old bundles and the original budget', () => {
+it('separates defense types while keeping old bundles', () => {
   const models = equipmentProjects.filter(p => p.tree === 'defense').flatMap(p => p.rewards.flatMap(r => r.levels))
   expect(models).toHaveLength(57)
   expect(models.filter(l => l.mark === 'Ⅰ')).toHaveLength(12)
   expect(models.filter(l => l.requires === 'artillery-1.1@bore')).toHaveLength(3)
-  expect(equipmentProjects.filter(p => p.tree !== 'machinegun' && p.tree !== 'engine').flatMap(p => p.rewards.flatMap(r => r.levels)).reduce((sum, l) => sum + l.cost, 0)).toBe(105850)
   const start = { ...initialProgress(), equipment: ['artillery-1.1@bore'], credits: 500 }
   const first = 'part.weapon.weapon.secondary.100mm.cl'
   const second = 'part.weapon.weapon.secondary.127mm.twin'
@@ -362,7 +373,7 @@ it('keeps optical and railgun progress independent and migrates old laser bands'
 })
 
 it('opens machine guns independently of artillery and restores each calibre in order', () => {
-  const start = { ...initialProgress(), credits: 1350 }
+  const start = { ...initialProgress(), credits: 1080 }
   const id = (mm: number, barrels: number) => `part.weapon.weapon.aa.machinegun.${mm}mm.${barrels}`
   let p = start
   for (const mm of [20, 25, 30]) {
@@ -391,7 +402,7 @@ it('requires research for every former standard missile and heavy torpedo', () =
 it('develops the six propulsion and exhaust lines independently without skipping ranks', () => {
   const branches = equipmentProjects.filter(p => p.tree === 'engine').flatMap(p => p.rewards)
   expect(branches.map(r => r.levels.length)).toEqual([7, 7, 5, 5, 7, 7])
-  const start = { ...initialProgress(), credits: 28350 }
+  const start = { ...initialProgress(), credits: 18600 }
   const supplied = ['part.boiler.light', 'part.turbine.light', 'part.funnel.small']
   for (const { levels: models } of branches) {
     let progress = start

@@ -73,20 +73,13 @@
 .sd-mounted .sd-loadout-slot-cell--filled .sd-loadout-slot-index { color: #ffda88; }
 .sd-mounted .sd-loadout-slot-cell--selected { background: #504123; border-color: #ffda88; }
 .sd-mounted button:is(:hover, :focus-visible) { outline: 2px solid #8ce5ff; outline-offset: -2px; }
-.sd-mounted-aux { display: flex; align-items: center; gap: 8px; padding: 0 8px 4px; }
-.sd-mounted-aux strong { flex: none; color: #83ead8; }
-.sd-mounted-aux ul {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.sd-mounted-aux button, .sd-refit button, .sd-refit input, .sd-refit select {
+.sd-mounted .sd-mounted-aux { padding-top: 0; }
+.sd-mounted-aux .sd-loadout-slots-title, .sd-mounted-aux .sd-loadout-slot-cell--filled .sd-loadout-slot-index { color: #83ead8; }
+.sd-mounted-aux ul { margin: 0; padding: 0; list-style: none; max-height: 100px; overflow-y: auto; }
+.sd-mounted-aux li { min-width: 0; }
+.sd-mounted-aux button { width: 100%; }
+.sd-mounted-aux [data-overflow] button, .sd-mounted-aux small { color: #ffce8d; border-color: currentColor; }
+.sd-refit button, .sd-refit input, .sd-refit select {
   flex: none;
   background: #193747;
   color: #edfaff;
@@ -96,7 +89,6 @@
   padding: 4px 8px;
   cursor: pointer;
 }
-.sd-mounted-aux button { color: #abf3e3; min-height: 26px; padding: 2px 6px; }
 .sd-refit {
   width: min(840px, 96vw);
   max-height: 85dvh;
@@ -160,8 +152,10 @@
   .sd-mounted .sd-loadout-slots { padding: 3px 5px; }
   .sd-mounted .sd-loadout-slot-grid { gap: 2px; }
   .sd-mounted .sd-loadout-slot-cell { height: 26px; gap: 3px; padding: 2px; }
-  .sd-mounted-aux { padding: 0 5px 3px; gap: 5px; }
-  .sd-mounted-aux button { min-height: 24px; }
+  .sd-mounted .sd-mounted-aux { padding-top: 0; }
+  .sd-mounted-aux .sd-loadout-slot-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .sd-mounted-aux .sd-loadout-slot-cell { justify-content: center; }
+  .sd-mounted-aux ul { max-height: 54px; }
 }
 @media (max-height: 499px) {
   .sd-mounted .sd-loadout-slot-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
@@ -197,7 +191,6 @@
 .sd-root--design .sd-hlg-cell--inside { box-shadow: none; outline: none; }
 .sd-root--design .sd-hlg-cell--inside, .sd-root--design .sd-hlg-cell--inside:not(.sd-hlg-cell--side) { background: transparent; border-color: transparent; }
 .sd-root--design .sd-hlg-cell--inside::after { border-color: transparent; }
-.sd-root--design .sd-hlg-cell--valid { background: #9aca8d0b; }
 .sd-root--design .sd-hlg-cell--inside:hover { background: #9aca8d44; }
 .sd-hull-plan-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 1; }
 .sd-machinery-underlay { opacity: .5; overflow: visible; }
@@ -230,10 +223,6 @@
   .sd-fire-warning { font-size: 11px; gap: 5px; padding: 2px 4px; }
   .sd-fire-warning button { font-size: 11px; padding: 5px; }
 }
-.sd-design-menu { position: relative; }
-.sd-design-menu summary { list-style: none; cursor: pointer; }
-.sd-design-menu summary::-webkit-details-marker { display: none; }
-.sd-design-menu > div { position: absolute; right: 0; top: calc(100% + 7px); z-index: 100; display: grid; gap: 7px; width: 165px; padding: 9px; background: #142932; border: 1px solid #779292; box-shadow: 0 8px 24px #0008; }
 .sd-root--design .sd-blueprint-part { cursor: grab; touch-action: none; }
 .sd-root--design .sd-blueprint-part:active { cursor: grabbing; }
 
@@ -304,6 +293,16 @@
   .sd-root--design .sd-blueprint { display: none; }
   .sd-root--design .sd-blueprint ~ .sd-plan-viewport { container-type: size; }
   .sd-root--design .sd-blueprint ~ .sd-plan-viewport .sd-hlg-grid-wrap { max-width: 100%; }
+}
+@media (max-width: 600px) {
+  .sd-root--design .sd-drawing-caption:has(.sd-legal-key) > span:last-child { display: none; }
+  .sd-root--design .sd-placing ~ .sd-hlg-stage:has(.sd-blueprint) {
+    grid-template-rows: 18px minmax(0, 1fr);
+    min-height: 82px;
+  }
+  .sd-root--design .sd-placing ~ .sd-hlg-stage .sd-blueprint { display: none; }
+  .sd-root--design .sd-placing ~ .sd-hlg-stage .sd-plan-viewport { container-type: size; }
+  .sd-root--design .sd-placing ~ .sd-hlg-stage .sd-hlg-grid-wrap { max-width: 100%; }
 }
 @media (max-width: 700px) {
   .sd-root .sd-header-actions .sd-btn { padding-inline: 4px; }

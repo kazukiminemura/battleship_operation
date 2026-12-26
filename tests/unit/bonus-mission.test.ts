@@ -37,8 +37,8 @@ it('counts only subsequent sinkings, including the deadline, and expiration does
   enemies(s)[0]!.destroyed = true
   s.tick = 12 * TICKS_PER_SECOND
   const assigned = stepBonusMission(s, 'none')
-  expect(assigned.bonus).toMatchObject({ kind: 'intercept', progress: 0, required: 3 })
-  for (const ship of enemies(s).slice(1, 4)) ship.destroyed = true
+  expect(assigned.bonus).toMatchObject({ kind: 'intercept', progress: 0, required: 2 })
+  for (const ship of enemies(s).slice(1, 3)) ship.destroyed = true
   assigned.tick = assigned.bonus!.deadline
   expect(stepBonusMission(assigned, 'completed').bonus?.status).toBe('complete')
   assigned.tick++

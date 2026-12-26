@@ -104,5 +104,6 @@ it.each([1, .8])('labels only the flagship among enemies at zoom %s', zoomLevel 
   renderer.renderShipStatusOverlays(ships)
   expect(labels.filter(label => label === 'BOSS')).toHaveLength(1)
   expect(labels).not.toContain('Enemy')
-  expect(labels).toContain('ALLY')
+  expect(labels.filter(label => label === '自艦')).toHaveLength(1)
+  expect(labels).not.toContain('ALLY')
 })

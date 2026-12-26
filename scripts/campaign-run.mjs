@@ -1,3 +1,4 @@
+import { makeLoadout } from './campaign-loadout.mjs'
 import { createServer } from 'vite'
 
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: { port: 0 }, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } })
@@ -18,7 +19,9 @@ const load = path => vite.ssrLoadModule('/src/' + path + '.ts')
 try {
   const { initialProgress, outfitFleet, invest, investSpecialty, settleMission } = await load('game/campaign/progress')
   const { HULL_CATALOG } = await load('game/data/hull-catalog')
-  const { defaultHLGDesign, calculateHLGStats, designLayoutFromHLG } = await load('designer/hlg-system')
+  const prepare = await makeLoadout(load)
+  const { stepDetection } = await load('game/simulation/detection')
+  const { calculateHLGStats, designLayoutFromHLG } = await load('designer/hlg-system')
   const { designToLoadout, designTowerMount } = await load('designer/data')
   const { createInitialState, STATIC_DATA } = await load('game/data/masterdata')
   const { withTurretGeometry } = await load('game/rendering/turret-geometry')
@@ -34,7 +37,7 @@ try {
   const approach = process.argv[4] ?? 'standard'
   if (!['standard','direct','flank'].includes(approach)) throw Error('Unknown approach')
   let p = { ...initialProgress(), approach }
-  console.log('stage,seed,ship,levels,part,spent,earned,credits,result,seconds,hp,kills,escorts,operation,route,entrySeconds,orders')
+  console.log('stage,seed,ship,levels,part,spent,earned,credits,result,seconds,hp,kills,escorts,operation,route,entrySeconds,orders,equipmentSpent')
   for (let stage = 1, attempt = 0; stage <= last;) {
     if (stage !== p.stage || stage !== p.unlocked) throw Error('Progress mismatch at ' + stage)
     // Retry with bridge orders first, then change route and screen.
@@ -44,7 +47,7 @@ try {
     if (stage >= 3) p = developShip(p, 'cruiser')
     if (stage >= 7) p = developShip(p, 'battleship')
     for (const key of ['guns', 'reload', 'hull']) {
-      while (p.levels[key] < Math.min(5, Math.floor((stage - 1) / 5))) {
+      while (p.levels[key] < [6, 10, 17, 29, 48].filter(from => stage >= from).length) {
         const next = invest(p, key)
         if (next === p) break
         p = next
@@ -53,7 +56,8 @@ try {
     if (stage >= 15) p = investSpecialty(p, 'main-shell')
     if (stage >= 20) p = investSpecialty(p, 'bulkheads')
     for (const [at, id] of [[11,'escort-1'],[14,'escort-2'],[17,'escort-3'],[21,'escort-4'],[24,'escort-5'],
-      [26,'frame-1'],[28,'frame-2'],[31,'frame-4'],[34,'forward-1'],[37,'forward-3'],[40,'forward-5']]) {
+      [26,'frame-1'],[28,'frame-2'],[31,'frame-4'],[34,'forward-1'],[37,'forward-3'],[40,'forward-5'],
+      [60,'support-1'],[60,'support-2'],[60,'support-4']]) {
       if (stage < at || p.equipment.includes(id)) continue
       p = developEquipment(p, id)
       if (!id.startsWith('escort')) p = toggleRefit(p, id)
@@ -68,12 +72,15 @@ try {
     p.equipped = parts.find(id => p.owned.includes(id)) ?? null
     const type = p.shipClass
     const hull = HULL_CATALOG.find(h => h.shipType === type)
-    const design = defaultHLGDesign(hull)
+    const loadout = prepare(p, hull, stage)
+    const { design } = loadout
+    const equipmentSpent = p.credits - loadout.progress.credits
+    p = loadout.progress
     const stats = calculateHLGStats(hull, design)
     if (!stats.canDeploy || p.credits < 0) throw Error(hull.name + stats.warnings)
     const mission = createInitialState(type, sortieStage(p, stage), designToLoadout(design, hull), hull.templateId,
       stats.armorDefense, designTowerMount(hull, design), designLayoutFromHLG(hull, design), stats.speed)
-    let s = withTurretGeometry(outfitFleet(mission, p, design, stats))
+    let s = stepDetection(withTurretGeometry(outfitFleet(mission, p, design, stats)))
     const seed = 12345 + stage * 1009 + trial * 9973
     const rng = createRngStreams(seed)
     while (s.missionResult === 'none' && s.tick < (s.engagementTick ?? 120 * TICKS_PER_SECOND) + 210 * TICKS_PER_SECOND) s = combatStep(s, attempt ? bridgeOrders(s, TICKS_PER_SECOND) : [], rng, STATIC_DATA)
@@ -82,7 +89,7 @@ try {
     const next = settleMission(p, s, design, rng.loot.nextInt(0, 0x7fffffff))
     console.log([stage,seed,type,Object.values(p.levels).join(''),p.equipped,cash-p.credits,next?.reward.credits ?? 0,
       next?.progress.credits ?? p.credits,s.missionResult,Math.round(s.tick/TICKS_PER_SECOND),
-      Math.round(100*ship.hp/ship.maxHp),s.metrics.enemiesDestroyed,escorts.length,s.operation?.kind,p.approach,Math.round((s.engagementTick ?? s.tick)/TICKS_PER_SECOND),attempt ? 'FX' : 'auto'].join(','))
+      Math.round(100*ship.hp/ship.maxHp),s.metrics.enemiesDestroyed,escorts.length,s.operation?.kind,p.approach,Math.round((s.engagementTick ?? s.tick)/TICKS_PER_SECOND),attempt ? 'FX' : 'auto',equipmentSpent].join(','))
     if (s.missionResult !== 'completed') {
       if (++attempt > options.length * 2) {
         process.exitCode = 1

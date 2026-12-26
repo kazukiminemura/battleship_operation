@@ -20,6 +20,7 @@
 }
 .bridge-controls .bridge-skills { flex-direction: column; }
 .bridge-skills button {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -40,6 +41,7 @@
 .bridge-skills button:disabled kbd { background: #bbcad1; }
 .bridge-skills button:disabled span { color: inherit; }
 @media (min-width: 1000px) and (min-height: 500px) {
+  .bridge-skills button { flex: 1; }
   .bridge-controls > div > button { width: 116px; }
   .bridge-controls .bridge-skills {
     position: fixed;
@@ -49,21 +51,20 @@
     height: var(--h);
     box-sizing: border-box;
   }
-  .bridge-skills button { flex: 1; }
 }
 .bridge-controls button:disabled { background: #202f37; color: #bbcad1; cursor: default; }
 .bridge-controls button:focus-visible { outline: 2px solid #ffdc87; }
 @media (max-width: 999px), (max-height: 499px) {
   .bridge-controls { top: 57px; bottom: auto; left: 166px; right: auto; margin: 0; }
   .bridge-controls button { height: 44px; }
-  .bridge-controls > button { display: block; min-width: 44px; }
+  .bridge-controls > button { display: block; padding: 0 1px 20px; min-width: 56px; }
   .bridge-skills button { display: grid; grid-template-columns: 22px 1fr; gap: 0 4px; font-size: 13px; }
   .bridge-skills kbd { grid-row: 1 / 3; }
   .bridge-skills span { grid-column: 2; margin: 0; font-size: 12px; }
   .bridge-controls > div {
     position: absolute;
     top: 0;
-    right: 48px;
+    right: 58px;
     flex-direction: column;
     padding: 4px;
     border-radius: 6px;
@@ -72,3 +73,29 @@
   .bridge-controls > button[aria-expanded=false] + div { display: none; }
 }
 .bridge-controls button:hover:enabled { background: #26535a; }
+.smoke-reload {
+  position: absolute;
+  inset: auto 3px 1px;
+  width: calc(100% - 6px);
+  height: 4px;
+  appearance: none;
+  border: 0;
+  background: #405463;
+}
+.smoke-reload::-webkit-progress-bar { background: #405463; }
+.smoke-reload::-webkit-progress-value { background: #72ffda; }
+.smoke-reload::-moz-progress-bar { background: #72ffda; }
+.smoke-summary { display: none; }
+@media (max-width: 999px), (max-height: 499px) {
+  .bridge-skills button:has(.smoke-reload) { min-width: 148px; padding: 0 3px 5px; }
+  .bridge-skills button:has(.smoke-reload) span { font-size: 11px; white-space: nowrap; }
+  .smoke-summary {
+    display: block;
+    position: absolute;
+    inset: auto 0 0;
+    pointer-events: none;
+    text-align: center;
+    color: #e0fff8;
+    font: bold 10px/24px sans-serif;
+  }
+}

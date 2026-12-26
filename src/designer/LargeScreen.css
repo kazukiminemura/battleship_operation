@@ -1,0 +1,37 @@
+/* Use the same layout space on a 4K display as on a 1600 × 900 desktop.
+   The shorter axis limits enlargement on ultrawide and portrait screens. */
+@media (min-width: 1600px) and (min-height: 900px) {
+  :root {
+    --menu-scale: 1;
+    --menu-height: calc(100dvh / var(--menu-scale));
+  }
+  @media (min-width: 2400px) and (min-height: 1350px) {
+    :root { --menu-scale: 1.5; }
+  }
+  @media (min-width: 3200px) and (min-height: 1800px) {
+    :root { --menu-scale: 2; }
+  }
+  @supports (zoom: calc(100vw / 1600px)) {
+    :root { --menu-scale: clamp(1, min(100vw / 1600px, 100dvh / 900px), 3); }
+  }
+
+  #designer-root, #game-reset, #game-reset-dialog,
+  #combat-zoom, .bridge-controls, [data-testid="audio-settings"] {
+    zoom: var(--menu-scale);
+  }
+
+  /* Viewport units still reference the unscaled screen inside a zoomed panel. */
+  .sd-root .sd-refit { max-height: calc(var(--menu-height) * .85); }
+  .sd-root .sd-saves { max-height: calc(var(--menu-height) - 24px); }
+  .sd-root .sd-campaign-body { width: min(1220px, 100% - 48px); }
+  .sd-root .sd-codex { max-height: calc(var(--menu-height) * .34); }
+  .sd-root .sd-gun-bores, .sd-root .sd-gun-columns > .sd-lab-stage {
+    height: clamp(330px, var(--menu-height) - 430px, 740px);
+  }
+  .sd-root .sd-country-scroll { max-height: max(480px, var(--menu-height) * .68); }
+  .sd-root .sd-bridge-research .sd-country-scroll { max-height: clamp(360px, var(--menu-height) - 365px, 780px); }
+  .sd-root .sd-bridge-research.sd-aux-research .sd-country-scroll { max-height: clamp(360px, var(--menu-height) - 420px, 780px); }
+  .sd-root--design .sd-body.sd-workbench { grid-template-columns: minmax(0, 1fr) 350px; }
+  .sd-root--design .sd-mounted .sd-loadout-slot-cell { font-size: 13px; }
+  .sd-root--design .sd-design-status { font-size: 12px; }
+}

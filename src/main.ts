@@ -22,7 +22,6 @@ import { HAYATE_ID, HAYATE_WEAPONS } from './game/data/hayate'
 import { isShip, type CombatState } from './game/simulation/types'
 import { WORLD_SIZE } from './game/simulation/movement'
 import { SoundSystem } from './game/audio/sounds'
-import { NavalAmbience } from './game/audio/naval-ambience'
 import { CombatMusicDirector } from './game/audio/combat-music'
 import { createAudioSettings } from './game/audio/audio-settings'
 import { NavigatorVoice } from './game/audio/navigator-voice'
@@ -95,7 +94,6 @@ function main(): void {
   const navigator    = new NavigatorVoice()
   const briefingVoice = new StageBriefingVoice()
   const musicDirector = new CombatMusicDirector()
-  let ambience: NavalAmbience | null = null
   const audioSettings = createAudioSettings({
     onMusicVolume: volume => sound.setMusicVolume(volume),
     onEffectsVolume: volume => sound.setEffectsVolume(volume),
@@ -113,12 +111,7 @@ function main(): void {
   const audioPanelTop = (mode: GameMode): number =>
     mode === 'combat' ? 146 : mode === 'designer' ? designerHeaderPx + 12 : 12
   // Media playback must be unlocked in a real user gesture, including after autoplay rejection.
-  const unlockAudio = (): void => {
-    sound.unlock()
-    if (!ambience && typeof AudioContext !== 'undefined') {
-      ambience = new NavalAmbience(sound.getAudioContext(), sound.getEffectsDestination())
-    }
-  }
+  const unlockAudio = () => sound.unlock()
   window.addEventListener('pointerdown', unlockAudio, { capture: true })
   window.addEventListener('keydown', unlockAudio, { capture: true })
   const zoomPanel = document.getElementById('combat-zoom')!
@@ -134,13 +127,19 @@ function main(): void {
   document.getElementById('zoom-out')!.addEventListener('click', onZoomOut)
   zoomReset.addEventListener('click', () => setCombatZoom(initialZoom))
   setCombatZoom(initialZoom)
+  let restoreAutoSlot: number | undefined
   const input        = new InputAdapter(canvas, renderer, {
     onTouchTurn: () => sound.playButton(),
     touchTurnAt: (x, y) => hud.touchTurnAt(x, y),
     canFireAt: (x, y): boolean => screens.mode === 'combat' && !paused && !document.hidden && state.missionResult === 'none' && !hud.containsPanel(x, y),
     hasWeapon: slot => !!selectedWeapon(state, slot),
     onWeaponSelected: (weaponMode) => {
+      if (restoreAutoSlot !== undefined && selectedWeapon(state, restoreAutoSlot)?.autoFire === false) {
+        state = toggleWeaponAutoFire(state, restoreAutoSlot)
+      }
       const weapon = selectedWeapon(state, weaponMode)
+      restoreAutoSlot = weapon?.autoFire ? weaponMode : undefined
+      if (weapon?.autoFire) state = toggleWeaponAutoFire(state, weaponMode)
       if (screens.mode === 'combat' && weapon) sound.playWeaponSelected(weapon.type)
     },
     onSpeedChanged: (direction) => {
@@ -202,7 +201,7 @@ function main(): void {
   }
 
   // ── Screen transition helpers (game-state concerns remain here) ───────────
-  const openDesigner = (continueCurrentDesign = false): void => {
+  const openDesigner = (continueCurrentDesign = false, destination: 'port' | 'design' = 'port'): void => {
     sound.playButton()
     navigator.reset()
     const showDesigner = () => screens.openDesigner(
@@ -213,9 +212,9 @@ function main(): void {
         screens.toStageIntro(currentStage, bgmEnabled)
       }),
       continueCurrentDesign ? currentPrepResult() : null,
-      currentStage, campaign, updateCampaign, screens.mode !== 'stage-intro',
+      currentStage, campaign, updateCampaign, destination === 'port',
     )
-    screens.move(screens.mode === 'stage-intro' ? 'design' : 'port', showDesigner)
+    screens.move(destination, showDesigner)
   }
 
   const goToStart = (): void => screens.move('title', restoreTitle)
@@ -240,8 +239,10 @@ function main(): void {
     reward = undefined
     const stats = selectedFreeformDesign && designedHull ? calculateHLGStats(designedHull, selectedFreeformDesign) : undefined
     const mission = createInitialState(selectedShip, sortieStage(campaign, currentStage), selectedLoadout, selectedTemplateId, selectedArmorBonus, selectedTowerMount, layout, stats?.speed)
+    input.clearWeaponSelection()
     state = stepDetection(withTurretGeometry(outfitFleet(mission, campaign, selectedFreeformDesign, stats)))
-    if (selectedTemplateId === HAYATE_ID) input.selectWeaponMode(0)
+    hud.guide.start(state.stage)
+
     rng = createRngStreams(BASE_SEED + currentStage * 1009)
     musicDirector.reset()
     bossAlert.reset()
@@ -261,8 +262,9 @@ function main(): void {
     reward = undefined
     const hayate = selectedTemplateId === HAYATE_ID
     selectedShip = hayate ? 'destroyer' : 'battleship'
+    input.clearWeaponSelection()
     state = withTurretGeometry(createDebugState(selectedShip, hayate ? HAYATE_ID : undefined))
-    if (hayate) input.selectWeaponMode(0)
+
     currentStage = state.stage
     rng = createRngStreams(BASE_SEED + 99099)
     musicDirector.reset()
@@ -283,6 +285,7 @@ function main(): void {
 
   const enterResults = (): void => {
     paused = false
+    if (!debugMode && state.stage === 1) hud.guide.finish()
     screens.toResults(bgmEnabled, state.missionResult === 'completed')
     if (reward?.lapComplete) showEnding()
   }
@@ -323,6 +326,7 @@ function main(): void {
 
   const applyHudAction = (id: string | null): boolean => {
     if (!id) return false
+    if (id === 'clear-weapon') { input.clearWeaponSelection(); return true }
     if (id.startsWith('select:')) {
       input.selectWeaponMode(Number(id.slice(7)))
       return true
@@ -336,11 +340,18 @@ function main(): void {
       return true
     }
     if (id === 'switch-map') { hud.switchMap(); return true }
+    if (id === 'battle-guide') { hud.guide.toggle(); return true }
     if (id === 'toggle-autopilot') { state = toggleAutoPilot(state); return true }
-    if (id === 'toggle-all')       { state = toggleAllAutoFire(state); return true }
+    if (id === 'toggle-all') {
+      state = toggleAllAutoFire(state)
+      input.clearWeaponSelection()
+      return true
+    }
     if (id === 'toggle-bgm')       { bgmEnabled = sound.toggleBgm(); return true }
     if (id.startsWith('toggle:')) {
-      state = toggleWeaponAutoFire(state, Number(id.slice(7)))
+      const slot = Number(id.slice(7))
+      state = toggleWeaponAutoFire(state, slot)
+      if (slot === input.getWeaponMode()) input.clearWeaponSelection()
       return true
     }
     return false
@@ -371,6 +382,11 @@ function main(): void {
 
     if (document.hidden) return
 
+    if (screens.mode === 'combat' && state.stage === 1 && !paused && !sequence.active &&
+        e.code === 'KeyH' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      hud.guide.toggle()
+      return
+    }
     if (screens.mode === 'combat' && !paused && e.code === 'Space' && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault()
       if (e.repeat) return
@@ -446,7 +462,7 @@ function main(): void {
     if (screens.mode === 'stage-intro' && !e.altKey && !e.ctrlKey && !e.metaKey) {
       const action = stageIntro.checkKeyDown(e)
       if (action) e.preventDefault()
-      if (!e.repeat && action === 'design') openDesigner(true)
+      if (!e.repeat && (action === 'design' || action === 'port')) openDesigner(true, action)
       if (!e.repeat && action === 'sortie') beginCombat()
       return
     }
@@ -487,7 +503,7 @@ function main(): void {
 
     if (screens.mode === 'stage-intro') {
       const action = stageIntro.checkClick(e)
-      if (action === 'design') openDesigner(true)
+      if (action === 'design' || action === 'port') openDesigner(true, action)
       if (action === 'sortie') beginCombat()
       e.stopImmediatePropagation()
       return
@@ -557,6 +573,9 @@ function main(): void {
       const compact = battleViewport(canvas.width, canvas.height).compact
       audioSettings.element.hidden = compact && mode !== 'start' && !paused
       const hideZoom = mode !== 'combat' || paused || (compact && sequence.active)
+      const weapon = mode === 'combat' && !sequence.active ? selectedWeapon(state, input.getWeaponMode()) : undefined
+      const aim = weapon && !paused ? input.getAimPoint() : null
+      canvas.style.cursor = aim ? 'none' : ''
       bridge.render(mode === 'combat' && !paused && !sequence.active && state.missionResult === 'none' ? state : undefined)
       if (zoomPanel.hidden !== hideZoom) zoomPanel.hidden = hideZoom
       if (debugMode && mode === 'combat' && !document.hidden) updateFps()
@@ -568,9 +587,6 @@ function main(): void {
       navigator.setPaused(audioPaused)
       briefingVoice.setPaused(audioPaused)
       sound.setVoiceActive(navigator.isSpeaking || briefingVoice.isSpeaking)
-      const audioPlayer = state.entities.get('ship.player')
-      ambience?.update(audioPlayer && isShip(audioPlayer) ? audioPlayer : undefined,
-        mode === 'combat' && !audioPaused && state.missionResult === 'none')
       if (mode === 'start')   { start.render(accessKeysVisible); return }
       if (mode === 'designer') return
       if (mode === 'stage-intro') {
@@ -587,8 +603,7 @@ function main(): void {
       if (player && isShip(player) && !player.destroyed) renderer.setCamera(player.pos.x, player.pos.y)
 
       const frame = sequence.frame(state)
-      renderer.render(frame, sequence.active ? undefined : selectedWeapon(state, input.getWeaponMode()),
-        sequence.active ? null : input.getAimPoint(), sequence.cameraScale)
+      renderer.render(frame, weapon, aim, sequence.cameraScale)
       if (!paused) bossAlert.draw(canvas, frame, (x, y) => renderer.w2s(x, y))
       const playerShip = state.entities.get('ship.player')
       const autoPilotOn = (playerShip && isShip(playerShip) ? playerShip.autoPilot : false) ?? false
@@ -612,7 +627,6 @@ function main(): void {
     navigator.setPaused(suspended)
     briefingVoice.setPaused(suspended)
     input.setSuspended(suspended || sequence.active || screens.mode !== 'combat')
-    if (document.hidden) ambience?.update(undefined, false)
   })
   window.addEventListener('pagehide', () => {
     sound.setPaused(true)
