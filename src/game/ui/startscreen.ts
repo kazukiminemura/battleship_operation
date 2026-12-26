@@ -1,6 +1,7 @@
 import { hudLayout } from '../rendering/battle-viewport'
 import { localMusic } from '../audio/local-music'
 import broadside from '../../assets/title/broadside.webm'
+import fallbackFilm from '../../assets/title/broadside.mp4'
 import poster from '../../assets/title/broadside.webp'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 import { roundRect } from '../rendering/canvas-utils'
@@ -13,6 +14,8 @@ export class StartScreen {
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
   private readonly film = document.createElement('video')
+  private filmSource = broadside
+  private attached = false
   private readonly still = new Image()
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   private btnRegion: Region | null = null
@@ -23,20 +26,27 @@ export class StartScreen {
   constructor(canvas: HTMLCanvasElement, private readonly resetControl: { show(): void; hide(): void }) {
     this.canvas = canvas
     this.ctx = canvas.getContext('2d')!
+    // Hardware decoding can fail after play() resolves and the first frame appears.
+    this.film.addEventListener('error', () => {
+      if (this.filmSource === fallbackFilm) return
+      this.filmSource = fallbackFilm
+      this.updatePlayback()
+    })
     this.onMoveRef = (e) => this.onMouseMove(e)
   }
 
   private readonly updatePlayback = (): void => {
-    if (this.reducedMotion.matches || document.hidden) {
+    if (!this.attached || this.reducedMotion.matches || document.hidden) {
       this.film.pause()
       return
     }
-    if (!this.film.src) this.film.src = broadside
+    if (this.film.getAttribute('src') !== this.filmSource) this.film.src = this.filmSource
     // Some browsers block even muted playback. Keep the poster visible.
     void this.film.play().catch(() => {})
   }
 
   attach(): void {
+    this.attached = true
     if (!this.still.src) this.still.src = poster
     this.film.muted = true
     this.film.loop = true
@@ -50,6 +60,7 @@ export class StartScreen {
   }
 
   detach(): void {
+    this.attached = false
     this.reducedMotion.removeEventListener('change', this.updatePlayback)
     document.removeEventListener('visibilitychange', this.updatePlayback)
     this.film.pause()
@@ -96,7 +107,7 @@ export class StartScreen {
     const filmH = Math.max(W / 2, Math.min(W * .52, H * .55))
     const filmW = filmH * 2
     const top = H * .43 - filmH / 2
-    const frame = !this.film.paused && this.film.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+    const frame = !this.film.error && !this.film.paused && this.film.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
       ? this.film : this.still
     if (frame === this.film || this.still.naturalWidth) {
       ctx.drawImage(frame, cx - filmW / 2, top, filmW, filmH)

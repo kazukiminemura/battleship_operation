@@ -23,7 +23,11 @@ test('title renders a muted loop, pauses in design and respects reduced motion',
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect(canvas).toHaveAttribute('data-background', 'film')
   const film = await page.evaluateHandle(() => (window as unknown as { titleFilm: HTMLVideoElement }).titleFilm)
-  await expect.poll(() => film.evaluate(v => v.muted && v.loop && v.currentTime > 0)).toBe(true)
+  await expect.poll(() => film.evaluate(v => v.muted && v.loop && !v.error && v.currentTime > 1)).toBe(true)
+  // Simulate a decoder failure after a successful start.
+  await film.evaluate(v => v.dispatchEvent(new Event('error')))
+  await expect.poll(() => film.evaluate(v =>
+    v.currentSrc.endsWith('.mp4') && !v.error && v.currentTime > 1)).toBe(true)
   await page.keyboard.press('Enter')
   await expect(page.locator('.home-port')).toBeVisible()
   expect(await film.evaluate(v => v.paused)).toBe(true)
