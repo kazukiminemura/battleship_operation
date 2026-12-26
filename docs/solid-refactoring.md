@@ -15,6 +15,18 @@
 | 視界、施設、艦の状態表示 | [visible-scene](../src/game/rendering/visible-scene.ts)、[building-renderer](../src/game/rendering/building-renderer.ts)、[ship-overlays](../src/game/rendering/ship-overlays.ts) | [艦隊の接触](../tests/unit/fleet-contact.test.ts) |
 | 発射、飛翔、着弾 | [weapon-effects](../src/game/rendering/weapon-effects.ts) | [戦場エフェクト](../tests/unit/battlefield-effects.test.ts) |
 
+### 敵航空機
+
+[combatStep](../src/game/simulation/combat.ts) は移動後、索敵前に [stepAircraft](../src/game/simulation/aircraft.ts) を呼ぶ。発艦した機体もその tick から移動する。超兵器の発艦は [superweapon](../src/game/simulation/superweapon.ts) から `launchCarrierWing` を直接呼ぶ。
+
+| 変更したいこと | 最初に読む実装 | 関連テスト |
+| --- | --- | --- |
+| 空母・飛行場の発進時刻、出撃上限、機種 | [aircraft-launch](../src/game/simulation/aircraft-launch.ts)、艦種別の [enemy-tactics](../src/game/simulation/enemy-tactics.ts) の `wing` | [空母](../tests/unit/enemy-tactics.test.ts)、[飛行場](../tests/unit/airfield-coast.test.ts)、[超兵器](../tests/unit/superweapon.test.ts) |
+| 離陸、旋回、投弾・帰還の距離、墜落と消滅 | [aircraft-flight](../src/game/simulation/aircraft-flight.ts) | [距離境界](../tests/unit/aircraft-flight.test.ts)、[墜落](../tests/unit/aircraft-crash.test.ts) |
+| 爆弾の照準、威力、発射イベント | [aircraft](../src/game/simulation/aircraft.ts) の `releaseBomb` | [投弾位置と回数](../tests/unit/aircraft-flight.test.ts) |
+
+投弾・帰還は移動前の距離で判定し、攻撃から帰還に切り替わるときだけ移動後の位置から投弾する。単体テストは `npm test -- aircraft airfield-coast enemy-tactics superweapon`、戦場での表示は `npm run test:e2e -- aircraft.spec.ts` で確認する。
+
 ### 音声
 
 [SoundSystem](../src/game/audio/sounds.ts) が [main.ts](../src/main.ts) と [画面遷移](../src/game/ui/screen-manager.ts) からの呼び出しを受ける。個別の変更は次の表から調べる。
