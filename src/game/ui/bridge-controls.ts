@@ -2,7 +2,7 @@ import { hasEscortControls } from './command-layout'
 import { skillPanel } from './rush-hud'
 import { damageStatus, repairMode, smokeStatus, SMOKE_COOLDOWN_TICKS } from '../simulation/damage-control'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
-import { fleetOrderLabel, selectedEscort } from '../simulation/escorts'
+import { fleetOrderLabel, selectedEscort } from '../simulation/fleet-orders'
 import type { CombatState, CommandType } from '../simulation/types'
 import './bridge-controls.css'
 

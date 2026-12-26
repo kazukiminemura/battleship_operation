@@ -15,6 +15,19 @@
 | 視界、施設、艦の状態表示 | [visible-scene](../src/game/rendering/visible-scene.ts)、[building-renderer](../src/game/rendering/building-renderer.ts)、[ship-overlays](../src/game/rendering/ship-overlays.ts) | [艦隊の接触](../tests/unit/fleet-contact.test.ts) |
 | 発射、飛翔、着弾 | [weapon-effects](../src/game/rendering/weapon-effects.ts) | [戦場エフェクト](../tests/unit/battlefield-effects.test.ts) |
 
+### 僚艦と輸送船
+
+[僚艦への命令](./operations.md#僚艦への命令) で操作と隊形を確認する。[escorts.ts](../src/game/simulation/escorts.ts) は既存の呼び出し元向けに公開関数と型をまとめ、戦闘中の操艦・射撃命令を生成する。
+
+| 変更したいこと | 最初に読む実装 | 関連テスト |
+| --- | --- | --- |
+| 開発項目、保存ID、艦種と兵装 | [escort-projects](../src/game/data/escort-projects.ts)、[storage](../src/game/campaign/storage.ts) | [開発](../tests/unit/fleet-research.test.ts)、[実戦の兵装](../tests/unit/developed-escorts.test.ts) |
+| 出撃時の編成、岸や他艦を避ける初期配置、輸送船の耐久 | [progress](../src/game/campaign/progress.ts)、[escort-deployment](../src/game/simulation/escort-deployment.ts) | [全海域の配置](../tests/unit/escorts.test.ts)、[編成と出撃](../tests/e2e/designer-deploy.spec.ts) |
+| G・Shift+G の命令順、個艦選択、表示名 | [operations](../src/game/simulation/operations.ts)、[fleet-orders](../src/game/simulation/fleet-orders.ts)、[bridge-controls](../src/game/ui/bridge-controls.ts) | [命令切替](../tests/unit/operations.test.ts)、[艦橋操作](../tests/e2e/bridge.spec.ts) |
+| 隊形の間隔、護衛対象、追従速度、集中射撃 | [escort-formation](../src/game/simulation/escort-formation.ts)、[escortCommands](../src/game/simulation/escorts.ts)、[player-auto-commands](../src/game/simulation/player-auto-commands.ts) | [護衛と個別命令](../tests/unit/escort-formation.test.ts)、[艦隊戦術](../tests/unit/fleet-tactics.test.ts) |
+
+`stations` の並びは初期配置・個艦選択・縦陣の順番に共通する。変更時は `npm test -- escort fleet-tactics fleet-research operations` でまとめて確認する。
+
 ### 敵航空機
 
 [combatStep](../src/game/simulation/combat.ts) は移動後、索敵前に [stepAircraft](../src/game/simulation/aircraft.ts) を呼ぶ。発艦した機体もその tick から移動する。超兵器の発艦は [superweapon](../src/game/simulation/superweapon.ts) から `launchCarrierWing` を直接呼ぶ。

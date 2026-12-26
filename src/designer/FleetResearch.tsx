@@ -4,7 +4,7 @@ import {
 } from '../game/campaign/equipment'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { refits } from '../game/campaign/refits'
-import { escortProjects } from '../game/simulation/escorts'
+import { escortProjects } from '../game/data/escort-projects'
 import { ProjectFork } from './ProjectFork'
 import { ResearchIcon, type IconName } from './ResearchIcon'
 import './FleetResearch.css'

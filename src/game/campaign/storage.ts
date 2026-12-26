@@ -1,6 +1,6 @@
 import { initialProgress, MAX_LEVEL, relics, specialties, specialtyLevel, type CampaignProgress } from './progress'
 import { restoreHullLevels, restoreNationalHulls } from './hull-research'
-import { escortProjects } from '../simulation/escorts'
+import { escortProjects } from '../data/escort-projects'
 import { activeRefits, restoreEquipment } from './equipment'
 import { campaignKey } from '../storage/save-keys'
 import { retiredGunId, starterGun } from '../data/weapon-catalog'

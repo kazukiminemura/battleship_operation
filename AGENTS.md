@@ -8,7 +8,7 @@
 
 ## プロジェクトの把握
 
-艦船設計・HUD・戦場描画・航空機・音声は[変更箇所の早見表](docs/solid-refactoring.md#変更箇所の早見表)で実装とテストを絞る。長いファイルは関数名と行番号を検索し、該当箇所と呼び出し元を先に読む。
+艦船設計・HUD・戦場描画・僚艦・航空機・音声は[変更箇所の早見表](docs/solid-refactoring.md#変更箇所の早見表)で実装とテストを絞る。長いファイルは関数名と行番号を検索し、該当箇所と呼び出し元を先に読む。
 
 - 技術: TypeScript、Vite、React、Three.js、Vitest、Playwright。
 - `src/main.ts`: アプリケーションの起点。
