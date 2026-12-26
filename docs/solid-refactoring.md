@@ -15,6 +15,19 @@
 | 視界、施設、艦の状態表示 | [visible-scene](../src/game/rendering/visible-scene.ts)、[building-renderer](../src/game/rendering/building-renderer.ts)、[ship-overlays](../src/game/rendering/ship-overlays.ts) | [艦隊の接触](../tests/unit/fleet-contact.test.ts) |
 | 発射、飛翔、着弾 | [weapon-effects](../src/game/rendering/weapon-effects.ts) | [戦場エフェクト](../tests/unit/battlefield-effects.test.ts) |
 
+### 砲塔の旋回と射撃
+
+[combatStep](../src/game/simulation/combat.ts) で手動の照準点を検査し、[trainGuns](../src/game/simulation/turret-traverse.ts) が手動・自動・AI の命令をまとめて各砲塔を 1 tick に 1 回だけ旋回させる。自艦の主砲は旋回完了を待たずに撃てる。砲身が途中で止まる場合と射撃できない場合で調べる箇所が異なる。
+
+| 変更したいこと | 最初に読む実装 | 関連テスト |
+| --- | --- | --- |
+| 兵装枠の特定、手動命令の優先順位と保持期限 | [turret-orders](../src/game/simulation/turret-orders.ts) | [手動と自動の切り替え](../tests/unit/turret-orders.test.ts) |
+| 旋回速度、目標方位、即射条件 | [turret-traverse](../src/game/simulation/turret-traverse.ts)、[firing-arcs](../src/game/simulation/firing-arcs.ts) | [旋回と即射](../tests/unit/turret-traverse.test.ts) |
+| 旋回中の構造物・隣の砲塔との干渉 | [turret-geometry](../src/game/rendering/turret-geometry.ts) で形状を計測し、[turret-clearance](../src/game/simulation/turret-clearance.ts) の `safeYaw` で停止角を計算 | [干渉とモデルの向き](../tests/unit/turret-traverse.test.ts) |
+| 射線の遮蔽、射角、発射可否 | [gun-line-of-fire](../src/game/simulation/gun-line-of-fire.ts)、[weapons](../src/game/simulation/weapons.ts) | [射線](../tests/unit/gun-line-of-fire.test.ts)、[射角](../tests/unit/firing-arcs.test.ts) |
+
+単体テストは `npm test -- turret gun-line-of-fire firing-arcs hayate` でまとめて確認する。
+
 ### 僚艦と輸送船
 
 [僚艦への命令](./operations.md#僚艦への命令) で操作と隊形を確認する。[escorts.ts](../src/game/simulation/escorts.ts) は既存の呼び出し元向けに公開関数と型をまとめ、戦闘中の操艦・射撃命令を生成する。

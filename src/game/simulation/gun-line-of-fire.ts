@@ -1,6 +1,6 @@
 import { DESIGN_CELL_METERS } from '../data/gun-mount-geometry'
 import { combatModelScale, MODEL_UNITS_PER_METRE, weaponMountDimensions } from '../data/ship-dimensions'
-import { turretHousing } from './turret-traverse'
+import { turretHousing } from './turret-clearance'
 import type { ShipEntity, Vec3 } from './types'
 
 /** Test the aim segment before dispersion, independently of the gun's traverse radius. */

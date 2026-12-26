@@ -1,7 +1,7 @@
 import type { GalleryMount } from '../simulation/gallery-defense'
 import { Box3, Group, Mesh, Vector3, type Object3D } from 'three'
 import type { CombatState, ShipEntity } from '../simulation/types'
-import { reach, type DeckBox, type Turret } from '../simulation/turret-traverse'
+import { reach, type DeckBox, type Turret } from '../simulation/turret-clearance'
 import { buildShip } from './three-ship-designer-renderer'
 import { combatShipPreviewConfig } from './combat-ship-config'
 import { shipDesignKey } from './combat-ship-visual'
