@@ -8,6 +8,14 @@ import type { ClickRegion } from './hud'
 type Contact = ReturnType<typeof enemyNavigation>['nearest']
 
 function battleHint(state: CombatState, player: ShipEntity, compact: boolean, visible: boolean, slot: number) {
+  if (state.extraction) {
+    return {
+      title: '離脱｜帰投案内',
+      detail: '水色の円に入ると作戦成功',
+      action: player.autoPilot ? '離脱地点へ自動航行中' : compact ? '「操艦」で自動に戻す' : '「MAN NAV」で自動に戻す',
+      focus: player.autoPilot ? undefined : 'toggle-autopilot',
+    }
+  }
   const entering = !!state.entryPath?.length
   const { ships, sunk } = missionProgress(state)
   const title = entering ? '進入｜敵艦' + ships + '隻を撃沈' : '交戦｜残り' + (ships - sunk) + '隻'
@@ -81,7 +89,7 @@ export class BattleGuide {
       ctx.restore()
       return
     }
-    const enemy = !state.entryPath?.length && nearest && !nearest.lost ? nearest.pos : undefined
+    const enemy = !state.extraction && !state.entryPath?.length && nearest && !nearest.lost ? nearest.pos : undefined
     const hint = battleHint(state, player, compact, !!enemy, slot)
     ctx.fillText(hint.title, x + 10, y + 15, w - 76)
     ctx.fillText(compact ? '閉じる' : 'H 閉じる', x + w - 60, y + 15, 54)

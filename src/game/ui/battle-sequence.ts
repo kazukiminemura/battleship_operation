@@ -42,7 +42,7 @@ export class BattleSequence {
     if (!this.active) return
     const ctx = canvas.getContext('2d')!
     const { width, height, scale } = hudLayout(canvas)
-    const objective = missionObjective(state)
+    const objective = this.ending ? missionObjective(state) : `${missionObjective(state)}　→　目標達成後に海域離脱`
     ctx.save()
     ctx.scale(scale, scale)
     ctx.textAlign = 'center'

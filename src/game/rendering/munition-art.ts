@@ -37,6 +37,15 @@ function streak(ctx: Pen, length: number, width: number, color: string) {
   ctx.fill()
 }
 
+export function caliberMm(id: string) {
+  return GUN_PROFILES[id]?.caliber ?? Number(id.match(/(\d+)mm/)?.[1])
+}
+
+export function isLightGun(id = '') {
+  return (id.startsWith('weapon.gun.') || id.startsWith('weapon.secondary.')) &&
+    (id.includes('.hayate.') || caliberMm(id) <= 152)
+}
+
 // Nominal game dimensions in metres. The artwork below uses local canvas units.
 export function munitionDimensions({ weaponType, weaponId: id = '' }: Pick<ProjectileEntity, 'weaponType' | 'weaponId'>) {
   if (id.includes('.sam.')) return { length: 4, diameter: .25 }
@@ -45,7 +54,7 @@ export function munitionDimensions({ weaponType, weaponId: id = '' }: Pick<Proje
     return { length: 6, diameter: .45 }
   }
   if (id === 'weapon.aircraft.bomb') return { length: 2, diameter: .4 }
-  const mm = GUN_PROFILES[id]?.caliber ?? Number(id.match(/(\d+)mm/)?.[1])
+  const mm = caliberMm(id)
   if (weaponType === 'torpedo') {
     const diameter = (mm || 610) / 1000
     return { length: diameter * 15, diameter }
@@ -202,7 +211,18 @@ export function drawMunition(ctx: Pen, proj: ProjectileEntity, length: number, d
     ctx.fillStyle = '#dfb34c'
     ctx.fillRect(2.4, -1.4, .65, 2.8)
   } else {
-    streak(ctx, Math.max(4, speed * 2.1), Math.max(.8, diameter / 2), 'rgba(255,197,100,.95)')
+    if (proj.weaponType === 'gun' && caliberMm(id)) {
+      const tail = length * .55 + Math.min(24, speed * 1.5) + diameter
+      streak(ctx, tail, diameter * .62, '#ff7623')
+      streak(ctx, tail * .78, diameter * .36, '#fff3a5')
+    } else if (isLightGun(id)) {
+      // Keep the tracer visible when the projectile itself is smaller than one pixel.
+      const tail = Math.min(18, Math.max(6, speed * 1.45))
+      streak(ctx, tail, 1.45, '#ff962e')
+      streak(ctx, tail * .72, .85, '#fffbd2')
+    } else {
+      streak(ctx, Math.max(4, speed * 2.1), Math.max(.8, diameter / 2), 'rgba(255,197,100,.95)')
+    }
     ctx.scale(length / 8.9, diameter / 2.7)
     shell(ctx)
   }

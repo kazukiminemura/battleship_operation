@@ -5,17 +5,18 @@ import { escortCommands } from './escorts'
 import { stepBonusMission } from './bonus-mission'
 import { prepareRush, scoreSalvo } from './rush'
 import { stepGalleryDefense } from './gallery-defense'
-import { trainGuns, turretSlot } from './turret-traverse'
-import type { CombatState, Command, ShipEntity, WeaponType, CombatEvent } from './types'
+import { recordShots } from './weapon-metrics'
+import { fireSlot, trainGuns, turretSlot } from './turret-traverse'
+import type { CombatState, Command, ShipEntity, CombatEvent } from './types'
 import type { RngStreams } from './random'
 import type { StaticData } from '../data/masterdata'
 import { stepMovementAndCollisions, applyMoveCommand, applySpeedUpCommand, applySpeedDownCommand, applyRotateCommand, applyStopCommand } from './movement'
-import { stepWeaponCooldowns, fireWeaponAtSlot } from './weapons'
+import { stepWeaponCooldowns, fireWeaponAtSlot, slotAim } from './weapons'
 import { stepAircraft } from './aircraft'
 import { stepCoastalBattery } from './coastal-battery'
 import { stepProjectiles } from './projectiles'
 import { generateAiCommands, generateAutoPilotCommands } from './ai'
-import { evaluateMission } from './mission'
+import { beginExtraction, evaluateMission } from './mission'
 import { stepDetection } from './detection'
 import { generateAutoFireCommands } from './player-auto-commands'
 
@@ -66,7 +67,7 @@ export function combatStep(
   }
   // Fire alone does not interrupt automatic navigation.
   const effectiveCmds = playerShip?.autoPilot
-    ? [...commands.filter(c => c.type === 'fire.slot' || c.type.startsWith('fire.')),
+    ? [...commands.filter(c => c.type.startsWith('fire.')),
        ...generateAutoPilotCommands(s)]
     : commands
   const direct = (cmd: Command) => {
@@ -88,7 +89,15 @@ export function combatStep(
   // 4. generate and apply AI commands
   const aiCmds = [...generateAiCommands(s, rng.ai), ...escortCommands(s)]
   s = applyCommands(s, aiCmds.filter(direct), rng)
-  const trained = trainGuns(s, effectiveCmds, [...automatic, ...aiCmds])
+  // Reject invalid taps before queuing a traverse. A later turn must not release that shot.
+  const manualOrders = effectiveCmds.filter(cmd => {
+    if (!cmd.target) return false
+    const ship = s.entities.get(cmd.actorId)
+    if (ship?.kind !== 'ship') return false
+    const slot = turretSlot(ship, cmd)
+    return slot !== undefined && !slotAim(ship, slot, cmd.target).obstruction
+  })
+  const trained = trainGuns(s, manualOrders, [...automatic, ...aiCmds])
   s = applyCommands(trained.state, trained.fire, rng)
 
   // 5. movement step
@@ -112,9 +121,10 @@ export function combatStep(
   s = scoreSalvo(s, stepProjectiles(s, rng.combat))
 
   // 8. mission evaluation
-  s = stepOperation(s)
+  s = beginExtraction(stepOperation(s))
   const missionResult = evaluateMission(s)
-  s = stepBonusMission(s, missionResult)
+  // Freeze secondary orders at the objective, but settle only on a safe exit.
+  if (!state.extraction) s = stepBonusMission(s, s.extraction ? 'completed' : missionResult)
   if (missionResult !== 'none') {
     const missionEvent: CombatEvent = {
       tick: s.tick,
@@ -152,80 +162,20 @@ function applyCommands(state: CombatState, commands: Command[], rng: RngStreams)
       // Copy on the first write only. A successful shot also returns its own map.
       if (s.entities === state.entities) s = { ...s, entities: new Map(s.entities) }
       s.entities.set(ship.id, updated)
-    } else if (cmd.type === 'fire.slot') {
-      s = fireSlotAndTrack(s, cmd.actorId, cmd.value, cmd.target, ship.team, rng)
-    } else if (cmd.type === 'fire.primary') {
-      s = fireAndTrack(s, cmd.actorId, 'gun', cmd.target, ship.team, rng)
-    } else if (cmd.type === 'fire.secondary') {
-      s = fireAndTrack(s, cmd.actorId, 'secondary', cmd.target, ship.team, rng)
-    } else if (cmd.type === 'fire.torpedo') {
-      s = fireAndTrack(s, cmd.actorId, 'torpedo', cmd.target, ship.team, rng)
-    } else if (cmd.type === 'fire.aa') {
-      s = fireAndTrack(s, cmd.actorId, 'aa', cmd.target, ship.team, rng)
-    } else if (cmd.type === 'fire.missile') {
-      s = fireAndTrack(s, cmd.actorId, 'missile', cmd.target, ship.team, rng)
+    } else if (cmd.target) {
+      const slot = fireSlot(ship, cmd)
+      if (slot === undefined) continue
+      s = fireWeaponAtSlot(s, cmd.actorId, slot, cmd.target, rng.combat)
+      if (ship.team !== 'player') continue
+      const updatedShip = s.entities.get(cmd.actorId)
+      if (updatedShip?.kind !== 'ship' || updatedShip === ship) continue
+      const weapon = ship.weapons[slot]!
+      const spent = weapon.ammo - (updatedShip.weapons[slot]?.ammo ?? 0)
+      if (spent > 0) s = { ...s, metrics: recordShots(s.metrics, weapon.id, spent) }
     }
   }
 
   return s
-}
-
-function fireSlotAndTrack(
-  s: CombatState,
-  actorId: string,
-  weaponSlot: number | undefined,
-  target: { x: number; y: number; z: number } | undefined,
-  team: 'player' | 'enemy',
-  rng: RngStreams
-): CombatState {
-  if (!target || weaponSlot === undefined) return s
-  const slot = Math.trunc(weaponSlot)
-  const weapon = getWeaponAtSlot(s, actorId, slot)
-  if (!weapon) return s
-
-  const before = countAmmoAtSlot(s, actorId, slot)
-  s = fireWeaponAtSlot(s, actorId, slot, target, rng.combat)
-  const after = countAmmoAtSlot(s, actorId, slot)
-  if (team === 'player' && after < before) {
-    const spent = before - after
-    s = {
-      ...s,
-      metrics: {
-        ...s.metrics,
-        playerAmmoSpent: s.metrics.playerAmmoSpent + spent,
-        shotCountByWeapon: {
-          ...s.metrics.shotCountByWeapon,
-          [weapon.id]: (s.metrics.shotCountByWeapon[weapon.id] ?? 0) + spent,
-        },
-      },
-    }
-  }
-  return s
-}
-
-function fireAndTrack(
-  s: CombatState,
-  actorId: string,
-  weaponType: WeaponType,
-  target: { x: number; y: number; z: number } | undefined,
-  team: 'player' | 'enemy',
-  rng: RngStreams
-): CombatState {
-  const actor = s.entities.get(actorId)
-  if (actor?.kind !== 'ship') return s
-  const slot = actor.weapons.findIndex(w => w.type === weaponType)
-  return slot < 0 ? s : fireSlotAndTrack(s, actorId, slot, target, team, rng)
-}
-
-function getWeaponAtSlot(state: CombatState, actorId: string, weaponSlot: number): ShipEntity['weapons'][number] | undefined {
-  const entity = state.entities.get(actorId)
-  if (!entity || entity.kind !== 'ship') return undefined
-  const ship = entity as ShipEntity
-  return ship.weapons[weaponSlot]
-}
-
-function countAmmoAtSlot(state: CombatState, actorId: string, weaponSlot: number): number {
-  return getWeaponAtSlot(state, actorId, weaponSlot)?.ammo ?? 0
 }
 
 function updateMetrics(state: CombatState): CombatState {

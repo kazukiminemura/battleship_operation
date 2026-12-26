@@ -1,11 +1,3 @@
-.sd-ship-select .sd-ship-choice { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.sd-ship-choice .sd-ship-card { width: 100%; flex: 1; }
-.sd-root .sd-ship-choice .sd-ship-card:disabled {
-  background: #102129; border-color: #3d5461; color: #b9cbd4; opacity: 1; box-shadow: none; cursor: default;
-}
-.sd-ship-card:disabled .sd-ship-card-class { color: #afc6cf; }
-.sd-ship-card:disabled .sd-ship-card-desc { color: #9eb4be; }
-.sd-ship-locked { color: #e2c395; font-size: 13px; }
 .sd-root .sd-buy-ship {
   padding: 9px 6px; font: bold 14px/1.45 sans-serif; border-radius: 5px;
   text-align: center; min-height: 44px; border: 1px solid #e9bc69; background: #754917; color: #fff3cf;
@@ -14,14 +6,6 @@
 .sd-root .sd-buy-ship:enabled:hover { background: #925c20; }
 .sd-root .sd-buy-ship:disabled { background: #132630; border-color: #435d68; color: #c0d1d6; opacity: 1; }
 .sd-buy-ship small { display: block; color: #f0c18d; font-weight: normal; }
-.sd-root .sd-ship-select { grid-template-rows: auto auto; align-content: safe center; }
-.sd-ship-select-title [role="alert"] { color: #ffb39c; }
-@media (max-width: 760px) and (min-height: 500px) {
-  .sd-ship-select .sd-ship-choice { gap: 4px; }
-  .sd-ship-choice .sd-ship-card { min-height: 110px; gap: 6px; padding: 10px; }
-  .sd-ship-choice .sd-ship-card-desc { white-space: normal; }
-}
-
 .sd-ship-tree {
   display: grid;
   grid-template-columns: minmax(184px, 1fr) minmax(0, 3.6fr);

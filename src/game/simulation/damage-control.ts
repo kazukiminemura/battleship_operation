@@ -1,4 +1,5 @@
 import { TICKS_PER_SECOND as second } from './ticker'
+import { addWeaponTotal } from './weapon-metrics'
 import type { CombatEvent, CombatState, Command, Entity, Metrics, ShipEntity } from './types'
 
 const priorities = ['自動', '消火', '排水', '修理'] as const
@@ -131,8 +132,7 @@ export function applyOngoingDamage(entities: Map<string, Entity>, tick: number, 
       events.push({ tick, type: 'damage.taken', ...source, targetId: ship.id, damage, hitSection: key })
       if (ship.id === 'ship.player') metrics.playerDamageTaken += damage
       if (ship.team === 'enemy') {
-        const id = source.weaponId
-        metrics.damageByWeapon = { ...metrics.damageByWeapon, [id]: (metrics.damageByWeapon[id] ?? 0) + damage }
+        metrics.damageByWeapon = addWeaponTotal(metrics.damageByWeapon, source.weaponId, damage)
       }
       if (!hp) {
         if (ship.team === 'enemy') metrics.enemiesDestroyed++

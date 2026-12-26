@@ -1,3 +1,5 @@
+import { isSubmerged } from '../simulation/enemy-tactics'
+import { EXTRACTION_RADIUS } from '../simulation/extraction'
 import { openingOrders } from '../data/enemy-formation'
 import { ordersTop } from './rush-hud'
 import { damageStatus } from '../simulation/damage-control'
@@ -17,12 +19,21 @@ const modes = {
 const tasks = { recover: '回収範囲に進入・暗号回収', intercept: '敵艦撃沈', fuel: '燃料庫破壊', airfield: '滑走路破壊' }
 
 export function missionObjective(state: CombatState) {
+  if (state.extraction) {
+    if (state.missionResult === 'completed') return '海域離脱完了'
+    if (state.missionResult === 'failed') return '海域離脱失敗'
+    return '目標達成・海域離脱'
+  }
   if (state.entryPath?.length && state.missionResult === 'none') {
     return '任務開始前　進入中・' + approachLabels[state.approachRoute ?? 'standard']
   }
   const objective = operationStatus(state) || operationBrief(state.stage)
   if (objective) return objective
   const p = missionProgress(state)
+  if (state.opening === 'submarines') {
+    const diving = isSubmerged({ templateId: 'hull.enemy.submarine' }, state)
+    return `潜水艦撃破　${p.sunk} / ${p.ships}　${diving ? '潜航中' : '浮上中'}`
+  }
   if (state.opening) return openingOrders[state.opening] + '   ' + p.sunk + ' / ' + p.ships
   return state.flagshipGoal
     ? `敵旗艦撃沈   ${flagshipSunk(state) ? 1 : 0} / 1`
@@ -74,6 +85,15 @@ export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, re
     ctx.restore()
     return
   }
+  if (state.extraction) {
+    if (state.missionResult === 'none') {
+      if (guidance) line(guidance, '#80fff0')
+      const helm = player?.kind === 'ship' && player.autoPilot ? '自動航行中' : '手動操艦'
+      line(`${helm}　離脱地点の${EXTRACTION_RADIUS}m以内へ`, '#cde9f9')
+    }
+    ctx.restore()
+    return
+  }
   if (bossDirection) {
     line('■ ボス出現　' + bossDirection, '#fff0ab', '#891b3d')
   }
@@ -119,7 +139,7 @@ export function plotOrders(ctx: CanvasRenderingContext2D, state: CombatState, pr
     ctx.fillRect(x - 2, y - 2, 4, 4)
   }
   const target = state.bonus?.target
-  if (target && state.bonus?.status === 'active') {
+  if (!state.extraction && target && state.bonus?.status === 'active') {
     const [x, y] = project(target.x, target.y)
     ctx.translate(x, y)
     ctx.rotate(Math.PI / 4)

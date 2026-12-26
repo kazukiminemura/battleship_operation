@@ -1,8 +1,13 @@
+import { roundRect } from './canvas-utils'
+import { isAnchoredMine, mineKind } from '../simulation/mines'
+import { drawMine } from './mine-art'
+import { isDepthCharge } from '../simulation/depth-charge'
+import { chargeHeight, drawDepthCharge } from './depth-charge-art'
 import type { ProjectileEntity } from '../simulation/types'
 import { worldUnitsPerMetre, type ShipShapeClass } from '../data/ship-dimensions'
-import { drawMunition, drawExhaust, drawBubbleWake, munitionDimensions } from './munition-art'
+import { caliberMm, drawMunition, drawExhaust, drawBubbleWake, isLightGun, munitionDimensions } from './munition-art'
 
-export interface ProjectionContext { scale: number }
+export interface ProjectionContext { scale: number, tiltFactor?: number }
 export type WorldToScreen = (wx: number, wy: number) => [number, number]
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
@@ -24,7 +29,7 @@ function altitude(proj: ProjectileEntity, p: number) {
   // Short shots use a lower arc. Only altitude is cosmetic; the horizontal
   // path must follow the actual round, including spread and range limits.
   const range = Math.hypot(proj.vel.x, proj.vel.y) * proj.initialLifetime
-  const peak = Math.min(proj.maxHeight, range * .24)
+  const peak = Math.min(proj.maxHeight, range * (isLightGun(proj.weaponId) ? .055 : .24))
   if (proj.weaponType === 'missile' && !proj.weaponId?.includes('rocket')) {
     if (proj.weaponId?.includes('.sam.')) return baseline + peak * 4 * p * (1 - p)
     const climb = Math.min(peak, range * .072)
@@ -40,7 +45,8 @@ export function projectileVisualPoint(iso: ProjectionContext, w2s: WorldToScreen
   const elapsed = proj.initialLifetime - proj.lifetime
   const dt = p * proj.initialLifetime - elapsed
   const [sx, sy] = w2s(proj.pos.x + proj.vel.x * dt, proj.pos.y + proj.vel.y * dt)
-  const heightPx = Math.max(0, altitude(proj, p)) * iso.scale
+  const heightPx = (proj.weaponType === 'torpedo' && isDepthCharge(proj.weaponId)
+    ? chargeHeight(proj, p) : Math.max(0, altitude(proj, p))) * iso.scale
   return { sx, sy, hx: sx, hy: sy - heightPx, heightPx }
 }
 
@@ -53,8 +59,14 @@ export function projectilePixelSize(proj: ProjectileEntity, shape: ShipShapeClas
   }
 }
 
+// At tactical zoom even a battleship shell projects to a fraction of a pixel.
+export function shellDisplaySize(mm: number, length: number, diameter: number) {
+  const width = Math.max(diameter, 1 + 10 * (mm / 1000) ** .9)
+  return { diameter: width, length: Math.max(length, width * 2.9) }
+}
+
 export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionContext, w2s: WorldToScreen,
-  proj: ProjectileEntity, shape: ShipShapeClass = 'destroyer'): void {
+  proj: ProjectileEntity, shape: ShipShapeClass = 'destroyer', hostile = false): void {
   const life = Math.max(1, proj.initialLifetime)
   const age = Math.max(0, life - proj.lifetime)
   const p = clamp01(age / life)
@@ -66,6 +78,28 @@ export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionC
   const next = projectileVisualPoint(iso, w2s, proj, (age + 1) / life)
   const angle = Math.atan2(next.hy - prev.hy, next.hx - prev.hx)
   const id = proj.weaponId ?? ''
+  if (isDepthCharge(id)) {
+    ctx.save()
+    ctx.translate(sx, sy)
+    drawDepthCharge(ctx, id, angle, p, heightPx, iso.scale)
+    ctx.restore()
+    return
+  }
+  const mine = proj.weaponType === 'torpedo' && mineKind(id)
+  if (mine) {
+    ctx.save()
+    ctx.translate(sx, sy)
+    const armed = isAnchoredMine(proj)
+    if (!armed) {
+      ctx.save()
+      ctx.rotate(angle)
+      drawBubbleWake(ctx, Math.hypot(hx - prev.hx, hy - prev.hy), age, 1, 4)
+      ctx.restore()
+    }
+    drawMine(ctx, proj, mine, iso, armed, hostile)
+    ctx.restore()
+    return
+  }
   if (id.includes('yukimura.')) {
     const trail = projectileVisualPoint(iso, w2s, proj, p - .1)
     if (id.includes('snowball')) return renderSnowball(ctx, sx, sy, hx, hy, trail.hx, trail.hy, angle, heightPx)
@@ -77,7 +111,10 @@ export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionC
   const velocity = Math.hypot(proj.vel.x, proj.vel.y)
   const travel = velocity * (Math.min(life, age + 1) - Math.max(0, age - 1))
   const scale = travel > 0 ? Math.hypot(next.sx - prev.sx, next.sy - prev.sy) / travel : iso.scale
-  const { length, diameter } = projectilePixelSize(proj, shape, iso.scale, scale)
+  const physical = projectilePixelSize(proj, shape, iso.scale, scale)
+  const caliber = proj.weaponType === 'gun' ? caliberMm(id) : 0
+  const { length, diameter } = caliber
+    ? shellDisplaySize(caliber, physical.length, physical.diameter) : physical
   if (proj.weaponType === 'missile' || id.includes('.sam.')) {
     drawExhaust(ctx, age, Math.max(.8, diameter / 2), (tick) => projectileVisualPoint(iso, w2s, proj, tick / life))
   }
@@ -171,7 +208,7 @@ function renderMarshmallow(
   ctx.save()
   ctx.translate(hx, hy); ctx.rotate(angle)
   ctx.fillStyle = '#fff7ed'
-  roundRectPath(ctx, -6.5, -3.6, 13, 7.2, 3.4)
+  roundRect(ctx, -6.5, -3.6, 13, 7.2, 3.4)
   ctx.fill()
   ctx.strokeStyle = '#fed7aa'
   ctx.lineWidth = 1
@@ -229,18 +266,4 @@ function renderYukidaru(
   ctx.fill()
 
   ctx.restore()
-}
-
-function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.beginPath()
-  ctx.moveTo(x + r, y)
-  ctx.lineTo(x + w - r, y)
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r)
-  ctx.lineTo(x + w, y + h - r)
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
-  ctx.lineTo(x + r, y + h)
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r)
-  ctx.lineTo(x, y + r)
-  ctx.quadraticCurveTo(x, y, x + r, y)
-  ctx.closePath()
 }

@@ -1,9 +1,11 @@
+import { TEST_SHIP_ID, TEST_SHIP_SIZE } from './debug-batteries'
 import { ALL_HULLS, HULL_CATALOG } from './hull-catalog'
 import { designHullSize } from './hull-size'
 import historicalDimensions from './historical-dimensions.json'
 import { HAYATE_ID, HAYATE_SIZE } from './hayate'
 
 export const SHIP_DIMS: Record<string, { l: number; w: number; h: number }> = {
+  [TEST_SHIP_ID]: { l: TEST_SHIP_SIZE.length, w: TEST_SHIP_SIZE.beam, h: TEST_SHIP_SIZE.length * TEST_SHIP_SIZE.freeboard },
   [HAYATE_ID]: { l: HAYATE_SIZE.length, w: HAYATE_SIZE.beam, h: HAYATE_SIZE.length * HAYATE_SIZE.freeboard },
   'hull.destroyer.basic':       { l: 145, w: 30, h: 16 },
   'hull.dd.improved':           { l: 155, w: 32, h: 18 },
@@ -30,6 +32,7 @@ export function scaledShipDims(templateId: string, armorBonus = 0): { l: number;
 export type ShipShapeClass = 'destroyer' | 'cruiser' | 'battleship' | 'yukimura' | 'boss'
 
 export const SHIP_SHAPES: Record<string, ShipShapeClass> = {
+  [TEST_SHIP_ID]: 'battleship',
   [HAYATE_ID]: 'destroyer',
   'hull.destroyer.basic': 'destroyer',
   'hull.dd.improved': 'destroyer',
@@ -49,7 +52,7 @@ export const SHIP_SHAPES: Record<string, ShipShapeClass> = {
 // Saved placement grids use legacy coordinates. Project their size ratios onto
 // each class's historical reference hull, including draft along the vertical axis.
 type HistoricShape = keyof typeof historicalDimensions
-const enlarged = new Map<string, typeof historicalDimensions[HistoricShape]>([[HAYATE_ID, HAYATE_SIZE]])
+const enlarged = new Map<string, typeof historicalDimensions[HistoricShape]>([[HAYATE_ID, HAYATE_SIZE], [TEST_SHIP_ID, TEST_SHIP_SIZE]])
 // Fictional enemy hulls in metres. Rendering and hit envelopes share these dimensions.
 function enemyHull(id: string, shape: HistoricShape, length: number, beam: number, draft: number,
   freeboard = historicalDimensions[shape].freeboard) {
@@ -134,4 +137,20 @@ export function weaponMountDimensions(templateId: string): { l: number; w: numbe
 /** Converts unscaled, ship-local kit positions to combat world distances. */
 export function combatModelScale(templateId: string): number {
   return visualScaleForShip(SHIP_SHAPES[templateId] ?? 'destroyer') / MODEL_UNIT_SCALE
+}
+
+/** Legacy mounts shared by rendering and simulation. Unassigned slots have
+ * distinct fallbacks: spread the models on deck, fire from the ship centre. */
+export function weaponLocalOffset(weaponId: string, weaponIdx: number, dim: { l: number; w: number }): { lon: number; lat: number } | undefined {
+  if (weaponId.includes('forward')) return { lon: dim.l * 0.34, lat: 0 }
+  if (weaponId.includes('center')) return { lon: dim.l * 0.10, lat: 0 }
+  if (weaponId.includes('aft')) return { lon: -dim.l * 0.32, lat: 0 }
+  if (weaponId.includes('port')) return { lon: -dim.l * 0.08, lat: dim.w * 0.28 }
+  if (weaponId.includes('starboard')) return { lon: -dim.l * 0.08, lat: -dim.w * 0.28 }
+  if (weaponId.includes('torpedo')) return { lon: -dim.l * 0.03, lat: weaponIdx % 2 === 0 ? dim.w * 0.36 : -dim.w * 0.36 }
+  if (weaponId.includes('aa')) return { lon: -dim.l * 0.02, lat: 0 }
+  if (weaponId.includes('missile')) return { lon: -dim.l * 0.18, lat: 0 }
+  if (weaponIdx === 0) return { lon: dim.l * 0.26, lat: 0 }
+  if (weaponIdx === 1) return { lon: -dim.l * 0.26, lat: 0 }
+  return undefined
 }

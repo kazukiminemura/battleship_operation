@@ -54,26 +54,24 @@ it('repairs missing, invalid and duplicate auxiliary slots without displacing a 
   expect(restored.components.map(c => c.auxSlot)).toEqual([1, 0, 2, 3, 4])
 })
 
-it.each(['part.bridge.dd.front.jp', 'part.bridge.dd.rear.us', 'part.funnel.small'])('limits %s to the centreline including rotate and auto-place', id => {
+it.each(['part.bridge.dd.front.jp', 'part.bridge.dd.rear.us', 'part.funnel.small', 'part.boiler.light', 'part.turbine.light'])('preserves a fitting off-centre %s on placement and reload', id => {
   const part = HLG_PART_BY_ID[id]!
   const preferred = { c: spec.centerC + 1, r: spec.topR + Math.floor(spec.lengthCells / 2) }
-  expect(canPlaceHLGPart(hull, blank, part, preferred, 90)).toBe(false)
-  const centered = findNearestValidCell(hull, blank, part, preferred, 90)!
-  expect(centered.c).toBe(spec.centerC)
-  expect(canPlaceHLGPart(hull, blank, part, centered, 90)).toBe(true)
-  const old = { ...blank, components: [makeComponent(part, preferred, 90)] }
-  expect(validateHLGDesign(hull, old).join()).toContain('中心線')
-  expect(normalizeHLGDesign(hull, old).components[0]?.cell).toEqual(centered)
-  expect(old.components[0]?.cell).toEqual(preferred)
+  expect(canPlaceHLGPart(hull, blank, part, preferred, 90)).toBe(true)
+  expect(findNearestValidCell(hull, blank, part, preferred, 90)).toEqual(preferred)
+  const design = { ...blank, components: [makeComponent(part, preferred, 90)] }
+  expect(validateHLGDesign(hull, design)).toEqual([])
+  expect(normalizeHLGDesign(hull, design).components[0]?.cell).toEqual(preferred)
 })
 
-it('re-centres legacy structures around occupied stations without losing any parts', () => {
+it('moves only the overlapping legacy structure and keeps the first position', () => {
   const shifted = initial.components.map(c => c.category === 'bridge' || c.category === 'funnel'
     ? { ...c, cell: { c: spec.centerC + 1, r: initial.components[0]!.cell.r } } : c)
   const restored = normalizeHLGDesign(hull, { ...initial, components: shifted })
   expect(validateHLGDesign(hull, restored)).toEqual([])
   expect(restored.components.map(c => c.instanceId)).toEqual(initial.components.map(c => c.instanceId))
-  expect(restored.components.filter(c => ['bridge', 'funnel'].includes(c.category)).every(c => c.cell.c === spec.centerC)).toBe(true)
+  expect(restored.components[0]?.cell).toEqual(shifted[0]?.cell)
+  expect(restored.components[1]?.cell).not.toEqual(shifted[1]?.cell)
 })
 
 it('counts internal equipment without occupying space, even for an old radar placed over a bridge', () => {
@@ -110,14 +108,15 @@ it.each(['part.bridge.dd', 'part.bridge.dd.front.jp', 'part.bridge.dd.rear.us'])
   }
 })
 
-it('centres a single boiler on narrow hulls and allows parallel boilers on a wide hull', () => {
+it('allows a single boiler up to the edge on narrow hulls and allows parallel boilers on a wide hull', () => {
   const boiler = HLG_PART_BY_ID['part.boiler.light']
   const wide = HULL_CATALOG.find(item => item.templateId === 'hull.battleship.basic')
   if (!boiler || !wide) throw new Error('Missing boiler or battleship')
   const r = Math.floor(spec.rows / 2)
   expect(canPlaceHLGPart(hull, blank, boiler, { c: spec.centerC, r }, 0)).toBe(true)
   for (const offset of [-1, 1]) {
-    expect(canPlaceHLGPart(hull, blank, boiler, { c: spec.centerC + offset, r }, 0)).toBe(false)
+    expect(canPlaceHLGPart(hull, blank, boiler, { c: spec.centerC + offset, r }, 0)).toBe(true)
+    expect(canPlaceHLGPart(hull, blank, boiler, { c: spec.centerC + 2 * offset, r }, 0)).toBe(false)
   }
   const grid = hlgGridSpec(wide)
   const port = { c: grid.centerC - 3, r: Math.floor(grid.rows / 2) }

@@ -1,6 +1,6 @@
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import {
-  calculateHLGStats, defaultHLGDesign, findNearestValidCell, HLG_PART_BY_ID, hlgGridSpec,
+  calculateHLGStats, defaultHLGDesign, depthMount, findNearestValidCell, HLG_PART_BY_ID, hlgGridSpec,
   type HLGDesign, type HLGPartDefinition,
 } from './hlg-system'
 import { arrangeOutfit } from './arrange-outfit'
@@ -63,7 +63,7 @@ function upgradeGroups(hull: HullCatalogEntry, design: HLGDesign, parts: HLGPart
     const current = HLG_PART_BY_ID[design.components.find(c => c.weaponSlot === slot)!.partId]!
     for (const part of weapons) {
       if (output(part) <= output(current)) break
-      if (part.type !== current.type || (part.firepower ?? 0) < (current.firepower ?? 0) ||
+      if (part.type !== current.type || depthMount(part) !== depthMount(current) || (part.firepower ?? 0) < (current.firepower ?? 0) ||
         (part.antiAir ?? 0) < (current.antiAir ?? 0)) continue
       const components = design.components.map(c => c.weaponSlot === slot
         ? { ...c, partId: part.partId, barrels: part.barrels } : c)

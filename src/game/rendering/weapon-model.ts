@@ -6,8 +6,9 @@ import { SHIP_SHAPES, modelDimensions, shipLengthToBeam } from './ship-rendering
 import { historicalProfile } from './historical-ship-profiles'
 import { bowSheer } from './naval-geometry'
 import { BLENDER_REFERENCE_LENGTH, blenderShipPart, type FleetKind } from './blender-battleship'
-import { metricArmament, MODEL_UNITS_PER_METRE } from './metric-armament'
+import { isMetricLauncher, metricArmament, MODEL_UNITS_PER_METRE } from './metric-armament'
 import { barrelCount, barrelPitch } from './barrel-layout'
+import { isDepthCharge } from '../simulation/depth-charge'
 
 export const MATERIALS = {
   hull: new THREE.MeshStandardMaterial({ color: 0x59666a, roughness: 0.76, metalness: 0.18 }),
@@ -51,15 +52,15 @@ export function addWeapon(ship: THREE.Group, weapon: ShipDesignerPreviewWeapon, 
   seatY = h * .44 + deckRise(weapon.mount.y, h)) {
   // Grid compression positions mounts only. Rotating a weapon must not stretch it.
   const units = weapon.designDimensions ? MODEL_UNITS_PER_METRE : l / 242
-  const equipment = metricArmament(weapon.id, barrelsFor(weapon))
-  const mount = equipment?.model ?? createWeapon(weapon, profile.kind, units)
+  const equipment = isDepthCharge(weapon.id) ? depthChargeMount(weapon.id) : metricArmament(weapon.id, barrelsFor(weapon))
+  const mount = equipment?.model ?? createWeapon(weapon, units)
   // Generic meshes are .78 and .46 units long. Start near an 8 m tube
   // or a 3.75 m missile rack, then apply the designer's size tier.
   const launcherScale = weapon.launcherScale ?? 1
   const weaponScale = equipment || weapon.gunGeometry ? 1
     : weapon.type === 'torpedo' ? 8 * MODEL_UNITS_PER_METRE / .78 * launcherScale
     : weapon.type === 'missile' ? 3.75 * MODEL_UNITS_PER_METRE / .46 * launcherScale
-    : weapon.type === 'gun' ? profile.gunScale : Math.min(0.85, profile.gunScale)
+    : weapon.type === 'gun' ? 1 : Math.min(0.85, profile.gunScale)
   mount.scale.setScalar(weaponScale)
   mount.name = weapon.name
   const aftPair = profile.kind === 'destroyer' && weapon.mount.y > .55 && weapon.mount.y < .75
@@ -74,10 +75,10 @@ export function addWeapon(ship: THREE.Group, weapon: ShipDesignerPreviewWeapon, 
     ship.add(barbette)
   }
   mount.position.set(-weapon.mount.y * l * MOUNT_LENGTH_SCALE, seatY + (equipment || weapon.gunGeometry ? 0 : 0.06 * weaponScale) + barbetteHeight, weapon.mount.x * w * MOUNT_BEAM_SCALE)
-  // The designer stores an unrotated torpedo rack crosswise, guns facing forward.
+  // Retain the crosswise zero of the original four launcher layouts.
   const yaw = weapon.rotation === undefined
-    ? (equipment && weapon.type === 'secondary' ? (weapon.mount.x < 0 ? 270 : 90) : weapon.mount.y > .34 ? 180 : 0)
-    : weapon.rotation - (equipment && weapon.type === 'torpedo' ? 90 : 0)
+    ? (weapon.type === 'secondary' && weapon.mount.x !== 0 ? (weapon.mount.x < 0 ? 270 : 90) : weapon.mount.y > .34 ? 180 : 0)
+    : weapon.rotation - (isMetricLauncher(weapon.id) ? 90 : 0)
   mount.rotation.y = -Math.PI / 2 - yaw * Math.PI / 180
   mount.userData = {
     ...mount.userData,
@@ -92,13 +93,15 @@ export function addWeapon(ship: THREE.Group, weapon: ShipDesignerPreviewWeapon, 
   ship.add(mount)
 }
 
-function createWeapon(weapon: ShipDesignerPreviewWeapon, kind: FleetKind, modelScale: number): THREE.Group {
+function createWeapon(weapon: ShipDesignerPreviewWeapon, modelScale: number): THREE.Group {
   const barrels = barrelsFor(weapon)
-  if (weapon.gunGeometry) return gunTurret(1, barrels, weapon.type === 'gun' ? kind : undefined, { geometry: weapon.gunGeometry, scale: modelScale })
+  // Custom guns without a bore profile use the same donor mesh on all hulls.
+  const donor = weapon.type === 'gun' ? 'cruiser' : undefined
+  if (weapon.gunGeometry) return gunTurret(1, barrels, donor, { geometry: weapon.gunGeometry, scale: modelScale })
   if (weapon.type === 'torpedo') return torpedoLauncher(barrels)
   if (weapon.type === 'aa') return aaGun(barrels)
   if (weapon.type === 'missile') return missileRack(barrels)
-  return gunTurret(weapon.type === 'gun' ? 1 : 0.58, barrels, kind)
+  return gunTurret(weapon.type === 'gun' ? 1 : 0.58, barrels, donor)
 }
 
 function mesh(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {
@@ -208,10 +211,54 @@ function gunTurret(scale: number, barrels: number, kind: FleetKind | undefined, 
   return group
 }
 
+// Both the dock's collision boxes and the battle model use these metre dimensions.
+function depthChargeMount(id: string) {
+  const rocket = id === 'weapon.torpedo.asw.depth'
+  const heavy = id === 'weapon.torpedo.depth.ii'
+  const width = rocket ? 2.2 : 1.8
+  const model = new THREE.Group()
+  const rack = new THREE.Group()
+  rack.name = rocket ? 'depth-rocket-launcher' : 'depth-charge-rack'
+  rack.scale.setScalar(MODEL_UNITS_PER_METRE)
+  model.add(rack)
+  const bed = mesh(new THREE.BoxGeometry(width, .22, rocket ? 3.5 : 2.75), MATERIALS.armor)
+  bed.position.y = .11
+  rack.add(bed)
+  if (rocket) {
+    const saddle = mesh(new THREE.BoxGeometry(1.94, .82, .72), MATERIALS.metal)
+    saddle.position.y = .63
+    rack.add(saddle)
+    for (const x of [-.68, 0, .68]) {
+      const tube = mesh(new THREE.CylinderGeometry(.29, .29, 3.05, 12), MATERIALS.missile)
+      tube.position.set(x, 1.33, 0)
+      tube.rotation.x = -.98
+      const bore = mesh(new THREE.CircleGeometry(.23, 12), MATERIALS.dark)
+      bore.rotation.x = -Math.PI / 2
+      bore.position.y = 1.53
+      tube.add(bore)
+      rack.add(tube)
+    }
+  } else {
+    for (const x of [-.78, .78]) {
+      const rail = mesh(new THREE.BoxGeometry(.12, .46, 2.72), MATERIALS.metal)
+      rail.position.set(x, .45, 0)
+      rack.add(rail)
+    }
+    const radius = heavy ? .54 : .38
+    for (const z of heavy ? [-.62, .62] : [-.88, 0, .88]) {
+      const drum = mesh(new THREE.CylinderGeometry(radius, radius, 1.41, 12), MATERIALS.dark)
+      drum.position.set(0, .22 + radius, z)
+      drum.rotation.z = Math.PI / 2
+      rack.add(drum)
+    }
+  }
+  return { model, width: width * MODEL_UNITS_PER_METRE }
+}
+
 function torpedoLauncher(barrels: number): THREE.Group {
   const group = new THREE.Group()
   group.add(mesh(new THREE.CylinderGeometry(.16, .19, .09, 16), MATERIALS.torpedo))
-  const count = Math.min(4, Math.max(1, barrels))
+  const count = barrelCount('torpedo', barrels)
   for (let i = 0; i < count; i++) {
     const tube = mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.78, 16), MATERIALS.metal)
     tube.name = `torpedo-tube-${i + 1}`
@@ -268,7 +315,8 @@ function missileRack(barrels: number): THREE.Group {
 
 function barrelsFor(weapon: ShipDesignerPreviewWeapon): number {
   if (weapon.barrels) return barrelCount(weapon.type, weapon.barrels)
-  if (weapon.id.includes('single')) return 1
+  if (weapon.id.includes('single') || weapon.id === 'weapon.gun.76mm.patrol' || weapon.id === 'weapon.gun.40mm.boat') return 1
+  if (weapon.id.includes('twin')) return 2
   if (weapon.id.includes('460mm') || weapon.id.includes('406mm')) return 3
   return 2
 }

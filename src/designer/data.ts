@@ -1,5 +1,7 @@
 import type { CampaignProgress } from '../game/campaign/progress'
 import { canUseHull } from '../game/campaign/hull-research'
+import { hasLevel } from '../game/campaign/equipment'
+import { rocketDepth } from '../game/data/weapon-branches'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { getHullsByClass, hullById } from '../game/data/hull-catalog'
 import type { WeaponTemplate } from '../game/data/masterdata'
@@ -95,6 +97,19 @@ export interface DesignSlotInfo {
   blocked?: string
 }
 
+// Older destroyers shipped with a free centreline launcher at y = -0.94 in slot 6.
+// Only remove that old default from the working copy, never write during a read.
+function restoreBlueprint(hull: HullCatalogEntry, design: HLGDesign, progress?: CampaignProgress) {
+  const restored = normalizeHLGDesign(hull, design)
+  if (hull.shipType !== 'destroyer' || !progress || hasLevel(progress.equipment, rocketDepth)) return restored
+  const { centerC, topR, lengthCells } = hlgGridSpec(hull)
+  const bowRow = Math.round(topR - .5 + .03 * (lengthCells - 1))
+  restored.components = restored.components.filter(c => !(
+    c.partId === rocketDepth && c.weaponSlot === 5 && c.cell.c === centerC && c.cell.r === bowRow
+  ))
+  return restored
+}
+
 /** Inspect the actual slot. A fallback starter design must never look like a saved ship. */
 export function inspectDesignSlot(slot: DesignSaveSlot, progress: CampaignProgress): DesignSlotInfo {
   let raw: string | null
@@ -111,7 +126,7 @@ export function inspectDesignSlot(slot: DesignSaveSlot, progress: CampaignProgre
     const name = hull.name
     if (!canUseHull(progress, hull)) return { slot, raw, name, blocked: '未開発の船体を保護しています' }
     if (design.shipClass !== hull.shipType || !Array.isArray(design.components)) return invalid
-    return { slot, raw, name, design: normalizeHLGDesign(hull, design) }
+    return { slot, raw, name, design: restoreBlueprint(hull, design, progress) }
   } catch {
     return invalid
   }
@@ -152,12 +167,12 @@ export function savedHullIndex(hulls: HullCatalogEntry[], slot: DesignSaveSlot) 
   }
 }
 
-export function loadDesignerState(hull: HullCatalogEntry, slot: DesignSaveSlot = 1): SavedDesignerState {
+export function loadDesignerState(hull: HullCatalogEntry, slot: DesignSaveSlot = 1, progress?: CampaignProgress): SavedDesignerState {
   try {
     const raw = readRawDesignSlot(slot)
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedDesignerState>
-      if (parsed.design?.hullTemplateId === hull.templateId) return { design: normalizeHLGDesign(hull, parsed.design) }
+      if (parsed.design?.hullTemplateId === hull.templateId) return { design: restoreBlueprint(hull, parsed.design, progress) }
     }
 
     const legacyRaw = localStorage.getItem(legacyDesignKey)

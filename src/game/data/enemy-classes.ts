@@ -44,8 +44,8 @@ const roster = {
   'submarine-carrier': ['潜水空母', 55, 'air', hull(320, 21, 2.65, .029, 2650, bowTubes)],
 } as const
 
-export const enemyClasses = Object.entries(roster).map(([role, [label, debut, group, template]]) =>
-  ({ role, label, debut, group, templateId: `hull.enemy.${role}`, template }))
+export const enemyClasses = Object.entries(roster).map(([role, [label, rotationStart, group, template]]) =>
+  ({ role, label, debut: role === 'submarine' ? 4 : rotationStart, rotationStart, group, templateId: `hull.enemy.${role}`, template }))
 
 const originalNames = new Map([
   ['hull.enemy.boat', '高速ボート'], ['hull.enemy.patrol', '哨戒艇'], ['hull.enemy.transport', '輸送船'],
@@ -54,7 +54,7 @@ const originalNames = new Map([
 const byId = new Map(enemyClasses.map(entry => [entry.templateId, entry]))
 
 export function enemyGrade(stage: number, templateId: string): '原型' | 'II型' | 'III型' {
-  const debut = byId.get(templateId)?.debut
+  const debut = byId.get(templateId)?.rotationStart
   if (templateId === 'hull.enemy.boss.dreadnought' || templateId === 'hull.enemy.transport') return '原型'
   if (!debut) return stage >= 31 ? 'III型' : stage >= 11 ? 'II型' : '原型'
   const elapsed = stage - debut

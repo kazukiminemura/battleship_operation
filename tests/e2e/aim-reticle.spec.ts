@@ -5,6 +5,7 @@ test('manual fire animates a red reload ring and returns to a green sight', asyn
   await page.addInitScript(() => {
     const draw = CanvasRenderingContext2D.prototype.fillText
     CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      if (text.includes('m/s · 着弾約')) this.canvas.dataset.flight = text
       if (text === '装填完了' || /^装填 \d+%$/.test(text)) {
         this.canvas.dataset.sight = text + ' ' + this.fillStyle
       }
@@ -22,6 +23,7 @@ test('manual fire animates a red reload ring and returns to a green sight', asyn
   await page.keyboard.press('1')
   await page.mouse.move(715, 375)
   await expect(canvas).toHaveAttribute('data-sight', '装填完了 #4aff99')
+  await expect(canvas).toHaveAttribute('data-flight', /^1300 m\/s · 着弾約\d+\.\d{2}秒$/)
   await expect(canvas).toHaveCSS('cursor', 'none')
   await page.mouse.down()
   await expect(canvas).toHaveAttribute('data-sight', /^装填 \d+% #ff938a$/)

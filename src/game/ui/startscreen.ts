@@ -5,8 +5,11 @@ import fallbackFilm from '../../assets/title/broadside.mp4'
 import poster from '../../assets/title/broadside.webp'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 import { roundRect } from '../rendering/canvas-utils'
+import { gameLevels, type GameLevel } from '../campaign/game-level'
+import './start-level.css'
 
 const BATTLE_KEY = 'SPACE'
+const levels: GameLevel[] = ['easy', 'normal', 'threat']
 
 interface Region { x: number; y: number; w: number; h: number }
 
@@ -22,6 +25,23 @@ export class StartScreen {
   private hovered = false
   private keyboardFocused = false
   private onMoveRef: (e: MouseEvent) => void
+  private readonly levelPicker = document.createElement('fieldset')
+  private readonly levelStats = document.createElement('span')
+  private readonly choices = levels.map(level => {
+    const label = document.createElement('label')
+    const radio = document.createElement('input')
+    radio.type = 'radio'
+    radio.name = 'game-level'
+    radio.value = level
+    radio.addEventListener('change', () => {
+      this.showLevel(level)
+      this.onSelectLevel?.(level)
+    })
+    label.append(radio, gameLevels[level].label)
+    this.levelPicker.append(label)
+    return radio
+  })
+  private onSelectLevel?: (level: GameLevel) => void
 
   constructor(canvas: HTMLCanvasElement, private readonly resetControl: { show(): void; hide(): void }) {
     this.canvas = canvas
@@ -33,6 +53,24 @@ export class StartScreen {
       this.updatePlayback()
     })
     this.onMoveRef = (e) => this.onMouseMove(e)
+    this.levelPicker.className = 'start-level'
+    const legend = document.createElement('legend')
+    legend.textContent = '敵レベル'
+    this.levelPicker.prepend(legend)
+    this.levelStats.setAttribute('aria-live', 'polite')
+    this.levelPicker.append(this.levelStats)
+    this.showLevel('normal')
+  }
+
+  setLevel(level: GameLevel, onSelect: (level: GameLevel) => void) {
+    this.onSelectLevel = onSelect
+    this.showLevel(level)
+  }
+
+  private showLevel(level: GameLevel) {
+    const { hp, attack, speed } = gameLevels[level]
+    this.choices[levels.indexOf(level)]!.checked = true
+    this.levelStats.textContent = `耐久 ×${hp}　攻撃 ×${attack}　速力 ×${speed}`
   }
 
   private readonly updatePlayback = (): void => {
@@ -55,6 +93,7 @@ export class StartScreen {
     document.addEventListener('visibilitychange', this.updatePlayback)
     this.updatePlayback()
     this.resetControl.show()
+    document.body.append(this.levelPicker)
     this.canvas.addEventListener('mousemove', this.onMoveRef)
     this.keyboardFocused = true
   }
@@ -65,12 +104,24 @@ export class StartScreen {
     document.removeEventListener('visibilitychange', this.updatePlayback)
     this.film.pause()
     this.resetControl.hide()
+    this.levelPicker.remove()
     this.canvas.removeEventListener('mousemove', this.onMoveRef)
     this.hovered = false
     this.keyboardFocused = false
   }
 
   checkKeyDown(e: KeyboardEvent): boolean {
+    if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.target === document.body || e.target === this.canvas)) {
+      const step = e.code === 'ArrowLeft' ? -1 : e.code === 'ArrowRight' ? 1 : 0
+      if (step) {
+        e.preventDefault()
+        const index = this.choices.findIndex(radio => radio.checked)
+        const next = this.choices[(index + step + levels.length) % levels.length]!
+        next.focus()
+        next.click()
+        return false
+      }
+    }
     const matched = e.altKey ? isAccessKey(e, BATTLE_KEY) : (e.code === 'Enter' || e.code === 'Space')
     if (matched) this.keyboardFocused = true
     return matched
@@ -86,12 +137,7 @@ export class StartScreen {
   }
 
   private onMouseMove(e: MouseEvent): void {
-    if (!this.btnRegion) return
-    const rect = this.canvas.getBoundingClientRect()
-    const mx = e.clientX - rect.left
-    const my = e.clientY - rect.top
-    const r = this.btnRegion
-    this.hovered = mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h
+    this.hovered = this.checkClick(e)
   }
 
   render(showAccessKeys = false): void {
@@ -141,7 +187,8 @@ export class StartScreen {
     const { scale: menuScale } = hudLayout({ width: W, height: H })
     const btnH = Math.max(48, Math.min(60 * menuScale, H * .074))
     const btnX = cx - btnW / 2
-    const btnY = H * 0.64
+    // Short landscapes share a single row for the level and its multipliers.
+    const btnY = W >= 550 ? Math.min(H * .64, H * .90 - 108) : H * .64
     this.btnRegion = { x: btnX, y: btnY, w: btnW, h: btnH }
 
     const active = this.hovered || this.keyboardFocused

@@ -1,6 +1,6 @@
 # 初期艦のBlender兵装
 
-3Dドックと海戦は、対象の兵装IDに対して同じモデルを読み込む。砲身と発射管を独立した部品にし、装備データの本数だけ配置する。1 m は船体と同じ0.045描画単位。正面はBlenderの+Y、ゲーム内のローカル−Z。発射管の配置は設計図の横長の占有枠に合わせ、90°と270°で船体の前後方向になる。
+3Dドックと海戦は、対象の兵装IDに対して同じモデルを読み込む。砲身と発射管を独立した部品にし、装備データの本数だけ配置する。1 m は船体と同じ0.045描画単位。正面はBlenderの+Y、ゲーム内のローカル−Z。保存済みの向きに合わせ、初期53.3 cmと艦種別61 cm発射管は90°と270°、その他の魚雷発射管は0°と180°で船体の前後方向になる。
 
 ## 資料で確認した数値
 
@@ -13,9 +13,25 @@
 
 全長は砲尾を含む Gun Length oa を使い、砲塔内に入る部分もモデルに含めた。巡洋艦と戦艦の砲軸間隔はそれぞれ1.90 m、3.50 m。61 cm発射管は[九三式魚雷](https://www.navweaps.com/Weapons/WTJAP_WWII.php)の直径610 mm、全長9.0 mを参照した。
 
+## 大戦期を参考にした甲板兵装
+
+内径と連装数で形を決める。連装数が増すと架台や防盾が広がり、各銃口・砲口・管口の内径は変わらない。外形は既存のBlender部品とThree.jsで独自に造形した。参考資料の画像・モデルは使用していない。実在しない組み合わせや寸法不明の箇所はゲーム用の推定形状。
+
+- 通常副砲は76・88 mmが[後部開放式](../src/game/rendering/open-secondary.ts)。100〜140 mmは[八九式](https://www.navweaps.com/Weapons/WNJAP_5-40_t89.php)を参考にした防盾付き高角砲。それより大型は[三年式15.5 cm砲](https://www.navweaps.com/Weapons/WNJAP_61-60_3ns.php)を参考にした砲塔で、152 mm以上は測距儀付き。砲身長はゲームの設定を優先する。
+- [機銃・機関砲](../src/game/rendering/aa-mount.ts)は[20 mmエリコン](https://www.navweaps.com/Weapons/WNUS_2cm-70_mk234.php)のドラム弾倉、[九六式25 mm](https://www.navweaps.com/Weapons/WNJAP_25mm-60_mg.php)の箱型弾倉、[40 mmボフォース](https://www.navweaps.com/Weapons/WNUS_4cm-56_mk12.php)の水冷部とクリップ給弾を参考にした。内径未指定の重対空砲は57 mm相当。戦艦の初期連装機銃のうち大型煙突に近い左右の一組は、張り出しを避けて1マス後方へ移した。
+- [魚雷発射管](../src/game/rendering/torpedo-mount.ts)は単装〜五連装。610 mm以上の三連装以上は[九二式の飛沫防盾](https://www.bulletpicker.com/pdf/USNTMJ-200D-01-3.pdf#page=3)、610 mm未満の四・五連装は[米海軍の五連装発射管](https://www.destroyers.org/tcs-ships/ordnance-photos-and-articles/the-21-in-quintuple-mk-14-and-mk-15-torpedo-tubes/)の円筒防盾を参考にした。その他は操作輪が露出する。内径未指定の特殊・対潜魚雷は弾体と同じ610 mm相当。
+
 ## 推定値とゲーム独自仕様
 
-駆逐艦の初期主砲は既存の軽砲モデルを口径100 mm・砲身長3 mに縮尺調整した単装砲。
+通常主砲は[砲の諸元](../src/game/simulation/gun-profiles.ts)と連装数で[大戦期風の砲塔](../src/game/rendering/wartime-housing.ts)を組み立てる。砲身・防水布は既存のBlender部品、砲塔は水平断面をつないだ自作のThree.jsモデル。艦種にかかわらず同じ構成には同じ形状を使う。
+
+- 内径140 mm以下は[三年式12.7 cm砲](https://www.navweaps.com/Weapons/WNJAP_5-50_3ns.php)の単装・連装を参考に、背の高い防盾、照準覆い、丸いハッチを設けた。
+- 140 mm超〜280 mmは[三年式二号20.3 cm砲](https://www.navweaps.com/Weapons/WNJAP_8-50_3ns.php)を参考に、側面の測距儀と天蓋の通風口を設けた。
+- 280 mm超は傾斜した前面装甲と測距儀を備える。四連装は[英国35.6 cm Mark VII](https://www.navweaps.com/Weapons/WNBR_14-45_mk7.php)を参考に左右二門ずつを組にした。430 mm以上の三連装などは[九四式46 cm砲](https://www.navweaps.com/Weapons/WNJAP_18-45_t94.php)を参考に、前面の傾斜を強め、天蓋を絞った。
+
+形状の境界、装甲の角度、窓やハッチの配置、5〜7連装などの架空構成はゲーム用の推定。従来の実寸モデルには上表の全長を使い、開発砲は内径と砲身長の口径倍数から全長を求める。旧式ポンド砲の内径は造形用の推定値。
+
+[特殊兵器](../src/game/rendering/energy-mount.ts)はThree.jsの基本形状を組み合わせた自作モデル。電磁砲は平行レール・固定帯・冷却口、レーザーはジンバル・照射レンズ・追尾センサー、粒子砲は環状の加速部を持つ。実在の装置を採寸したものではない。新規の外部素材は使用しない。
 
 発射管全長9.60 m、管軸間隔0.89 m、砲塔の外形と砲尾位置、12.7 cm砲の軸間隔、装甲や覆いの形状は造形上の推定値。ゲームでは戦艦にも魚雷とミサイルを搭載する。基数と搭載位置は遊びやすさを考慮したゲーム用の構成。初期艦以外の装備は同じIDなら同じモデルを使い、対象外の装備は既存モデルを使う。
 

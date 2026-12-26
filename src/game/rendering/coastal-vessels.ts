@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { modelDimensions, MODEL_UNITS_PER_METRE } from '../data/ship-dimensions'
-import { starterGun } from '../data/weapon-catalog'
 import { metricArmament } from './metric-armament'
 import { navalHull, bowSheer } from './naval-geometry'
 import type { ShipDesignerPreviewConfig } from './three-ship-designer-renderer'
@@ -80,16 +79,14 @@ export function coastalVessel({ hull, weapons }: ShipDesignerPreviewConfig) {
     for (const z of [-.22, .22]) block(MATERIALS.dark, -.295, .065, .21, .13, .23, z)
   }
   for (const weapon of weapons) {
-    if (weapon.type !== 'gun') {
+    const gun = weapon.type === 'gun' && metricArmament(weapon.id, weapon.barrels ?? 1)?.model
+    if (!gun) {
       addWeapon(ship, weapon, shipFrame(hull))
       continue
     }
-    const gun = metricArmament(starterGun.id, 1)!.model
     const x = -weapon.mount.y * MOUNT_LENGTH_SCALE
     gun.position.set(x * l, h + bowSheer(x + .5, h / .44), 0)
     gun.rotation.y = -Math.PI / 2
-    // The stock single mount is a 100 mm gun.
-    gun.scale.setScalar(patrol || strikeBoat ? .76 : .40)
     gun.name = weapon.name
     gun.userData = { weaponId: weapon.id, weaponType: weapon.type, canTraverse: true,
       designInstanceId: weapon.instanceId, baseRotationY: gun.rotation.y }

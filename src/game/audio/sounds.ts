@@ -1,3 +1,7 @@
+import { ballisticProfile } from '../simulation/gun-profiles'
+import { energyBuffer, playEnergyShot, type EnergyShot } from './energy-shot'
+import { cannonBlast } from './cannon-blast'
+import { isDepthCharge } from '../simulation/depth-charge'
 import { BGM_TRACKS, bossTrackIndex, type BgmMode } from './music-tracks'
 import { traceFor } from '../data/extended-weapons'
 import type { CombatEvent, WeaponType } from '../simulation/types'
@@ -35,6 +39,8 @@ const LAUNCH_SAMPLE_URLS = {
 export class SoundSystem {
   private actx: AudioContext | null = null
   private bus: DynamicsCompressorNode | null = null
+  private energyBuffers: Partial<Record<EnergyShot, AudioBuffer>> = {}
+  private blastBuffer?: AudioBuffer
   private lastProcessedTick = -1
   private explosionBuffers: Partial<Record<ExplosionSample, AudioBuffer>> = {}
   private explosionLoads: Partial<Record<ExplosionSample, Promise<AudioBuffer | null>>> = {}
@@ -193,13 +199,20 @@ export class SoundSystem {
         pulseTone(ctx, this.dest(), ctx.currentTime + 0.065, pitch * 1.5, 0.036, 0.12, 'sine')
       }
     }
-    const priority = (event: CombatEvent) => event.type === 'entity.destroyed' ? 0
-      : event.type === 'weapon.hit' ? 1 : event.type === 'weapon.fired' ? 2 : 3
+    const playerMain = (event: CombatEvent) => event.type === 'weapon.fired' &&
+      event.sourceId === 'ship.player' && event.weaponId?.startsWith('weapon.gun.') &&
+      inferWeaponSoundClass(event.weaponId) === 'cannon'
+    // An area detonation has a blast radius but no direct-hit event.
+    const explosion = (event: CombatEvent) => event.type === 'weapon.hit' ||
+      (event.type === 'weapon.missed' && !!event.blastRadius && isDepthCharge(event.weaponId))
+    const priority = (event: CombatEvent) => playerMain(event) ? -1 : event.type === 'entity.destroyed' ? 0
+      : explosion(event) ? 1 : event.type === 'weapon.fired' ? 2 : 3
     const audible = events.filter(ev => ev.tick > this.lastProcessedTick &&
       (['weapon.fired', 'weapon.hit', 'weapon.missed'].includes(ev.type) ||
         (ev.type === 'entity.destroyed' && (ev.targetId?.startsWith('ship.') || ev.sourceId?.includes('.port.')))))
       .sort((a, b) => priority(a) - priority(b))
     for (const ev of audible) {
+      if (ev.type === 'weapon.missed' && traceFor(ev.weaponId) === 'beam') continue
       const ctx = this.getCtx()
       if (ctx.state !== 'running') continue
       const now = ctx.currentTime
@@ -213,8 +226,9 @@ export class SoundSystem {
         this.effectWindowStart = now
         this.effectWindowCount = 0
       }
-      // Bound whole sound events (including their sampled/procedural layers).
-      if (this.activeEvents.length >= 32 || this.effectWindowCount >= 10) continue
+      // Leave room for gunfire arriving a tick after a burst of impacts.
+      const main = playerMain(ev)
+      if (this.activeEvents.length >= (main ? 32 : 28) || this.effectWindowCount >= (main ? 10 : 8)) continue
       const position = ev.position
       const dx = listener && position ? position.x - listener.x : 0
       const dy = listener && position ? position.y - listener.y : 0
@@ -225,15 +239,16 @@ export class SoundSystem {
       panner.pan.value = Math.max(-0.85, Math.min(0.85, (dx - dy) / (Math.SQRT2 * 1200)))
       gain.connect(panner)
       panner.connect(this.getEffectsDestination())
-      this.activeEvents.push({ expires: now + (ev.type === 'entity.destroyed' ? 4 : ev.type === 'weapon.missed' ? 0.8 : 3.6), node: gain, panner })
+      const voice = { expires: now + (ev.type === 'entity.destroyed' ? 4 : ev.type === 'weapon.missed' && !explosion(ev) ? 0.8 : 3.6), node: gain, panner }
+      this.activeEvents.push(voice)
       this.effectWindowCount++
       this.eventDestination = gain
       try {
         if (ev.type === 'weapon.fired' && ev.weaponId) {
-          this.playFired(inferWeaponSoundClass(ev.weaponId), ev.weaponId, ev.salvoCount ?? 1)
-        } else if (ev.type === 'weapon.hit') {
-          this.playShipHit(ev.damage ?? 30, ev.weaponId ?? 'gun')
-        } else if (ev.type === 'weapon.missed' && ev.weaponId && traceFor(ev.weaponId) !== 'beam') {
+          voice.expires = this.playFired(inferWeaponSoundClass(ev.weaponId), ev.weaponId, ev.salvoCount ?? 1)
+        } else if (explosion(ev)) {
+          this.playShipHit(ev.damage ?? (isDepthCharge(ev.weaponId) ? 100 : 30), ev.weaponId ?? 'gun')
+        } else if (ev.type === 'weapon.missed' && ev.weaponId) {
           this.playSplash(inferWeaponType(ev.weaponId))
         } else if (ev.type === 'entity.destroyed') {
           if (ev.sourceId?.includes('.port.')) this.playExplosionSample('heavy', now, .5, .85)
@@ -328,9 +343,28 @@ export class SoundSystem {
     const dst = this.dest()
     const now = ctx.currentTime
     this.lastButtonTime = now
-    filteredNoise(ctx, dst, now + 0.000, 0.048, 'bandpass', 360, 1.0, 0.002, 0.070)
-    sineDecay(ctx, dst, now + 0.004, 92, 0.090, 0.004, 0.120)
-    pulseTone(ctx, dst, now + 0.050, 520, 0.026, 0.070, 'triangle')
+    // A short contact followed by the bright snap of the locking tabs.
+    sineDecay(ctx, dst, now, 365, .125, .001, .048)
+    filteredNoise(ctx, dst, now, .105, 'bandpass', 1050, 1.1, .001, .024)
+    const snap = now + .029
+    filteredNoise(ctx, dst, snap, .145, 'bandpass', 3250, 1.6, .0005, .022)
+    pulseTone(ctx, dst, snap, 1260, .075, .045, 'triangle')
+    pulseTone(ctx, dst, snap, 2970, .032, .028, 'sine')
+  }
+
+  playDesignRemove(): void {
+    if (this.paused || this.effectsVolume === 0) return
+    const ctx = this.getUiContext()
+    if (!ctx) return
+    const dst = this.dest()
+    const now = ctx.currentTime
+    this.lastButtonTime = now
+    // A latch opens, then the released bracket rattles down.
+    pulseTone(ctx, dst, now, 1430, .026, .058, 'sine')
+    filteredNoise(ctx, dst, now, .040, 'bandpass', 2800, 1.4, .001, .042)
+    filteredNoise(ctx, dst, now + .054, .055, 'bandpass', 880, .9, .002, .075)
+    pulseTone(ctx, dst, now + .055, 632, .028, .118, 'triangle')
+    sineDecay(ctx, dst, now + .056, 210, .056, .003, .084)
   }
 
   playDesignEquip(): void {
@@ -539,54 +573,71 @@ export class SoundSystem {
     sineDecay(ctx, dst, now + 0.16, 52, 0.42, 0.1, 2.8)
   }
 
-  private playFired(type: WeaponSoundClass, weaponId = '', salvoCount = 1): void {
+  private playFired(type: WeaponSoundClass, weaponId: string, salvoCount: number): number {
     const ctx = this.getCtx()
     const dst = this.dest()
     const now = ctx.currentTime
 
+    if (type === 'railgun' || (type === 'laser' && traceFor(weaponId) !== 'rail')) {
+      const buffer = this.energyBuffers[type] ??= energyBuffer(ctx, type)
+      return playEnergyShot(ctx, dst, buffer, type, weaponId, salvoCount)
+    }
     if (traceFor(weaponId) === 'rail') {
       sweepTone(ctx, dst, now, 2300, 110, .16, .16)
       filteredNoise(ctx, dst, now, .12, 'bandpass', 650, 1.2, .004, .18)
     } else if (type === 'cannon') {
-      this.playNavalGunFired(ctx, dst, now, weaponId, salvoCount)
+      return this.playNavalGunFired(ctx, dst, now, weaponId, salvoCount)
     } else if (type === 'torpedo') {
       this.playTorpedoLaunch(ctx, dst, now, salvoCount)
     } else if (type === 'machineGun') {
       this.playAutoCannonBurst(ctx, dst, now, weaponId, salvoCount)
     } else if (type === 'missile') {
       this.playMissileLaunch(ctx, dst, now, weaponId, salvoCount)
-    } else {
-      sweepTone(ctx, dst, now + 0.000, 520, 1480, 0.13, 0.180)
-      pulseTone(ctx, dst, now + 0.020, 1860, 0.060, 0.100, 'triangle')
-      filteredNoise(ctx, dst, now + 0.030, 0.080, 'bandpass', 2100, 2.2, 0.010, 0.180)
     }
+    return now + 3.6
   }
 
-  private playNavalGunFired(ctx: AudioContext, dst: AudioNode, now: number, weaponId: string, salvoCount: number): void {
-    const caliber = inferCaliberMm(weaponId)
+  private playNavalGunFired(ctx: AudioContext, dst: AudioNode, now: number, weaponId: string, salvoCount: number): number {
+    const caliber = soundBoreMm(weaponId)
     const size = Math.max(0, Math.min(1, (caliber - 100) / 360))
     const isMainGun = !weaponId.includes('secondary')
-    const heavyMain = isMainGun ? Math.max(0, Math.min(1, (caliber - 180) / 280)) : 0
+    const heavyMain = isMainGun ? Math.max(0, Math.min(1, (caliber - 100) / 900)) ** .6 : 0
     const shots = Math.max(1, Math.min(4, Math.round(salvoCount)))
     const spacing = caliber >= 300 ? 0.045 : 0.026
+    const duration = isMainGun ? 1.25 + heavyMain * 1.25 : 0.65
+
+    let end = now + (shots - 1) * spacing + duration + 0.02
+    if (heavyMain > 0) {
+      const blast = ctx.createBufferSource()
+      blast.buffer = this.blastBuffer ??= cannonBlast(ctx)
+      const rate = 1.65 - .9 * heavyMain
+      blast.playbackRate.value = rate
+      const level = ctx.createGain()
+      level.gain.value = 1.3 * heavyMain
+      blast.connect(level)
+      level.connect(dst)
+      blast.start(now)
+      end = Math.max(end, now + blast.buffer.duration / rate + .02)
+    }
 
     for (let i = 0; i < shots; i++) {
       const t = now + i * spacing
       const stagger = 1 - i * 0.08
-      const sample = cannonSampleForCaliber(caliber)
-      const sampleRate = cannonPlaybackRateForCaliber(caliber, i)
-      const sampleVolume = (0.26 + size * 0.30 + heavyMain * 0.22) * stagger
+      const sample = cannonSampleForBore(caliber)
+      const sampleRate = cannonPlaybackRateForBore(caliber, i) * (1 - heavyMain * .21)
+      const sampleVolume = (0.26 + size * 0.30 + heavyMain * 0.22) * stagger / (1 + heavyMain * shots * .45)
 
       this.playLaunchSample(sample, t, sampleVolume, sampleRate,
-        { type: 'lowpass', freq: 2400 - size * 900, Q: 0.55 })
+        { type: 'lowpass', freq: 2400 - size * 900, Q: 0.55 }, 110 - heavyMain * 55, duration)
       // A short pressure burst keeps the impact without a pitched engine-like tail.
       filteredNoise(ctx, dst, t, (0.08 + size * 0.08) * stagger, 'highpass', 900 + size * 550, 0.42, 0.002, 0.040)
       filteredNoise(ctx, dst, t + 0.004, (0.85 + size * 0.75) * stagger, 'bandpass', 225 - size * 75, 0.68, 0.008, 0.22 + size * 0.12)
     }
+    return end
   }
 
   private playAutoCannonBurst(ctx: AudioContext, dst: AudioNode, now: number, weaponId: string, salvoCount: number): void {
-    const caliber = inferCaliberMm(weaponId)
+    const caliber = soundBoreMm(weaponId)
     const isCiws = weaponId.includes('ciws') || caliber <= 25
     const rounds = isCiws ? 8 : Math.max(3, Math.min(6, salvoCount * 2))
     const spacing = isCiws ? 0.012 : 0.026
@@ -759,6 +810,8 @@ export class SoundSystem {
     volume: number,
     playbackRate: number,
     filter?: { type: BiquadFilterType, freq: number, Q: number },
+    bassCutoff = 110,
+    maxDuration = Infinity,
   ): void {
     const ctx = this.getCtx()
     const buffer = this.launchBuffers[sample]
@@ -773,10 +826,15 @@ export class SoundSystem {
 
     const gain = ctx.createGain()
     const cannon = sample !== 'torpedo'
-    const duration = Math.min(buffer.duration / playbackRate, cannon ? 0.65 : Infinity)
+    const duration = Math.min(buffer.duration / playbackRate, maxDuration)
     gain.gain.setValueAtTime(0, start)
     gain.gain.linearRampToValueAtTime(volume, start + 0.010)
-    if (cannon) {
+    if (cannon && maxDuration > 0.65) {
+      // Preserve the body of the slowed recording, then roll off the bass tail.
+      gain.gain.setValueAtTime(volume, start + duration * 0.2)
+      gain.gain.exponentialRampToValueAtTime(volume * 0.16, start + duration * 0.7)
+      gain.gain.linearRampToValueAtTime(0, start + duration)
+    } else if (cannon) {
       // The recordings contain sustained bass, especially at battleship playback rates.
       gain.gain.setValueAtTime(volume, start + Math.min(0.18, duration / 2))
       gain.gain.exponentialRampToValueAtTime(0.0001, start + duration)
@@ -789,7 +847,7 @@ export class SoundSystem {
     if (cannon) {
       const cut = ctx.createBiquadFilter()
       cut.type = 'highpass'
-      cut.frequency.value = 110
+      cut.frequency.value = bassCutoff
       cut.Q.value = 0.7
       output.connect(cut)
       output = cut
@@ -949,8 +1007,13 @@ function sweepTone(
   osc.stop(start + duration + 0.01)
 }
 
-function inferCaliberMm(weaponId: string): number {
-  const match = weaponId.match(/(\d{2,3})mm/i)
+function soundBoreMm(weaponId: string): number {
+  // Use projectile diameter in mm, independent of barrel length (L/30, L/45, ...).
+  const profile = ballisticProfile(weaponId)
+  if (profile) return profile.caliber
+  if (weaponId === 'weapon.gun.hayate.forward') return 76
+  if (weaponId === 'weapon.secondary.hayate.aft') return 40
+  const match = weaponId.match(/(\d+)mm/i)
   if (match) return Number(match[1])
   if (weaponId.includes('ciws')) return 20
   if (weaponId.includes('aa')) return 40
@@ -959,7 +1022,7 @@ function inferCaliberMm(weaponId: string): number {
   return 152
 }
 
-function cannonSampleForCaliber(caliber: number): LaunchSample {
+function cannonSampleForBore(caliber: number): LaunchSample {
   if (caliber >= 450) return 'thunder'
   if (caliber >= 380) return 'superHeavy'
   if (caliber >= 200) return 'heavy'
@@ -967,12 +1030,12 @@ function cannonSampleForCaliber(caliber: number): LaunchSample {
   return 'light'
 }
 
-function cannonPlaybackRateForCaliber(caliber: number, shotIndex: number): number {
+function cannonPlaybackRateForBore(caliber: number, shotIndex: number): number {
   const base = caliber >= 450 ? 0.62
     : caliber >= 380 ? 0.70
       : caliber >= 200 ? 0.82
         : caliber >= 150 ? 0.96
-          : 1.08
+          : 1.08 + Math.max(0, 100 - caliber) * .002
   return base + (shotIndex % 2 === 0 ? 0 : 0.025)
 }
 

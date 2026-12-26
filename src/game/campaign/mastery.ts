@@ -23,6 +23,7 @@ const descriptions = {
 }
 
 export function masteryGoal(stage: number): string {
+  if (campaignStages[stage - 1]?.opening === 'submarines') return '60秒以内に潜水艦2隻撃破'
   if (campaignStages[stage - 1]?.opening === 'convoy') return '60秒以内に輸送船団撃破'
   return campaignStages[stage - 1] ? descriptions[challenge(stage)] : ''
 }
@@ -30,7 +31,7 @@ export function masteryGoal(stage: number): string {
 function mastered(state: CombatState): boolean {
   const kind = challenge(state.stage)
   if (assignment(state.stage) && state.operation?.outcome !== 'completed') return false
-  const seconds = (state.tick - (state.engagementTick ?? 0)) / TICKS_PER_SECOND
+  const seconds = ((state.extraction?.startedTick ?? state.tick) - (state.engagementTick ?? 0)) / TICKS_PER_SECOND
   switch (kind) {
     case 'escort': {
       const cargo = state.entities.get(TRANSPORT_ID)

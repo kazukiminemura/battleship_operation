@@ -93,8 +93,9 @@ describe('combatStep', () => {
     expect(next.metrics.playerAmmoSpent).toBe(4)
     expect(next.metrics.shotCountByWeapon['weapon.gun.152mm.twin']).toBe(4)
 
-    const xPositions = projectiles.map(p => p.pos.x)
-    expect(Math.max(...xPositions) - Math.min(...xPositions)).toBeGreaterThan(14)
+    // One tick of dispersion already changes the spacing of fast shells. Measure at launch.
+    const xPositions = projectiles.map(p => p.launchPos!.x)
+    expect(Math.max(...xPositions) - Math.min(...xPositions)).toBeCloseTo(3 * 5.2)
   })
 
   it('fires only remaining ammo when a multi-barrel weapon is almost empty', () => {

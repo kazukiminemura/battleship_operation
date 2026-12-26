@@ -81,7 +81,7 @@ describe('Blender fleet asset integration', () => {
     const bounds = new THREE.Box3().setFromObject(local, true)
     expect(bounds.min.z).toBeCloseTo(-13 * ship.userData.waterlineLength / 242, 4)
   })
-  it('uses each class kit and keeps custom positions and barrel counts', () => {
+  it('uses class-specific hulls and a common fallback for custom guns without bore data', () => {
     for (const kind of ['destroyer', 'cruiser', 'battleship'] as const) {
       const entity = createInitialState(kind).entities.get('ship.player') as ShipEntity
       const before = JSON.stringify(entity)
@@ -92,7 +92,7 @@ describe('Blender fleet asset integration', () => {
       expect(ship.getObjectByName('blender-bridge')?.userData.hullKind).toBe(kind)
       const gun = ship.getObjectByName('custom-gun')
       if (!gun) throw new Error('Missing custom gun')
-      expect(gun.getObjectByName('blender-turret')?.userData.hullKind).toBe(kind)
+      expect(gun.getObjectByName('blender-turret')?.userData.hullKind).toBe('cruiser')
       expect(gun.getObjectByName('gun-barrel-1')).toBeDefined()
       expect(gun.getObjectByName('gun-barrel-2')).toBeDefined()
       expect(gun.getObjectByName('gun-barrel-3')).toBeUndefined()

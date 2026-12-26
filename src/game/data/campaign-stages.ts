@@ -55,9 +55,9 @@ const firstVoyage: StageDefinition[] = [
     patrols: [[7200,4750], [8000,4750], [7200,5350], [8000,5350], [8800,5350]],
   },
   {
-    stage: 4, facilityGoal: 50, name: 'Island Guns', destroyers: 5, cruisers: 1, buildings: 2,
+    stage: 4, opening: 'submarines', name: '潜水艦撃破', destroyers: 5, cruisers: 1, buildings: 2,
     deployment: { x: 9150, y: 10100, angle: Math.PI },
-    approach: '湾の東岸から西へ。北の軍港を狙えます。',
+    approach: '浮上8秒、潜航4秒。爆雷で潜水艦をまとめて攻撃。',
     ...theatre(4, [7600,4900]),
     patrols: [[7200,9400], [6800,6950], [8100,7900], [9650,12200]],
   },

@@ -81,7 +81,8 @@ it('marks each sinking target once, including escorts on boss stages and alterna
       const marks = operationBounds(state, surface, state.detectedByPlayer)
       for (const ship of ships) {
         if (ship.kind !== 'ship') continue
-        const escort = stage === 3 && ship.templateId === 'hull.enemy.destroyer.basic'
+        const escort = (stage === 3 && ship.templateId === 'hull.enemy.destroyer.basic') ||
+          (stage === 4 && ship.templateId !== 'hull.enemy.submarine')
         expect(marks.filter(mark => mark.pos === ship.pos), stage + ':' + surface).toHaveLength(escort ? 0 : 1)
       }
     }

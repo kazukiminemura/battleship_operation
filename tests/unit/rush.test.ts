@@ -1,7 +1,10 @@
+import { specifications } from '../../src/game/data/extended-weapons'
+import { PLAYER_AMMO_MULTIPLIER } from '../../src/game/data/weapon-catalog'
 import { describe, expect, it } from 'vitest'
 import { createDebugState, createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { combatStep } from '../../src/game/simulation/combat'
+import { TICKS_PER_SECOND as TPS } from '../../src/game/simulation/ticker'
 import { createRngStreams } from '../../src/game/simulation/random'
 import { CHAIN_TICKS, initialRush, prepareRush, RUSH_TICKS, scoreSalvo } from '../../src/game/simulation/rush'
 import type { CombatState, ShipEntity } from '../../src/game/simulation/types'
@@ -25,11 +28,13 @@ describe('デバッグ速射', () => {
     const salvo = stepWeaponCooldowns({ ...debug, rush: { ...initialRush, until: 10 } })
     player(next).weapons.forEach((w, i) => {
       const rate = rates[w.type]
-      const base = player(regular).weapons[i]!
-      expect(base.cooldownTick).toBe(19)
+      const base = player(regular).weapons[i]
+      if (base) expect(base.cooldownTick).toBe(19)
+      else expect(w.id).toBe(['weapon.secondary.research.laser', 'weapon.torpedo.mine.field', 'weapon.torpedo.mine.timer'][i - 5])
+      const stock = base?.ammo ?? specifications.get(w.id)!.ammo * PLAYER_AMMO_MULTIPLIER
       expect(w.cooldownTick).toBe(20 - rate)
-      expect(w.ammo).toBe(base.ammo * rate)
-      expect(w.maxAmmo).toBe(base.maxAmmo * rate)
+      expect(w.ammo).toBe(stock * rate)
+      expect(w.maxAmmo).toBe(stock * rate)
       expect(player(salvo).weapons[i]!.cooldownTick).toBe(Math.max(0, 20 - rate * (w.type === 'aa' ? 1 : 3)))
     })
     for (const ship of next.entities.values()) {
@@ -84,8 +89,13 @@ describe('一斉射撃', () => {
     function run() {
       let state = withTurretGeometry(createInitialState('battleship', 1))
       const rng = createRngStreams(1234)
-      for (let i = 0; i < 900 && state.missionResult === 'none'; i++) {
+      for (let i = 0; i < 900 && !state.extraction && state.missionResult === 'none'; i++) {
         state = combatStep(state, i === 0 ? [order] : [], rng, STATIC_DATA)
+      }
+      expect(state.extraction).toBeDefined()
+      expect(state.missionResult).toBe('none')
+      for (let i = 0; i < 120 * TPS && state.missionResult === 'none'; i++) {
+        state = combatStep(state, [], rng, STATIC_DATA)
       }
       return state
     }

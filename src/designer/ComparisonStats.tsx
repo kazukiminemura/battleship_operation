@@ -1,4 +1,4 @@
-import { researchBlast, researchWeapon, systemRows } from './research-stats'
+import { researchBlast, researchSpeed, researchWeapon, speedLabel, systemRows } from './research-stats'
 import { partRatings } from '../game/data/system-ratings'
 import { TICKS_PER_SECOND } from '../game/simulation/ticker'
 import type { HLGPartDefinition } from './hlg-system'
@@ -36,6 +36,7 @@ export function ComparisonStats({ part, peers }: Props) {
       {stat('攻撃力', p => researchWeapon(p)!.damageMax, '', false,
         config.damageMin === config.damageMax ? '' : config.damageMin + '〜')}
       {stat('射程', p => researchWeapon(p)!.maxRange)}
+      <span>{speedLabel(config)}<b>{researchSpeed(part, config)}</b></span>
       {part.weaponFamily === '機銃'
         ? <span>同時発射<b>{part.barrels}発</b></span>
         : <span>爆風半径<b>{researchBlast(part) ?? '—'}</b></span>}
@@ -45,7 +46,7 @@ export function ComparisonStats({ part, peers }: Props) {
   }
   return <div className="sd-national-stats">
     {systemRows(partRatings(part.partId)).map(row => <span className="sd-rating" key={row.key}>
-      {row.label}<b>+{row.value}</b>
+      {row.label}<b>{row.bonus}</b>
     </span>)}
     {stat('重量', p => p.weight, ' t', true)}
     {part.category === 'aux' && stat('必要電力', p => p.requires?.power ?? 0, '', true)}

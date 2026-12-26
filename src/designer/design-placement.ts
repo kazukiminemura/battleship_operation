@@ -21,9 +21,11 @@ export function mirroredRotation(part: HLGPartDefinition, rotation: HLGRotation)
   return ((axis - rotation + 360) % 360) as HLGRotation
 }
 
+export const MIRROR_PREVIEW_ID = 'mirror-preview'
+
 export function oppositeWeapon(hull: HullCatalogEntry, design: HLGDesign, source: HLGComponentInstance) {
   const mirror = mirroredPlacementCell(hull, source.cell)
-  if (!mirror || source.category !== 'weapon') return
+  if (!mirror || source.category === 'aux' || source.category === 'armor') return
   return design.components.find(c => c.cell.c === mirror.c && c.cell.r === mirror.r &&
     c.partId === source.partId && c.weaponSlot === source.weaponSlot && c.barrels === source.barrels &&
     (c.mountHeight ?? 0) === (source.mountHeight ?? 0))
@@ -38,9 +40,10 @@ export function mirrorWeaponEdit(hull: HullCatalogEntry, design: HLGDesign, sour
   const moved = moving ? { ...design, components: design.components.map(c =>
     c.instanceId === source.instanceId ? { ...c, cell, rotation: facing } : c) } : design
   const mirror = mirroredPlacementCell(hull, cell)
-  if (!part?.type || !mirror) return { design: moved, status: 'single' }
   const partner = oppositeWeapon(hull, design, source)
   const without = partner ? { ...moved, components: moved.components.filter(c => c !== partner) } : moved
+  if (cell.c === hlgGridSpec(hull).centerC) return { design: without, status: 'single' }
+  if (!part || !mirror || (!part.type && !partner)) return { design: moved, status: 'single' }
   const rotation = mirroredRotation(part, facing)
   if (!canPlaceHLGPart(hull, without, part, mirror, rotation, source.weaponSlot, source.mountHeight, source.barrels)) {
     return { design: partner ? design : moved, status: 'blocked' }
@@ -49,9 +52,20 @@ export function mirrorWeaponEdit(hull: HullCatalogEntry, design: HLGDesign, sour
     const components = moved.components.map(c => c === partner ? { ...c, cell: mirror, rotation } : c)
     return { design: { ...design, components }, status: 'paired' }
   }
-  const instanceId = preview ? 'mirror-preview' : makeComponent(part, mirror, rotation, source.weaponSlot).instanceId
+  const instanceId = preview ? MIRROR_PREVIEW_ID : makeComponent(part, mirror, rotation, source.weaponSlot).instanceId
   const copy = { ...source, cell: mirror, rotation, instanceId }
   return { design: { ...design, components: [...moved.components, copy] }, status: 'added' }
+}
+
+/** Both the copy cursor and the committed edit check the second footprint with the first in place. */
+export function placementMate(hull: HullCatalogEntry, design: HLGDesign, first: HLGComponentInstance) {
+  const cell = mirroredPlacementCell(hull, first.cell)
+  const part = HLG_PART_BY_ID[first.partId]
+  if (!cell || !part) return
+  const rotation = mirroredRotation(part, first.rotation)
+  const base = { ...design, components: [...design.components, first] }
+  const valid = canPlaceHLGPart(hull, base, part, cell, rotation, first.weaponSlot, first.mountHeight, first.barrels)
+  return { valid, component: { ...first, instanceId: MIRROR_PREVIEW_ID, cell, rotation } }
 }
 
 /** A mirrored pair is one edit and shares its selected combat weapon slot. */
@@ -60,10 +74,9 @@ export function makePlacementComponents(hull: HullCatalogEntry, design: HLGDesig
   if (!canPlaceHLGPart(hull, design, part, cell, rotation, weaponSlot, mountHeight)) return []
   const barrels = slotBarrels(design, part, weaponSlot)
   const components = [{ ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels }]
-  const mirror = mirrored ? mirroredPlacementCell(hull, cell) : null
-  const opposite = mirroredRotation(part, rotation)
-  if (mirror && canPlaceHLGPart(hull, { ...design, components: [...design.components, ...components] }, part, mirror, opposite, weaponSlot, mountHeight)) {
-    components.push({ ...makeComponent(part, mirror, opposite, weaponSlot), mountHeight, barrels })
+  const mate = mirrored && placementMate(hull, design, components[0]!)
+  if (mate && mate.valid) {
+    components.push({ ...makeComponent(part, mate.component.cell, mate.component.rotation, weaponSlot), mountHeight, barrels })
   }
   return components
 }

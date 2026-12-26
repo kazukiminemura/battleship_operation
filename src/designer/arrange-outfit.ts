@@ -4,7 +4,7 @@ import { firingArcForWeapon } from '../game/simulation/firing-arcs'
 import { cellToMount } from './gun-clearance'
 import { gunObstructions } from './gun-obstructions'
 import {
-  HLG_PART_BY_ID, hlgGridSpec, placementRotation, validateHLGDesign,
+  depthMount, HLG_PART_BY_ID, hlgGridSpec, placementRotation, validateHLGDesign,
   type HLGComponentInstance as Component, type HLGDesign, type HLGRotation,
 } from './hlg-system'
 
@@ -74,6 +74,11 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
     if (!place([funnel], engineRow(i))) return null
   }
 
+  // Keep a clear projection lane beyond the guns for fixed anti-submarine racks.
+  for (const rack of group('torpedo')) {
+    const role = depthMount(HLG_PART_BY_ID[rack.partId]!)
+    if (role && !place([rack], role === 'rocket' ? .03 : .975)) return null
+  }
   // Start at the ends so inboard turrets can fire over the lower outer ones.
   const guns = group('gun').sort((a, b) => a.cell.r - b.cell.r)
   const forward = Math.ceil(guns.length / 2)
@@ -92,7 +97,7 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
     if (!place([missile], .38) && !place([missile], .71)) return null
   }
   for (const type of ['torpedo', 'secondary', 'aa']) {
-    const mounts = group(type).sort((a, b) => a.cell.r - b.cell.r)
+    const mounts = group(type).filter(item => !depthMount(HLG_PART_BY_ID[item.partId]!)).sort((a, b) => a.cell.r - b.cell.r)
     const { pairs, singles } = matchingPairs(mounts)
 
     for (const [i, single] of singles.entries()) {

@@ -1,4 +1,5 @@
 import { clearShore, hullTouchesLand } from './shore-contact'
+import { isSubmerged } from './anti-submarine'
 import { availableSpeed } from './damage-control'
 import type { CombatState, ShipEntity, Command, MapObstacle, SpeedLevel, CombatEvent } from './types'
 import { pointInCoast } from '../data/coastlines'
@@ -7,7 +8,17 @@ import { applyDamage, checkDestroyed } from './damage'
 
 export const WORLD_SIZE = 24000
 export const KNOTS_PER_UNIT = 10  // 1 game unit/tick = 10 knots for display
-export const MOVEMENT_SCALE = 1.5  // visual movement multiplier (knot display is unaffected)
+export const MOVEMENT_SCALE = 1.5
+
+function isOpeningChart({ opening }: CombatState): boolean {
+  return opening === 'boats' || opening === 'destroyers' || opening === 'convoy'
+}
+
+// The three opening charts use a faster passage without changing designed knots.
+export function movementScale(state: CombatState): number {
+  return isOpeningChart(state) ? 1.8 : MOVEMENT_SCALE
+}
+
 export const ISLAND_COLLIDER: MapObstacle = { id: 'island.central', x: 5000, y: 5050, rx: 620, ry: 430 }
 
 // speed level order from slowest to fastest
@@ -35,6 +46,8 @@ const ACCEL_RATE = 0.11
 
 export function stepMovement(state: CombatState, dt = 1): CombatState {
   const entities = new Map(state.entities)
+  const scale = movementScale(state)
+  const baseAcceleration = isOpeningChart(state) ? .045 : ACCEL_RATE
 
   for (const [id, entity] of entities) {
     if (entity.kind !== 'ship' || entity.destroyed) continue
@@ -44,14 +57,14 @@ export function stepMovement(state: CombatState, dt = 1): CombatState {
     // accelerate speed toward targetSpeed
     const limit = availableSpeed(ship)
     const diff = Math.max(-limit, Math.min(limit, ship.targetSpeed)) - ship.speed
-    const acceleration = ACCEL_RATE * (1 + (ship.systems?.acceleration ?? 0) / 100)
+    const acceleration = baseAcceleration * (1 + (ship.systems?.acceleration ?? 0) / 100)
     const step = Math.min(Math.abs(diff), acceleration * dt) * Math.sign(diff)
     const newSpeed = ship.speed + step
     // Integrate acceleration exactly so another ship's substep count cannot alter this ship's motion.
     const acceleratingFor = Math.min(dt, Math.abs(diff) / acceleration)
     const distance = ship.speed * acceleratingFor + Math.sign(diff) * acceleration * acceleratingFor ** 2 / 2 + newSpeed * (dt - acceleratingFor)
-    let px = ship.pos.x + Math.cos(ship.angle) * distance * MOVEMENT_SCALE
-    let py = ship.pos.y + Math.sin(ship.angle) * distance * MOVEMENT_SCALE
+    let px = ship.pos.x + Math.cos(ship.angle) * distance * scale
+    let py = ship.pos.y + Math.sin(ship.angle) * distance * scale
     let finalSpeed = newSpeed
     let finalTargetSpeed = ship.targetSpeed
 
@@ -71,7 +84,7 @@ export function stepMovement(state: CombatState, dt = 1): CombatState {
       ...ship,
       speed: finalSpeed,
       targetSpeed: finalTargetSpeed,
-      vel: { x: Math.cos(ship.angle) * finalSpeed * MOVEMENT_SCALE, y: Math.sin(ship.angle) * finalSpeed * MOVEMENT_SCALE, z: 0 },
+      vel: { x: Math.cos(ship.angle) * finalSpeed * scale, y: Math.sin(ship.angle) * finalSpeed * scale, z: 0 },
       pos: { x: px, y: py, z: 0 },
     })
   }
@@ -142,7 +155,8 @@ export function targetSpeedForLevel(ship: ShipEntity, level: SpeedLevel): number
 
 const COLLISION_DAMAGE_SCALE = 80
 
-function impactDamage(ship: ShipEntity, raw: number): number {
+function impactDamage(ship: ShipEntity, raw: number, state: CombatState): number {
+  if (isSubmerged(ship, state)) return 0
   // Enemy hulls take only chip damage, capped at 1% of maximum HP.
   return ship.team === 'enemy' ? Math.min(raw, ship.maxHp) * .01 : raw
 }
@@ -175,8 +189,8 @@ export function stepCollisions(state: CombatState): CombatState {
       const closing = Math.max(0, -((b.vel.x - a.vel.x) * nx + (b.vel.y - a.vel.y) * ny))
       const pair = `${i}:${j}`
       const damaging = a.team !== b.team && !damagedPairs.has(pair) && closing > 0.1
-      const damageA = damaging ? impactDamage(a, closing * massB / total * COLLISION_DAMAGE_SCALE) : 0
-      const damageB = damaging ? impactDamage(b, closing * massA / total * COLLISION_DAMAGE_SCALE) : 0
+      const damageA = damaging ? impactDamage(a, closing * massB / total * COLLISION_DAMAGE_SCALE, state) : 0
+      const damageB = damaging ? impactDamage(b, closing * massA / total * COLLISION_DAMAGE_SCALE, state) : 0
       let updatedA = checkDestroyed(applyDamage(a, damageA))
       let updatedB = checkDestroyed(applyDamage(b, damageB))
       const position = (ship: ShipEntity, sign: number, ratio: number) => {
@@ -195,7 +209,7 @@ export function stepCollisions(state: CombatState): CombatState {
           const incidence = Math.cos(ship.angle) * nx + Math.sin(ship.angle) * ny
           const factor = Math.max(0, 1 - Math.max(0, normal - allowed) / normal * incidence * incidence)
           const speed = ship.speed * factor
-          return { ...ship, speed, vel: { x: Math.cos(ship.angle) * speed * MOVEMENT_SCALE, y: Math.sin(ship.angle) * speed * MOVEMENT_SCALE, z: 0 } }
+          return { ...ship, speed, vel: { x: Math.cos(ship.angle) * speed * movementScale(state), y: Math.sin(ship.angle) * speed * movementScale(state), z: 0 } }
         }
         updatedA = slow(updatedA, an, Math.max(0, bn))
         updatedB = slow(updatedB, -bn, Math.max(0, -an))
@@ -226,7 +240,7 @@ export function stepMovementAndCollisions(state: CombatState): CombatState {
   const ships = [...state.entities.values()].filter(e => e.kind === 'ship' && !e.destroyed) as ShipEntity[]
   const speed = Math.max(0, ...ships.map(s => Math.max(Math.abs(s.speed), Math.abs(s.targetSpeed))))
   const beam = Math.min(Infinity, ...ships.map(s => shipContactDimensions(s).beam))
-  const steps = Math.max(1, Math.ceil(speed * MOVEMENT_SCALE * 2 / Math.max(4, beam * .45)))
+  const steps = Math.max(1, Math.ceil(speed * movementScale(state) * 2 / Math.max(4, beam * .45)))
   let next = state
   for (let i = 0; i < steps; i++) next = stepCollisions(stepMovement(next, 1 / steps))
   return next

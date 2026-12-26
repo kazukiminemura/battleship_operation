@@ -4,6 +4,7 @@ import { hullById } from '../game/data/hull-catalog'
 import { DESIGN_SAVE_SLOTS, inspectDesignSlot, saveDesign, type DesignSaveSlot, type DesignSlotInfo } from './data'
 import { neededResearch } from './equipment-access'
 import type { HLGDesign } from './hlg-system'
+import type { armamentQuote } from './armament-cost'
 import './DesignSaves.css'
 
 interface Props {
@@ -12,14 +13,15 @@ interface Props {
   slot: DesignSaveSlot
   onSlot: (slot: DesignSaveSlot) => void
   onLoad: (design: HLGDesign) => void
-  onDeploy: () => void
+  quote: ReturnType<typeof armamentQuote>
+  onDeploy: () => string | undefined
   onMessage: (message: string) => void
   deployRequest: RefObject<(() => void) | null>
 }
 
-type View = 'manage' | 'overwrite' | 'deploy'
+type View = 'manage' | 'overwrite' | 'deploy' | 'purchase'
 
-export function DesignSaves({ design, progress, slot, onSlot, onLoad, onDeploy, onMessage, deployRequest }: Props) {
+export function DesignSaves({ design, progress, quote, slot, onSlot, onLoad, onDeploy, onMessage, deployRequest }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const [slots, setSlots] = useState<DesignSlotInfo[]>([])
@@ -28,7 +30,9 @@ export function DesignSaves({ design, progress, slot, onSlot, onLoad, onDeploy, 
   const [error, setError] = useState('')
   const target = slots.find(item => item.slot === selected)
   const current = hullById.get(design.hullTemplateId)!.name
-  const deploying = view === 'deploy'
+  const deploying = view === 'deploy' || view === 'purchase'
+  const paying = deploying && quote.total > 0
+  const balance = progress.credits - quote.total
 
   function open(view: View, items: DesignSlotInfo[], message = '') {
     setSelected(slot)
@@ -40,8 +44,10 @@ export function DesignSaves({ design, progress, slot, onSlot, onLoad, onDeploy, 
   }
 
   function depart() {
-    dialog.current?.close()
-    onDeploy()
+    if (balance < 0) return
+    const failure = onDeploy()
+    if (failure) setError(failure)
+    else dialog.current?.close()
   }
 
   function write(item: DesignSlotInfo, deploy: boolean) {
@@ -62,9 +68,11 @@ export function DesignSaves({ design, progress, slot, onSlot, onLoad, onDeploy, 
 
   useImperativeHandle(deployRequest, () => () => {
     const item = inspectDesignSlot(slot, progress)
+    const unchanged = item.raw === JSON.stringify({ design }) || JSON.stringify(item.design) === JSON.stringify(design)
+    if (balance < 0 || (quote.total && !item.blocked && (item.raw === null || unchanged))) return open('purchase', [item])
     if (item.blocked) return open('deploy', [item])
     if (item.raw === null) return write(item, true)
-    if (item.raw === JSON.stringify({ design }) || JSON.stringify(item.design) === JSON.stringify(design)) return depart()
+    if (unchanged) return depart()
     const old = item.design
     if (old?.components.some(c => neededResearch(c.partId, old.shipClass, progress))) {
       item.blocked = '未開発の部品を含む設計図を保護しています'
@@ -78,6 +86,7 @@ export function DesignSaves({ design, progress, slot, onSlot, onLoad, onDeploy, 
     <dialog className="sd-saves" aria-labelledby="sd-saves-heading" ref={dialog}
       onKeyDown={event => event.stopPropagation()}>
       <h2 id="sd-saves-heading">{view === 'manage' ? '設計図管理' :
+        paying ? '兵装購入の確認' :
         error || target?.blocked ? '設計図を保存できません' : '設計図を上書きしますか？'}</h2>
       <p>編集中　<strong>{current}</strong>　装備 {design.components.length} 基</p>
       {view === 'manage' ? <>
@@ -92,12 +101,21 @@ export function DesignSaves({ design, progress, slot, onSlot, onLoad, onDeploy, 
           </button>)}
         </div>
         <p>出撃時の保存先　<strong>保存枠 {slot}</strong><br />保存・読込で切り替わります。</p>
-      </> : target && <>
+      </> : view !== 'purchase' && target && <>
         <p className="sd-saves-target">保存枠 {target.slot}　<strong>{target.name}</strong>
           {target.design && `　装備 ${target.design.components.length} 基`}</p>
         {!error && !target.blocked && <p>この枠の設計図を編集中の内容で置き換えます。元には戻せません。</p>}
       </>}
-      {(target?.blocked || error) && <p role="alert">{target?.blocked || error}</p>}
+      {paying && <>
+        <p>標準装備・購入済みの分を除いた明細です。購入後は何度でも付け直せます。</p>
+        <ul className="sd-invoice">{quote.items.map(item => <li key={item.id}>
+          <span>{item.name} × {item.count}</span><b>{(item.price * item.count).toLocaleString()}</b>
+        </li>)}</ul>
+        <p>資金 {progress.credits.toLocaleString()}　装備費 <strong>{quote.total.toLocaleString()}</strong></p>
+        {balance < 0 ? <p role="alert">資金不足　あと {(-balance).toLocaleString()} 必要です。兵装を減らすか、初期化で標準設計に戻してください。</p>
+          : <p>購入後の資金　<strong>{balance.toLocaleString()}</strong></p>}
+      </>}
+      {(error || target?.blocked) && <p role="alert">{error || target?.blocked}</p>}
       <div className="sd-saves-actions">
         <button type="button" ref={cancel} onClick={() => {
           if (view === 'overwrite') { setView('manage'); setError('') }
@@ -119,10 +137,12 @@ export function DesignSaves({ design, progress, slot, onSlot, onLoad, onDeploy, 
               cancel.current?.focus()
             }}>保存</button>
         </>}
-        {deploying && <button type="button" onClick={depart}>保存せず出撃</button>}
-        {view !== 'manage' && target && !target.blocked && !error &&
+        {view === 'purchase' && target && balance >= 0 &&
+          <button type="button" className="save" onClick={() => target.raw === null ? write(target, true) : depart()}>購入して出撃</button>}
+        {view === 'deploy' && <button type="button" onClick={depart}>{paying ? '保存せず購入して出撃' : '保存せず出撃'}</button>}
+        {(view === 'deploy' || view === 'overwrite') && target && !target.blocked && !error &&
           <button type="button" className="overwrite" onClick={() => write(target, deploying)}>
-            {deploying ? '上書きして出撃' : '上書き保存'}
+            {paying ? '上書き・購入して出撃' : deploying ? '上書きして出撃' : '上書き保存'}
           </button>}
       </div>
     </dialog>

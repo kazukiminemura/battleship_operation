@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { aircraftStations } from '../game/rendering/yamato-stern'
 import { BLENDER_REFERENCE_LENGTH } from '../game/rendering/blender-battleship'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
@@ -13,8 +14,16 @@ export function HullPlanOutline({ hull, design, refitPlan, selectedId, showMachi
   const { left, width, height, pitch, across, beam, metre } = frame
   const ruler = 20 * metre
   const fittings = deckDrawing(frame, design)
+  const grid = useId()
+  const outline = hullDrawing(frame)
   return <svg className="sd-hull-plan-outline" viewBox={`${left} ${-height / 2} ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
-    <path d={hullDrawing(frame).plan} transform="translate(500 0)" stroke="#8abac2" strokeWidth=".55" fill="none" />
+    <defs>
+      <pattern id={grid} patternUnits="userSpaceOnUse" x={left - 500} y={-height / 2} width={pitch} height={across}>
+        <path d={`M0 ${across}V0H${pitch}`} stroke="#88bfd4" strokeOpacity=".45" strokeWidth="1.6" fill="none" />
+      </pattern>
+    </defs>
+    <path className="sd-plan-grid" d={outline.silhouette} transform="translate(500 0)" fill={`url(#${grid})`} />
+    <path d={outline.plan} transform="translate(500 0)" stroke="#8abac2" strokeWidth=".55" fill="none" />
     {frame.model.shape === 'battleship' && <path d={timberLines()} transform="translate(500 0)" fill="none" stroke="#89b7c1" opacity=".32" strokeWidth=".48" />}
     <path d={fittings.plan} transform="translate(500 0)" fill="none" stroke="#afd3d7" strokeWidth=".55" />
     {refitPlan && <path data-refit-view="plan" d={refitPlan} transform="translate(500 0)" fill="none" stroke="#7ce6db" strokeWidth=".85" pointerEvents="none" />}

@@ -51,7 +51,8 @@ export function superweaponRange(ship: ShipEntity, state: CombatState): number |
 }
 
 function configure(state: CombatState, ship: ShipEntity, mode: Mode): CombatState {
-  const { maxSpeed, turnRate, armor, reload } = profiles[mode]
+  const { maxSpeed: baseSpeed, turnRate, armor, reload } = profiles[mode]
+  const maxSpeed = baseSpeed * (state.enemyModifiers?.speed ?? 1)
   const superweapon = state.stage % 30 === 10 ? '疾風' : state.stage % 30 === 20 ? '天蓋' : '大和城'
   const rate = (type: WeaponType) => reload[type] ?? 1
   if (ship.superweapon === superweapon && ship.maxSpeed === maxSpeed && ship.turnRate === turnRate && ship.armor === armor &&

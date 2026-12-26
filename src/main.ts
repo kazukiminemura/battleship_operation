@@ -164,10 +164,16 @@ function main(): void {
   let reward: CampaignReward | undefined
   let currentStage = campaign.stage
   const updateCampaign = (next: CampaignProgress) => {
+    const saved = saveProgress(next)
+    // Keep payment and ownership together if the browser refuses the purchase.
+    if (!saved && next.armaments !== campaign.armaments) return false
     campaign = next
     currentStage = next.stage
-    return saveProgress(next)
+    return saved
   }
+  start.setLevel(campaign.gameLevel ?? 'normal', gameLevel => {
+    updateCampaign({ ...campaign, gameLevel })
+  })
   let normalShip: PlayerShipType = selectedShip
   let normalStage      = currentStage
   let bgmEnabled       = true
@@ -209,7 +215,7 @@ function main(): void {
       (result) => screens.move('briefing', () => {
         screens.closeDesigner(false)
         applyPrepResult(result)
-        screens.toStageIntro(currentStage, bgmEnabled)
+        screens.toStageIntro(currentStage, bgmEnabled, STATIC_DATA.stages[currentStage - 1]?.opening !== 'submarines')
       }),
       continueCurrentDesign ? currentPrepResult() : null,
       currentStage, campaign, updateCampaign, destination === 'port',
@@ -229,6 +235,16 @@ function main(): void {
     screens.toStart(bgmEnabled)
   }
 
+  const enterCombat = (seed: number): void => {
+    rng = createRngStreams(seed)
+    musicDirector.reset()
+    bossAlert.reset()
+    setCombatZoom(initialZoom)
+    screens.toCombat(bgmEnabled, currentStage)
+    sequence.start(debugMode)
+    input.setSuspended(sequence.active)
+  }
+
   const beginCombat = (): void => screens.move('combat', startMission)
   const startMission = (): void => {
     sound.playButton()
@@ -243,13 +259,7 @@ function main(): void {
     state = stepDetection(withTurretGeometry(outfitFleet(mission, campaign, selectedFreeformDesign, stats)))
     hud.guide.start(state.stage)
 
-    rng = createRngStreams(BASE_SEED + currentStage * 1009)
-    musicDirector.reset()
-    bossAlert.reset()
-    setCombatZoom(initialZoom)
-    screens.toCombat(bgmEnabled, currentStage)
-    sequence.start(debugMode)
-    input.setSuspended(sequence.active)
+    enterCombat(BASE_SEED + currentStage * 1009)
   }
 
   const beginDebugCombat = (): void => {
@@ -266,13 +276,7 @@ function main(): void {
     state = withTurretGeometry(createDebugState(selectedShip, hayate ? HAYATE_ID : undefined))
 
     currentStage = state.stage
-    rng = createRngStreams(BASE_SEED + 99099)
-    musicDirector.reset()
-    bossAlert.reset()
-    setCombatZoom(initialZoom)
-    screens.toCombat(bgmEnabled, currentStage)
-    sequence.start(debugMode)
-    input.setSuspended(sequence.active)
+    enterCombat(BASE_SEED + 99099)
   }
 
   const toggleDebugMap = (): void => {

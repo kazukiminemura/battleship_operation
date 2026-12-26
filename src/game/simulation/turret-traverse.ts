@@ -107,11 +107,18 @@ function closest(ship: ShipEntity, state: CombatState) {
   return target
 }
 
-export function turretSlot(ship: ShipEntity, cmd: Command): number | undefined {
-  if (!ship.traverse || !cmd.type.startsWith('fire.')) return undefined
+// Direct fire and turret orders must resolve the same mount for a legacy type command.
+export function fireSlot(ship: ShipEntity, cmd: Command): number | undefined {
+  if (!cmd.type.startsWith('fire.')) return undefined
   const type = cmd.type === 'fire.primary' ? 'gun' : cmd.type.slice(5)
   const slot = cmd.type === 'fire.slot' ? Math.trunc(cmd.value ?? -1) : ship.weapons.findIndex(w => w.type === type)
-  return ship.traverse.mounts.some(t => t.slot === slot) ? slot : undefined
+  return ship.weapons[slot] ? slot : undefined
+}
+
+export function turretSlot(ship: ShipEntity, cmd: Command): number | undefined {
+  if (!ship.traverse) return undefined
+  const slot = fireSlot(ship, cmd)
+  return slot !== undefined && ship.traverse.mounts.some(t => t.slot === slot) ? slot : undefined
 }
 
 // One slew per fixed tick, even if multiple sources request the same slot.
@@ -124,13 +131,14 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
     if (ship.kind !== 'ship' || ship.destroyed || !ship.traverse) continue
     const orders = new Map(ship.traverse.orders.filter(o => o.until >= state.tick && ship.weapons[o.slot]?.cooldownTick === 0).map(o => [o.slot, o]))
     for (const cmd of requests) {
-      if (cmd.actorId !== ship.id || !cmd.target || !cmd.type.startsWith('fire.')) continue
+      if (cmd.actorId !== ship.id || !cmd.target) continue
       const slot = turretSlot(ship, cmd)
       if (slot === undefined) continue
       const weapon = ship.weapons[slot]
       if (!weapon || weapon.ammo <= 0 || weapon.cooldownTick > 0) continue
       const manual = commands.includes(cmd)
-      if (manual || !orders.has(slot)) orders.set(slot, { slot, target: cmd.target, until: state.tick + (manual ? 2 * TICKS_PER_SECOND : 0) })
+      const hold = manual && !firesImmediately(ship.id, weapon.type) ? 2 * TICKS_PER_SECOND : 0
+      if (manual || !orders.has(slot)) orders.set(slot, { slot, target: cmd.target, until: state.tick + hold })
     }
     const fallback = closest(ship, state)
     const slewing = new Set<number>()

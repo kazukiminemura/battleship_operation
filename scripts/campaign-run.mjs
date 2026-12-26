@@ -37,7 +37,7 @@ try {
   const approach = process.argv[4] ?? 'standard'
   if (!['standard','direct','flank'].includes(approach)) throw Error('Unknown approach')
   let p = { ...initialProgress(), approach }
-  console.log('stage,seed,ship,levels,part,spent,earned,credits,result,seconds,hp,kills,escorts,operation,route,entrySeconds,orders,equipmentSpent')
+  console.log('stage,seed,ship,levels,part,spent,earned,credits,result,seconds,hp,kills,escorts,operation,route,entrySeconds,orders,equipmentSpent,exitSeconds')
   for (let stage = 1, attempt = 0; stage <= last;) {
     if (stage !== p.stage || stage !== p.unlocked) throw Error('Progress mismatch at ' + stage)
     // Retry with bridge orders first, then change route and screen.
@@ -83,13 +83,19 @@ try {
     let s = stepDetection(withTurretGeometry(outfitFleet(mission, p, design, stats)))
     const seed = 12345 + stage * 1009 + trial * 9973
     const rng = createRngStreams(seed)
-    while (s.missionResult === 'none' && s.tick < (s.engagementTick ?? 120 * TICKS_PER_SECOND) + 210 * TICKS_PER_SECOND) s = combatStep(s, attempt ? bridgeOrders(s, TICKS_PER_SECOND) : [], rng, STATIC_DATA)
+    while (s.missionResult === 'none') {
+      const deadline = s.extraction ? s.extraction.startedTick + 150 * TICKS_PER_SECOND
+        : (s.engagementTick ?? 120 * TICKS_PER_SECOND) + 210 * TICKS_PER_SECOND
+      if (s.tick >= deadline) break
+      s = combatStep(s, attempt ? bridgeOrders(s, TICKS_PER_SECOND) : [], rng, STATIC_DATA)
+    }
     const ship = s.entities.get('ship.player')
     const escorts = [...s.entities.values()].filter(e => e.id.startsWith('ship.escort.') && !e.destroyed)
     const next = settleMission(p, s, design, rng.loot.nextInt(0, 0x7fffffff))
     console.log([stage,seed,type,Object.values(p.levels).join(''),p.equipped,cash-p.credits,next?.reward.credits ?? 0,
       next?.progress.credits ?? p.credits,s.missionResult,Math.round(s.tick/TICKS_PER_SECOND),
-      Math.round(100*ship.hp/ship.maxHp),s.metrics.enemiesDestroyed,escorts.length,s.operation?.kind,p.approach,Math.round((s.engagementTick ?? s.tick)/TICKS_PER_SECOND),attempt ? 'FX' : 'auto',equipmentSpent].join(','))
+      Math.round(100*ship.hp/ship.maxHp),s.metrics.enemiesDestroyed,escorts.length,s.operation?.kind,p.approach,Math.round((s.engagementTick ?? s.tick)/TICKS_PER_SECOND),attempt ? 'FX' : 'auto',equipmentSpent,
+      s.extraction ? Math.round((s.tick - s.extraction.startedTick) / TICKS_PER_SECOND) : ''].join(','))
     if (s.missionResult !== 'completed') {
       if (++attempt > options.length * 2) {
         process.exitCode = 1

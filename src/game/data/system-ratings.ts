@@ -2,6 +2,7 @@ import { bridgeModels, equipmentSeries } from './equipment-series'
 
 export const systemLabels = {
   command: '指揮能力', accuracy: '射撃精度', concentration: '射撃集中度',
+  dispersionArea: '散布界縮小率',
   sonar: '水中索敵', radar: 'レーダー性能', electronic: '電子戦能力',
   aaControl: '対空管制', fireControl: '消火能力', pumping: '排水能力',
   reload: '装填能力', ammunition: '弾薬搭載能力', stealth: '隠密性能',
@@ -11,12 +12,19 @@ export type SystemKey = keyof typeof systemLabels
 export type SystemRatings = Record<SystemKey, number>
 export const systemKeys = Object.keys(systemLabels) as SystemKey[]
 
-export function systemEffect(key: SystemKey, points = 100): string {
+const fireDelayRates = [10, 20, 27, 35, 42, 48, 54, 60, 66] as const
+
+export function systemLimit(key: SystemKey) {
+  return key === 'dispersionArea' ? Math.max(...fireDelayRates) : 100
+}
+
+export function systemEffect(key: SystemKey, points = systemLimit(key)): string {
   const half = points / 2
   switch (key) {
     case 'command': return `僚艦の隊形修正時間と砲の散布角を${half}%縮小`
     case 'accuracy': return `砲の散布角を${half}%縮小`
     case 'concentration': return `連装・複数砲座の散布角をさらに${half}%縮小`
+    case 'dispersionArea': return `砲の散布界面積を${points}%縮小（最高値のみ有効）`
     case 'sonar': return `潜航中の敵艦を探知し、接近する敵魚雷を${(points * 30).toLocaleString('ja-JP')}m以内で警告`
     case 'radar': return `索敵距離+${half}%（妨害中を除く）`
     case 'electronic': return `自艦を狙う敵ミサイルの照準誤差+${points}%`
@@ -63,7 +71,9 @@ for (const bridge of bridgeModels) {
 register('part.aux.radar', { radar: 20, aaControl: 5 })
 register('part.aux.radio-sight', { accuracy: 20, aaControl: 5 }, { accuracy: 60, aaControl: 15 })
 register('part.aux.sonar', { sonar: 20 }, { sonar: 100 })
-register('part.aux.fire-delay', { concentration: 20 }, { concentration: 60 })
+equipmentSeries('part.aux.fire-delay').forEach((model, index) => {
+  ratings.set(model.id, { dispersionArea: fireDelayRates[index] })
+})
 register('part.aux.convergence', { concentration: 30, accuracy: 10 }, { concentration: 80, accuracy: 30 })
 register('part.aux.autoload.gamma', { reload: 20 }, { reload: 60 })
 register('part.aux.damage-control', { fireControl: 30 }, { fireControl: 100 })
@@ -92,7 +102,10 @@ export function systemRatings(components: readonly { partId: string }[]): System
   for (const { partId } of components) {
     const bonus = ratings.get(partId)
     if (!bonus) continue
-    for (const key of systemKeys) total[key] = Math.min(100, total[key] + (bonus[key] ?? 0))
+    for (const key of systemKeys) {
+      const value = bonus[key] ?? 0
+      total[key] = key === 'dispersionArea' ? Math.max(total[key], value) : Math.min(100, total[key] + value)
+    }
   }
   return total
 }

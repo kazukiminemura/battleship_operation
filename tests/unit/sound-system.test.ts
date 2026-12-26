@@ -42,7 +42,10 @@ class Context {
   createBufferSource() { return new Node() }
   createOscillator() { return new Node() }
   createBiquadFilter() { return new Node() }
-  createBuffer(_channels: number, length: number) { return { getChannelData: () => new Float32Array(length) } }
+  createBuffer(_channels: number, length: number) {
+    const data = new Float32Array(length)
+    return { duration: length / this.sampleRate, getChannelData: () => data }
+  }
 }
 class Music {
   static all: Music[] = []
@@ -217,11 +220,50 @@ describe('SoundSystem mix and playback lifecycle', () => {
     sound.processEvents([fired(1)], 1)
     expect(ctx.panners).toHaveLength(1)
     sound.processEvents(Array.from({ length: 50 }, () => fired(2)), 2)
+    expect(ctx.panners).toHaveLength(8)
+    const main = { ...fired(3), sourceId: 'ship.player', weaponId: 'weapon.gun.500mm.debug' }
+    sound.processEvents([main, main, main], 3)
     expect(ctx.panners).toHaveLength(10)
     ctx.currentTime = 4
-    sound.processEvents([fired(3, -2000)], 3, { x: 0, y: 0 })
+    sound.processEvents([fired(4, -2000)], 4, { x: 0, y: 0 })
     expect(ctx.panners.at(-1)!.pan.value).toBe(-0.85)
     expect(ctx.panners[0]!.disconnect).toHaveBeenCalledOnce()
+  })
+
+  it('plays one underwater blast for an area-only depth charge', () => {
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    const oscillators = vi.spyOn(ctx, 'createOscillator')
+    const event = { ...fired(1), type: 'weapon.missed' as const, weaponId: 'weapon.torpedo.depth', blastRadius: 180 }
+    sound.processEvents([event], 1)
+    expect(oscillators).toHaveBeenCalledTimes(2)
+    ctx.currentTime = 1
+    sound.processEvents([{ ...event, tick: 2, blastRadius: undefined }], 2)
+    expect(ctx.panners[0]!.disconnect).not.toHaveBeenCalled()
+  })
+
+  it('reuses distinct energy shots, bounds salvos and frees short voices during rapid fire', () => {
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    ctx.sampleRate = 48000
+    const buffers = vi.spyOn(ctx, 'createBuffer')
+    const sources = vi.spyOn(ctx, 'createBufferSource')
+    const fire = (tick: number, weaponId: string, salvoCount = 1) =>
+      sound.processEvents([{ ...fired(tick), weaponId, salvoCount }], tick)
+    fire(1, 'weapon.gun.railgun', 7)
+    expect(sources).toHaveReturnedTimes(3)
+    expect(sources.mock.results[1]!.value.start).toHaveBeenCalledWith(.039)
+    fire(2, 'weapon.gun.laser')
+    fire(3, 'weapon.aa.pulse-laser.ii')
+    expect(buffers).toHaveBeenCalledTimes(2)
+    expect(sources.mock.results[4]!.value.playbackRate.value).toBeGreaterThan(1)
+    ctx.currentTime = .42
+    fire(4, 'weapon.gun.laser')
+    expect(ctx.panners[0]!.disconnect).not.toHaveBeenCalled()
+    expect(ctx.panners[1]!.disconnect).toHaveBeenCalledOnce()
+    sound.setPaused(true)
+    fire(5, 'weapon.gun.railgun')
+    expect(sources).toHaveReturnedTimes(6)
   })
 
   it('applies music mute while paused before playback resumes', async () => {
@@ -237,7 +279,29 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(Music.all[0]!.volume).toBe(0)
   })
 
-  it.each([100, 203, 460])('keeps a %i mm salvo short and free of sustained tones', caliber => {
+  it('plays the player main battery through a saturated battle without cutting older voices', () => {
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    for (let tick = 1; tick <= 4; tick++) {
+      ctx.currentTime = tick * 0.15
+      sound.processEvents(Array.from({ length: 10 }, () => fired(tick)), tick)
+    }
+    expect(ctx.panners).toHaveLength(28)
+    const sample = { duration: 3.45 }
+    Object.assign(sound, { launchBuffers: { thunder: sample } })
+    const sources = vi.spyOn(ctx, 'createBufferSource')
+    sound.processEvents([{ ...fired(5), sourceId: 'ship.player', weaponId: 'weapon.gun.500mm.debug', salvoCount: 3 }], 5)
+    expect(sources.mock.results.filter(({ value }) => value.buffer === sample)).toHaveLength(3)
+    expect(ctx.panners[0]!.disconnect).not.toHaveBeenCalled()
+    ctx.currentTime += 2.3
+    sound.processEvents([fired(6)], 6)
+    expect(ctx.panners[28]!.disconnect).not.toHaveBeenCalled()
+    ctx.currentTime += 1.4
+    sound.processEvents([fired(7)], 7)
+    expect(ctx.panners[28]!.disconnect).toHaveBeenCalledOnce()
+  })
+
+  it.each([100, 203, 460, 500])('lets a %i mm salvo ring out without sustained tones', caliber => {
     const sound = new SoundSystem()
     const ctx = sound.getAudioContext() as unknown as Context
     const oscillators = vi.spyOn(ctx, 'createOscillator')
@@ -247,10 +311,76 @@ describe('SoundSystem mix and playback lifecycle', () => {
     Object.assign(sound, { launchBuffers: { light: sample, heavy: sample, thunder: sample } })
     sound.processEvents([{ ...fired(1), weaponId: `weapon.gun.${caliber}mm`, salvoCount: 3 }], 1)
     expect(oscillators).not.toHaveBeenCalled()
-    expect(filters.mock.results.some(({ value }) => value.type === 'highpass' && value.frequency.value === 110)).toBe(true)
+    const cut = filters.mock.results.find(({ value }) => value.type === 'highpass')!.value.frequency.value
+    expect(cut).toBeGreaterThanOrEqual(55)
+    expect(cut).toBeLessThanOrEqual(110)
     const shots = sources.mock.results.filter(({ value }) => value.buffer === sample)
     expect(shots).toHaveLength(3)
-    for (const { value } of shots) expect(value.stop.mock.calls[0][0]).toBeLessThan(0.8)
+    for (const { value } of shots) {
+      const length = value.stop.mock.calls[0][0] - value.start.mock.calls[0][0]
+      expect(length).toBeGreaterThan(caliber >= 460 ? 1.9 : 1.2)
+      expect(length).toBeLessThan(2.6)
+    }
+  })
+
+  it('selects cannon samples and pitch by bore in mm, independent of barrel length', () => {
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    const light = { duration: 4 }, thunder = { duration: 4 }
+    Object.assign(sound, { launchBuffers: { light, thunder } })
+    const sources = vi.spyOn(ctx, 'createBufferSource')
+    let tick = 0
+    const pitch = (id: string, sample: typeof light) => {
+      sources.mockClear()
+      sound.processEvents([{ ...fired(++tick), weaponId: 'weapon.gun.' + id }], tick)
+      const shot = sources.mock.results.find(({ value }) => value.buffer === sample)
+      expect(shot, id).toBeDefined()
+      return shot!.value.playbackRate.value
+    }
+    expect(pitch('hayate.forward', light)).toBe(pitch('76mm.patrol', light))
+    expect(pitch('100mm.l30', light)).toBe(pitch('100mm.l65', light))
+    expect(pitch('460mm.l45', thunder)).toBe(pitch('460mm.l60', thunder))
+    expect(pitch('500mm.debug', thunder)).toBeLessThan(pitch('460mm.l45', thunder))
+  })
+
+  it('deepens the report through 1000 mm without multiplying the pressure tail per barrel', () => {
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    const sample = { duration: 4 }
+    Object.assign(sound, { launchBuffers: { light: sample, heavy: sample, thunder: sample } })
+    const sources = vi.spyOn(ctx, 'createBufferSource')
+    let previous = Infinity
+    for (const mm of [100, 203, 460, 500, 1000]) {
+      sources.mockClear()
+      sound.processEvents([{ ...fired(mm), weaponId: 'weapon.gun.' + mm + 'mm', salvoCount: 3 }], mm)
+      const shots = sources.mock.results.filter(({ value }) => value.buffer === sample)
+      const rate = shots[0]!.value.playbackRate.value
+      expect(rate).toBeLessThan(previous)
+      previous = rate
+      expect(sources).toHaveBeenCalledTimes(mm === 100 ? 9 : 10)
+    }
+  })
+
+  it('keeps one continuous, fading rumble through the end of a 50 cm salvo', () => {
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    ctx.sampleRate = 48000
+    const sources = vi.spyOn(ctx, 'createBufferSource')
+    const fire = (tick: number) => {
+      sources.mockClear()
+      sound.processEvents([{ ...fired(tick), weaponId: 'weapon.gun.500mm.debug', salvoCount: 3 }], tick)
+      return sources.mock.results[0]!.value
+    }
+    const shot = fire(1)
+    expect(fire(2).buffer).toBe(shot.buffer)
+    const samples: Float32Array = shot.buffer.getChannelData(0)
+    const rate = ctx.sampleRate * shot.playbackRate.value
+    const rms = (start: number, end: number) => {
+      const block = samples.subarray(start * rate, end * rate)
+      return Math.sqrt(block.reduce((sum, x) => sum + x * x, 0) / block.length)
+    }
+    for (let i = 0; i < 12; i++) expect(rms(i / 5, (i + 1) / 5)).toBeGreaterThan(.01)
+    expect(rms(3.4, 3.5)).toBeLessThan(.004)
   })
 
   it('uses screen-space left/right for the isometric camera', () => {
@@ -264,12 +394,33 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(ctx.panners[1]!.pan.value).toBe(0)
   })
 
+  it('releases a weapon with a distinct descending latch and respects mute and pause', () => {
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    const oscillators = vi.spyOn(ctx, 'createOscillator')
+    const noise = vi.spyOn(ctx, 'createBufferSource')
+    sound.setEffectsVolume(0)
+    sound.playDesignRemove()
+    sound.setEffectsVolume(1)
+    sound.setPaused(true)
+    sound.playDesignRemove()
+    expect(oscillators).not.toHaveBeenCalled()
+    expect(noise).not.toHaveBeenCalled()
+    sound.setPaused(false)
+    sound.playDesignRemove()
+    const [latch, bracket] = oscillators.mock.results.map(result => result.value)
+    expect(latch.frequency.value).toBe(1430)
+    expect(bracket.frequency.value).toBe(632)
+    expect(latch.start.mock.calls[0][0]).toBeLessThan(bracket.start.mock.calls[0][0])
+    expect(noise).toHaveBeenCalledTimes(2)
+  })
+
   it('unlocks each standalone designer UI sound and tolerates blocked resume', async () => {
     const sound = new SoundSystem()
     const ctx = sound.getAudioContext() as unknown as Context
     const actions = [
       () => sound.playWeaponSelected('gun'), () => sound.playSpeedChange('up'),
-      () => sound.playDesignSelect(), () => sound.playDesignPlace(),
+      () => sound.playDesignSelect(), () => sound.playDesignPlace(), () => sound.playDesignRemove(),
       () => sound.playDesignEquip(), () => sound.playDesignBack(),
       () => sound.playDesignConfirm(), () => sound.playDesignDenied(),
     ]

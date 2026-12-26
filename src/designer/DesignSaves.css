@@ -49,3 +49,8 @@
   .sd-saves-actions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr)); }
   .sd-saves-actions button { padding: 7px 3px; font-size: 13px; }
 }
+
+.sd-invoice { list-style: none; margin: 12px 0; padding: 8px 12px; background: #112f3e; }
+.sd-invoice li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.sd-invoice b, .sd-armament-total { color: #ffda8f; font-variant-numeric: tabular-nums; }
+.sd-armament-total[data-short="true"] { color: #ffb69b; }

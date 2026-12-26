@@ -44,7 +44,7 @@ describe('createInitialState', () => {
     const light = 'weapon.gun.100mm.l30'
     const heavy = 'weapon.gun.127mm.l30'
     const support = ['weapon.torpedo.533mm.basic', 'weapon.aa.20mm.dd']
-    expect(destroyer.weapons.map(w => w.id)).toEqual([light, ...support, heavy])
+    expect(destroyer.weapons.map(w => w.id)).toEqual([light, ...support, heavy, 'weapon.torpedo.depth'])
     expect(cruiser.weapons.map(w => w.id)).toEqual([light, heavy, ...support])
     expect(battleship.weapons.map(w => w.id)).toEqual([light, light, heavy, ...support])
   })
@@ -75,15 +75,15 @@ describe('createInitialState', () => {
     expect(buildings.every(b => b.hp > 0 && !b.destroyed)).toBe(true)
   })
 
-  it('keeps ship templates within the maximum weapon slot count', () => {
-    for (const template of Object.values(STATIC_DATA.ships)) {
-      expect(template.weapons.length).toBeLessThanOrEqual(MAX_WEAPON_SLOTS)
-    }
-  })
-
-  it('gives every weapon a display name', () => {
-    for (const template of Object.values(STATIC_DATA.ships)) {
-      expect(template.weapons.every(w => typeof w.name === 'string' && w.name.length > 0)).toBe(true)
+  it('defines valid hulls and keeps only the convoy transport unarmed', () => {
+    for (const [id, ship] of Object.entries(STATIC_DATA.ships)) {
+      expect(ship.id).toBe(id)
+      expect(ship.hp, id).toBeGreaterThan(0)
+      expect(ship.maxSpeed, id).toBeGreaterThan(0)
+      expect(ship.turnRate, id).toBeGreaterThan(0)
+      expect(ship.weapons.length === 0, id).toBe(id === 'hull.enemy.transport')
+      expect(ship.weapons.length, id).toBeLessThanOrEqual(MAX_WEAPON_SLOTS)
+      for (const weapon of ship.weapons) expect(weapon.name, id).toMatch(/\S/)
     }
   })
 
@@ -148,7 +148,7 @@ describe('createInitialState', () => {
     }
     const ships: ShipEntity[] = []
     for (const e of state.entities.values()) {
-      if (e.kind === 'building') expect(isOnLand(e.pos.x, e.pos.y, islands), e.id).toBe(true)
+      if (e.kind === 'building') expect(isOnLand(e.pos.x, e.pos.y, islands), e.id).toBe(e.templateId !== 'building.enemy.seabed')
       if (e.kind !== 'ship') continue
       expect(hullTouchesLand(e, e.pos.x, e.pos.y, islands), e.id).toBe(false)
       for (const other of ships) expect(shipContact(e, other), e.id + ' and ' + other.id).toBeUndefined()

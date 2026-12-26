@@ -21,8 +21,10 @@ it('assigns every research model a combat effect, caps each independent stat and
     expect(scores.length, partId).toBeGreaterThan(0)
     expect(scores.every(n => Number.isInteger(n) && n > 0 && n <= 100), partId).toBe(true)
   }
-  expect(systemKeys).toHaveLength(15)
-  expect(Object.values(systemRatings(parts))).toEqual(Array(15).fill(100))
+  expect(systemKeys).toHaveLength(16)
+  const { dispersionArea, ...additive } = systemRatings(parts)
+  expect(dispersionArea).toBe(66)
+  expect(Object.values(additive)).toEqual(Array(15).fill(100))
   expect(systemRatings([{ partId: 'unknown' }])).toEqual(systemRatings([]))
 })
 

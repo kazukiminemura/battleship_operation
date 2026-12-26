@@ -1,3 +1,7 @@
+import { traceFor } from '../data/extended-weapons'
+import { isDepthCharge, isSeabedBase } from '../simulation/depth-charge'
+import { drawChargeRadius } from './depth-charge-art'
+import { pulseTravelTicks } from './energy-traces'
 import { fuelTank, isPortSite } from '../data/port'
 import { airfield, airfieldPoint } from '../data/airfield'
 import { destructionScars } from './runway-damage'
@@ -5,6 +9,7 @@ import { drawSurfaceFoam } from './water-impact'
 import type { CombatEvent, Entity, WeaponType } from '../simulation/types'
 import { shipContactDimensions } from '../simulation/ship-contact'
 import { drawBlast } from './blast-art'
+import { isLightGun } from './munition-art'
 import type { WorldToScreen } from './ship-projection'
 
 const hitDiameter: Record<WeaponType, number> = { gun: 236, secondary: 145, aa: 62, missile: 290, torpedo: 335 }
@@ -37,10 +42,16 @@ function burst(
     ctx.save()
     ctx.globalCompositeOperation = 'lighter'
     ctx.globalAlpha = .8 * (1 - t / .18)
-    ctx.fillStyle = '#fff2bc'
+    const coreRadius = diameter * (.19 + t * .42)
+    const core = ctx.createRadialGradient(0, -.09 * diameter, 0, 0, -.09 * diameter, coreRadius)
+    core.addColorStop(0, '#fffff5')
+    core.addColorStop(.56, '#fff2bc')
+    core.addColorStop(1, 'rgba(255,110,32,0)')
+    ctx.fillStyle = core
     ctx.beginPath()
-    ctx.arc(0, -.09 * diameter, diameter * (.17 + t * .24), 0, Math.PI * 2)
+    ctx.arc(0, -.09 * diameter, coreRadius, 0, Math.PI * 2)
     ctx.fill()
+    ctx.fillStyle = '#fff2bc'
     if (water) for (let i = 0; i < 9; i++) {
       const width = diameter * (.45 - i * .039)
       ctx.globalAlpha *= .84
@@ -84,7 +95,8 @@ export function renderShipExplosions(
   }
   for (const ev of events) {
     if (!ev.position) continue
-    const age = tick - ev.tick
+    const pulse = ev.type === 'weapon.hit' && ev.launchPosition && traceFor(ev.weaponId) === 'beam'
+    const age = tick - ev.tick - (pulse ? pulseTravelTicks : 0)
     if (age < 0) continue
     if (ev.type === 'tank.exploded' && ev.blastRadius) {
       const [x, y] = w2s(ev.position.x, ev.position.y)
@@ -108,6 +120,11 @@ export function renderShipExplosions(
       }
       continue
     }
+    if (ev.type === 'weapon.missed' && ev.blastRadius && isDepthCharge(ev.weaponId)) {
+      const [x, y] = w2s(ev.position.x, ev.position.y)
+      if (age < 23) drawChargeRadius(ctx, iso, x, y, ev.blastRadius, age)
+      continue
+    }
     // Project the same horizontal radius used by the simulation onto the sea plane.
     if (ev.blastRadius && age < 14 && (ev.type === 'weapon.hit' || ev.type === 'weapon.missed')) {
       const [x, y] = w2s(ev.position.x, ev.position.y)
@@ -124,14 +141,22 @@ export function renderShipExplosions(
     if (!ev.targetId || (ev.type !== 'weapon.hit' && ev.type !== 'entity.destroyed')) continue
     const target = entities.get(ev.targetId)
     if (target?.kind !== 'ship' && target?.kind !== 'building') continue
+    if (target.kind === 'building' && isSeabedBase(target.templateId)) continue
     const pos = ev.position
     const seed = Math.floor(pos.x + pos.y * 11 + ev.tick)
     const [x, y] = w2s(pos.x, pos.y)
     const water = target.kind === 'ship'
     const runway = target.kind === 'building' && target.templateId.includes('airfield')
     if (ev.type === 'weapon.hit') {
-      const duration = ev.blastRadius ? 22 + ev.blastRadius * .18 : 42
+      const light = isLightGun(ev.weaponId)
+      const duration = light ? 20 : (ev.blastRadius ? 22 + ev.blastRadius * .18 : 42)
       if (age >= duration || (!runway && destruction.get(target.id) === ev.tick)) continue
+      if (light) {
+        // Keep the actual damage radius visible in the ring above.
+        const diameter = (ev.blastRadius ?? 50) * 2.15 * iso.scale
+        burst(ctx, x, y, Math.max(10, diameter), age / duration, seed, water)
+        continue
+      }
       if (ev.blastRadius) {
         const diameter = ev.blastRadius * (3.2 * iso.scale + .05)
         burst(ctx, x, y, Math.min(170, diameter), age / duration, seed, water)
@@ -145,7 +170,7 @@ export function renderShipExplosions(
     }
     if (target.kind === 'building' && isPortSite(target)) {
       const tank = target.templateId === fuelTank
-      burst(ctx, x, y, Math.max(12, (tank ? 235 : 145) * iso.scale), age / (tank ? 40 : 26), seed, false)
+      burst(ctx, x, y, Math.max(24, (tank ? 430 : 350) * iso.scale), age / (tank ? 45 : 50), seed, false)
       continue
     }
     if (runway) {

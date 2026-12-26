@@ -1,7 +1,3 @@
-.sd-ship-select-title small {
-  display: block; margin-top: 8px; color: #b8d5df;
-  font: normal 14px/1.4 sans-serif; letter-spacing: 0;
-}
 .sd-quick {
   min-height: 0; overflow-y: auto; padding: 14px;
   color: #dbe9ee; font: 13px/1.55 sans-serif; scrollbar-color: #52798a #11232c;
@@ -17,26 +13,57 @@
 }
 .sd-quick-auto b { color: #ffe29c; font-size: 16px; }
 .sd-quick-auto span { font-size: 12px; }
-.sd-quick-ready { color: #ffce8d; background: #392a1f; border-left: 3px solid; padding: 12px; }
+.sd-quick-ready { color: #ffce8d; background: #392a1f; border-left: 3px solid; padding: 8px; margin-block: 10px; }
 .sd-quick-ready[data-ready=true] { color: #80ecca; background: #103733; }
 .sd-quick-ready strong { font-size: 15px; }
 .sd-quick p { color: #d6e4e6; margin: 4px 0 0; font-size: 12px; }
 .sd-quick h3, .sd-quick-capacity { display: flex; align-items: center; justify-content: space-between; }
-.sd-quick h3 { font-size: 15px; margin: 20px 0 8px; }
+.sd-quick h3 { font-size: 15px; margin: 0 0 8px; }
 .sd-quick small, .sd-quick-capacity { font-size: 12px; color: #b6cfd6; font-weight: normal; }
 .sd-quick-choices { display: grid; gap: 7px; }
-.sd-quick-choices button {
-  display: grid; grid-template-columns: 1fr auto; text-align: left;
-  align-items: center; padding: 9px 12px; min-height: 46px;
+.sd-quick-row { display: grid; grid-template-columns: minmax(0, 1fr) 52px; gap: 8px; }
+.sd-quick .sd-block {
+  display: grid; grid-template-columns: 44px 1fr; align-items: center; text-align: left;
+  column-gap: 8px; padding: 5px 8px; min-height: 52px; cursor: grab;
 }
-.sd-quick-choices b { font-size: 15px; color: #ffe29c; }
-.sd-quick-choices span { font-size: 12px; color: #c2d9e2; }
-.sd-quick-choices i { grid-column: 2; grid-row: 1 / 3; color: #7de5f3; font: bold 22px sans-serif; }
-.sd-quick-info { color: #c8e6ed; margin: 12px 0; min-height: 3.1em; }
+.sd-block .sd-part-symbol { grid-row: span 2; width: 44px; height: 36px; }
+.sd-block b { color: #ffe29c; font-size: 15px; }
+.sd-block small { color: #bfe3e7; }
+.sd-quick .sd-one { font-size: 21px; color: #8be9ee; padding: 0; }
+.sd-quick .sd-block[aria-pressed=true] {
+  background: #12493f; border-color: #82f4c1; box-shadow: inset 4px 0 #82f4c1;
+}
+.sd-block[aria-pressed=true] b::after { content: ' 選択中'; font-size: 12px; color: #a0ffd2; }
+.sd-quick-info:not(:empty) { margin-top: 8px; }
+.sd-reset-trigger { anchor-name: --sd-reset; }
+#sd-spec-options:not([popover]) { display: contents; }
+.sd-spec-trigger { anchor-name: --sd-spec; }
+.sd-spec-trigger:has(+ #sd-spec-options:empty) { display: none; }
+#sd-spec-options:popover-open {
+  display: grid; gap: 12px; padding: 12px; background: #11232c; color: #dbe9ee;
+  border: 1px solid #607d85; border-radius: 5px;
+}
+@media (min-width: 1000px) {
+  #sd-spec-options:popover-open {
+    position: fixed; position-anchor: --sd-spec; inset: anchor(bottom) auto auto anchor(left);
+    margin: 5px 0 0;
+  }
+}
+#sd-reset-options {
+  position: fixed; position-anchor: --sd-reset; inset: anchor(bottom) auto auto anchor(right);
+  width: max-content; transform: translateX(-100%); margin: 5px 0 0; padding: 8px; background: #11232c;
+  border: 1px solid #607d85; border-radius: 5px;
+}
+#sd-reset-options:popover-open { display: grid; gap: 8px; }
+.sd-root--design .sd-selection-toolbar { justify-content: flex-start; }
+.sd-root--design .sd-placing button { min-height: 32px; font-size: 12px; }
+.sd-root--design .sd-selection-actions { margin-left: auto; }
 .sd-quick-capacity { border-top: 1px solid #425964; padding: 12px 0; }
 .sd-quick-capacity b { color: #fff; }
-/* A single square marks one legal mount centre. The larger magnetic hit area
-   is independent of the paint, so neighbouring parts never leave partial strips. */
+.sd-root--design .sd-hlg-grid .sd-hlg-cell--inside {
+  border: 0;
+}
+/* Keep the grid under the brighter placement marks, including snap-only cells. */
 .sd-root--design .sd-hlg-grid .sd-hlg-cell--inside:is(.sd-hlg-cell--valid, .sd-hlg-cell--movable, .sd-hlg-cell--snap) {
   position: relative;
   z-index: 1;
@@ -45,31 +72,25 @@
   box-shadow: none;
   cursor: pointer;
 }
+.sd-root--design .sd-hlg-grid .sd-hlg-cell--inside[data-vacant] {
+  background: #29ce8180;
+}
 .sd-root--design .sd-hlg-grid .sd-hlg-cell:is(.sd-hlg-cell--valid, .sd-hlg-cell--movable)::before {
   content: "";
   position: absolute;
   inset: 0;
-  margin: auto;
-  height: 78%;
-  aspect-ratio: 1;
   background: #51efa1;
+  box-shadow: inset 1px 1px #073b4759;
   pointer-events: none;
 }
-.sd-root--design .sd-hlg-grid .sd-hlg-cell:is(.sd-hlg-cell--valid, .sd-hlg-cell--movable):is(:hover, :focus-visible)::before {
+.sd-root--design .sd-hlg-grid .sd-hlg-cell:is(.sd-hlg-cell--valid, .sd-hlg-cell--movable):is(:hover, :focus-visible, [data-move-target])::before {
   background: #deffeb;
+  box-shadow: inset 0 0 0 1px #fff;
 }
 .sd-root--design .sd-hlg-grid .sd-hlg-centerline { z-index: 0; }
 .sd-root--design .sd-hlg-grid .sd-hlg-cell--inside:focus-visible {
   outline: 1px solid white;
   outline-offset: -1px;
-}
-.sd-root--design .sd-hlg-grid :is(.sd-hlg-placement-ghost, .sd-hlg-copy-ghost) {
-  z-index: 5;
-  opacity: 1;
-}
-.sd-root--design .sd-hlg-grid .sd-hlg-placement-ghost--valid {
-  border: 2px solid #aaffc2;
-  color: #caffd5;
 }
 .sd-root--design .sd-legal-key {
   color: #77ffae;
@@ -85,12 +106,15 @@
 .sd-root--design .sd-btn-deploy[data-ready=false] { background: #553526; }
 @media (min-width: 1000px) and (min-height: 500px) {
   .sd-root--design .sd-mode-nav { padding: 8px 108px 8px 8px; }
+  .sd-mode-nav .sd-workshop-nav-spacer { flex: 0 0 16px; }
 }
 @media (max-width: 760px) and (min-height: 500px) {
-  .sd-quick-choices { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
-  .sd-quick-choices button { display: block; position: relative; padding: 5px; }
-  .sd-quick-choices span { display: block; font-size: 11px; }
-  .sd-quick-choices i { position: absolute; top: 4px; right: 4px; font-size: 16px; }
+  .sd-quick-choices { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sd-quick-row { grid-template-columns: minmax(0,1fr) 44px; gap: 4px; }
+  .sd-quick .sd-block { grid-template-columns: 1fr; padding: 4px 6px; }
+  .sd-block .sd-part-symbol { display: none; }
+  .sd-root--design .sd-selection-toolbar:has(.sd-spec-trigger) strong { display: none; }
+  .sd-root--design .sd-placing button { padding-inline: 4px; }
 }
 @media (max-width: 999px), (max-height: 610px) {
   .sd-quick { padding: 7px; font-size: 12px; }
@@ -98,11 +122,10 @@
   .sd-quick-ready strong { font-size: 13px; }
   .sd-quick p { margin: 0; }
   .sd-quick h3 { margin: 6px 0 4px; font-size: 13px; }
-  .sd-quick-info, .sd-quick-capacity { margin: 4px 0; min-height: 0; }
-  .sd-quick-capacity { padding: 4px 0; }
+  .sd-quick-capacity { margin: 4px 0; padding: 4px 0; }
   .sd-root--design .sd-mode-nav button { padding: 4px; font-size: 12px; }
   .sd-root--design .sd-selection-toolbar .sd-context { font-size: 12px; }
-  .sd-quick-choices button { padding: 4px 6px; }
+  .sd-quick .sd-block { min-height: 44px; }
   .sd-quick-choices b { font-size: 13px; }
 }
 .sd-root--design .sd-placing strong { flex: 1; min-width: 0; white-space: normal; }
@@ -149,14 +172,16 @@
   .sd-part-picker select { width: 148px; }
 }
 .sd-barrel-picker { display: flex; align-items: center; gap: 5px; font-size: 13px; color: #cde5ef; }
+.sd-caliber-picker, .sd-caliber-picker label { display: flex; align-items: center; gap: 4px; color: #cde5ef; }
+.sd-root--design .sd-caliber-picker select { max-width: 13em; min-height: 30px; color: #ffe29c; border-color: #cba654; }
 .sd-root--design .sd-barrel-picker select { color: #ffe29c; border-color: #cba654; font-weight: bold; min-height: 30px; }
 .sd-selection-toolbar:has(.sd-barrel-picker) strong { margin-right: auto; }
+.sd-root--design .sd-caliber-picker label select { width: 6em; padding-inline: 2px; }
+.sd-root--design .sd-selection-toolbar:has(#sd-spec-options:not([popover])) strong { display: none; }
 .sd-mode-nav .sd-strip-remove { color: #ffcab7; border-color: #916b60; }
-.sd-mode-nav .sd-strip-remove + button:not(.sd-strip-remove) { margin-left: 8px; }
 @media (max-width: 585px) {
   .sd-root--design .sd-mode-nav { flex-wrap: wrap; }
-  .sd-root--design .sd-mode-nav .sd-workshop-nav-spacer { display: block; flex: 1 0 100%; height: 0; }
-  .sd-mode-nav .sd-strip-remove + button:not(.sd-strip-remove) { margin-left: 0; }
+  .sd-root--design .sd-mode-nav .sd-workshop-nav-spacer { display: block; flex: 1; }
 }
 @media (max-width: 999px) {
   .sd-root--design .sd-selection-toolbar:has(.sd-barrel-picker) strong { display: none; }
@@ -182,3 +207,67 @@
   font-weight: bold;
 }
 .sd-root--design .sd-selection-toolbar .sd-copy-button:hover { background: #19606c; }
+
+@media (max-height: 450px) {
+  .sd-root--design :is(.sd-mounted, .sd-installed-engines) { max-height: 54px; overflow-y: auto; }
+  .sd-root--design .sd-installed-engines { padding-block: 4px; }
+  .sd-installed-engines > strong { display: none; }
+  .sd-installed-engines > div { padding-top: 0; }
+  .sd-root--design .sd-center { padding-block: 0; }
+  .sd-root--design .sd-drawing-toolbar,
+  .sd-root--design .sd-selection-toolbar { min-height: 36px; flex-basis: 36px; padding-block: 0; }
+  .sd-root--design .sd-fire-status:not(:has(.sd-fire-warning)) { flex-basis: 20px; }
+}
+.sd-part-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  opacity: .82;
+  filter: drop-shadow(0 1px 2px #04181f);
+}
+.sd-part-cursor:empty { display: none; }
+body:has(.sd-blueprint svg > .sd-side-ghost) .sd-part-cursor { display: none; }
+.sd-side-ghost { color: #39ff80; filter: drop-shadow(0 1px 1px #041a22); }
+.sd-side-ghost[data-valid="false"] { color: #ff5252; }
+.sd-root--design .sd-side-ghost .sd-part-elevation { color: inherit; }
+.sd-part-cursor .sd-part-symbol { display: block; }
+.sd-part-cursor .sd-part-symbol * {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+/* Above selected mounts, their labels, barrels and firing arcs. */
+.sd-root--design .sd-hlg-grid .sd-barrel-overlay g[data-valid],
+.sd-root--design .sd-hlg-grid :is(.sd-hlg-placement-ghost, .sd-hlg-copy-ghost, .sd-ghost-outline) {
+  color: #39ff80;
+  pointer-events: none;
+  opacity: 1;
+  z-index: 100;
+}
+.sd-part-cursor .sd-part-symbol,
+.sd-root--design .sd-hlg-grid :is(.sd-ghost-outline, .sd-barrel-overlay g)[data-valid="false"] {
+  color: #ff5252;
+}
+.sd-root--design .sd-hlg-grid :is(.sd-hlg-placement-ghost--invalid, .sd-hlg-copy-ghost--invalid, .sd-hlg-copy-ghost--delete) {
+  color: #ff5252;
+  border-style: dashed;
+}
+.sd-root--design .sd-hlg-grid :is(.sd-hlg-placement-ghost, .sd-hlg-copy-ghost) {
+  border-color: currentColor;
+  background: #041a22c9;
+  box-shadow: 0 0 0 1px #041a22;
+}
+.sd-root--design .sd-hlg-grid :is(.sd-hlg-placement-ghost, .sd-hlg-copy-ghost) :is(.sd-part-plan, .sd-plan-part-label) {
+  color: inherit;
+}
+.sd-root--design .sd-hlg-grid .sd-ghost-outline {
+  border: none;
+  z-index: 101;
+  filter: drop-shadow(0 1px 1px #041a22);
+}
+.sd-root--design .sd-hlg-grid:has(.sd-hlg-placement-ghost, .sd-hlg-copy-ghost) .sd-plan-part-label {
+  display: none;
+}

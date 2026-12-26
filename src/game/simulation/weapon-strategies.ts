@@ -1,9 +1,14 @@
-import { extendedWeapons } from '../data/extended-weapons'
-import type { BuildingEntity, ShipEntity, WeaponType } from './types'
+import { extendedWeapons, gunFlight, muzzleSpeedMps, traceFor } from '../data/extended-weapons'
+import { ballisticProfile } from './gun-profiles'
+import { triple500 } from '../data/debug-batteries'
+import { canAttackSubmarine, isSubmerged } from './anti-submarine'
+import { isSeabedBase } from './depth-charge'
+import type { BuildingEntity, CombatState, ShipEntity, WeaponType } from './types'
 import { TICKS_PER_SECOND } from './ticker'
 
 export interface WeaponConfig {
-  speed: number
+  muzzleMps?: number // unscaled design value for naval rounds
+  speed: number // horizontal metres per simulation tick
   damageMin: number
   damageMax: number
   lifetime: number
@@ -11,6 +16,14 @@ export interface WeaponConfig {
   hitRadius: number
   maxRange: number
   maxHeight: number
+}
+
+export function projectileSpeedMps(id: string, config: WeaponConfig): number | null {
+  return traceFor(id) === 'beam' ? null : Math.round(config.speed * TICKS_PER_SECOND)
+}
+
+export function projectileFlightTicks(distance: number, config: WeaponConfig): number {
+  return Math.max(1, Math.ceil(distance / config.speed))
 }
 
 type WeaponConfigOverride = Partial<WeaponConfig>
@@ -21,7 +34,7 @@ export interface WeaponStrategy {
   readonly type: WeaponType
   readonly config: WeaponConfig
   canTargetBuilding(building: BuildingEntity): boolean
-  canDamageShip(ship: ShipEntity): boolean
+  canDamageShip(ship: ShipEntity, weaponId: string | undefined, state: CombatState): boolean
   buildingHitRadius(building: BuildingEntity): number
 }
 
@@ -30,12 +43,12 @@ abstract class BaseWeaponStrategy implements WeaponStrategy {
 
   constructor(readonly config: WeaponConfig) {}
 
-  canTargetBuilding(_building: BuildingEntity): boolean {
-    return true
+  canTargetBuilding(building: BuildingEntity): boolean {
+    return !isSeabedBase(building.templateId)
   }
 
-  canDamageShip(_ship: ShipEntity): boolean {
-    return true
+  canDamageShip(ship: ShipEntity, weaponId: string | undefined, state: CombatState): boolean {
+    return !isSubmerged(ship, state) || canAttackSubmarine(weaponId)
   }
 
   buildingHitRadius(building: BuildingEntity): number {
@@ -70,10 +83,10 @@ class SecondaryGunWeaponStrategy extends BaseWeaponStrategy {
 // Reloads are compressed for maneuver-and-salvo combat; they are not historical timings.
 export const WEAPON_STRATEGIES: Record<WeaponType, WeaponStrategy> = {
   gun: new CannonWeaponStrategy({
-    speed: 20, damageMin: 30, damageMax: 50, lifetime: 60, cooldown: cooldownSeconds(1.8), hitRadius: 18, maxRange: 1200, maxHeight: 220,
+    ...gunFlight(muzzleSpeedMps(), 1200), damageMin: 30, damageMax: 50, cooldown: cooldownSeconds(1.8), hitRadius: 18, maxHeight: 220,
   }),
   secondary: new SecondaryGunWeaponStrategy({
-    speed: 22, damageMin: 20, damageMax: 32, lifetime: 55, cooldown: cooldownSeconds(.9), hitRadius: 18, maxRange: 900, maxHeight: 180,
+    ...gunFlight(muzzleSpeedMps(), 900), damageMin: 20, damageMax: 32, cooldown: cooldownSeconds(.9), hitRadius: 18, maxHeight: 180,
   }),
   torpedo: new TorpedoWeaponStrategy({
     speed: 8, damageMin: 80, damageMax: 120, lifetime: 150, cooldown: cooldownSeconds(75), hitRadius: 30, maxRange: 1200, maxHeight: 0,
@@ -102,32 +115,34 @@ export const WEAPON_AIM_ERRORS: Record<WeaponType, number> = {
 }
 
 const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
+  'weapon.gun.coastal': { speed: 20, lifetime: 60 },
   'weapon.gun.hayate.forward': {
-    speed: 32, damageMin: 27, damageMax: 39, lifetime: 50, cooldown: cooldownSeconds(.7), maxRange: 1600,
+    maxRange: 1600, damageMin: 27, damageMax: 39, cooldown: cooldownSeconds(.7),
   },
   'weapon.gun.40mm.boat': {
-    speed: 25, damageMin: 9, damageMax: 15, lifetime: 40, cooldown: cooldownSeconds(1.6), maxRange: 960,
+    maxRange: 960, damageMin: 9, damageMax: 15, cooldown: cooldownSeconds(1.6),
   },
   'weapon.gun.76mm.patrol': {
-    speed: 23, damageMin: 16, damageMax: 24, lifetime: 48, cooldown: cooldownSeconds(1.8), maxRange: 1100,
+    maxRange: 1100, damageMin: 16, damageMax: 24, cooldown: cooldownSeconds(1.8),
   },
   'weapon.missile.hayate': {
     speed: 26, damageMin: 50, damageMax: 75, lifetime: 100, cooldown: cooldownSeconds(8), maxRange: 2600,
   },
   'weapon.secondary.hayate.aft': {
-    speed: 29, damageMin: 13, damageMax: 21, lifetime: 35, cooldown: cooldownSeconds(.4), maxRange: 1000,
+    maxRange: 1000, damageMin: 13, damageMax: 21, cooldown: cooldownSeconds(.4),
   },
   ...Object.fromEntries(extendedWeapons.map(w => [w.id, w.config])),
-  'weapon.gun.508mm.long': { speed: 33, damageMin: 139, damageMax: 187, lifetime: 85, cooldown: cooldownSeconds(5.08), maxRange: 2804 },
-  'weapon.gun.610mm.long': { speed: 28, damageMin: 166, damageMax: 224, lifetime: 109, cooldown: cooldownSeconds(6.1), maxRange: 3050 },
-  'weapon.gun.800mm.super': { speed: 28, damageMin: 218, damageMax: 294, lifetime: 130, cooldown: cooldownSeconds(8), maxRange: 3620 },
+  'weapon.gun.508mm.long': { maxRange: 2804, damageMin: 139, damageMax: 187, cooldown: cooldownSeconds(5.08) },
+  [triple500.id]: { maxRange: 2540, damageMin: 136, damageMax: 184, cooldown: cooldownSeconds(5) },
+  'weapon.gun.610mm.long': { maxRange: 3050, damageMin: 166, damageMax: 224, cooldown: cooldownSeconds(6.1) },
+  'weapon.gun.800mm.super': { maxRange: 3620, damageMin: 218, damageMax: 294, cooldown: cooldownSeconds(8) },
   // ── 雪村 専用武器 ────────────────────────────────────────────────────
   'weapon.torpedo.yukimura.yukidaru': {
     speed: 5.5, damageMin: 75, damageMax: 115, lifetime: 180, cooldown: cooldownSeconds(60), hitRadius: 34, maxRange: 990, maxHeight: 0,
   },
   // ── 駆逐艦 追加武器 ──────────────────────────────────────────────────
   'weapon.gun.127mm.ap': {
-    speed: 23, damageMin: 45, damageMax: 72, lifetime: 68, cooldown: cooldownSeconds(1.5), hitRadius: 20, maxRange: 1380, maxHeight: 230,
+    maxRange: 1380, damageMin: 45, damageMax: 72, cooldown: cooldownSeconds(1.5), hitRadius: 20, maxHeight: 230,
   },
   'weapon.torpedo.610mm.dd': {
     speed: 7, damageMin: 130, damageMax: 190, lifetime: 170, cooldown: cooldownSeconds(80), hitRadius: 33, maxRange: 1190, maxHeight: 0,
@@ -143,13 +158,13 @@ const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
   },
   // ── 巡洋艦 追加武器 ──────────────────────────────────────────────────
   'weapon.gun.203mm.forward': {
-    speed: 22, damageMin: 60, damageMax: 95, lifetime: 90, cooldown: cooldownSeconds(2.4), hitRadius: 24, maxRange: 1980, maxHeight: 380,
+    maxRange: 1980, damageMin: 60, damageMax: 95, cooldown: cooldownSeconds(2.4), hitRadius: 24, maxHeight: 380,
   },
   'weapon.gun.203mm.aft': {
-    speed: 22, damageMin: 60, damageMax: 95, lifetime: 90, cooldown: cooldownSeconds(2.4), hitRadius: 24, maxRange: 1980, maxHeight: 380,
+    maxRange: 1980, damageMin: 60, damageMax: 95, cooldown: cooldownSeconds(2.4), hitRadius: 24, maxHeight: 380,
   },
   'weapon.secondary.100mm.cl': {
-    speed: 25, damageMin: 18, damageMax: 28, lifetime: 48, cooldown: cooldownSeconds(0.8), hitRadius: 17, maxRange: 960, maxHeight: 200,
+    maxRange: 960, damageMin: 18, damageMax: 28, cooldown: cooldownSeconds(0.8), hitRadius: 17, maxHeight: 200,
   },
   'weapon.torpedo.610mm.cl': {
     speed: 7, damageMin: 130, damageMax: 190, lifetime: 170, cooldown: cooldownSeconds(85), hitRadius: 33, maxRange: 1190, maxHeight: 0,
@@ -162,28 +177,28 @@ const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
   },
   // ── 戦艦 追加武器 ─────────────────────────────────────────────────────
   'weapon.gun.406mm.he.forward': {
-    speed: 21, damageMin: 65, damageMax: 100, lifetime: 105, cooldown: cooldownSeconds(3.2), hitRadius: 30, maxRange: 2000, maxHeight: 400,
+    maxRange: 2000, damageMin: 65, damageMax: 100, cooldown: cooldownSeconds(3.2), hitRadius: 30, maxHeight: 400,
   },
   'weapon.gun.406mm.he.center': {
-    speed: 21, damageMin: 65, damageMax: 100, lifetime: 105, cooldown: cooldownSeconds(3.2), hitRadius: 30, maxRange: 2000, maxHeight: 400,
+    maxRange: 2000, damageMin: 65, damageMax: 100, cooldown: cooldownSeconds(3.2), hitRadius: 30, maxHeight: 400,
   },
   'weapon.gun.406mm.he.aft': {
-    speed: 21, damageMin: 65, damageMax: 100, lifetime: 105, cooldown: cooldownSeconds(3.2), hitRadius: 30, maxRange: 2000, maxHeight: 400,
+    maxRange: 2000, damageMin: 65, damageMax: 100, cooldown: cooldownSeconds(3.2), hitRadius: 30, maxHeight: 400,
   },
   'weapon.gun.460mm.forward': {
-    speed: 23, damageMin: 130, damageMax: 195, lifetime: 130, cooldown: cooldownSeconds(4.5), hitRadius: 36, maxRange: 2600, maxHeight: 580,
+    maxRange: 2600, damageMin: 130, damageMax: 195, cooldown: cooldownSeconds(4.5), hitRadius: 36, maxHeight: 580,
   },
   'weapon.gun.460mm.center': {
-    speed: 23, damageMin: 130, damageMax: 195, lifetime: 130, cooldown: cooldownSeconds(4.5), hitRadius: 36, maxRange: 2600, maxHeight: 580,
+    maxRange: 2600, damageMin: 130, damageMax: 195, cooldown: cooldownSeconds(4.5), hitRadius: 36, maxHeight: 580,
   },
   'weapon.gun.460mm.aft': {
-    speed: 23, damageMin: 130, damageMax: 195, lifetime: 130, cooldown: cooldownSeconds(4.5), hitRadius: 36, maxRange: 2600, maxHeight: 580,
+    maxRange: 2600, damageMin: 130, damageMax: 195, cooldown: cooldownSeconds(4.5), hitRadius: 36, maxHeight: 580,
   },
   'weapon.secondary.127mm.bb.port': {
-    speed: 24, damageMin: 22, damageMax: 35, lifetime: 58, cooldown: cooldownSeconds(0.9), hitRadius: 18, maxRange: 1000, maxHeight: 190,
+    maxRange: 1000, damageMin: 22, damageMax: 35, cooldown: cooldownSeconds(0.9), hitRadius: 18, maxHeight: 190,
   },
   'weapon.secondary.127mm.bb.starboard': {
-    speed: 24, damageMin: 22, damageMax: 35, lifetime: 58, cooldown: cooldownSeconds(0.9), hitRadius: 18, maxRange: 1000, maxHeight: 190,
+    maxRange: 1000, damageMin: 22, damageMax: 35, cooldown: cooldownSeconds(0.9), hitRadius: 18, maxHeight: 190,
   },
   'weapon.torpedo.610mm.bb': {
     speed: 7, damageMin: 130, damageMax: 190, lifetime: 170, cooldown: cooldownSeconds(90), hitRadius: 33, maxRange: 1190, maxHeight: 0,
@@ -196,44 +211,44 @@ const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
   },
   // Canonical IDs (position-agnostic) — used by player weapons from the prep screen
   'weapon.gun.152mm.twin': {
-    speed: 22, damageMin: 50, damageMax: 80, lifetime: 80, cooldown: cooldownSeconds(1.8), hitRadius: 22, maxRange: 1600, maxHeight: 300,
+    maxRange: 1600, damageMin: 50, damageMax: 80, cooldown: cooldownSeconds(1.8), hitRadius: 22, maxHeight: 300,
   },
   'weapon.gun.203mm.patrol': {
-    speed: 36, damageMin: 80, damageMax: 115, lifetime: 110, cooldown: cooldownSeconds(4), hitRadius: 32, maxRange: 3800, maxHeight: 450,
+    maxRange: 3800, damageMin: 80, damageMax: 115, cooldown: cooldownSeconds(4), hitRadius: 32, maxHeight: 450,
   },
   'weapon.gun.203mm': {
-    speed: 22, damageMin: 60, damageMax: 95, lifetime: 90, cooldown: cooldownSeconds(2.4), hitRadius: 24, maxRange: 1980, maxHeight: 380,
+    maxRange: 1980, damageMin: 60, damageMax: 95, cooldown: cooldownSeconds(2.4), hitRadius: 24, maxHeight: 380,
   },
   'weapon.gun.406mm.twin': {
-    speed: 24, damageMin: 85, damageMax: 130, lifetime: 100, cooldown: cooldownSeconds(3.6), hitRadius: 27, maxRange: 2200, maxHeight: 430,
+    maxRange: 2200, damageMin: 85, damageMax: 130, cooldown: cooldownSeconds(3.6), hitRadius: 27, maxHeight: 430,
   },
   'weapon.gun.406mm.he': {
-    speed: 21, damageMin: 65, damageMax: 100, lifetime: 105, cooldown: cooldownSeconds(3.2), hitRadius: 30, maxRange: 2000, maxHeight: 400,
+    maxRange: 2000, damageMin: 65, damageMax: 100, cooldown: cooldownSeconds(3.2), hitRadius: 30, maxHeight: 400,
   },
   'weapon.gun.460mm': {
-    speed: 23, damageMin: 130, damageMax: 195, lifetime: 130, cooldown: cooldownSeconds(4.5), hitRadius: 36, maxRange: 2600, maxHeight: 580,
+    maxRange: 2600, damageMin: 130, damageMax: 195, cooldown: cooldownSeconds(4.5), hitRadius: 36, maxHeight: 580,
   },
   'weapon.secondary.152mm.twin': {
-    speed: 24, damageMin: 28, damageMax: 45, lifetime: 75, cooldown: cooldownSeconds(1.2), hitRadius: 21, maxRange: 1300, maxHeight: 240,
+    maxRange: 1300, damageMin: 28, damageMax: 45, cooldown: cooldownSeconds(1.2), hitRadius: 21, maxHeight: 240,
   },
   'weapon.secondary.127mm.bb': {
-    speed: 24, damageMin: 22, damageMax: 35, lifetime: 58, cooldown: cooldownSeconds(0.9), hitRadius: 18, maxRange: 1000, maxHeight: 190,
+    maxRange: 1000, damageMin: 22, damageMax: 35, cooldown: cooldownSeconds(0.9), hitRadius: 18, maxHeight: 190,
   },
   // Position-specific aliases (ships.json enemies use these IDs)
   'weapon.gun.406mm.twin.forward': {
-    speed: 24, damageMin: 85, damageMax: 130, lifetime: 100, cooldown: cooldownSeconds(3.6), hitRadius: 27, maxRange: 2200, maxHeight: 430,
+    maxRange: 2200, damageMin: 85, damageMax: 130, cooldown: cooldownSeconds(3.6), hitRadius: 27, maxHeight: 430,
   },
   'weapon.gun.406mm.twin.center': {
-    speed: 24, damageMin: 85, damageMax: 130, lifetime: 100, cooldown: cooldownSeconds(3.6), hitRadius: 27, maxRange: 2200, maxHeight: 430,
+    maxRange: 2200, damageMin: 85, damageMax: 130, cooldown: cooldownSeconds(3.6), hitRadius: 27, maxHeight: 430,
   },
   'weapon.gun.406mm.twin.aft': {
-    speed: 24, damageMin: 85, damageMax: 130, lifetime: 100, cooldown: cooldownSeconds(3.6), hitRadius: 27, maxRange: 2200, maxHeight: 430,
+    maxRange: 2200, damageMin: 85, damageMax: 130, cooldown: cooldownSeconds(3.6), hitRadius: 27, maxHeight: 430,
   },
   'weapon.secondary.152mm.twin.port': {
-    speed: 24, damageMin: 28, damageMax: 45, lifetime: 75, cooldown: cooldownSeconds(1.2), hitRadius: 21, maxRange: 1300, maxHeight: 240,
+    maxRange: 1300, damageMin: 28, damageMax: 45, cooldown: cooldownSeconds(1.2), hitRadius: 21, maxHeight: 240,
   },
   'weapon.secondary.152mm.twin.starboard': {
-    speed: 24, damageMin: 28, damageMax: 45, lifetime: 75, cooldown: cooldownSeconds(1.2), hitRadius: 21, maxRange: 1300, maxHeight: 240,
+    maxRange: 1300, damageMin: 28, damageMax: 45, cooldown: cooldownSeconds(1.2), hitRadius: 21, maxHeight: 240,
   },
   'weapon.missile.cruiser.standard': {
     speed: 13, damageMin: 55, damageMax: 85, lifetime: 180, cooldown: cooldownSeconds(28), hitRadius: 36, maxRange: 2200, maxHeight: 420,
@@ -242,13 +257,13 @@ const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
     speed: 14, damageMin: 80, damageMax: 120, lifetime: 240, cooldown: cooldownSeconds(40), hitRadius: 45, maxRange: 3200, maxHeight: 560,
   },
   'weapon.boss.460mm.twin.forward': {
-    speed: 25, damageMin: 110, damageMax: 165, lifetime: 120, cooldown: cooldownSeconds(5), hitRadius: 22, maxRange: 2600, maxHeight: 520,
+    maxRange: 2600, damageMin: 110, damageMax: 165, cooldown: cooldownSeconds(5), hitRadius: 22, maxHeight: 520,
   },
   'weapon.boss.460mm.twin.center': {
-    speed: 25, damageMin: 110, damageMax: 165, lifetime: 120, cooldown: cooldownSeconds(5), hitRadius: 22, maxRange: 2600, maxHeight: 520,
+    maxRange: 2600, damageMin: 110, damageMax: 165, cooldown: cooldownSeconds(5), hitRadius: 22, maxHeight: 520,
   },
   'weapon.boss.460mm.twin.aft': {
-    speed: 25, damageMin: 110, damageMax: 165, lifetime: 120, cooldown: cooldownSeconds(5), hitRadius: 22, maxRange: 2600, maxHeight: 520,
+    maxRange: 2600, damageMin: 110, damageMax: 165, cooldown: cooldownSeconds(5), hitRadius: 22, maxHeight: 520,
   },
 }
 
@@ -257,5 +272,12 @@ export function getWeaponStrategy(type: WeaponType): WeaponStrategy {
 }
 
 export function getWeaponConfig(weaponId: string, type: WeaponType): WeaponConfig {
-  return { ...WEAPON_CONFIGS[type], ...WEAPON_CONFIG_OVERRIDES[weaponId] }
+  const override = WEAPON_CONFIG_OVERRIDES[weaponId]
+  const config = { ...WEAPON_CONFIGS[type], muzzleMps: undefined, ...override }
+  // Catalogue entries already include flight data. Legacy mounts supply just their range.
+  if ((type === 'gun' || type === 'secondary') && override?.speed === undefined) {
+    const muzzle = muzzleSpeedMps(ballisticProfile(weaponId)?.barrelLength)
+    return { ...config, ...gunFlight(muzzle, config.maxRange) }
+  }
+  return config
 }

@@ -44,7 +44,7 @@ describe('ship systems', () => {
     expect(damageStatus(again)).toContain('誘爆')
     expect(hit.hp - again.hp).toBeGreaterThan(ship.hp - hit.hp)
     state.entities.set(ship.id, hit)
-    const fired = fireWeaponAtSlot(state, ship.id, 0, { ...ship.pos, x: ship.pos.x + 300 }, createRngStreams(1).combat)
+    const fired = fireWeaponAtSlot(state, ship.id, 0, { ...ship.pos, y: ship.pos.y + 300 }, createRngStreams(1).combat)
     expect(fired.eventLog[0]?.salvoCount).toBe(1)
     const repair = { type: 'repair', actorId: ship.id, tick: 1 } as const
     let next = state

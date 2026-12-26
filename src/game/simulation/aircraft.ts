@@ -15,11 +15,12 @@ const flightProfiles: Record<Airframe, { speed: number, turnRate: number }> = {
   fighter:  { speed: 13, turnRate: .085 },
 }
 
-export function sortie(id: string, homeId: string, bornTick: number, x: number, y: number, angle: number, airframe: Airframe): AircraftEntity {
+export function sortie(id: string, homeId: string, bornTick: number, x: number, y: number, angle: number, airframe: Airframe, hpRate = 1): AircraftEntity {
+  const hp = Math.round(28 * hpRate)
   return {
     kind: 'aircraft', id, homeId, bornTick, airframe, pos: { x, y, z: 0 },
     vel: { x: 0, y: 0, z: 0 }, angle,
-    hp: 28, maxHp: 28, team: 'enemy', destroyed: false, phase: 'takeoff',
+    hp, maxHp: hp, team: 'enemy', destroyed: false, phase: 'takeoff',
   }
 }
 
@@ -39,7 +40,7 @@ export function launchCarrierWing(state: CombatState, ship: ShipEntity, capacity
     if (entities.has(id)) continue
     const x = ship.pos.x - 80 * c - offset * s
     const y = ship.pos.y - 80 * s + offset * c
-    const plane = sortie(id, ship.id, state.tick, x, y, ship.angle, offset <= 0 ? 'attacker' : 'fighter')
+    const plane = sortie(id, ship.id, state.tick, x, y, ship.angle, offset <= 0 ? 'attacker' : 'fighter', state.enemyModifiers?.hp)
     entities.set(id, plane)
     eventLog.push({ tick: state.tick, type: 'entity.spawned', sourceId: ship.id, targetId: id, position: { ...plane.pos } })
     capacity--
@@ -75,7 +76,7 @@ export function stepAircraft(state: CombatState): CombatState {
     const [x, y] = airfieldPoint(base, -airfield.threshold, 0)
     const [fx, fy] = airfieldAxes(base, 1, 0)
     const airframe = Math.floor(elapsed / interval) % 2 === 0 ? 'bomber' : 'heavy'
-    const plane = sortie(id, base.id, state.tick, x, y, Math.atan2(fy, fx), airframe)
+    const plane = sortie(id, base.id, state.tick, x, y, Math.atan2(fy, fx), airframe, state.enemyModifiers?.hp)
     entities.set(id, plane)
     events.push({ tick: state.tick, type: 'entity.spawned', sourceId: base.id, targetId: id, position: { ...plane.pos } })
   }
@@ -102,8 +103,9 @@ export function stepAircraft(state: CombatState): CombatState {
     const age = state.tick - plane.bornTick
     const carrier = home?.kind === 'ship'
     const profile = flightProfiles[plane.airframe ?? (carrier ? 'attacker' : 'bomber')]
+    const speedRate = state.enemyModifiers?.speed ?? 1
     if (plane.phase === 'takeoff') {
-      const speed = Math.min(profile.speed, carrier ? 2 + age * .3 : 1.2 + age * .12)
+      const speed = Math.min(profile.speed, carrier ? 2 + age * .3 : 1.2 + age * .12) * speedRate
       plane.vel.x = speed * Math.cos(plane.angle)
       plane.vel.y = speed * Math.sin(plane.angle)
       plane.pos.x += plane.vel.x
@@ -117,7 +119,8 @@ export function stepAircraft(state: CombatState): CombatState {
       const distance = Math.hypot(dx, dy)
       const desired = Math.atan2(dy, dx)
       const turn = Math.atan2(Math.sin(desired - plane.angle), Math.cos(desired - plane.angle))
-      const { turnRate, speed } = profile
+      const { turnRate } = profile
+      const speed = profile.speed * speedRate
       plane.angle += Math.max(-turnRate, Math.min(turnRate, turn))
       plane.vel = { x: Math.cos(plane.angle) * speed, y: Math.sin(plane.angle) * speed, z: 0 }
       plane.pos.x += plane.vel.x
@@ -130,7 +133,7 @@ export function stepAircraft(state: CombatState): CombatState {
           kind: 'projectile', id: `bomb:${plane.id}`, ownerId: plane.id,
           weaponType: 'gun', weaponId: 'weapon.aircraft.bomb', pos: { ...plane.pos }, launchPos: { ...plane.pos }, targetPos: aim,
           vel: { x: (aim.x - plane.pos.x) / flight, y: (aim.y - plane.pos.y) / flight, z: 0 },
-          lifetime: flight, initialLifetime: flight, maxHeight: 0, damage: 22, destroyed: false,
+          lifetime: flight, initialLifetime: flight, maxHeight: 0, damage: 22 * (state.enemyModifiers?.attack ?? 1), destroyed: false,
         }
         entities.set(bomb.id, bomb)
         events.push({ tick: state.tick, type: 'weapon.fired', sourceId: plane.id, weaponId: bomb.weaponId, position: { ...plane.pos }, targetPosition: aim })

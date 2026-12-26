@@ -1,5 +1,4 @@
 import { extendedWeapons } from './extended-weapons'
-import type { WeaponType } from '../simulation/types'
 import type { WeaponTemplate } from './masterdata'
 
 export interface ShopWeapon extends WeaponTemplate {
@@ -73,19 +72,3 @@ export const WEAPON_SHOP: ShopWeapon[] = [
   { id: 'weapon.missile.rocket.20cm', family: '噴進砲',           name: '20cm 12連装噴進砲', type: 'missile', ammo: 96, desc: '多連装噴進砲・面制圧', cost: 900, minStage: 5 },
   ...extendedWeapons,
 ]
-
-export const TYPE_JP: Record<WeaponType, string> = {
-  gun: '主砲', secondary: '副砲', torpedo: '魚雷', aa: '対空', missile: 'ミサイル',
-}
-
-export const TYPE_COLOR: Record<WeaponType, string> = {
-  gun: '#f97316', secondary: '#fb923c', torpedo: '#38bdf8', aa: '#4ade80', missile: '#a78bfa',
-}
-
-export function getAvailableWeapons(stage: number): ShopWeapon[] {
-  return WEAPON_SHOP.filter(w => w.minStage <= stage)
-}
-
-export function calcStartingCredits(stage: number): number {
-  return 2000 + (stage - 1) * 700
-}

@@ -4,7 +4,7 @@ import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { generateAiCommands } from '../../src/game/simulation/ai'
 import { combatStep } from '../../src/game/simulation/combat'
 import { deployEscorts, escortCommands, fleetOrderLabel, TRANSPORT_ID } from '../../src/game/simulation/escorts'
-import { evaluateMission } from '../../src/game/simulation/mission'
+import { evaluateObjective } from '../../src/game/simulation/mission'
 import { operationBrief, operationStatus, operationTarget, prepareOperation, stepOperation } from '../../src/game/simulation/operations'
 import { createRngStreams } from '../../src/game/simulation/random'
 import { shipContact } from '../../src/game/simulation/ship-contact'
@@ -47,10 +47,10 @@ it('deploys a separate unarmed transport and prioritizes its loss over a simulta
     if (isShip(other) && other !== cargo) expect(shipContact(cargo, other)).toBeUndefined()
   }
   state.operation!.ticks = 30 * TPS - 1
-  expect(evaluateMission(stepOperation(state))).toBe('completed')
+  expect(evaluateObjective(stepOperation(state))).toBe('completed')
   cargo.destroyed = true
   for (const e of state.entities.values()) if (isShip(e) && e.team === 'enemy') e.destroyed = true
-  expect(evaluateMission(stepOperation(state))).toBe('failed')
+  expect(evaluateObjective(stepOperation(state))).toBe('failed')
 })
 
 it('makes cruisers target the exposed transport even when the flagship is nearer', () => {
@@ -68,10 +68,10 @@ it('requires continuous reconnaissance but pauses defense when the zone is conte
   recon.operation!.ticks = 3 * TPS - 1
   expect(stepOperation(recon).operation?.ticks).toBe(0)
   ship(recon).pos = operationTarget(recon)!
-  expect(evaluateMission(stepOperation(recon))).toBe('completed')
+  expect(evaluateObjective(stepOperation(recon))).toBe('completed')
   const defense = start(9)
   defense.operation!.ticks = 25 * TPS - 1
-  expect(evaluateMission(stepOperation(defense))).toBe('completed')
+  expect(evaluateObjective(stepOperation(defense))).toBe('completed')
   ship(defense, 'ship.enemy.destroyer.01').pos = ship(defense).pos
   expect(stepOperation(defense).operation?.ticks).toBe(25 * TPS - 1)
 })
@@ -82,24 +82,29 @@ it('honors the raid deadline and the two distinct fortress objectives', () => {
   const runway = raid.entities.get('building.stage8.airfield')
   if (runway?.kind !== 'building') throw new Error('airfield missing')
   runway.destroyed = true
-  expect(evaluateMission(stepOperation({ ...raid, tick: 90 * TPS }))).toBe('completed')
+  expect(evaluateObjective(stepOperation({ ...raid, tick: 90 * TPS }))).toBe('completed')
   const late = stepOperation({ ...raid, tick: 90 * TPS + 1 })
-  expect(evaluateMission(late)).toBe('none')
+  expect(evaluateObjective(late)).toBe('none')
   expect(operationStatus(late)).toContain('施設75%')
   const siege = start(17)
   for (const site of ['command', 'airfield']) {
     const building = siege.entities.get('building.stage17.' + site)
     if (building?.kind !== 'building') throw new Error(site)
     building.destroyed = true
-    expect(evaluateMission(stepOperation(siege))).toBe(site === 'command' ? 'none' : 'completed')
+    expect(evaluateObjective(stepOperation(siege))).toBe(site === 'command' ? 'none' : 'completed')
   }
 })
 
 it.each([5, 6, 7, 8, 9, 17])('can clear stage %i using the deployed fleet with automatic navigation', stage => {
   const rng = createRngStreams(1704)
   let state = deployEscorts(createInitialState('battleship', stage, getVeteranLoadout('battleship')), ['guard', 'aa', 'torpedo'])
-  for (let i = 0; i < 4100 && state.missionResult === 'none'; i++) {
+  for (let i = 0; i < 4100 && !state.extraction && state.missionResult === 'none'; i++) {
     state = combatStep(state, i < 2 ? [{ ...cycle, tick: i + 1 }] : [], rng, STATIC_DATA)
+  }
+  expect(state.extraction).toBeDefined()
+  expect(state.missionResult).toBe('none')
+  for (let i = 0; i < 120 * TPS && state.missionResult === 'none'; i++) {
+    state = combatStep(state, [], rng, STATIC_DATA)
   }
   expect(state.missionResult, operationStatus(state)).toBe('completed')
 }, 20000)
@@ -110,12 +115,12 @@ it('keeps mandatory return objectives active after a fleet wipe and marks naviga
     expect(operationBrief(stage)).toContain('必須')
     for (const e of state.entities.values()) if (isShip(e) && e.team === 'enemy') e.destroyed = true
     const next = stepOperation(state)
-    expect(evaluateMission(next), 'stage ' + stage).toBe('none')
+    expect(evaluateObjective(next), 'stage ' + stage).toBe('none')
     const point = operationTarget(next)!
     expect(hullTouchesLand(ship(next), point.x, point.y, next.mapObstacles), 'stage ' + stage).toBe(false)
     if (next.operation?.kind === 'escort') {
       ship(next, TRANSPORT_ID).destroyed = true
-      expect(evaluateMission(stepOperation(next))).toBe('failed')
+      expect(evaluateObjective(stepOperation(next))).toBe('failed')
     }
   }
 })

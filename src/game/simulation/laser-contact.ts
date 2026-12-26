@@ -1,0 +1,82 @@
+import { airfieldAxes, pavementRects } from '../data/airfield'
+import { fuelTank, shedHalfDepth, shedHalfWidth, tankRadius, warehouse } from '../data/port'
+import { isInterceptableProjectile, projectileInterceptRadius } from './interception'
+import { shipContactDimensions } from './ship-contact'
+import type { CombatState, Entity, ProjectileEntity, ShipEntity, Vec3 } from './types'
+import type { WeaponStrategy } from './weapon-strategies'
+
+// Clip a finite segment in local coordinates. Infinity means the segment misses.
+function boxEntry(x: number, y: number, dx: number, dy: number, halfX: number, halfY: number) {
+  let near = 0, far = 1
+  for (const [p, v, half] of [[x, dx, halfX], [y, dy, halfY]] as const) {
+    if (Math.abs(v) < 1e-9) {
+      if (Math.abs(p) > half + 1e-9) return Infinity
+      continue
+    }
+    const a = (-half - p) / v, b = (half - p) / v
+    near = Math.max(near, Math.min(a, b))
+    far = Math.min(far, Math.max(a, b))
+    if (near > far + 1e-9) return Infinity
+  }
+  return Math.min(near, 1)
+}
+
+function circleEntry(x: number, y: number, dx: number, dy: number, r: number) {
+  const c = x * x + y * y - r * r
+  if (c <= 0) return 0
+  const a = dx * dx + dy * dy, b = x * dx + y * dy
+  const discriminant = b * b - a * c
+  if (a === 0 || b >= 0 || discriminant < 0) return Infinity
+  const t = (-b - Math.sqrt(discriminant)) / a
+  return t <= 1 ? t : Infinity
+}
+
+export function hullEntry(ship: ShipEntity, from: Vec3, to: Vec3) {
+  const { length, beam } = shipContactDimensions(ship)
+  const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
+  const x = from.x - ship.pos.x, y = from.y - ship.pos.y
+  const dx = to.x - from.x, dy = to.y - from.y
+  return boxEntry(x * c + y * s, y * c - x * s, dx * c + dy * s, dy * c - dx * s, length / 2, beam / 2)
+}
+
+export function firstLaserContact(from: Vec3, shot: ProjectileEntity, team: ShipEntity['team'] | undefined,
+  entities: Map<string, Entity>, state: CombatState, strategy: WeaponStrategy, aaRadius: number, aaFactor: number) {
+  const dx = shot.pos.x - from.x, dy = shot.pos.y - from.y
+  let nearest = Infinity
+  let id: string | undefined
+  for (const target of entities.values()) {
+    if (target.kind === 'objective' || target.destroyed || target.id === shot.ownerId) continue
+    if ('team' in target && (target.team === team || target.team === 'neutral')) continue
+    const x = from.x - target.pos.x, y = from.y - target.pos.y
+    let t = Infinity
+    if (target.kind === 'ship' && !shot.aircraftOnly && strategy.canDamageShip(target, shot.weaponId, state)) {
+      t = hullEntry(target, from, shot.pos)
+    } else if (target.kind === 'building' && !shot.aircraftOnly && strategy.canTargetBuilding(target)) {
+      if (target.templateId.includes('airfield')) {
+        const [u, v] = airfieldAxes(target, x, y)
+        const [du, dv] = airfieldAxes(target, dx, dy)
+        for (const rect of pavementRects) {
+          t = Math.min(t, boxEntry(u - rect.x, v - rect.y, du, dv, rect.halfX, rect.halfY))
+        }
+      } else if (target.templateId === warehouse) {
+        t = boxEntry(x, y, dx, dy, shedHalfWidth, shedHalfDepth)
+      } else {
+        t = circleEntry(x, y, dx, dy, target.templateId === fuelTank ? tankRadius : target.radius)
+      }
+    } else if (shot.weaponType === 'aa') {
+      if (target.kind === 'aircraft') {
+        if (shot.aircraftOnly && Math.abs(shot.pos.z - target.pos.z) > 22) continue
+        t = circleEntry(x, y, dx, dy, (aaRadius + 22) * aaFactor)
+      } else if (!shot.aircraftOnly && target.kind === 'projectile' && isInterceptableProjectile(target)) {
+        const owner = entities.get(target.ownerId)
+        if (owner && 'team' in owner && owner.team === team) continue
+        t = circleEntry(x, y, dx, dy, (aaRadius + projectileInterceptRadius(target)) * aaFactor)
+      }
+    }
+    if (t < nearest || (t === nearest && id !== undefined && target.id < id)) {
+      nearest = t
+      id = target.id
+    }
+  }
+  return id === undefined ? undefined : { id, point: { x: from.x + dx * nearest, y: from.y + dy * nearest, z: 0 } }
+}

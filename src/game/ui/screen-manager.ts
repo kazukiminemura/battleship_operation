@@ -59,13 +59,14 @@ export class ScreenManager {
     this.d.sound.reset()
   }
 
-  toStageIntro(stage: number, bgmEnabled: boolean): void {
+  toStageIntro(stage: number, bgmEnabled: boolean, narrate = true): void {
     this._mode = 'stage-intro'
     this.d.input.setSuspended(true)
     this.d.start.detach()
     this.d.results.detach()
     this.d.stageIntro.attach()
-    this.d.briefingVoice.play(stage)
+    if (narrate) this.d.briefingVoice.play(stage)
+    else this.d.briefingVoice.stop()
     this.d.sound.beginBriefing(stage, bgmEnabled)
   }
 
@@ -109,7 +110,12 @@ export class ScreenManager {
     this.d.briefingVoice.stop()
     this.d.sound.setBgmEnabled(this.d.sound.isBgmEnabled(), 'prep')
     if (!this.designerRoot) this.designerRoot = createRoot(el)
-    this.designerRoot.render(createElement(ShipDesigner, { move: this.move, onPlaced: () => this.d.sound.playDesignPlace(), onClose, onConfirm, initialResult, stage, campaign, onCampaignChange, startAtPort }))
+    this.designerRoot.render(createElement(ShipDesigner, {
+      move: this.move,
+      onPlaced: () => this.d.sound.playDesignPlace(),
+      onRemoved: () => this.d.sound.playDesignRemove(),
+      onClose, onConfirm, initialResult, stage, campaign, onCampaignChange, startAtPort,
+    }))
   }
 
   closeDesigner(restoreToStart = true): void {

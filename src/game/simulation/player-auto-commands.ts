@@ -1,8 +1,10 @@
 import type { BuildingEntity, CombatState, Command, Entity, ShipEntity, Vec3, ProjectileEntity } from './types'
+import { canAttackSubmarine, isSubmarine, isSubmerged } from './anti-submarine'
+import { isDepthCharge, isSeabedBase } from './depth-charge'
 import { isInterceptableProjectile } from './interception'
 import { getWeaponConfig } from './weapon-strategies'
 import { observerRange } from './detection'
-import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
+import { slotAim } from './weapons'
 
 type Blocked = (slot: number, reason: 'range' | 'arc') => void
 
@@ -42,9 +44,11 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
          state.detectedByPlayer.has(e.id)
   ) as BuildingEntity[]
 
-  const surfaceTargets: { pos: Vec3; vel: Vec3; kind: 'ship' | 'building' }[] = [
-    ...enemies.map(e => ({ pos: e.pos, vel: e.vel, kind: 'ship' as const })),
-    ...buildings.map(b => ({ pos: b.pos, vel: { x: 0, y: 0, z: 0 }, kind: 'building' as const })),
+  const surfaceTargets = [
+    ...enemies.map(e => ({ pos: e.pos, vel: e.vel, kind: 'ship' as const,
+      submerged: isSubmerged(e, state), submarine: isSubmarine(e) })),
+    ...buildings.map(b => ({ pos: b.pos, vel: { x: 0, y: 0, z: 0 }, kind: 'building' as const,
+      seabed: isSeabedBase(b.templateId) })),
   ]
 
   const projectileTargets: { pos: Vec3; vel: Vec3; kind: 'projectile' }[] = [...state.entities.values()]
@@ -60,6 +64,9 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
   if (surfaceTargets.length === 0 && projectileTargets.length === 0 && aircraftTargets.length === 0) return cmds
 
   type Target = (typeof surfaceTargets | typeof projectileTargets | typeof aircraftTargets)[number]
+  const diving = (target: Target) => target.kind === 'ship' && target.submerged === true
+  const underwater = (target: Target) => (target.kind === 'ship' && target.submarine) ||
+    (target.kind === 'building' && target.seabed)
   const assigned = new Map<Target, number>()
   const manualSlots = new Set<number>()
   for (const cmd of manual) {
@@ -73,14 +80,15 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     if (selected) assigned.set(selected, (assigned.get(selected) ?? 0) + 1)
   }
 
-  const plans: { slot: number, options: { target: Target, distance: number }[] }[] = []
+  const plans: { slot: number, options: { target: Target, distance: number, aim: Vec3 }[] }[] = []
   for (const [weaponSlot, weapon] of player.weapons.entries()) {
     // Keep a slot's place in the distribution while it reloads.
     if (manualSlots.has(weaponSlot) || !enabled(weapon, weaponSlot)) continue
 
     const countermeasure = weapon.id.startsWith('weapon.aa.chaff') || weapon.id === 'weapon.aa.decoy'
     if (countermeasure && !projectileTargets.length) continue
-    const candidates = weapon.type === 'torpedo'
+    const charge = isDepthCharge(weapon.id)
+    const candidates = weapon.type === 'torpedo' && !charge
       ? surfaceTargets.filter(t => t.kind === 'ship')
       : weapon.type === 'aa' && projectileTargets.length > 0
         ? projectileTargets
@@ -89,20 +97,23 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
           : surfaceTargets
     if (candidates.length === 0) continue
 
-    const options: { target: Target, distance: number }[] = []
-    const { maxRange } = getWeaponConfig(weapon.id, weapon.type)
-    const mounts = (weapon.type === 'torpedo' || weapon.type === 'secondary') && weapon.mounts?.length
-      ? weapon.mounts : [weapon]
+    const options: typeof plans[number]['options'] = []
+    const { maxRange, speed } = getWeaponConfig(weapon.id, weapon.type)
     let inRange = false
     for (const target of candidates) {
+      if (target.kind === 'building' && target.seabed !== charge) continue
+      if (diving(target) && !canAttackSubmarine(weapon.id)) continue
       const dx = target.pos.x - player.pos.x
       const dy = target.pos.y - player.pos.y
       const d = Math.sqrt(dx * dx + dy * dy)
-      if (d > maxRange) continue
+      if (!charge && d > maxRange) continue
+      const aim = target.kind === 'aircraft' || ((weapon.type !== 'aa' || canAttackSubmarine(weapon.id)) && target.kind === 'ship')
+        ? predictLeadPosition(player.pos, target, speed) : { ...target.pos }
+      const solution = slotAim(player, weaponSlot, aim)
+      if ((charge || weapon.type === 'gun' || weapon.type === 'secondary') && solution.distance > maxRange) continue
       inRange = true
-      const bearing = Math.atan2(dy, dx) - player.angle
-      if (!firesImmediately(player.id, weapon.type) && !mounts.some(m => isDirectionWithinFiringArc(bearing, m.firingArc ?? firingArcForWeapon(weapon.type, m.mount)))) continue
-      options.push({ target, distance: d })
+      if (solution.obstruction) continue
+      options.push({ target, distance: d, aim })
     }
     if (options.length) plans.push({ slot: weaponSlot, options })
     else if (weapon.cooldownTick <= 0 && weapon.type !== 'aa') blocked?.(weaponSlot, inRange ? 'arc' : 'range')
@@ -112,7 +123,12 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
   plans.sort((a, b) => a.options.length - b.options.length)
   for (const { slot: weaponSlot, options } of plans) {
     const weapon = player.weapons[weaponSlot]!
-    const { target: selected } = options.reduce((best, option) => {
+    const { target: selected, aim: aimPos } = options.reduce((best, option) => {
+      // Reserve suitable weapons for submerged contacts when the sonar sees one.
+      if (diving(option.target) !== diving(best.target)) return diving(option.target) ? option : best
+      if (isDepthCharge(weapon.id) && underwater(option.target) !== underwater(best.target)) {
+        return underwater(option.target) ? option : best
+      }
       if (focus) {
         if (option.target.pos === focus.pos) return option
         if (best.target.pos === focus.pos) return best
@@ -122,10 +138,6 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     })
     assigned.set(selected, (assigned.get(selected) ?? 0) + 1)
     if (weapon.cooldownTick > 0) continue
-    const cfg = getWeaponConfig(weapon.id, weapon.type)
-    const aimPos = (selected.kind === 'aircraft' || (weapon.type !== 'aa' && selected.kind === 'ship'))
-      ? predictLeadPosition(player.pos, selected, cfg.speed)
-      : { ...selected.pos }
     cmds.push({
       tick: state.tick,
       actorId: player.id,
@@ -146,7 +158,7 @@ function isIncomingThreat(
 ): boolean {
   if (!isInterceptableProjectile(projectile)) return false
   const owner = entities.get(projectile.ownerId)
-  const ownerTeam = owner?.kind === 'ship' ? owner.team : undefined
+  const ownerTeam = owner?.kind === 'ship' || owner?.kind === 'building' ? owner.team : undefined
   if (ownerTeam !== 'enemy') return false
   const dx = projectile.pos.x - player.pos.x
   const dy = projectile.pos.y - player.pos.y

@@ -1,6 +1,6 @@
 import { makeShipFromTemplate } from '../data/masterdata'
 import { obstacleSteer, shipCollisionAvoidance } from './ai'
-import { MOVEMENT_SCALE, WORLD_SIZE } from './movement'
+import { movementScale, WORLD_SIZE } from './movement'
 import { generateShipFireCommands } from './player-auto-commands'
 import { contactEnvelope, shipContact } from './ship-contact'
 import { hullTouchesLand } from './shore-contact'
@@ -160,7 +160,7 @@ export function escortCommands(state: CombatState): Command[] {
     // Flagship command shortens the correction horizon without raising top speed.
     const vx = anchor.vel.x + (target.x - ship.pos.x) / responseTicks
     const vy = anchor.vel.y + (target.y - ship.pos.y) / responseTicks
-    const speed = Math.min(ship.maxSpeed, Math.hypot(vx, vy) / MOVEMENT_SCALE)
+    const speed = Math.min(ship.maxSpeed, Math.hypot(vx, vy) / movementScale(state))
     const delta = (speed < .25 ? anchor.angle : Math.atan2(vy, vx)) - ship.angle
     const avoidance = shipCollisionAvoidance(ship, state)
     const shore = obstacleSteer(ship, state.mapObstacles)

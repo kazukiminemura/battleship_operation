@@ -1,5 +1,43 @@
 import { expect, test } from '@playwright/test'
 
+test('ship systems shares funnel research with engines and unlocks the part in both design areas', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/')
+  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 200 })))
+  await page.reload()
+  await page.keyboard.press('Enter')
+  await page.locator('[data-panel="tech"]').click()
+  await page.locator('[data-family="systems"]').click()
+  const tabs = page.getByRole('group', { name: '艦船設備の種類' })
+  const funnels = tabs.getByRole('button', { name: '煙突', exact: true })
+  await funnels.click()
+  await expect(funnels).toHaveAttribute('aria-pressed', 'true')
+  await expect(tabs.locator('[aria-pressed=true]')).toHaveCount(1)
+  const grid = page.getByRole('region', { name: '煙突の性能比較' })
+  await expect(grid.locator('[data-develop]')).toHaveCount(14)
+  await expect(grid.getByText('大型煙突VII', { exact: true })).toBeVisible()
+  const upgrade = page.locator('[data-develop="part.funnel.small.2"]')
+  await upgrade.click()
+  await expect(upgrade).toBeDisabled()
+  await expect(page.locator('[data-develop="part.funnel.small.3"]')).toBeEnabled()
+  await page.locator('[data-family="engine"]').click()
+  await page.getByRole('button', { name: /^排煙/ }).click()
+  await expect(upgrade).toContainText('開発済')
+  await expect(page.locator('.sd-campaign-summary strong')).toHaveText('130')
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await page.getByRole('button', { name: '母港へ', exact: true }).click()
+  await page.locator('[data-panel="design"]').click()
+  await page.getByRole('button', { name: '手動設計' }).click()
+  for (const area of ['兵装設計', '機関設計']) {
+    await page.getByRole('button', { name: area, exact: true }).click()
+    await page.getByRole('searchbox').fill('小型煙突II')
+    await page.locator('button.sd-hlg-part').click()
+    await page.locator('.sd-hlg-cell--valid').first().click()
+    await expect(page.locator('button.sd-hlg-component[aria-label^="小型煙突II"]')).toHaveCount(1)
+    await page.getByRole('button', { name: '取り消し', exact: true }).click()
+  }
+})
+
 test('engine research preserves separate boiler, turbine, gas and nuclear upgrades across reload', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')

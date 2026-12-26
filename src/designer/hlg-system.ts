@@ -1,6 +1,7 @@
 import { engineSeries, type EngineType } from '../game/data/propulsion'
+import { MAX_TORPEDO_TUBES, STARTER_TORPEDO_TUBES } from '../game/data/default-armament'
 import { exhaustParts } from '../game/data/exhaust'
-import { isMachinery } from './design-area'
+import { isMachinery, isSharedDeckPart } from './design-area'
 import { isMetricLauncher } from '../game/rendering/metric-armament'
 import { designHullSize } from '../game/data/hull-size'
 import { systemRatings, type SystemRatings } from '../game/data/system-ratings'
@@ -11,12 +12,13 @@ import { TICKS_PER_SECOND } from '../game/simulation/ticker'
 import { galleryRating, gallerySection } from '../game/data/yamato-aa'
 import { SHIP_SHAPES } from '../game/data/ship-dimensions'
 import { DESIGN_CELL_METERS, normalizedMountHeight } from '../game/data/gun-mount-geometry'
-import { barrelsInterfere, bodiesInterfere, gunClearance, cellToMount, mainGunFitsHull, previewWeapon } from './gun-clearance'
+import { barrelsInterfere, bodiesInterfere, gunClearance, cellToMount, weaponFitsHull, obstructsLaunch, previewWeapon } from './gun-clearance'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { PlayerShipType, WeaponTemplate } from '../game/data/masterdata'
 import { MAX_MAIN_GUN_BARRELS, MAX_WEAPON_SLOTS, type WeaponType } from '../game/simulation/types'
 import { WEAPON_SHOP } from '../game/data/weapon-shop'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
+import { isDepthCharge } from '../game/simulation/depth-charge'
 import { getDefaultLoadout, PLAYER_AMMO_MULTIPLIER, retiredGunId, starterGun, starterGunPart } from '../game/data/weapon-catalog'
 import type { DesignedWeapon, ShipDesignLayout } from '../game/data/ship-design-layout'
 
@@ -171,7 +173,7 @@ const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?
   'weapon.secondary.127mm.rapid': { weight: 260, firepower: 20, antiAir: 24, reload: 3.8, accuracy: 0.86, barrels: 1 },
   'weapon.secondary.155mm.ags': { weight: 520, firepower: 48, antiAir: 12, reload: 5.5, accuracy: 0.88, barrels: 1 },
   'weapon.secondary.neutrino': { weight: 900, firepower: 42, antiAir: 54, reload: 2.2, accuracy: 0.95, barrels: 1 },
-  'weapon.torpedo.533mm.basic': { weight: 120, firepower: 80, reload: 75, accuracy: 0.88, barrels: 4 },
+  'weapon.torpedo.533mm.basic': { weight: 120, firepower: 80, reload: 75, accuracy: 0.88, barrels: STARTER_TORPEDO_TUBES },
   'weapon.torpedo.610mm.dd': { weight: 200, firepower: 135, reload: 80, accuracy: 0.85, barrels: 4 },
   'weapon.torpedo.610mm.cl': { weight: 240, firepower: 145, reload: 85, accuracy: 0.84, barrels: 4 },
   'weapon.torpedo.610mm.bb': { weight: 280, firepower: 160, reload: 90, accuracy: 0.83, barrels: 4 },
@@ -328,15 +330,25 @@ export function mainGunCount(part: HLGPartDefinition, barrels = part.barrels): n
   return clamp(Math.round(Number.isFinite(barrels) ? barrels! : part.barrels ?? 1), 1, MAX_MAIN_GUN_BARRELS)
 }
 
+export function isTorpedoRack(part: HLGPartDefinition): boolean {
+  return part.type === 'torpedo' && part.weaponFamily !== '機雷兵装' && !depthMount(part)
+}
+
+export function mountCount(part: HLGPartDefinition, barrels?: number): number {
+  if (part.type === 'gun') return mainGunCount(part, barrels)
+  if (!isTorpedoRack(part)) return part.barrels ?? 1
+  return clamp(Math.round(Number.isFinite(barrels) ? barrels! : part.barrels ?? 1), 1, MAX_TORPEDO_TUBES)
+}
+
 export function mountedWeight(part: HLGPartDefinition, barrels?: number): number {
-  if (part.type !== 'gun') return part.weight
-  // The housing is shared. Each extra barrel adds 20% of a single mount's mass.
-  return Math.round(part.weight * (4 + mainGunCount(part, barrels)) / (4 + mainGunCount(part)))
+  if (part.type !== 'gun' && !isTorpedoRack(part)) return part.weight
+  // The housing is shared. Each extra tube adds 20% of a single mount's mass.
+  return Math.round(part.weight * (4 + mountCount(part, barrels)) / (4 + mountCount(part)))
 }
 
 export function slotBarrels(design: HLGDesign, part: HLGPartDefinition, slot?: number) {
-  if (part.type !== 'gun' || slot == null) return part.barrels
-  return mainGunCount(part, design.components.find(c => c.weaponSlot === slot && c.partId === part.partId)?.barrels)
+  if ((part.type !== 'gun' && !isTorpedoRack(part)) || slot == null) return part.barrels
+  return mountCount(part, design.components.find(c => c.weaponSlot === slot && c.partId === part.partId)?.barrels)
 }
 
 export function normalizeHLGDesign(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
@@ -367,26 +379,31 @@ export function normalizeHLGDesign(hull: HullCatalogEntry, design: HLGDesign): H
   })
 }
 
-export function centerlineOnly(part: HLGPartDefinition) {
-  return part.category === 'bridge' || part.category === 'funnel'
-}
-
 // Keep the component format for old saves. Auxiliary equipment occupies no cell.
 function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
-  const { centerC } = hlgGridSpec(hull)
+  const spec = hlgGridSpec(hull)
   auxiliarySlots(design).forEach((item, slot) => {
     if (item) item.auxSlot = slot
   })
   const components = normalizeWeaponSlots(design.components)
+  const deckStructures: ReturnType<typeof componentRect>[] = []
   const shifted = components.filter(c => {
     const part = HLG_PART_BY_ID[c.partId]
+    if (part && depthMount(part)) c.rotation = placementRotation(spec, part, c.cell)
     if (part?.fixedRotation != null && c.rotation !== part.fixedRotation) {
       // A corrected footprint may overlap its neighbours. Recheck it before restoring.
       c.rotation = part.fixedRotation
       return true
     }
-    return part && ((centerlineOnly(part) && c.cell.c !== centerC) ||
-      ((isMachinery(part.category) || part.category === 'bridge') && !isZoneAllowed(hull, c, part)))
+    if (!part || (!isMachinery(part.category) && part.category !== 'bridge')) return false
+    if (!isZoneAllowed(hull, c, part) || !isPlacementInsideHull(hull, c, part)) return true
+    // Preserve the first fitting structure if an old save stacks a bridge and funnel.
+    if (isSharedDeckPart(part.category)) {
+      const rect = componentRect(c, part)
+      if (deckStructures.some(other => rectsOverlap(rect, other))) return true
+      deckStructures.push(rect)
+    }
+    return false
   })
   if (!shifted.length) return { ...design, components }
   const fixed = components.filter(c => !shifted.includes(c))
@@ -464,7 +481,7 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
     const section = SHIP_SHAPES[hull.templateId] === 'battleship' && gallerySection(part.partId)
     if (section) galleryPower += galleryRating(section)
     totalWeight += mountedWeight(part, component.barrels)
-    const multiplier = part.type === 'gun' ? mainGunCount(part, component.barrels) / mainGunCount(part) : 1
+    const multiplier = part.type === 'gun' || isTorpedoRack(part) ? mountCount(part, component.barrels) / mountCount(part) : 1
     totalFirepower += (part.firepower ?? 0) * multiplier
     totalAntiAir += part.antiAir ?? 0
     if (part.type) {
@@ -572,7 +589,6 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
       }
       continue
     }
-    if (centerlineOnly(part) && component.cell.c !== spec.centerC) warnings.push(part.name + 'は中心線上に配置してください')
     if (!isPlacementInsideHull(hull, component, part)) warnings.push(`${part.name}が船体外にはみ出しています`)
     if (!isZoneAllowed(hull, component, part)) {
       warnings.push(isMachinery(part.category) || part.category === 'bridge'
@@ -585,8 +601,22 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
     rect: componentRect(p.component, p.part), ring: turretRing(p.component, p.part),
   }))
   for (const [i, a] of checked.entries()) {
-    if (a.part.type === 'gun' && a.ring && a.clearance.body && !mainGunFitsHull(hull, spec, a.clearance.body, a.ring)) {
-      warnings.push(`${a.part.name}の砲台下部が船体外にはみ出します（船体中央へ移動）`)
+    if (a.part.type && a.clearance.body && !weaponFitsHull(hull, spec, a.clearance.body, a.ring)) {
+      warnings.push(`${a.part.name}の${a.ring ? '砲台下部' : '台座'}が船体外にはみ出します（船体中央へ移動）`)
+    }
+    const depth = depthMount(a.part)
+    if (depth && a.clearance.body) {
+      const { c, r } = a.component.cell
+      const mount = cellToMount(c, r, spec)
+      const side = Math.abs(firingArcForWeapon('torpedo', mount).center) === Math.PI / 2
+      if (depth === 'stern' && mount.y <= .5) warnings.push(`${a.part.name}は艦尾に配置してください`)
+      else if (depth === 'rocket' && !side && !hlgCellZones(hull, a.component.cell).includes('fore')) warnings.push(`${a.part.name}は艦首か舷側に配置してください`)
+      else {
+        const direction = placementRotation(spec, a.part, a.component.cell)
+        if (direction !== a.component.rotation) warnings.push(`${a.part.name}は投射方向に合わせて配置してください`)
+        const blocker = checked.find(b => a !== b && obstructsLaunch(a.clearance.body!, direction, b.clearance, spec))
+        if (blocker) warnings.push(`${a.part.name}の投射方向が${blocker.part.name}で塞がれています`)
+      }
     }
     for (let j = i + 1; j < checked.length; j++) {
       const b = checked[j]
@@ -626,12 +656,11 @@ function fitsParallelPair(hull: HullCatalogEntry, component: HLGComponentInstanc
 
 export function placementIssue(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot)): string | undefined {
   if (part.category === 'aux') return '補助兵装は専用スロットに装備してください'
-  if (centerlineOnly(part) && cell.c !== hlgGridSpec(hull).centerC) return `${part.name}は中心線上に配置してください`
   const component = { ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels }
   const temp = { ...design, components: [...design.components, component] }
   const issue = validateHLGDesign(hull, temp)[0]
   if (issue) return issue
-  if (cell.c !== hlgGridSpec(hull).centerC && !fitsParallelPair(hull, component, part)) {
+  if (part.type && cell.c !== hlgGridSpec(hull).centerC && !fitsParallelPair(hull, component, part)) {
     return `${part.name}を横に2基並べる幅がないため、中心線上に配置してください`
   }
   if (calculateWeight(hull, temp) > designHullSize(hull.templateId).maxWeight) return '重量が上限を超えます'
@@ -696,10 +725,22 @@ export function designLayoutFromHLG(hull: HullCatalogEntry, design: HLGDesign): 
   }
 }
 
+export function depthMount(part: HLGPartDefinition) {
+  if (part.type !== 'torpedo') return
+  const id = part.partId.replace('part.weapon.', '')
+  if (isDepthCharge(id)) return id === 'weapon.torpedo.asw.depth' ? 'rocket' : 'stern'
+}
+
 // Use the same longitudinal origin as the mount exported to combat.
 export function placementRotation(spec: HLGGridSpec, part: HLGPartDefinition, cell: HLGCell, fallback: HLGRotation = 0): HLGRotation {
   if (!part.type) return part.fixedRotation ?? fallback
-  const aft = cellToMount(cell.c, cell.r, spec).y > 0
+  const mount = cellToMount(cell.c, cell.r, spec)
+  if (depthMount(part)) {
+    const bearing = firingArcForWeapon(part.type, mount).center
+    if (Math.abs(bearing) === Math.PI / 2) return bearing > 0 ? 90 : 270
+    return bearing === 0 ? 0 : 180
+  }
+  const aft = mount.y > 0
   // Metric torpedo tubes are modelled across the deck at zero degrees.
   if (isMetricLauncher(part.partId.replace('part.weapon.', ''))) return aft ? 270 : 90
   return aft ? 180 : 0
@@ -795,9 +836,10 @@ export function migrateLegacyDesignerState(hull: HullCatalogEntry, legacy: unkno
     // An explicit legacy choice replaces its slot, even when all preset slots are full.
     const remaining = design.components.filter(component => component.weaponSlot !== index)
     const barrels = weaponId !== retiredGunId && typeof entry === 'object' ? entry.barrels ?? part.barrels : part.barrels
-    const cell = findNearestValidCell(hull, { ...design, components: remaining }, part, preferred, 0, index, 0, barrels)
+    const rotation = depthMount(part) ? undefined : 0
+    const cell = findNearestValidCell(hull, { ...design, components: remaining }, part, preferred, rotation, index, 0, barrels)
     if (!cell) continue
-    design.components = [...remaining, { ...makeComponent(part, cell, 0, index), barrels }]
+    design.components = [...remaining, { ...makeComponent(part, cell, rotation ?? placementRotation(hlgGridSpec(hull), part, cell), index), barrels }]
   }
   return design
 }
@@ -833,6 +875,9 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
 }
 
 function weaponFootprintFor(id: string, type: WeaponType, power: number): HLGFootprint {
+  // The narrow bow track anchors a rocket mount on its centre cell. Its full
+  // 3D platform must still fit the actual deck and clear neighbouring equipment.
+  if (isDepthCharge(id)) return { w: id === 'weapon.torpedo.asw.depth' ? 1 : 3, h: 3 }
   const base = physicalFootprint(id, type)
   const tier = powerSizes[type].find(([minimum]) => power >= minimum)
   if (!tier) return base
@@ -891,20 +936,10 @@ function defaultPartsForClass(shipClass: PlayerShipType): Array<{ partId: string
 export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, preferred: HLGCell, rotation?: HLGRotation, weaponSlot = nextAvailableWeaponSlot(design.components), mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot)): HLGCell | null {
   const spec = hlgGridSpec(hull)
   if (part.category === 'aux') return null
-  if (centerlineOnly(part)) {
-    const row = clamp(preferred.r, 0, spec.rows - 1)
-    for (let distance = 0; distance < spec.rows; distance++) {
-      for (const r of distance ? [row - distance, row + distance] : [row]) {
-        const cell = { c: spec.centerC, r }
-        if (r >= 0 && r < spec.rows && canPlaceHLGPart(hull, design, part, cell, rotation ?? placementRotation(spec, part, cell), weaponSlot, mountHeight, barrels)) return cell
-      }
-    }
-    return null
-  }
   const clamped = { c: clamp(preferred.c, 0, spec.cols - 1), r: clamp(preferred.r, 0, spec.rows - 1) }
   const candidates: HLGCell[] = []
   // Saved machinery can be farther than the normal search radius from midships.
-  const machinery = isMachinery(part.category)
+  const machinery = isMachinery(part.category) || part.category === 'bridge'
   const radius = machinery ? spec.rows : 24
   for (let r = Math.max(0, clamped.r - radius); r <= Math.min(spec.rows - 1, clamped.r + radius); r++) {
     if (machinery && !hlgCellZones(hull, { c: spec.centerC, r }).includes('mid')) continue
@@ -929,6 +964,7 @@ export function blankDesign(hull: HullCatalogEntry): HLGDesign {
 
 function normalizeWeaponSlots(components: HLGComponentInstance[]): HLGComponentInstance[] {
   const slotParts = new Map<number, string>()
+  const tubes = new Map<number, number>()
   const next = components.map(component => {
     const part = HLG_PART_BY_ID[component.partId]
     if (!part?.type) return { ...component, weaponSlot: undefined }
@@ -939,8 +975,16 @@ function normalizeWeaponSlots(components: HLGComponentInstance[]): HLGComponentI
       && (!slotParts.has(requested) || slotParts.get(requested) === part.partId)
     const slot = canKeep ? requested : firstCompatibleWeaponSlot(slotParts, part.partId)
     slotParts.set(slot, part.partId)
+    // Old additions sometimes mixed four tubes with three in one slot.
+    // Prefer the smaller rack to avoid enlarging the footprint on load.
+    if (isTorpedoRack(part)) tubes.set(slot, Math.min(tubes.get(slot) ?? MAX_TORPEDO_TUBES, mountCount(part, component.barrels)))
     return { ...component, weaponSlot: slot }
   })
+  for (const component of next) {
+    if (component.weaponSlot == null) continue
+    const count = tubes.get(component.weaponSlot)
+    if (count != null && slotParts.get(component.weaponSlot) === component.partId) component.barrels = count
+  }
   return next
 }
 

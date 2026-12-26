@@ -1,8 +1,9 @@
+import { buttonAt, drawMissionBackground, drawMissionPanel, type ButtonRegion } from './mission-screen'
 import { approachLabels } from './approach-labels'
 import { masteryGoal } from '../campaign/mastery'
 import { fortifiedCruisers } from '../campaign/balance'
 import { operationBrief } from '../simulation/operations'
-import { FIRST_AIR_STAGE } from '../data/coastal-battery'
+import { stageBatteries } from '../data/coastal-battery'
 import { enemyRoster, fleetLines } from './enemy-roster'
 import { openingBrief } from '../data/enemy-formation'
 import { portSites } from '../data/port'
@@ -18,8 +19,6 @@ import { roundRect } from '../rendering/canvas-utils'
 const SORTIE_KEY = 'SPACE'
 
 type BtnId = 'sortie' | 'chart' | 'weapon' | 'design' | 'port'
-
-interface Region { id: BtnId; x: number; y: number; w: number; h: number }
 
 const SHIP_NAME: Record<PlayerShipType, string> = {
   destroyer: '駆逐艦',
@@ -41,14 +40,14 @@ export class StageIntroScreen {
 
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
-  private regions: Region[] = []
+  private regions: ButtonRegion<BtnId>[] = []
   private hovered: BtnId | null = null
   private onMoveRef: (e: MouseEvent) => void
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
     this.ctx = canvas.getContext('2d')!
-    this.onMoveRef = (e) => this.onMouseMove(e)
+    this.onMoveRef = e => { this.hovered = buttonAt(this.canvas, e, this.regions) }
   }
 
   attach(): void {
@@ -69,13 +68,8 @@ export class StageIntroScreen {
   }
 
   checkClick(e: MouseEvent): BtnId | null {
-    const rect = this.canvas.getBoundingClientRect()
-    const mx = e.clientX - rect.left
-    const my = e.clientY - rect.top
-    for (const r of this.regions) {
-      if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) return this.select(r.id)
-    }
-    return null
+    const id = buttonAt(this.canvas, e, this.regions)
+    return id === null ? null : this.select(id)
   }
 
   checkKeyDown(e: KeyboardEvent): BtnId | null {
@@ -89,18 +83,6 @@ export class StageIntroScreen {
     return matched && !this.expanded ? 'sortie' : null
   }
 
-  private onMouseMove(e: MouseEvent): void {
-    const rect = this.canvas.getBoundingClientRect()
-    const mx = e.clientX - rect.left
-    const my = e.clientY - rect.top
-    this.hovered = null
-    for (const r of this.regions) {
-      if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
-        this.hovered = r.id; break
-      }
-    }
-  }
-
   render(stage: StageDefinition, shipType: PlayerShipType, showAccessKeys = false, loadout: WeaponTemplate[] = [], templateId?: string): void {
     const shipName = templateId === HAYATE_ID ? HAYATE_HULL.name : SHIP_NAME[shipType]
     const { ctx, canvas } = this
@@ -108,23 +90,7 @@ export class StageIntroScreen {
     const H = canvas.height
     const briefing = makeBriefing(stage, shipType)
 
-    const bg = ctx.createLinearGradient(0, 0, 0, H)
-    bg.addColorStop(0, '#020d1a')
-    bg.addColorStop(1, '#051e38')
-    ctx.fillStyle = bg
-    ctx.fillRect(0, 0, W, H)
-
-    ctx.strokeStyle = 'rgba(30,80,130,0.15)'
-    ctx.lineWidth = 1
-    for (let y = 60; y < H; y += 40) {
-      ctx.beginPath()
-      for (let x = 0; x <= W; x += 8) {
-        const wy = y + Math.sin(x * 0.018) * 4
-        if (x === 0) ctx.moveTo(x, wy)
-        else ctx.lineTo(x, wy)
-      }
-      ctx.stroke()
-    }
+    drawMissionBackground(ctx, W, H, 0.15)
 
     const phase = phaseFor(stage.stage)
     const isBoss = stage.stage === phase.last
@@ -191,7 +157,7 @@ export class StageIntroScreen {
 
     ctx.fillStyle = '#38bdf8'
     ctx.font = `bold ${Math.round(H * 0.024)}px sans-serif`
-    ctx.fillText('任務目的', leftX + leftW * 0.08, panelY + panelH * 0.73)
+    ctx.fillText('任務目的　→　達成後に海域離脱', leftX + leftW * 0.08, panelY + panelH * 0.73, leftW * 0.84)
     ctx.fillStyle = '#e2e8f0'
     ctx.font = `${Math.round(H * 0.023)}px sans-serif`
     wrapText(ctx, briefing.objective, leftX + leftW * 0.08, panelY + panelH * 0.82, leftW * 0.84, H * 0.034, 2)
@@ -206,7 +172,7 @@ export class StageIntroScreen {
         [label, count, boss ? '#ef4444' : i === 0 ? '#60a5fa' : '#a78bfa']),
       ['陸上施設', stage.buildings + 1 + portSites.length, '#f97316'],
     ]
-    if (stage.stage < FIRST_AIR_STAGE) rows.push(['沿岸砲台', 1, '#ffad99'])
+    for (const spec of stageBatteries(stage.stage)) rows.push([spec.name, 1, '#ffad99'])
     const rowH = panelH * Math.min(.11, .49 / rows.length)
 
     for (let i = 0; i < rows.length; i++) {
@@ -345,7 +311,7 @@ export class StageIntroScreen {
     if (this.expanded) {
       const y = portrait ? Math.max(84, mapY + mapH + 24) : 84
       text(stage.stage === 1 ? '舵を押しながら、別の指で海面を長押しして射撃。' : copy.intel[stage.boss && !stage.flagshipGoal ? 0 : 1]!, y)
-      text(copy.objective, y + line, '#ffdc83')
+      text(`${copy.objective} → 海域離脱`, y + line, '#ffdc83')
       text('矢印は進入経路、破線は合流点での最大射程。', y + line * 2, '#9db9ce')
       button('weapon', `${info.name}  ${(info.range / 1000).toFixed(2)} km　切替`, pad, y + line * 2 + 14, col)
     } else {
@@ -355,10 +321,10 @@ export class StageIntroScreen {
       const commanderRows = Math.max(1, 5 - fleet.length)
       wrapText(ctx, copy.commander, pad, 84, col - 8, line, commanderRows)
       const y = 87 + line * commanderRows
-      text(copy.objective, y, '#ffdc83')
+      text(`${copy.objective} → 海域離脱`, y, '#ffdc83')
       fleet.forEach((label, i) => { text(label, y + line * (i + 1), '#ffad99') })
       const facilitiesY = 87 + line * 6
-      text(`${stage.stage < FIRST_AIR_STAGE ? '砲台 1　' : ''}施設 ${stage.buildings + 1 + portSites.length}`, facilitiesY, '#ffad99')
+      text(`砲台 ${stageBatteries(stage.stage).length}　施設 ${stage.buildings + 1 + portSites.length}`, facilitiesY, '#ffad99')
       text(stage.stage === 1 ? '舵を押しながら、別の指で海面を長押しして射撃。' : copy.intel[stage.boss && !stage.flagshipGoal ? 0 : 1]!, facilitiesY + line)
       if (portrait || bottom > facilitiesY + line * 2 + 8) text(`${shipName}　${copy.tactics[0]}`, facilitiesY + line * 2, '#88e6d9')
       if (portrait || bottom > facilitiesY + line * 3 + 8) text('特別功績　' + masteryGoal(stage.stage), facilitiesY + line * 3, '#83ead2')
@@ -384,13 +350,7 @@ export class StageIntroScreen {
     x: number, y: number, w: number, h: number,
     title: string,
   ): void {
-    ctx.fillStyle = 'rgba(10,24,46,0.85)'
-    roundRect(ctx, x, y, w, h, 12)
-    ctx.fill()
-    ctx.strokeStyle = '#1e3a5f'
-    ctx.lineWidth = 1
-    roundRect(ctx, x, y, w, h, 12)
-    ctx.stroke()
+    drawMissionPanel(ctx, x, y, w, h)
 
     ctx.textAlign = 'left'
     ctx.fillStyle = '#99b6cd'
@@ -407,6 +367,7 @@ export class StageIntroScreen {
 }
 
 function makeBriefing(stage: StageDefinition, shipType: PlayerShipType): BriefingCopy {
+  const hunting = stage.opening === 'submarines'
   const story = campaignStory[stage.stage - 1]!
   const tactics = new Map([
     [10, '疾風の艦尾機関を破壊して突撃を阻止。'],
@@ -432,14 +393,14 @@ function makeBriefing(stage: StageDefinition, shipType: PlayerShipType): Briefin
     title: stage.stage === 1 && stage.weather === 'night' ? '周回夜戦　双礁水道' : `第${stage.stage}話　${story.title}`,
     commander: story.briefing,
     objective: stage.opening ? openingBrief(stage.opening) : operationBrief(stage.stage) || (stage.flagshipGoal
-      ? '敵旗艦を撃沈すれば勝利。護衛艦は残っていてもよい。'
+      ? '敵旗艦を撃沈する。護衛艦の撃沈は任意。'
       : stage.facilityGoal
         ? `敵施設の${stage.facilityGoal}%を破壊、または敵艦隊を全滅させる。`
         : '敵艦艇を全て撃沈する。陸上施設の破壊は任意。'),
-    intel: [tactics.get(stage.stage) ?? (stage.opening ? '軍港の沿岸砲台は艦砲で破壊できます。' : threat), terrain],
+    intel: [hunting ? '潜航中は300m以内で探知。ソナーで延長可能。' : tactics.get(stage.stage) ?? (stage.opening ? '軍港の沿岸砲台は艦砲で破壊できます。' : threat), terrain],
     tactics: [
       shipType === 'destroyer' ? '速度を活かして外周から削る。' : shipType === 'cruiser' ? '中距離を維持して火力を集中。' : '正面火力で敵隊列を崩す。',
-      stage.flagshipGoal ? '海図の丸で囲まれた艦が敵旗艦です。' : '軍港の燃料タンクを狙うと隣のタンクに誘爆。',
+      hunting ? '護衛艦を残しても潜水艦2隻で達成。海底基地は爆雷で破壊可能（任意）。' : stage.flagshipGoal ? '海図の丸で囲まれた艦が敵旗艦です。' : '軍港の燃料タンクを狙うと隣のタンクに誘爆。',
     ],
   }
 }

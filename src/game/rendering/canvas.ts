@@ -1,3 +1,4 @@
+import { TEST_SHIP } from '../data/debug-batteries'
 import { drawOperationBounds } from './operation-bounds'
 import { aimStatus, drawReticle } from './aim-reticle'
 import { traceFor } from '../data/extended-weapons'
@@ -5,10 +6,14 @@ import { drawEnergyTrace, renderEnergyImpacts } from './energy-traces'
 import { fuelTank, isPortSite } from '../data/port'
 import { drawPortSite } from './port-art'
 import { drawWaterImpact } from './water-impact'
+import { depthChargeRadius, isDepthCharge, isSeabedBase } from '../simulation/depth-charge'
+import { drawChargeRadius, drawSeabedBase } from './depth-charge-art'
 import { destructionScars, drawRunwayDamage } from './runway-damage'
 import { airfield, airfieldSites, airfieldAxes, airfieldPoint } from '../data/airfield'
-import { buildingSite, drawBattery, drawFacility, facilities } from './facility-art'
+import { batterySpec } from '../data/coastal-battery'
+import { batteryColor, buildingSite, drawBattery, drawFacility, facilities } from './facility-art'
 import { drawBlast } from './blast-art'
+import { battleViewport } from './battle-viewport'
 import { shipInViewport } from './ship-projection'
 import type { AircraftEntity, BuildingEntity, CombatEvent, CombatState, Entity, MapObstacle, ShipEntity, ProjectileEntity, Vec3, WeaponState, WeaponType } from '../simulation/types'
 import { isOnLand, WORLD_SIZE } from '../simulation/movement'
@@ -16,7 +21,7 @@ import { fleetObservers } from '../simulation/detection'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
 import { renderShipExplosions } from './effects-renderer'
 import { renderProjectile as renderProjectileEntity } from './projectile-renderer'
-import { SHIP_DIMS, SHIP_SHAPES, scaledShipDims, type ShipShapeClass } from './ship-rendering-data'
+import { SHIP_SHAPES, scaledShipDims } from './ship-rendering-data'
 import { ThreeBattlefieldRenderer } from './three-battlefield-renderer'
 import { DamageSmokeRenderer, damageSmokeLevel } from './damage-smoke'
 import { renderAircraft } from './aircraft-renderer'
@@ -32,7 +37,6 @@ interface IsoParams {
   oy: number
 }
 
-import { battleViewport } from './battle-viewport'
 export type WeatherMode = 'clear' | 'storm'
 
 export class CanvasRenderer {
@@ -52,7 +56,10 @@ export class CanvasRenderer {
   private fogRenderer = new FogOfWarRenderer()
   private terrainRenderer = new IslandTerrainRenderer()
   private damageSmoke = new DamageSmokeRenderer()
-  private threeRenderer: ThreeBattlefieldRenderer
+  private readonly threeRenderer: ThreeBattlefieldRenderer
+  private readonly project = this.w2s.bind(this)
+  private readonly unproject = this.s2w.bind(this)
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
     const ctx = canvas.getContext('2d')
@@ -147,41 +154,8 @@ export class CanvasRenderer {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
     this.recordEffects(state)
 
-    const weather = battlefieldWeather(state)
-    const player = state.entities.get('ship.player') as ShipEntity | undefined
-    const observers = fleetObservers(state)
-    const canSeePosition = (pos: Vec3 | undefined): boolean => (
-      !pos || !player || player.destroyed || observers.some(o => distanceSq(pos, o.pos) <= o.range ** 2)
-    )
-    const canSeeEvent = (ev: CombatEvent): boolean => {
-      if (ev.position) return canSeePosition(ev.position)
-      const source = ev.sourceId ? state.entities.get(ev.sourceId) : undefined
-      const target = ev.targetId ? state.entities.get(ev.targetId) : undefined
-      return canSeeEntity(source, state, canSeePosition) || canSeeEntity(target, state, canSeePosition)
-    }
-
-    const visibleEffects = this.effectLog.filter(canSeeEvent)
-
-    // Depth-sort all non-destroyed ships; then split by visibility
-    const allShips = ([...state.entities.values()]
-      .filter(e => e.kind === 'ship' && !(e as ShipEntity).destroyed) as ShipEntity[])
-      .sort((a, b) => a.pos.y - b.pos.y)
-
-    // Ships visible this tick (player always visible; enemies only if detected)
-    const ships = allShips.filter(s =>
-      s.team === 'player' || (state.detectedByPlayer.has(s.id) &&
-        shipInViewport(s, this.w2s(s.pos.x, s.pos.y), this.iso.scale, this.canvas.width, this.canvas.height))
-    )
-
-
-    const projectiles = [...state.entities.values()]
-      .filter(e => e.kind === 'projectile' && !(e as ProjectileEntity).destroyed && canSeePosition((e as ProjectileEntity).pos)) as ProjectileEntity[]
-
-    const buildings = ([...state.entities.values()]
-      .filter(e => e.kind === 'building' && canSeeEntity(e, state, canSeePosition)) as BuildingEntity[])
-      .sort((a, b) => (a.pos.x + a.pos.y) - (b.pos.x + b.pos.y))
-
-    this.threeRenderer.render(state, ships, weather, this.iso, this.w2s.bind(this), this.s2w.bind(this))
+    const { player, weather, ships, projectiles, buildings, aircraft, visibleEffects } = this.visibleScene(state)
+    this.threeRenderer.render(state, ships, weather, this.iso, this.project, this.unproject)
     if (state.stage >= 90) this.renderGrid()
     this.renderIslands(state.mapObstacles, state.tick)
     if (state.weather === 'night') {
@@ -193,15 +167,11 @@ export class CanvasRenderer {
 
     this.renderSeaBoundary()
 
-    // Range ellipse for selected weapon
-    if (selectedWeapon) {
-      const player = state.entities.get('ship.player') as ShipEntity | undefined
-      if (player && !player.destroyed) this.renderRangeEllipse(player, selectedWeapon)
-    }
+    if (selectedWeapon && player && !player.destroyed) this.renderRangeEllipse(player, selectedWeapon)
 
     this.renderWaterSplashes(visibleEffects, state.tick, state.mapObstacles)
     for (const b of buildings) this.renderBuilding(b, state.tick, player?.pos)
-    renderEnergyImpacts(ctx, this.w2s.bind(this), visibleEffects, state.tick)
+    renderEnergyImpacts(ctx, this.project, visibleEffects, state.tick)
     this.renderMuzzleBursts(visibleEffects, state.tick)
     this.renderShipFires(ships, state.tick)
     for (const ship of ships) {
@@ -214,6 +184,7 @@ export class CanvasRenderer {
         Math.max(5, dim.w * this.iso.scale * .8), severity, state.tick, ship.id.length)
     }
     for (const building of buildings) {
+      if (isSeabedBase(building.templateId)) continue
       const [x, y] = this.w2s(building.pos.x, building.pos.y)
       if (isPortSite(building)) {
         const tank = building.templateId === fuelTank
@@ -224,11 +195,12 @@ export class CanvasRenderer {
       const site = buildingSite(building.templateId)
       if (site === 'airfield' && (building.destroyed || building.runwayHits?.length)) continue
       const model = facilities[site === 'airfield' ? 'hangar' : site]
-      this.damageSmoke.render(ctx, x, y - (building.destroyed ? 0 : model.roof * this.iso.scale),
-        Math.max(6, model.length * this.iso.scale * .4), damageSmokeLevel(building.hp, building.maxHp, building.destroyed), state.tick, building.id.length)
+      const scale = this.iso.scale * (batterySpec(building.templateId)?.scale ?? 1)
+      this.damageSmoke.render(ctx, x, y - (building.destroyed ? 0 : model.roof * scale),
+        Math.max(6, model.length * scale * .4), damageSmokeLevel(building.hp, building.maxHp, building.destroyed), state.tick, building.id.length)
     }
     this.renderLandDust(visibleEffects, state.tick, state.entities, state.mapObstacles)
-    renderShipExplosions(this.ctx, this.iso, this.w2s.bind(this), visibleEffects, state.tick, state.entities)
+    renderShipExplosions(this.ctx, this.iso, this.project, visibleEffects, state.tick, state.entities)
     for (const p of projectiles) this.renderProjectile(p, state)
     this.renderShipStatusOverlays(ships)
     // Avoid full-screen canvas copies and blend passes on the debug fleet map.
@@ -240,13 +212,12 @@ export class CanvasRenderer {
       canvasHeight: this.canvas.height,
       isoScale: this.iso.scale,
       tiltFactor: this.iso.tiltFactor,
-      w2s: this.w2s.bind(this),
+      w2s: this.project,
     })
 
-    drawOperationBounds(ctx, state, this.w2s.bind(this), 'battle')
-    const aircraft = [...state.entities.values()].filter((entity): entity is AircraftEntity => entity.kind === 'aircraft' && state.detectedByPlayer.has(entity.id))
-    this.aircraftEffects.render(ctx, aircraft, this.iso.scale, this.w2s.bind(this), state.tick)
-    for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.w2s.bind(this), state.tick, this.iso.tiltFactor)
+    drawOperationBounds(ctx, state, this.project, 'battle')
+    this.aircraftEffects.render(ctx, aircraft, this.iso.scale, this.project, state.tick)
+    for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.project, state.tick, this.iso.tiltFactor)
 
     this.renderAwards(visibleEffects, state)
     const target = state.bonus?.target
@@ -271,13 +242,56 @@ export class CanvasRenderer {
     }
 
     if (selectedWeapon && aimPoint && player && !player.destroyed) {
-      drawReticle(ctx, this.w2s(player.pos.x, player.pos.y), this.w2s(aimPoint.x, aimPoint.y),
-        aimStatus(player, selectedWeapon, aimPoint, state.mapObstacles), this.reducedMotion.matches,
+      const target = this.w2s(aimPoint.x, aimPoint.y)
+      const status = aimStatus(player, selectedWeapon, aimPoint, state.mapObstacles)
+      const radius = depthChargeRadius(selectedWeapon.id)
+      if (radius && !status.warning) drawChargeRadius(ctx, this.iso, ...target, radius)
+      drawReticle(ctx, this.w2s(player.pos.x, player.pos.y), target,
+        status, this.reducedMotion.matches,
         this.canvas.height - this.viewport.bottom)
     }
   }
 
-  // ── water splashes ─────────────────────────────────────────────────────────
+  private visibleScene(state: CombatState) {
+    const player = state.entities.get('ship.player') as ShipEntity | undefined
+    const observers = fleetObservers(state)
+    const canSeePosition = (pos: Vec3 | undefined): boolean => (
+      !pos || !player || player.destroyed || observers.some(o => distanceSq(pos, o.pos) <= o.range ** 2)
+    )
+    const canSeeEvent = (ev: CombatEvent): boolean => {
+      if (ev.position) return canSeePosition(ev.position)
+      const source = ev.sourceId ? state.entities.get(ev.sourceId) : undefined
+      const target = ev.targetId ? state.entities.get(ev.targetId) : undefined
+      return canSeeEntity(source, state, canSeePosition) || canSeeEntity(target, state, canSeePosition)
+    }
+
+    const visibleEffects = this.effectLog.filter(canSeeEvent)
+
+    const ships: ShipEntity[] = []
+    const projectiles: ProjectileEntity[] = []
+    const buildings: BuildingEntity[] = []
+    const aircraft: AircraftEntity[] = []
+    let weather: WeatherMode = 'clear'
+    for (const e of state.entities.values()) {
+      if (e.kind === 'ship' && !e.destroyed) {
+        // Boss weather applies outside the camera and before detection.
+        if (e.templateId === 'hull.enemy.boss.dreadnought') weather = 'storm'
+        if (e.team === 'player' || (state.detectedByPlayer.has(e.id) &&
+          shipInViewport(e, this.w2s(e.pos.x, e.pos.y), this.iso.scale, this.canvas.width, this.canvas.height))) {
+          ships.push(e)
+        }
+      } else if (e.kind === 'projectile' && !e.destroyed && canSeePosition(e.pos)) {
+        projectiles.push(e)
+      } else if (e.kind === 'building' && canSeeEntity(e, state, canSeePosition)) {
+        buildings.push(e)
+      } else if (e.kind === 'aircraft' && state.detectedByPlayer.has(e.id)) {
+        aircraft.push(e)
+      }
+    }
+    ships.sort((a, b) => a.pos.y - b.pos.y)
+    buildings.sort((a, b) => (a.pos.x + a.pos.y) - (b.pos.x + b.pos.y))
+    return { player, weather, ships, projectiles, buildings, aircraft, visibleEffects }
+  }
 
   private renderAwards(events: CombatEvent[], state: CombatState): void {
     const ctx = this.ctx
@@ -330,7 +344,9 @@ export class CanvasRenderer {
       const radius = (ev.blastRadius ? ev.blastRadius * 1.5 : maxR) * s
       const margin = radius * 3
       if (cx < -margin || cx > ctx.canvas.width + margin || cy < -margin || cy > ctx.canvas.height + margin) continue
-      drawWaterImpact(ctx, cx, cy, radius, t, Math.floor(pos.x + pos.y * 11 + ev.tick))
+      // Let the pressure wave break the surface before the plume rises.
+      const splash = isDepthCharge(ev.weaponId) && ev.blastRadius ? (age - 4) / (D - 4) : t
+      drawWaterImpact(ctx, cx, cy, radius, splash, Math.floor(pos.x + pos.y * 11 + ev.tick))
     }
   }
 
@@ -417,7 +433,7 @@ export class CanvasRenderer {
       if (age < 0 || age >= D) continue
 
       const t = age / D
-      const isTorpedo = ev.weaponId?.includes('torpedo') ?? false
+      const isTorpedo = ev.weaponId?.includes('torpedo') && !isDepthCharge(ev.weaponId)
       const muzzlePositions = ev.muzzlePositions?.length ? ev.muzzlePositions : [ev.position]
       if (isTorpedo) {
         for (const pos of muzzlePositions) {
@@ -496,165 +512,6 @@ export class CanvasRenderer {
     ctx.restore()
   }
 
-  private renderOcean(tick: number, weather: WeatherMode): void {
-    const { ctx } = this
-    ctx.fillStyle = weather === 'storm' ? '#05090d' : '#a8daf2'
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
-    if (weather === 'storm') this.renderCloudDeck(tick)
-    else this.renderClearSky(tick)
-
-    // World diamond fill
-    const corners = [
-      this.w2s(0, 0),
-      this.w2s(WORLD_SIZE, 0),
-      this.w2s(WORLD_SIZE, WORLD_SIZE),
-      this.w2s(0, WORLD_SIZE),
-    ] as [number, number][]
-
-    ctx.beginPath()
-    ctx.moveTo(...corners[0]!)
-    for (const c of corners.slice(1)) ctx.lineTo(...c)
-    ctx.closePath()
-
-    const [cx0, cy0] = corners[0]!
-    const [cx2, cy2] = corners[2]!
-    const grad = ctx.createLinearGradient(cx0, cy0, cx2, cy2)
-    if (weather === 'storm') {
-      grad.addColorStop(0, '#0a2b44')
-      grad.addColorStop(0.42, '#071d33')
-      grad.addColorStop(1, '#03111f')
-    } else {
-      grad.addColorStop(0, '#2388b6')
-      grad.addColorStop(0.45, '#176c9a')
-      grad.addColorStop(1, '#0f4e7d')
-    }
-    ctx.fillStyle = grad
-    ctx.fill()
-
-    ctx.strokeStyle = weather === 'storm' ? 'rgba(130,185,205,0.18)' : 'rgba(218,246,255,0.35)'
-    ctx.lineWidth = 1.4
-    ctx.stroke()
-
-    this.renderWaveField(tick, weather)
-    this.renderSurfaceGrain(weather)
-  }
-
-  private renderClearSky(tick: number): void {
-    const { ctx, canvas } = this
-    const battleTop = this.viewport.top
-    const battleH = canvas.height - this.viewport.top - this.viewport.bottom
-    const skyGrad = ctx.createLinearGradient(0, battleTop, 0, battleTop + battleH * 0.45)
-    skyGrad.addColorStop(0, 'rgba(157,215,242,0.88)')
-    skyGrad.addColorStop(0.52, 'rgba(106,183,224,0.42)')
-    skyGrad.addColorStop(1, 'rgba(78,157,204,0)')
-    ctx.fillStyle = skyGrad
-    ctx.fillRect(0, battleTop, canvas.width, battleH * 0.50)
-
-    ctx.save()
-    ctx.globalCompositeOperation = 'screen'
-    const sunX = canvas.width * 0.18 + Math.sin(tick * 0.003) * 12
-    const sunY = battleTop + battleH * 0.11
-    const sunR = Math.max(canvas.width, canvas.height) * 0.34
-    const sun = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunR)
-    sun.addColorStop(0, 'rgba(255,244,184,0.34)')
-    sun.addColorStop(0.25, 'rgba(255,235,153,0.16)')
-    sun.addColorStop(1, 'rgba(255,245,190,0)')
-    ctx.fillStyle = sun
-    ctx.fillRect(0, battleTop, canvas.width, battleH * 0.62)
-
-    for (let i = 0; i < 9; i++) {
-      const x = ((signedNoise(i * 9.7, this.camX * 0.0004 + tick * 0.001, 3200) * 0.5 + 0.5) * canvas.width * 1.12) - canvas.width * 0.06
-      const y = battleTop + battleH * (0.08 + Math.abs(signedNoise(i, this.camY * 0.0006, 3210)) * 0.18)
-      const w = canvas.width * (0.10 + Math.abs(signedNoise(i, tick * 0.001, 3220)) * 0.10)
-      const h = battleH * (0.025 + Math.abs(signedNoise(i, this.camX * 0.001, 3230)) * 0.025)
-      const cloud = ctx.createRadialGradient(x, y, 0, x, y, Math.max(w, h))
-      cloud.addColorStop(0, 'rgba(255,255,255,0.16)')
-      cloud.addColorStop(0.62, 'rgba(242,250,255,0.08)')
-      cloud.addColorStop(1, 'rgba(255,255,255,0)')
-      ctx.save()
-      ctx.translate(x, y)
-      ctx.scale(1, h / w)
-      ctx.beginPath()
-      ctx.arc(0, 0, w, 0, Math.PI * 2)
-      ctx.fillStyle = cloud
-      ctx.fill()
-      ctx.restore()
-    }
-    ctx.restore()
-  }
-
-  private renderCloudDeck(tick: number): void {
-    const { ctx, canvas } = this
-    const battleTop = this.viewport.top
-    const battleH = canvas.height - this.viewport.top - this.viewport.bottom
-    const skyGrad = ctx.createLinearGradient(0, battleTop, 0, battleTop + battleH * 0.45)
-    skyGrad.addColorStop(0, 'rgba(17,24,32,0.92)')
-    skyGrad.addColorStop(0.48, 'rgba(31,39,47,0.54)')
-    skyGrad.addColorStop(1, 'rgba(10,16,24,0)')
-    ctx.fillStyle = skyGrad
-    ctx.fillRect(0, battleTop, canvas.width, battleH * 0.52)
-
-    ctx.save()
-    ctx.globalCompositeOperation = 'screen'
-    for (let i = 0; i < 18; i++) {
-      const x = ((signedNoise(i * 13.1, this.camX * 0.0007 + tick * 0.002, 2200) * 0.5 + 0.5) * canvas.width * 1.25) - canvas.width * 0.12
-      const y = battleTop + (signedNoise(i * 7.3, this.camY * 0.0009, 2210) * 0.5 + 0.5) * battleH * 0.24
-      const w = canvas.width * (0.16 + Math.abs(signedNoise(i, tick * 0.001, 2220)) * 0.18)
-      const h = battleH * (0.045 + Math.abs(signedNoise(i, this.camX * 0.001, 2230)) * 0.06)
-      const cloud = ctx.createRadialGradient(x, y, 0, x, y, Math.max(w, h))
-      cloud.addColorStop(0, 'rgba(118,132,142,0.11)')
-      cloud.addColorStop(0.55, 'rgba(76,88,99,0.07)')
-      cloud.addColorStop(1, 'rgba(32,38,46,0)')
-      ctx.save()
-      ctx.translate(x, y)
-      ctx.scale(1, h / w)
-      ctx.beginPath()
-      ctx.arc(0, 0, w, 0, Math.PI * 2)
-      ctx.fillStyle = cloud
-      ctx.fill()
-      ctx.restore()
-    }
-    ctx.restore()
-  }
-
-  private renderWaveField(tick: number, weather: WeatherMode): void {
-    const { ctx, canvas } = this
-    const battleTop = this.viewport.top
-    const battleBottom = canvas.height - this.viewport.bottom
-    const waveCount = Math.round((canvas.width * (battleBottom - battleTop)) / 14500)
-
-    ctx.save()
-    ctx.lineCap = 'round'
-    for (let i = 0; i < waveCount; i++) {
-      const nx = signedNoise(this.camX * 0.002 + tick * 0.018, i * 3.17, 1800)
-      const ny = signedNoise(this.camY * 0.002 - tick * 0.014, i * 4.11, 1810)
-      const x = (nx * 0.5 + 0.5) * canvas.width
-      const y = battleTop + (ny * 0.5 + 0.5) * (battleBottom - battleTop)
-      const len = 16 + Math.abs(signedNoise(i, this.camX * 0.003, 1820)) * 44
-      const tilt = -0.28 + signedNoise(i, this.camY * 0.003, 1830) * 0.20
-      const alphaBase = weather === 'storm' ? 0.05 : 0.08
-      const alphaRange = weather === 'storm' ? 0.12 : 0.16
-      const alpha = alphaBase + Math.abs(signedNoise(i, tick * 0.01, 1840)) * alphaRange
-
-      ctx.beginPath()
-      ctx.moveTo(x - len * 0.5, y - tilt * len * 0.5)
-      ctx.quadraticCurveTo(x, y - 2.5, x + len * 0.5, y + tilt * len * 0.5)
-      ctx.strokeStyle = i % 5 === 0
-        ? `rgba(244,253,255,${alpha * 1.45})`
-        : weather === 'storm' ? `rgba(132,183,204,${alpha})` : `rgba(178,232,246,${alpha})`
-      ctx.lineWidth = i % 5 === 0 ? 1.2 : 0.7
-      ctx.stroke()
-    }
-
-    ctx.globalCompositeOperation = 'multiply'
-    for (let y = battleTop; y < battleBottom; y += 18) {
-      const a = (weather === 'storm' ? 0.035 : 0.018) + Math.sin(y * 0.05 + tick * 0.025) * 0.010
-      ctx.fillStyle = `rgba(1,8,14,${a})`
-      ctx.fillRect(0, y, canvas.width, 8)
-    }
-    ctx.restore()
-  }
-
   private renderGrid(): void {
     const { ctx } = this
     ctx.strokeStyle = 'rgba(120,210,255,0.11)'
@@ -670,33 +527,20 @@ export class CanvasRenderer {
     }
   }
 
-  private renderSurfaceGrain(weather: WeatherMode): void {
-    const { ctx } = this
-    const count = Math.round((this.canvas.width * this.canvas.height) / 5200)
-
-    ctx.save()
-    ctx.globalCompositeOperation = 'screen'
-    for (let i = 0; i < count; i++) {
-      const nx = signedNoise(this.camX * 0.013, this.camY * 0.017, i + 500)
-      const ny = signedNoise(this.camY * 0.011, this.camX * 0.019, i + 900)
-      const x = (nx * 0.5 + 0.5) * this.canvas.width
-      const y = this.viewport.top + (ny * 0.5 + 0.5) * (this.canvas.height - this.viewport.top - this.viewport.bottom)
-      const a = (weather === 'storm' ? 0.025 : 0.018) + Math.abs(signedNoise(this.camX, this.camY, i + 1300)) * (weather === 'storm' ? 0.055 : 0.040)
-      ctx.fillStyle = i % 4 === 0 ? `rgba(234,252,255,${a})` : `rgba(128,213,240,${a})`
-      ctx.fillRect(x, y, i % 5 === 0 ? 2 : 1, 1)
-    }
-    ctx.restore()
-  }
-
   // ── island and buildings ──────────────────────────────────────────────────
 
   private renderIslands(obstacles: readonly MapObstacle[], tick: number): void {
-    for (const obstacle of obstacles) this.terrainRenderer.render(this.ctx, obstacle, this.w2s.bind(this), tick)
+    for (const obstacle of obstacles) this.terrainRenderer.render(this.ctx, obstacle, this.project, tick)
   }
 
   private renderBuilding(building: BuildingEntity, tick: number, target?: Vec3): void {
     const { ctx, iso } = this
     const [cx, cy] = this.w2s(building.pos.x, building.pos.y)
+    if (isSeabedBase(building.templateId)) {
+      const top = drawSeabedBase(ctx, building, cx, cy, iso.scale, iso.tiltFactor)
+      if (!building.destroyed) this.renderTargetLabel('海底基地・爆雷有効', cx, top, '#97faff')
+      return
+    }
     ctx.save()
     if (isPortSite(building)) {
       drawPortSite(ctx, building, cx, cy, iso.scale, iso.tiltFactor, tick)
@@ -706,13 +550,15 @@ export class CanvasRenderer {
     const hpRatio = building.hp / building.maxHp
     const site = buildingSite(building.templateId)
     const model = facilities[site === 'airfield' ? 'hangar' : site]
+    const battery = batterySpec(building.templateId)
+    const size = battery?.scale ?? 1
     if (site === 'airfield') {
       this.renderAirfield(building, tick)
     } else {
-      this.drawIsoBox(building.pos.x, building.pos.y, model.length, model.depth, 1, building.destroyed ? '#494842' : '#777e7c', '#394348')
+      this.drawIsoBox(building.pos.x, building.pos.y, model.length * size, model.depth * size, 1, building.destroyed ? '#494842' : '#777e7c', '#394348')
       if (site === 'battery') {
         const [tx, ty] = target ? this.w2s(target.x, target.y) : [cx - 1, cy]
-        drawBattery(ctx, cx, cy, iso.scale, iso.tiltFactor, Math.atan2(ty - cy, tx - cx), building.destroyed)
+        drawBattery(ctx, cx, cy, iso.scale * size, iso.tiltFactor, Math.atan2(ty - cy, tx - cx), building.destroyed, battery?.kind)
       } else if (!drawFacility(ctx, site, cx, cy, iso.scale, building.destroyed)) {
         this.drawIsoBox(building.pos.x, building.pos.y, model.length * .9, model.depth * .8, model.roof, '#8a9494', '#535e61')
       }
@@ -726,15 +572,15 @@ export class CanvasRenderer {
     const clearance = site === 'airfield'
       ? airfield.width * iso.tiltFactor
       : model.top * Math.SQRT2 * Math.cos(.6) + model.depth * .42
-    const barY = cy - clearance * iso.scale - 8
+    const barY = cy - clearance * size * iso.scale - 8
     ctx.fillStyle = 'rgba(0,0,0,0.62)'
     ctx.fillRect(cx - barW / 2 - 1, barY - 1, barW + 2, 5)
     ctx.fillStyle = hpRatio > 0.5 ? '#22c55e' : hpRatio > 0.25 ? '#eab308' : '#ef4444'
     ctx.fillRect(cx - barW / 2, barY, barW * hpRatio, 3)
-    if (site === 'battery') this.renderTargetLabel('沿岸砲台', cx, barY)
+    if (battery) this.renderTargetLabel(battery.name, cx, barY, batteryColor[battery.kind])
   }
 
-  private renderTargetLabel(name: string, cx: number, barY: number) {
+  private renderTargetLabel(name: string, cx: number, barY: number, color = '#ffda91') {
     const ctx = this.ctx
     ctx.save()
     ctx.font = 'bold 12px sans-serif'
@@ -743,7 +589,7 @@ export class CanvasRenderer {
     ctx.lineWidth = 3
     ctx.strokeStyle = '#12191e'
     ctx.strokeText(name, cx, barY - 4)
-    ctx.fillStyle = '#ffda91'
+    ctx.fillStyle = color
     ctx.fillText(name, cx, barY - 4)
     ctx.restore()
   }
@@ -826,13 +672,14 @@ export class CanvasRenderer {
     const { ctx, iso } = this
     const kind = buildingSite(building.templateId)
     const sites = kind === 'airfield' ? airfieldSites : [{ kind, x: 0, y: 0 }] as const
+    const scale = iso.scale * (batterySpec(building.templateId)?.scale ?? 1)
     ctx.save()
     for (let i = 0; i < sites.length; i++) {
       const site = sites[i]!
       const model = facilities[site.kind]
       const [x, y0] = this.w2s(...airfieldPoint(building, site.x, site.y))
-      const y = y0 - model.roof * .75 * iso.scale
-      const diameter = Math.max(9, model.width * .82 * iso.scale)
+      const y = y0 - model.roof * .75 * scale
+      const diameter = Math.max(9, model.width * .82 * scale)
       const phase = tick * .21 + i * 2
       drawBlast(ctx, x, y - diameter * .11, diameter * (1 + .09 * Math.sin(phase)), .24 + .089 * Math.cos(phase), i * 13)
     }
@@ -885,821 +732,32 @@ export class CanvasRenderer {
     ctx.stroke()
   }
 
-  // ── ship ───────────────────────────────────────────────────────────────────
-
-  private renderShip(ship: ShipEntity, tick: number): void {
-    const { ctx, iso } = this
-    const dim = scaledShipDims(ship.templateId, ship.armorBonus)
-    const shape = SHIP_SHAPES[ship.templateId] ?? 'destroyer'
-    const L = dim.l / 2
-    const W = dim.w / 2
-    // Apply tilt angle to height for more 3D perspective
-    const tiltFactor = Math.sin(this.tiltAngle)
-    const hPx = dim.h * iso.scale * 0.9 * tiltFactor   // hull height in screen pixels
-
-    const cosA = Math.cos(ship.angle)
-    const sinA = Math.sin(ship.angle)
-    const localToWorld = (lon: number, lat: number): [number, number] => [
-      ship.pos.x + cosA * lon + sinA * lat,
-      ship.pos.y + sinA * lon - cosA * lat,
-    ]
-
-    if (ship.templateId === 'hull.bb.yukimura') {
-      this.renderYukimuraShip(ship, dim, hPx, localToWorld)
-      return
-    }
-
-    const hullLocal = shipHullPoints(shape, L, W)
-    const wc = hullLocal.map(([lon, lat]) => localToWorld(lon, lat))
-    const sc = wc.map(([x, y]) => this.w2s(x, y)) as [number, number][]
-
-    // Signed area → determine winding (positive = CCW in screen with Y down)
-    let area = 0
-    for (let i = 0; i < sc.length; i++) {
-      const [x0, y0] = sc[i]!
-      const [x1, y1] = sc[(i + 1) % sc.length]!
-      area += x0 * y1 - x1 * y0
-    }
-    const ccw = area > 0
-
-    const isPlayer  = ship.team === 'player'
-    const isCruiser = ship.templateId === 'hull.cruiser.basic'
-    const topColor  = isPlayer
-      ? '#0b7663'
-      : (isCruiser ? '#9b7f1e' : '#6f6d1f')
-    const sideColor = isPlayer ? '#06352f' : '#2b2609'
-    const rimColor  = isPlayer ? '#18e0a5' : '#f5d64b'
-
-    // 1. Shadow
-    ctx.beginPath()
-    ctx.moveTo(sc[0]![0] + 3, sc[0]![1] + 4)
-    for (let i = 1; i < sc.length; i++) ctx.lineTo(sc[i]![0] + 3, sc[i]![1] + 4)
-    ctx.closePath()
-    ctx.fillStyle = 'rgba(0,0,0,0.42)'
-    ctx.fill()
-
-    const [cx, cy] = this.w2s(ship.pos.x, ship.pos.y)
-    ctx.save()
-    ctx.translate(cx, cy)
-    ctx.scale(1.7, 0.65)
-    const glowR = Math.max(5, dim.l * iso.scale * 0.26)
-    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, glowR)
-    glow.addColorStop(0, isPlayer ? 'rgba(15,238,166,0.18)' : 'rgba(245,214,75,0.13)')
-    glow.addColorStop(1, 'rgba(0,0,0,0)')
-    ctx.beginPath()
-    ctx.arc(0, 0, glowR, 0, Math.PI * 2)
-    ctx.fillStyle = glow
-    ctx.fill()
-    ctx.restore()
-
-    // 2. Visible side faces
-    for (let i = 0; i < sc.length; i++) {
-      const j = (i + 1) % sc.length
-      const [x0, y0] = sc[i]!
-      const [x1, y1] = sc[j]!
-      // outward normal.y in screen space: CCW→(x0-x1), CW→(x1-x0)
-      const ny = ccw ? (x0 - x1) : (x1 - x0)
-      if (ny > 0) {
-        ctx.beginPath()
-        ctx.moveTo(x0, y0)
-        ctx.lineTo(x1, y1)
-        ctx.lineTo(x1, y1 - hPx)
-        ctx.lineTo(x0, y0 - hPx)
-        ctx.closePath()
-        // lighter shade for front faces (larger ny = more front-facing)
-        const t = Math.min(ny / 80, 1)
-        ctx.fillStyle = lerpHex(sideColor, topColor, t * 0.45)
-        ctx.fill()
-      }
-    }
-
-    // 3. Top deck
-    ctx.beginPath()
-    ctx.moveTo(sc[0]![0], sc[0]![1] - hPx)
-    for (let i = 1; i < sc.length; i++) ctx.lineTo(sc[i]![0], sc[i]![1] - hPx)
-    ctx.closePath()
-    ctx.fillStyle = topColor
-    ctx.fill()
-    ctx.strokeStyle = rimColor
-    ctx.lineWidth = 0.8
-    ctx.stroke()
-
-    this.renderDeckDetails(ship, shape, dim, hPx, topColor, rimColor, localToWorld, tick)
-
-    // 4. Superstructure
-    if (dim.h >= 13) {
-      const superSpec = superstructureSpec(shape, dim, ship.towerMount)
-      const sL = superSpec.l / 2
-      const sW = superSpec.w / 2
-      const superWc: [number, number][] = [
-        localToWorld(superSpec.offset + sL, superSpec.lateral + sW),
-        localToWorld(superSpec.offset + sL, superSpec.lateral - sW),
-        localToWorld(superSpec.offset - sL, superSpec.lateral - sW),
-        localToWorld(superSpec.offset - sL, superSpec.lateral + sW),
-      ]
-      const ss = superWc.map(([x, y]) => this.w2s(x, y)) as [number, number][]
-      const sHpx = hPx * superSpec.h
-
-      ctx.beginPath()
-      ctx.moveTo(ss[0]![0], ss[0]![1] - hPx)
-      for (let i = 1; i < 4; i++) ctx.lineTo(ss[i]![0], ss[i]![1] - hPx)
-      ctx.closePath()
-      ctx.fillStyle = lerpHex(topColor, '#ffffff', 0.25)
-      ctx.fill()
-      ctx.strokeStyle = rimColor
-      ctx.lineWidth = 0.5
-      ctx.stroke()
-
-      // superstructure sides
-      for (let i = 0; i < 4; i++) {
-        const j = (i + 1) % 4
-        const [x0, y0] = ss[i]!
-        const [x1, y1] = ss[j]!
-        const ny = ccw ? (x0 - x1) : (x1 - x0)
-        if (ny > 0) {
-          ctx.beginPath()
-          ctx.moveTo(x0, y0 - hPx)
-          ctx.lineTo(x1, y1 - hPx)
-          ctx.lineTo(x1, y1 - hPx - sHpx)
-          ctx.lineTo(x0, y0 - hPx - sHpx)
-          ctx.closePath()
-          ctx.fillStyle = lerpHex(topColor, '#ffffff', 0.12)
-          ctx.fill()
-        }
-      }
-
-      // superstructure roof
-      ctx.beginPath()
-      ctx.moveTo(ss[0]![0], ss[0]![1] - hPx - sHpx)
-      for (let i = 1; i < 4; i++) ctx.lineTo(ss[i]![0], ss[i]![1] - hPx - sHpx)
-      ctx.closePath()
-      ctx.fillStyle = lerpHex(topColor, '#ffffff', 0.35)
-      ctx.fill()
-
-      if (shape === 'battleship' || shape === 'yukimura' || shape === 'boss') {
-        const mastBase = localToWorld(superSpec.offset, superSpec.lateral)
-        const [mx, my] = this.w2s(mastBase[0], mastBase[1])
-        ctx.strokeStyle = lerpHex(rimColor, '#ffffff', 0.35)
-        ctx.lineWidth = Math.max(1, 2 * iso.scale)
-        ctx.beginPath()
-        ctx.moveTo(mx, my - hPx - sHpx)
-        ctx.lineTo(mx, my - hPx - sHpx - dim.h * iso.scale * 0.75)
-        ctx.stroke()
-      }
-    }
-
-    if (shape === 'yukimura') {
-      this.renderYukimuraDetails(dim, hPx, localToWorld)
-    }
-
-    // 6. Compact HP bar
-    const barW = dim.l * iso.scale * 0.65
-    const barY = cy - hPx - 11
-    const hpRatio = ship.hp / ship.maxHp
-    ctx.fillStyle = 'rgba(0,0,0,0.6)'
-    ctx.fillRect(cx - barW / 2 - 1, barY - 1, barW + 2, 6)
-    ctx.fillStyle = hpRatio > 0.5 ? (isPlayer ? '#22c55e' : '#d8c94c') : hpRatio > 0.25 ? '#eab308' : '#ef4444'
-    ctx.fillRect(cx - barW / 2, barY, barW * hpRatio, 4)
-  }
-
-  private renderDeckDetails(
-    ship: ShipEntity,
-    shape: ShipShapeClass,
-    dim: { l: number; w: number; h: number },
-    hPx: number,
-    topColor: string,
-    rimColor: string,
-    localToWorld: (lon: number, lat: number) => [number, number],
-    tick: number,
-  ): void {
-    const { ctx, iso } = this
-    const lineCount = shape === 'destroyer' ? 1 : shape === 'cruiser' ? 2 : 3
-    ctx.strokeStyle = shape === 'yukimura' ? 'rgba(22,163,74,0.45)' : 'rgba(226,232,240,0.20)'
-    ctx.lineWidth = Math.max(0.7, 1.5 * iso.scale)
-    for (let i = 0; i < lineCount; i++) {
-      const lat = (i - (lineCount - 1) / 2) * dim.w * 0.18
-      const [aX, aY] = localToWorld(-dim.l * 0.34, lat)
-      const [bX, bY] = localToWorld(dim.l * 0.34, lat)
-      const [sx, sy] = this.w2s(aX, aY)
-      const [ex, ey] = this.w2s(bX, bY)
-      ctx.beginPath()
-      ctx.moveTo(sx, sy - hPx - 1)
-      ctx.lineTo(ex, ey - hPx - 1)
-      ctx.stroke()
-    }
-
-    const turrets = turretLayout(shape, dim)
-    for (const turret of turrets) {
-      const [tx, ty] = localToWorld(turret.lon, turret.lat)
-      const [sx, sy] = this.w2s(tx, ty)
-      const r = Math.max(2.4, turret.radius * iso.scale)
-      ctx.save()
-      ctx.translate(sx, sy - hPx - r * 0.25)
-      ctx.scale(1.25, 0.62)
-      ctx.beginPath()
-      ctx.arc(0, 0, r, 0, Math.PI * 2)
-      ctx.fillStyle = lerpHex(topColor, '#ffffff', shape === 'boss' ? 0.42 : 0.30)
-      ctx.fill()
-      ctx.strokeStyle = rimColor
-      ctx.lineWidth = 0.7
-      ctx.stroke()
-      ctx.restore()
-
-      const aim = this.turretAimDirection(ship, { x: tx, y: ty, z: 0 }, tick, dim.l * 0.22)
-      const bx = tx + aim.x * dim.l * 0.12
-      const by = ty + aim.y * dim.l * 0.12
-      const [barrelX, barrelY] = this.w2s(bx, by)
-      ctx.beginPath()
-      ctx.moveTo(sx, sy - hPx - r * 0.35)
-      ctx.lineTo(barrelX, barrelY - hPx - r * 0.35)
-      ctx.strokeStyle = lerpHex(rimColor, '#ffffff', 0.25)
-      ctx.lineWidth = Math.max(0.8, turret.barrels * 0.55)
-      ctx.stroke()
-    }
-  }
-
-  private renderYukimuraShip(
-    ship: ShipEntity,
-    dim: { l: number; w: number; h: number },
-    hPx: number,
-    localToWorld: (lon: number, lat: number) => [number, number],
-  ): void {
-    const { ctx, iso } = this
-    const [cx, cy] = this.w2s(ship.pos.x, ship.pos.y)
-    const L = dim.l / 2
-    const W = dim.w / 2
-    const hullLocal = shipHullPoints('yukimura', L, W)
-    const worldHull = hullLocal.map(([lon, lat]) => localToWorld(lon, lat))
-    const screenHull = worldHull.map(([x, y]) => this.w2s(x, y)) as [number, number][]
-
-    let area = 0
-    for (let i = 0; i < screenHull.length; i++) {
-      const [x0, y0] = screenHull[i]!
-      const [x1, y1] = screenHull[(i + 1) % screenHull.length]!
-      area += x0 * y1 - x1 * y0
-    }
-    const ccw = area > 0
-
-    const drawSnowPoly = (lon: number, lat: number, rx: number, ry: number, lift: number, rows: number, cols: number): void => {
-      const [wx, wy] = localToWorld(lon, lat)
-      const [sx, sy] = this.w2s(wx, wy)
-      const bodyGrad = ctx.createRadialGradient(
-        sx - rx * 0.24,
-        sy - lift - ry * 0.34,
-        Math.max(1, rx * 0.06),
-        sx,
-        sy - lift,
-        Math.max(rx, ry),
-      )
-      bodyGrad.addColorStop(0, '#ffffff')
-      bodyGrad.addColorStop(0.62, '#f8fafc')
-      bodyGrad.addColorStop(1, '#dbe4ee')
-      drawClosedPath(ctx, facetedOvalPoints(sx, sy - lift, rx, ry * 0.74, Math.max(22, Math.floor(cols * 0.7)), -Math.PI / 2))
-      ctx.fillStyle = bodyGrad
-      ctx.fill()
-      ctx.strokeStyle = '#94a3b8'
-      ctx.lineWidth = 1.6
-      ctx.stroke()
-      drawFacetedEllipseMesh(ctx, {
-        cx: sx,
-        cy: sy - lift,
-        rx,
-        ry: ry * 0.74,
-        rows,
-        cols,
-        baseColor: '#f3f4f6',
-        lightColor: '#ffffff',
-        shadowColor: '#cbd5e1',
-        wobble: 0.028,
-        stroke: '#e2e8f0',
-        strokeWidth: 0.28,
-        lightBiasX: -0.38,
-        lightBiasY: -0.52,
-      })
-    }
-    const drawDeckFitting = (lon: number, lat: number, radius: number, lift: number, color: string, rim: string): void => {
-      const [wx, wy] = localToWorld(lon, lat)
-      const [sx, sy] = this.w2s(wx, wy)
-      ctx.save()
-      ctx.translate(sx, sy - lift)
-      ctx.scale(1.18, 0.68)
-      ctx.beginPath()
-      ctx.arc(0, 0, radius, 0, Math.PI * 2)
-      ctx.fillStyle = color
-      ctx.fill()
-      ctx.strokeStyle = rim
-      ctx.lineWidth = 0.7
-      ctx.stroke()
-      ctx.restore()
-    }
-    const drawPorthole = (lon: number, lat: number, lift: number, radius: number): void => {
-      const [wx, wy] = localToWorld(lon, lat)
-      const [sx, sy] = this.w2s(wx, wy)
-      ctx.save()
-      ctx.translate(sx, sy - lift)
-      ctx.scale(1.05, 0.82)
-      ctx.beginPath()
-      ctx.arc(0, 0, radius, 0, Math.PI * 2)
-      ctx.fillStyle = '#334155'
-      ctx.fill()
-      ctx.strokeStyle = '#111827'
-      ctx.lineWidth = 0.6
-      ctx.stroke()
-      ctx.restore()
-    }
-
-    ctx.save()
-    ctx.translate(cx, cy)
-    ctx.scale(1.75, 0.70)
-    ctx.beginPath()
-    ctx.arc(0, 0, dim.l * iso.scale * 0.30, 0, Math.PI * 2)
-    ctx.fillStyle = '#334155'
-    ctx.fill()
-    ctx.restore()
-
-    ctx.beginPath()
-    ctx.moveTo(screenHull[0]![0] + 4, screenHull[0]![1] + 6)
-    for (let i = 1; i < screenHull.length; i++) ctx.lineTo(screenHull[i]![0] + 4, screenHull[i]![1] + 6)
-    ctx.closePath()
-    ctx.fillStyle = '#1e293b'
-    ctx.fill()
-
-    for (let i = 0; i < screenHull.length; i++) {
-      const j = (i + 1) % screenHull.length
-      const [x0, y0] = screenHull[i]!
-      const [x1, y1] = screenHull[j]!
-      const ny = ccw ? (x0 - x1) : (x1 - x0)
-      if (ny > 0) {
-        ctx.beginPath()
-        ctx.moveTo(x0, y0)
-        ctx.lineTo(x1, y1)
-        ctx.lineTo(x1, y1 - hPx * 1.18)
-        ctx.lineTo(x0, y0 - hPx * 1.18)
-        ctx.closePath()
-        ctx.fillStyle = lerpHex('#1f2937', '#475569', Math.min(1, ny / 72) * 0.72)
-        ctx.fill()
-      }
-    }
-
-    const topDeck = screenHull.map(([x, y]) => [x, y - hPx * 1.18] as [number, number])
-    drawClosedPath(ctx, topDeck)
-    ctx.fillStyle = '#f8fafc'
-    ctx.fill()
-    ctx.strokeStyle = '#94a3b8'
-    ctx.lineWidth = 0.9
-    ctx.stroke()
-
-    const innerDeck = topDeck.map(([x, y]) => [cx + (x - cx) * 0.90, cy - hPx * 1.10 + (y - (cy - hPx * 1.18)) * 0.90] as [number, number])
-    drawClosedPath(ctx, innerDeck)
-    ctx.fillStyle = '#e2e8f0'
-    ctx.fill()
-
-    const stripeInsets = 0.88
-    const stripeTop = screenHull.map(([x, y]) => [cx + (x - cx) * stripeInsets, y - hPx * 0.50] as [number, number])
-    for (let i = 0; i < stripeTop.length; i++) {
-      const a = stripeTop[i]!
-      const b = stripeTop[(i + 1) % stripeTop.length]!
-      const a0 = screenHull[i]!
-      const b0 = screenHull[(i + 1) % screenHull.length]!
-      ctx.beginPath()
-      ctx.moveTo(a0[0], a0[1] - hPx * 0.18)
-      ctx.lineTo(b0[0], b0[1] - hPx * 0.18)
-      ctx.lineTo(b[0], b[1])
-      ctx.lineTo(a[0], a[1])
-      ctx.closePath()
-      ctx.fillStyle = i % 2 === 0 ? '#b91c1c' : '#166534'
-      ctx.fill()
-    }
-
-    ctx.strokeStyle = '#f8fafc'
-    ctx.lineWidth = 0.9
-    ctx.beginPath()
-    ctx.moveTo(topDeck[0]![0], topDeck[0]![1])
-    for (let i = 1; i < topDeck.length; i++) ctx.lineTo(topDeck[i]![0], topDeck[i]![1])
-    ctx.stroke()
-
-    const railPoints = [
-      localToWorld(dim.l * 0.36, 0),
-      localToWorld(dim.l * 0.18, 0),
-      localToWorld(-dim.l * 0.06, 0),
-      localToWorld(-dim.l * 0.34, 0),
-    ].map(([x, y]) => this.w2s(x, y)) as [number, number][]
-    const deckUnit = Math.max(8, dim.w * iso.scale * 0.34)
-    ctx.strokeStyle = '#64748b'
-    ctx.lineWidth = 1
-    for (const [sx, sy] of railPoints) {
-      ctx.beginPath()
-      ctx.moveTo(sx - deckUnit * 0.16, sy - hPx * 1.19)
-      ctx.lineTo(sx + deckUnit * 0.16, sy - hPx * 1.19)
-      ctx.stroke()
-    }
-
-    const railPairs: Array<[number, number, number]> = [
-      [dim.l * 0.26, dim.w * 0.50, dim.w * 0.82],
-      [dim.l * 0.02, dim.w * 0.58, dim.w * 0.92],
-      [-dim.l * 0.22, dim.w * 0.52, dim.w * 0.84],
-    ]
-    ctx.strokeStyle = '#94a3b8'
-    for (const [lon, latA, latB] of railPairs) {
-      const [ax, ay] = this.w2s(...localToWorld(lon, latA))
-      const [bx, by] = this.w2s(...localToWorld(lon, latB))
-      ctx.beginPath()
-      ctx.moveTo(ax, ay - hPx * 1.17)
-      ctx.lineTo(bx, by - hPx * 1.17)
-      ctx.stroke()
-      const [cx2, cy2] = this.w2s(...localToWorld(lon, -latA))
-      const [dx2, dy2] = this.w2s(...localToWorld(lon, -latB))
-      ctx.beginPath()
-      ctx.moveTo(cx2, cy2 - hPx * 1.17)
-      ctx.lineTo(dx2, dy2 - hPx * 1.17)
-      ctx.stroke()
-    }
-
-    const hullBaseRx = Math.max(26, dim.w * iso.scale * 1.02)
-    const hullBaseRy = Math.max(16, dim.w * iso.scale * 0.48)
-    drawSnowPoly(-dim.l * 0.02, 0, hullBaseRx * 0.98, hullBaseRy * 0.92, hPx * 1.34, 18, 34)
-    drawSnowPoly(dim.l * 0.18, 0, hullBaseRx * 0.62, hullBaseRy * 0.66, hPx * 2.12, 16, 28)
-    drawSnowPoly(-dim.l * 0.32, 0, hullBaseRx * 0.18, hullBaseRy * 0.17, hPx * 1.02, 8, 12)
-
-    for (const lon of [dim.l * 0.32, dim.l * 0.14, -dim.l * 0.04, -dim.l * 0.22]) {
-      drawDeckFitting(lon, -dim.w * 0.10, Math.max(1.4, deckUnit * 0.11), hPx * 1.22, '#94a3b8', '#475569')
-      drawDeckFitting(lon, dim.w * 0.10, Math.max(1.4, deckUnit * 0.11), hPx * 1.22, '#94a3b8', '#475569')
-    }
-    for (const lon of [dim.l * 0.04, -dim.l * 0.12]) {
-      drawDeckFitting(lon, 0, Math.max(2, deckUnit * 0.14), hPx * 1.25, '#64748b', '#e2e8f0')
-    }
-
-    const [hx, hy] = this.w2s(...localToWorld(dim.l * 0.15, 0))
-    const hatCx = hx + hullBaseRx * 0.02
-    const hatCy = hy - hPx * 2.44
-    drawFacetedEllipseMesh(ctx, {
-      cx: hatCx,
-      cy: hatCy,
-      rx: hullBaseRx * 0.56,
-      ry: hullBaseRy * 0.22,
-      rows: 8,
-      cols: 28,
-      baseColor: '#166534',
-      lightColor: '#84cc16',
-      shadowColor: '#14532d',
-      wobble: 0.04,
-      stroke: '#4d7c0f',
-      strokeWidth: 0.45,
-      lightBiasX: -0.34,
-      lightBiasY: -0.30,
-    })
-    drawFacetedEllipseMesh(ctx, {
-      cx: hatCx + hullBaseRx * 0.05,
-      cy: hatCy - hullBaseRy * 0.38,
-      rx: hullBaseRx * 0.48,
-      ry: hullBaseRy * 0.50,
-      rows: 14,
-      cols: 26,
-      baseColor: '#15803d',
-      lightColor: '#a3e635',
-      shadowColor: '#14532d',
-      wobble: 0.036,
-      stroke: '#65a30d',
-      strokeWidth: 0.45,
-      lightBiasX: -0.40,
-      lightBiasY: -0.45,
-    })
-    drawDeckFitting(dim.l * 0.16, 0, Math.max(5, deckUnit * 0.42), hPx * 2.64, '#6b7280', '#d1d5db')
-    drawDeckFitting(dim.l * 0.13, 0, Math.max(3.2, deckUnit * 0.26), hPx * 2.86, '#4b5563', '#e5e7eb')
-
-    const [hatTurretX, hatTurretY] = this.w2s(...localToWorld(dim.l * 0.16, 0))
-    const hatTurretLift = hPx * 2.90
-    ctx.save()
-    ctx.translate(hatTurretX, hatTurretY - hatTurretLift)
-    ctx.beginPath()
-    ctx.moveTo(-deckUnit * 0.46, deckUnit * 0.18)
-    ctx.lineTo(-deckUnit * 0.34, -deckUnit * 0.34)
-    ctx.lineTo(deckUnit * 0.22, -deckUnit * 0.40)
-    ctx.lineTo(deckUnit * 0.54, -deckUnit * 0.06)
-    ctx.lineTo(deckUnit * 0.42, deckUnit * 0.34)
-    ctx.lineTo(-deckUnit * 0.20, deckUnit * 0.38)
-    ctx.closePath()
-    ctx.fillStyle = '#9ca3af'
-    ctx.fill()
-    ctx.strokeStyle = '#e5e7eb'
-    ctx.lineWidth = 0.8
-    ctx.stroke()
-    ctx.restore()
-    for (const offset of [-0.34, 0, 0.34]) {
-      ctx.beginPath()
-      ctx.moveTo(hatTurretX + deckUnit * offset * 0.9, hatTurretY - hatTurretLift - deckUnit * 0.08)
-      ctx.lineTo(hatTurretX + deckUnit * (0.78 + offset * 0.25), hatTurretY - hatTurretLift - deckUnit * 0.44)
-      ctx.strokeStyle = '#d1d5db'
-      ctx.lineWidth = Math.max(1.3, deckUnit * 0.16)
-      ctx.stroke()
-    }
-    ctx.beginPath()
-    ctx.moveTo(hatTurretX + deckUnit * 0.10, hatTurretY - hatTurretLift - deckUnit * 0.30)
-    ctx.lineTo(hatTurretX + deckUnit * 0.10, hatTurretY - hatTurretLift - deckUnit * 0.76)
-    ctx.strokeStyle = '#94a3b8'
-    ctx.lineWidth = 1
-    ctx.stroke()
-    drawDeckFitting(dim.l * 0.12, 0, Math.max(1.6, deckUnit * 0.10), hPx * 3.18, '#94a3b8', '#e2e8f0')
-
-    const scarfY = hy - hPx * 1.88
-    drawFacetedEllipseMesh(ctx, {
-      cx: hx,
-      cy: scarfY,
-      rx: hullBaseRx * 0.58,
-      ry: hullBaseRy * 0.16,
-      rows: 6,
-      cols: 28,
-      baseColor: '#b91c1c',
-      lightColor: '#ef4444',
-      shadowColor: '#7f1d1d',
-      wobble: 0.03,
-      stroke: '#991b1b',
-      strokeWidth: 0.35,
-      lightBiasX: -0.25,
-      lightBiasY: -0.15,
-      stripeEvery: 4,
-      stripeColor: '#166534',
-    })
-    drawFacetedRibbon(ctx, {
-      x: hx + hullBaseRx * 0.04,
-      y: scarfY + hullBaseRy * 0.10,
-      width: hullBaseRx * 0.27,
-      height: hullBaseRy * 1.15,
-      slant: -hullBaseRx * 0.10,
-      rows: 14,
-      cols: 8,
-      baseColor: '#b91c1c',
-      lightColor: '#ef4444',
-      shadowColor: '#7f1d1d',
-      stripeEvery: 4,
-      stripeColor: '#166534',
-    })
-    drawFacetedRibbon(ctx, {
-      x: hx - hullBaseRx * 0.10,
-      y: scarfY + hullBaseRy * 0.03,
-      width: hullBaseRx * 0.18,
-      height: hullBaseRy * 0.74,
-      slant: hullBaseRx * 0.04,
-      rows: 10,
-      cols: 6,
-      baseColor: '#166534',
-      lightColor: '#22c55e',
-      shadowColor: '#14532d',
-      stripeEvery: 2,
-      stripeColor: '#b91c1c',
-    })
-
-    ctx.fillStyle = '#0f172a'
-    for (const lat of [-dim.w * 0.11, dim.w * 0.11]) {
-      const [ex, ey] = this.w2s(...localToWorld(dim.l * 0.26, lat))
-      const eyeR = Math.max(2.3, dim.w * iso.scale * 0.045)
-      drawFacetedEllipseMesh(ctx, {
-        cx: ex,
-        cy: ey - hPx * 2.14,
-        rx: eyeR * 1.02,
-        ry: eyeR * 1.18,
-        rows: 5,
-        cols: 10,
-        baseColor: '#111827',
-        lightColor: '#4b5563',
-        shadowColor: '#020617',
-        wobble: 0.03,
-        stroke: '#374151',
-        strokeWidth: 0.2,
-        lightBiasX: -0.30,
-        lightBiasY: -0.50,
-      })
-    }
-
-    const [nx, ny] = this.w2s(...localToWorld(dim.l * 0.33, 0))
-    const noseR = Math.max(4, dim.w * iso.scale * 0.08)
-    drawFacetedNose(ctx, nx, ny - hPx * 2.06, noseR)
-    drawDeckFitting(dim.l * 0.30, -dim.w * 0.07, Math.max(0.75, deckUnit * 0.05), hPx * 2.18, '#ffffff', '#cbd5e1')
-    drawDeckFitting(dim.l * 0.29, dim.w * 0.08, Math.max(0.75, deckUnit * 0.05), hPx * 2.18, '#ffffff', '#cbd5e1')
-
-    ctx.strokeStyle = '#111827'
-    ctx.lineWidth = 1.6
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    ctx.beginPath()
-    ctx.moveTo(hx - hullBaseRx * 0.21, hy - hPx * 2.02)
-    ctx.bezierCurveTo(
-      hx - hullBaseRx * 0.12,
-      hy - hPx * 1.95,
-      hx + hullBaseRx * 0.08,
-      hy - hPx * 1.92,
-      hx + hullBaseRx * 0.22,
-      hy - hPx * 2.02,
-    )
-    ctx.stroke()
-
-    for (const lon of [dim.l * 0.06, -dim.l * 0.04, -dim.l * 0.14]) {
-      drawPorthole(lon, dim.w * 0.18, hPx * 1.58, Math.max(2, deckUnit * 0.10))
-      drawPorthole(lon, -dim.w * 0.18, hPx * 1.58, Math.max(2, deckUnit * 0.10))
-    }
-
-    const turrets = turretLayout('yukimura', dim)
-    const aimTick = this.effectLog.length > 0 ? this.effectLog[this.effectLog.length - 1]!.tick : 0
-    for (const turret of turrets) {
-      const [tx, ty] = localToWorld(turret.lon, turret.lat)
-      const [sx, sy] = this.w2s(tx, ty)
-      const r = Math.max(2.8, turret.radius * iso.scale * (Math.abs(turret.lat) > 0 ? 0.92 : 1.04))
-      const lift = Math.abs(turret.lat) > 0 ? hPx * 1.52 : turret.lon > dim.l * 0.2 ? hPx * 1.30 : hPx * 1.08
-      ctx.save()
-      ctx.translate(sx, sy - lift)
-      ctx.scale(1.22, 0.68)
-      ctx.beginPath()
-      ctx.arc(0, 0, r, 0, Math.PI * 2)
-      ctx.fillStyle = '#6b7280'
-      ctx.fill()
-      ctx.strokeStyle = '#d1d5db'
-      ctx.lineWidth = 0.75
-      ctx.stroke()
-      ctx.restore()
-
-      ctx.save()
-      ctx.translate(sx, sy - lift - r * 0.54)
-      ctx.beginPath()
-      ctx.moveTo(-r * 0.9, r * 0.35)
-      ctx.lineTo(-r * 0.55, -r * 0.78)
-      ctx.lineTo(r * 0.48, -r * 0.78)
-      ctx.lineTo(r * 0.92, r * 0.15)
-      ctx.lineTo(r * 0.30, r * 0.82)
-      ctx.lineTo(-r * 0.75, r * 0.72)
-      ctx.closePath()
-      ctx.fillStyle = '#9ca3af'
-      ctx.fill()
-      ctx.strokeStyle = '#e5e7eb'
-      ctx.lineWidth = 0.7
-      ctx.stroke()
-      ctx.restore()
-
-      const aim = this.turretAimDirection(ship, { x: tx, y: ty, z: 0 }, aimTick, dim.l * 0.25)
-      const barrelBaseY = sy - lift - r * 0.46
-      const spread = turret.barrels === 3 ? [-0.72, 0, 0.72] : turret.barrels === 2 ? [-0.42, 0.42] : [0]
-      for (const offset of spread) {
-        const bx = tx + aim.x * dim.l * 0.14
-        const by = ty + aim.y * dim.l * 0.14
-        const [barrelX, barrelY] = this.w2s(bx, by)
-        ctx.beginPath()
-        ctx.moveTo(sx + offset * r * 0.9, barrelBaseY)
-        ctx.lineTo(barrelX + offset * r * 0.22, barrelY - lift - r * 0.20)
-        ctx.strokeStyle = '#d1d5db'
-        ctx.lineWidth = Math.max(1, r * 0.26)
-        ctx.stroke()
-      }
-    }
-
-    for (const lat of [-dim.w * 0.82, dim.w * 0.82]) {
-      const [mx, my] = this.w2s(...localToWorld(dim.l * 0.00, lat))
-      ctx.beginPath()
-      ctx.moveTo(mx, my - hPx * 1.52)
-      ctx.lineTo(mx + Math.sign(lat) * deckUnit * 0.58, my - hPx * 1.58)
-      ctx.strokeStyle = '#cbd5e1'
-      ctx.lineWidth = Math.max(1.1, deckUnit * 0.12)
-      ctx.stroke()
-      drawDeckFitting(dim.l * 0.02, lat, Math.max(3.2, deckUnit * 0.20), hPx * 1.50, '#f8fafc', '#cbd5e1')
-      drawDeckFitting(dim.l * 0.34, lat * 0.94, Math.max(4.2, deckUnit * 0.24), hPx * 1.34, '#f8fafc', '#cbd5e1')
-    }
-
-    const mastBase = this.w2s(...localToWorld(-dim.l * 0.14, dim.w * 0.18))
-    ctx.strokeStyle = '#94a3b8'
-    ctx.lineWidth = 1.2
-    ctx.beginPath()
-    ctx.moveTo(mastBase[0], mastBase[1] - hPx * 1.58)
-    ctx.lineTo(mastBase[0], mastBase[1] - hPx * 2.48)
-    ctx.stroke()
-    ctx.fillStyle = '#dc2626'
-    drawClosedPath(ctx, [
-      [mastBase[0], mastBase[1] - hPx * 2.42],
-      [mastBase[0] + hullBaseRx * 0.22, mastBase[1] - hPx * 2.34],
-      [mastBase[0], mastBase[1] - hPx * 2.24],
-    ])
-    ctx.fill()
-    ctx.fillStyle = '#166534'
-    drawClosedPath(ctx, [
-      [mastBase[0], mastBase[1] - hPx * 2.24],
-      [mastBase[0] + hullBaseRx * 0.16, mastBase[1] - hPx * 2.19],
-      [mastBase[0], mastBase[1] - hPx * 2.11],
-    ])
-    ctx.fill()
-
-    for (const [lon, lat] of [[dim.l * 0.44, 0], [dim.l * 0.52, 0.10 * dim.w], [dim.l * 0.56, -0.08 * dim.w]] as Array<[number, number]>) {
-      const [sx, sy] = this.w2s(...localToWorld(lon, lat))
-      ctx.save()
-      ctx.translate(sx, sy - hPx * 1.10)
-      ctx.scale(1.2, 0.8)
-      ctx.beginPath()
-      ctx.arc(0, 0, Math.max(3.2, deckUnit * 0.16), 0, Math.PI * 2)
-      ctx.fillStyle = '#ffffff'
-      ctx.fill()
-      ctx.strokeStyle = '#cbd5e1'
-      ctx.lineWidth = 0.6
-      ctx.stroke()
-      ctx.restore()
-    }
-
-    const barW = dim.l * iso.scale * 0.65
-    const barY = cy - hPx * 2.72 - 14
-    const hpRatio = ship.hp / ship.maxHp
-    ctx.fillStyle = 'rgba(0,0,0,0.6)'
-    ctx.fillRect(cx - barW / 2 - 1, barY - 1, barW + 2, 6)
-    ctx.fillStyle = hpRatio > 0.5 ? '#22c55e' : hpRatio > 0.25 ? '#eab308' : '#ef4444'
-    ctx.fillRect(cx - barW / 2, barY, barW * hpRatio, 4)
-  }
-
-  private renderYukimuraDetails(
-    dim: { l: number; w: number; h: number },
-    hPx: number,
-    localToWorld: (lon: number, lat: number) => [number, number],
-  ): void {
-    const { ctx } = this
-
-    const drawDeckBand = (lon: number, lat0: number, lat1: number, color: string): void => {
-      const halfL = dim.l * 0.018
-      const pts = [
-        localToWorld(lon + halfL, lat0),
-        localToWorld(lon + halfL, lat1),
-        localToWorld(lon - halfL, lat1),
-        localToWorld(lon - halfL, lat0),
-      ].map(([x, y]) => this.w2s(x, y)) as [number, number][]
-      drawClosedPath(ctx, pts.map(([x, y]) => [x, y - hPx - 1] as [number, number]))
-      ctx.fillStyle = color
-      ctx.fill()
-    }
-
-    for (let i = 0; i < 5; i++) {
-      const lon = -dim.l * 0.23 + i * dim.l * 0.052
-      drawDeckBand(lon, -dim.w * 0.40, dim.w * 0.40, i % 2 === 0 ? '#dc2626' : '#15803d')
-    }
-
-    const hatCenter = localToWorld(dim.l * 0.02, 0)
-    const [hx, hy] = this.w2s(hatCenter[0], hatCenter[1])
-    ctx.save()
-    ctx.translate(hx, hy - hPx - dim.h * 0.22)
-    ctx.scale(1.55, 0.68)
-    ctx.beginPath()
-    ctx.arc(0, 0, Math.max(5, dim.w * 0.16), 0, Math.PI * 2)
-    ctx.fillStyle = '#166534'
-    ctx.fill()
-    ctx.strokeStyle = '#22c55e'
-    ctx.lineWidth = 1.2
-    ctx.stroke()
-    ctx.restore()
-
-    const nose = localToWorld(dim.l * 0.30, 0)
-    const [nx, ny] = this.w2s(nose[0], nose[1])
-    ctx.save()
-    ctx.translate(nx, ny - hPx - 1)
-    ctx.scale(1.25, 0.65)
-    ctx.beginPath()
-    ctx.arc(0, 0, Math.max(2.5, dim.w * 0.055), 0, Math.PI * 2)
-    ctx.fillStyle = '#f59e0b'
-    ctx.fill()
-    ctx.restore()
-  }
-
-  private turretAimDirection(ship: ShipEntity, mount: Vec3, tick: number, maxMountDistance: number): { x: number; y: number } {
-    let best: CombatEvent | undefined
-    let bestScore = Number.POSITIVE_INFINITY
-
-    for (const ev of this.effectLog) {
-      if (ev.type !== 'weapon.fired' || ev.sourceId !== ship.id || !ev.position || !ev.targetPosition) continue
-      const age = tick - ev.tick
-      if (age < 0 || age > 70) continue
-
-      const dx = ev.position.x - mount.x
-      const dy = ev.position.y - mount.y
-      const distSq = dx * dx + dy * dy
-      if (distSq > maxMountDistance * maxMountDistance) continue
-
-      const score = distSq + age * 12
-      if (score < bestScore) {
-        best = ev
-        bestScore = score
-      }
-    }
-
-    if (best?.targetPosition) {
-      const dx = best.targetPosition.x - mount.x
-      const dy = best.targetPosition.y - mount.y
-      const len = Math.hypot(dx, dy)
-      if (len > 0) return { x: dx / len, y: dy / len }
-    }
-
-    return { x: Math.cos(ship.angle), y: Math.sin(ship.angle) }
-  }
-
   // ── projectile ─────────────────────────────────────────────────────────────
 
   private renderProjectile(proj: ProjectileEntity, state: CombatState): void {
-    if (traceFor(proj.weaponId) === 'rail' && proj.launchPos) {
-      drawEnergyTrace(this.ctx, this.w2s.bind(this), proj.launchPos, proj.pos, false, .8)
+    const trace = traceFor(proj.weaponId)
+    if ((trace === 'rail' || proj.weaponId === 'weapon.aa.pulse-laser.ii') && proj.launchPos) {
+      drawEnergyTrace(this.ctx, this.project, proj.launchPos, proj.pos, trace !== 'rail', 1)
       return
     }
     const owner = state.entities.get(proj.ownerId)
+    // Coastal beams charge at the muzzle until the final tick. Mark their locked aim before impact.
+    if (trace === 'beam' && owner?.kind === 'building' && proj.targetPos) {
+      const ctx = this.ctx
+      ctx.save()
+      ctx.setLineDash([7, 5])
+      ctx.lineWidth = 2
+      ctx.strokeStyle = batteryColor.laser
+      ctx.globalAlpha = 1 - .55 * proj.lifetime / proj.initialLifetime
+      ctx.beginPath()
+      ctx.moveTo(...this.w2s(proj.pos.x, proj.pos.y))
+      ctx.lineTo(...this.w2s(proj.targetPos.x, proj.targetPos.y))
+      ctx.stroke()
+      ctx.restore()
+      return
+    }
     const shape = owner?.kind === 'ship' ? SHIP_SHAPES[owner.templateId] : undefined
-    renderProjectileEntity(this.ctx, this.iso, this.w2s.bind(this), proj, shape)
+    renderProjectileEntity(this.ctx, this.iso, this.project, proj, shape, !!owner && 'team' in owner && owner.team === 'enemy')
   }
 
   private renderShipFires(ships: readonly ShipEntity[], tick: number): void {
@@ -1819,12 +877,13 @@ export class CanvasRenderer {
         ctx.fillStyle = '#ffaff1'
         ctx.fillText('BOSS', x, y)
       } else if (ship.id === 'ship.player') {
+        const label = ship.templateId === TEST_SHIP.templateId ? TEST_SHIP.name : '自艦'
         ctx.font = 'bold 12px sans-serif'
         ctx.strokeStyle = '#061725'
         ctx.lineWidth = 2
-        ctx.strokeText('自艦', cx + barW * 1.07, barY - 14)
+        ctx.strokeText(label, cx + barW * 1.07, barY - 14)
         ctx.fillStyle = '#90ffec'
-        ctx.fillText('自艦', cx + barW * 1.07, barY - 14)
+        ctx.fillText(label, cx + barW * 1.07, barY - 14)
       } else if (ship.id.startsWith('ship.escort.')) ctx.fillText('僚' + ship.id.slice(-1), cx + barW / 2 + 3, barY + 5)
       else ctx.fillText(ship.id === 'ship.transport' ? '輸送' : 'ALLY', cx + barW * 1.07, barY - 14)
       ctx.restore()
@@ -1844,7 +903,8 @@ export class CanvasRenderer {
     for (let i = 0; i <= STEPS; i++) {
       const a = (i / STEPS) * Math.PI * 2
       const [sx, sy] = this.w2s(player.pos.x + Math.cos(a) * R, player.pos.y + Math.sin(a) * R)
-      i === 0 ? ctx.moveTo(sx, sy) : ctx.lineTo(sx, sy)
+      if (i === 0) ctx.moveTo(sx, sy)
+      else ctx.lineTo(sx, sy)
     }
     ctx.closePath()
 
@@ -1957,187 +1017,6 @@ function drawClosedPath(ctx: CanvasRenderingContext2D, points: [number, number][
 }
 
 // Catmull-Rom spline through all points (closed loop) — smoother coastlines.
-function drawSmoothClosedPath(ctx: CanvasRenderingContext2D, points: [number, number][]): void {
-  if (points.length < 3) { drawClosedPath(ctx, points); return }
-  const n = points.length
-  ctx.beginPath()
-  ctx.moveTo(points[0]![0], points[0]![1])
-  for (let i = 0; i < n; i++) {
-    const p0 = points[(i - 1 + n) % n]!
-    const p1 = points[i]!
-    const p2 = points[(i + 1) % n]!
-    const p3 = points[(i + 2) % n]!
-    const cp1x = p1[0] + (p2[0] - p0[0]) / 6
-    const cp1y = p1[1] + (p2[1] - p0[1]) / 6
-    const cp2x = p2[0] - (p3[0] - p1[0]) / 6
-    const cp2y = p2[1] - (p3[1] - p1[1]) / 6
-    ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2[0], p2[1])
-  }
-  ctx.closePath()
-}
-
-function facetedOvalPoints(
-  cx: number,
-  cy: number,
-  rx: number,
-  ry: number,
-  facets: number,
-  phase = 0,
-): [number, number][] {
-  const pts: [number, number][] = []
-  for (let i = 0; i < facets; i++) {
-    const a = phase + (Math.PI * 2 * i) / facets
-    const wobble = 1 + (i % 3 === 0 ? 0.045 : i % 3 === 1 ? -0.025 : 0.015)
-    pts.push([cx + Math.cos(a) * rx * wobble, cy + Math.sin(a) * ry * wobble])
-  }
-  return pts
-}
-
-type FacetedEllipseMeshOptions = {
-  cx: number
-  cy: number
-  rx: number
-  ry: number
-  rows: number
-  cols: number
-  baseColor: string
-  lightColor: string
-  shadowColor: string
-  wobble: number
-  stroke: string
-  strokeWidth: number
-  lightBiasX: number
-  lightBiasY: number
-  stripeEvery?: number
-  stripeColor?: string
-}
-
-function drawFacetedEllipseMesh(ctx: CanvasRenderingContext2D, opts: FacetedEllipseMeshOptions): void {
-  const {
-    cx, cy, rx, ry, rows, cols, baseColor, lightColor, shadowColor, wobble, stroke, strokeWidth, lightBiasX, lightBiasY, stripeEvery, stripeColor,
-  } = opts
-  const ringPoints: [number, number][][] = []
-  for (let row = 0; row <= rows; row++) {
-    const v = row / rows
-    const theta = -Math.PI / 2 + Math.PI * v
-    const ringScaleY = Math.sin(theta)
-    const ringScaleX = Math.cos(theta)
-    const rowRx = Math.max(0.001, rx * ringScaleX)
-    const rowCy = cy + ringScaleY * ry
-    const ring: [number, number][] = []
-    for (let col = 0; col <= cols; col++) {
-      const u = col / cols
-      const angle = u * Math.PI * 2
-      const noise = 1 + signedNoise(u * 4.7, v * 5.3, row + col + 11) * wobble
-      ring.push([
-        cx + Math.cos(angle) * rowRx * noise,
-        rowCy + Math.sin(angle) * ry * 0.04 * noise,
-      ])
-    }
-    ringPoints.push(ring)
-  }
-
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const p00 = ringPoints[row]![col]!
-      const p01 = ringPoints[row]![col + 1]!
-      const p10 = ringPoints[row + 1]![col]!
-      const p11 = ringPoints[row + 1]![col + 1]!
-      const cellColor = stripeEvery && stripeColor && Math.floor(col / stripeEvery) % 2 === 1 ? stripeColor : baseColor
-      fillFacetTriangle(ctx, p00, p10, p11, cellColor, lightColor, shadowColor, lightBiasX, lightBiasY, stroke, strokeWidth)
-      fillFacetTriangle(ctx, p00, p11, p01, cellColor, lightColor, shadowColor, lightBiasX, lightBiasY, stroke, strokeWidth)
-    }
-  }
-}
-
-type FacetedRibbonOptions = {
-  x: number
-  y: number
-  width: number
-  height: number
-  slant: number
-  rows: number
-  cols: number
-  baseColor: string
-  lightColor: string
-  shadowColor: string
-  stripeEvery: number
-  stripeColor: string
-}
-
-function drawFacetedRibbon(ctx: CanvasRenderingContext2D, opts: FacetedRibbonOptions): void {
-  const { x, y, width, height, slant, rows, cols, baseColor, lightColor, shadowColor, stripeEvery, stripeColor } = opts
-  const grid: [number, number][][] = []
-  for (let row = 0; row <= rows; row++) {
-    const t = row / rows
-    const rowWidth = width * (1 - t * 0.18)
-    const centerX = x + slant * t + Math.sin(t * Math.PI * 1.2) * width * 0.08
-    const rowY = y + height * t
-    const rowPoints: [number, number][] = []
-    for (let col = 0; col <= cols; col++) {
-      const u = col / cols
-      const bend = Math.sin((u - 0.5) * Math.PI) * width * 0.08
-      rowPoints.push([
-        centerX + (u - 0.5) * rowWidth + signedNoise(u * 7.1, t * 6.2, row + col + 31) * width * 0.012,
-        rowY + bend * 0.22,
-      ])
-    }
-    grid.push(rowPoints)
-  }
-
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const p00 = grid[row]![col]!
-      const p01 = grid[row]![col + 1]!
-      const p10 = grid[row + 1]![col]!
-      const p11 = grid[row + 1]![col + 1]!
-      const color = Math.floor(col / stripeEvery) % 2 === 0 ? baseColor : stripeColor
-      fillFacetTriangle(ctx, p00, p10, p11, color, lightColor, shadowColor, -0.18, -0.34, shadowColor, 0.35)
-      fillFacetTriangle(ctx, p00, p11, p01, color, lightColor, shadowColor, -0.18, -0.34, shadowColor, 0.35)
-    }
-  }
-}
-
-function drawFacetedNose(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
-  const tip: [number, number] = [cx + r * 1.3, cy]
-  const top: [number, number] = [cx - r * 0.42, cy - r * 0.72]
-  const bottom: [number, number] = [cx - r * 0.42, cy + r * 0.72]
-  const midTop: [number, number] = [cx + r * 0.36, cy - r * 0.30]
-  const midBottom: [number, number] = [cx + r * 0.36, cy + r * 0.30]
-  fillFacetTriangle(ctx, tip, midTop, midBottom, '#f59e0b', '#fdba74', '#c2410c', -0.25, -0.4, '#c2410c', 0.28)
-  fillFacetTriangle(ctx, top, midTop, bottom, '#ea580c', '#fdba74', '#9a3412', -0.25, -0.4, '#9a3412', 0.28)
-  fillFacetTriangle(ctx, bottom, midTop, midBottom, '#f97316', '#fdba74', '#c2410c', -0.25, -0.4, '#c2410c', 0.28)
-}
-
-function fillFacetTriangle(
-  ctx: CanvasRenderingContext2D,
-  a: [number, number],
-  b: [number, number],
-  c: [number, number],
-  baseColor: string,
-  lightColor: string,
-  shadowColor: string,
-  lightBiasX: number,
-  lightBiasY: number,
-  stroke: string,
-  strokeWidth: number,
-): void {
-  const mx = (a[0] + b[0] + c[0]) / 3
-  const my = (a[1] + b[1] + c[1]) / 3
-  const nx = ((b[1] - a[1]) + (c[1] - b[1]) + (a[1] - c[1])) * 0.02 + lightBiasX
-  const ny = -((b[0] - a[0]) + (c[0] - b[0]) + (a[0] - c[0])) * 0.02 + lightBiasY
-  const light = Math.max(-1, Math.min(1, nx * 0.85 + ny * 1.1 + signedNoise(mx * 0.01, my * 0.01, 97) * 0.18))
-  const tone = light >= 0
-    ? lerpHex(baseColor, lightColor, Math.min(0.78, light * 0.72))
-    : lerpHex(baseColor, shadowColor, Math.min(0.82, -light * 0.70))
-  drawClosedPath(ctx, [a, b, c])
-  ctx.fillStyle = tone
-  ctx.fill()
-  ctx.strokeStyle = stroke
-  ctx.lineWidth = strokeWidth
-  ctx.stroke()
-}
-
 function signedNoise(x: number, y: number, salt: number): number {
   const n = Math.sin(x * 12.9898 + y * 78.233 + salt * 37.719) * 43758.5453
   return (n - Math.floor(n)) * 2 - 1
@@ -2156,29 +1035,10 @@ function canSeeEntity(
 ): boolean {
   if (!entity) return false
   if (entity.kind === 'objective') return true
-  if (entity.kind === 'ship') {
-    const ship = entity as ShipEntity
-    return ship.team === 'player' || state.detectedByPlayer.has(ship.id)
-  }
-  if (entity.kind === 'building') {
-    const building = entity as BuildingEntity
-    return state.detectedByPlayer.has(building.id) || canSeePosition(building.pos)
-  }
-  if (entity.kind === 'projectile') return canSeePosition((entity as ProjectileEntity).pos)
+  if (entity.kind === 'ship') return entity.team === 'player' || state.detectedByPlayer.has(entity.id)
+  if (entity.kind === 'building') return state.detectedByPlayer.has(entity.id) || canSeePosition(entity.pos)
+  if (entity.kind === 'projectile') return canSeePosition(entity.pos)
   return false
-}
-
-function battlefieldWeather(state: CombatState): WeatherMode {
-  for (const entity of state.entities.values()) {
-    if (
-      entity.kind === 'ship' &&
-      !(entity as ShipEntity).destroyed &&
-      (entity as ShipEntity).templateId === 'hull.enemy.boss.dreadnought'
-    ) {
-      return 'storm'
-    }
-  }
-  return 'clear'
 }
 
 function impactWorldRadius(type: WeaponType): number {
@@ -2192,120 +1052,4 @@ function weaponTypeFromId(weaponId: string | undefined): WeaponType {
   if (weaponId.includes('secondary')) return 'secondary'
   if (weaponId.includes('aa')) return 'aa'
   return 'gun'
-}
-
-function shipHullPoints(shape: ShipShapeClass, l: number, w: number): [number, number][] {
-  if (shape === 'destroyer') {
-    return [
-      [l, 0],
-      [l * 0.66, -w * 0.78],
-      [-l * 0.74, -w],
-      [-l, -w * 0.42],
-      [-l, w * 0.42],
-      [-l * 0.74, w],
-      [l * 0.66, w * 0.78],
-    ]
-  }
-  if (shape === 'cruiser') {
-    return [
-      [l, 0],
-      [l * 0.78, -w * 0.85],
-      [l * 0.18, -w],
-      [-l * 0.78, -w * 0.88],
-      [-l, -w * 0.55],
-      [-l, w * 0.55],
-      [-l * 0.78, w * 0.88],
-      [l * 0.18, w],
-      [l * 0.78, w * 0.85],
-    ]
-  }
-  if (shape === 'yukimura') {
-    // 丸みを帯びた雪だるま船体: 船首は小さく尖り、最大幅は中央付近、船尾は広く丸い
-    return [
-      [l,         0],
-      [l * 0.88, -w * 0.50],
-      [l * 0.55, -w * 0.90],
-      [l * 0.05, -w * 1.00],
-      [-l * 0.45, -w * 0.92],
-      [-l * 0.82, -w * 0.64],
-      [-l,        -w * 0.28],
-      [-l,         w * 0.28],
-      [-l * 0.82,  w * 0.64],
-      [-l * 0.45,  w * 0.92],
-      [l * 0.05,   w * 1.00],
-      [l * 0.55,   w * 0.90],
-      [l * 0.88,   w * 0.50],
-    ]
-  }
-  const sternWidth = shape === 'boss' ? 0.78 : 0.62
-  return [
-    [l, 0],
-    [l * 0.88, -w * 0.62],
-    [l * 0.40, -w],
-    [-l * 0.72, -w],
-    [-l, -w * sternWidth],
-    [-l, w * sternWidth],
-    [-l * 0.72, w],
-    [l * 0.40, w],
-    [l * 0.88, w * 0.62],
-  ]
-}
-
-function superstructureSpec(
-  shape: ShipShapeClass,
-  dim: { l: number; w: number; h: number },
-  towerMount?: { x: number; y: number },
-): { offset: number; lateral: number; l: number; w: number; h: number } {
-  const mounted = towerMount ? { offset: -towerMount.y * dim.l * 0.42, lateral: -towerMount.x * dim.w * 0.30 } : null
-  const place = (offset: number, l: number, w: number, h: number) => ({
-    offset: mounted?.offset ?? offset,
-    lateral: mounted?.lateral ?? 0,
-    l,
-    w,
-    h,
-  })
-  if (shape === 'destroyer') return place(-dim.l * 0.03, dim.l * 0.22, dim.w * 0.46, 0.42)
-  if (shape === 'cruiser') return place(-dim.l * 0.02, dim.l * 0.25, dim.w * 0.54, 0.58)
-  if (shape === 'yukimura') return place(-dim.l * 0.02, dim.l * 0.28, dim.w * 0.60, 0.72)
-  if (shape === 'boss') return place(-dim.l * 0.04, dim.l * 0.34, dim.w * 0.62, 0.82)
-  return place(-dim.l * 0.03, dim.l * 0.30, dim.w * 0.58, 0.70)
-}
-
-function turretLayout(shape: ShipShapeClass, dim: { l: number; w: number }): Array<{ lon: number; lat: number; radius: number; barrels: number }> {
-  if (shape === 'destroyer') {
-    return [
-      { lon: dim.l * 0.26, lat: 0, radius: dim.w * 0.20, barrels: 1 },
-    ]
-  }
-  if (shape === 'cruiser') {
-    return [
-      { lon: dim.l * 0.27, lat: 0, radius: dim.w * 0.18, barrels: 2 },
-      { lon: -dim.l * 0.28, lat: 0, radius: dim.w * 0.18, barrels: 2 },
-    ]
-  }
-  if (shape === 'boss') {
-    return [
-      { lon: dim.l * 0.34, lat: 0, radius: dim.w * 0.19, barrels: 3 },
-      { lon: dim.l * 0.12, lat: 0, radius: dim.w * 0.18, barrels: 3 },
-      { lon: -dim.l * 0.34, lat: 0, radius: dim.w * 0.19, barrels: 3 },
-      { lon: -dim.l * 0.08, lat: -dim.w * 0.28, radius: dim.w * 0.12, barrels: 2 },
-      { lon: -dim.l * 0.08, lat: dim.w * 0.28, radius: dim.w * 0.12, barrels: 2 },
-    ]
-  }
-  if (shape === 'yukimura') {
-    return [
-      { lon: dim.l * 0.34, lat: 0, radius: dim.w * 0.17, barrels: 2 },
-      { lon: dim.l * 0.08, lat: 0, radius: dim.w * 0.16, barrels: 2 },
-      { lon: -dim.l * 0.32, lat: 0, radius: dim.w * 0.17, barrels: 2 },
-      { lon: -dim.l * 0.08, lat: dim.w * 0.30, radius: dim.w * 0.11, barrels: 2 },
-      { lon: -dim.l * 0.08, lat: -dim.w * 0.30, radius: dim.w * 0.11, barrels: 2 },
-    ]
-  }
-  return [
-    { lon: dim.l * 0.34, lat: 0, radius: dim.w * 0.18, barrels: 2 },
-    { lon: dim.l * 0.10, lat: 0, radius: dim.w * 0.17, barrels: 2 },
-    { lon: -dim.l * 0.32, lat: 0, radius: dim.w * 0.18, barrels: 2 },
-    { lon: -dim.l * 0.08, lat: dim.w * 0.28, radius: dim.w * 0.12, barrels: 2 },
-    { lon: -dim.l * 0.08, lat: -dim.w * 0.28, radius: dim.w * 0.12, barrels: 2 },
-  ]
 }

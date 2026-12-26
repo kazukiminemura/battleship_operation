@@ -1,13 +1,10 @@
 /* One workspace with a single scrolling inspector. */
 .sd-root--design { max-height: 100dvh; min-height: 0; }
 .sd-root--design .sd-header { min-height: 34px; padding: 4px 8px; gap: 4px; }
-.sd-root--design .sd-header-title { font-size: 11px; letter-spacing: 0; }
 .sd-root--design .sd-workshop-nav { padding: 4px 8px; }
 .sd-root--design .sd-workshop-nav button { padding: 4px 10px; font-size: 11px; }
 .sd-root--design .sd-workbench { display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 25vw, 310px); grid-template-rows: minmax(0, 1fr); grid-template-areas: 'drawing inspector'; flex: 1 1 0; min-height: 0; overflow: hidden; }
 .sd-root--design .sd-center { display: flex; flex-direction: column; width: auto; min-height: 0; padding: 6px 12px; overflow: hidden; background-color: #0b2937; background-image: linear-gradient(#66a1b00d 1px, transparent 1px), linear-gradient(90deg, #66a1b00d 1px, transparent 1px), linear-gradient(#66a1b015 1px, transparent 1px), linear-gradient(90deg, #66a1b015 1px, transparent 1px); background-size: 8px 8px, 8px 8px, 40px 40px, 40px 40px; }
-.sd-root--design .sd-hull-tabs { margin: 0 0 3px; overflow-x: auto; gap: 4px; }
-.sd-root--design .sd-hull-tab { padding: 3px 7px; font-size: 10px; white-space: nowrap; }
 .sd-root--design .sd-drawing-toolbar { gap: 4px 8px; padding: 0 0 5px; font-size: 10px; }
 .sd-root--design .sd-drawing-toolbar button { padding: 3px 6px; font-size: 10px; }
 .sd-selection-toolbar { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 10px; padding: 6px 8px; border: 1px solid #526f79; background: #092630; color: #afc5c8; font-size: 11px; }
@@ -116,7 +113,7 @@
 .sd-refit-options button { text-align: left; }
 .sd-refit-row {
   display: grid;
-  grid-template-columns: minmax(0, 2.1fr) repeat(2, 1.2fr) repeat(3, 1fr);
+  grid-template-columns: minmax(0, 2.1fr) repeat(2, 1.2fr) repeat(4, 1fr);
   align-items: center;
   font-variant-numeric: tabular-nums;
   gap: 6px;
@@ -133,7 +130,7 @@
 @media (max-width: 760px) {
   .sd-refit { padding: 8px; max-height: 94dvh; font-size: 12px; }
   .sd-refit[open] { gap: 5px; }
-  .sd-refit-row { grid-template-columns: 1.25fr 1.25fr repeat(3, 1fr); gap: 3px; font-size: clamp(10px, 2.9vw, 13px); }
+  .sd-refit-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; font-size: clamp(10px, 2.9vw, 13px); }
   .sd-refit-row strong { grid-column: 1 / -1; font-size: 12px; }
   .sd-refit-row small { font-size: 10px; }
   .sd-refit-row span { white-space: normal; overflow-wrap: anywhere; }
@@ -163,7 +160,6 @@
 .sd-root--design .sd-loadout-groups { grid-template-columns: minmax(0, 1fr); }
 .sd-design-status { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 5px 8px; background: #0a1820; border-top: 1px solid #506b71; color: #b9ccc6; font-size: 10px; }
 @media (max-width: 760px) {
- .sd-root--design .sd-header-title { display: none; }
  .sd-root--design .sd-header-actions { flex-wrap: wrap; gap: 3px; }
  .sd-root--design .sd-header-actions .sd-btn { font-size: 9px; padding: 3px 4px; }
  .sd-root--design .sd-workshop-nav { padding: 3px; gap: 3px; }
@@ -250,7 +246,6 @@
 /* Touch workbench */
 @media (max-width: 999px), (max-height: 499px) {
   .sd-root .sd-header { min-height: 48px; padding: 4px 6px; }
-  .sd-root--design .sd-header-title { display: none; }
   .sd-root .sd-header .sd-btn { font-size: 12px; padding: 0 7px; min-height: 38px; display: grid; place-items: center; }
   .sd-root .sd-btn-deploy { min-width: 54px; font-weight: bold; }
   .sd-root--design .sd-workshop-nav button, .sd-root--design .sd-drawing-toolbar button,
@@ -260,8 +255,6 @@
   .sd-part-search input, .sd-part-search select, .sd-campaign select { font-size: 16px; }
   .sd-campaign button, .sd-campaign select { min-height: 42px; }
   .sd-campaign header { position: sticky; top: 0; }
-  .sd-ship-select { grid-template-rows: auto auto; align-content: safe center; gap: 14px; padding: 12px; }
-  .sd-ship-card { padding: 14px 6px; gap: 10px; }
   .sd-root--design .sd-hull-hint, .sd-selection-toolbar > span { display: none; }
   /* Keep the deck still between finger-down and finger-up when a gun is selected. */
   .sd-selection-toolbar { min-height: 42px; }
@@ -280,7 +273,6 @@
   .sd-selection-actions button, .sd-selection-actions select { padding-inline: 3px; }
 }
 @media (max-height: 499px) {
-  .sd-ship-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .sd-root--design .sd-workbench {
     grid-template-columns: minmax(0, 1fr) clamp(185px, 30vw, 260px);
     grid-template-rows: minmax(0, 1fr);

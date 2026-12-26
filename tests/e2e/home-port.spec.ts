@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { starterGunPart } from '../../src/game/data/weapon-catalog'
 
 const key = 'battleship-freeform-designer-v1:slot-2'
 const saved = (page: Page) => page.evaluate(k => localStorage.getItem(k), key)
@@ -39,7 +40,12 @@ test('briefing returns to port by button or Esc and allows another sortie', asyn
   await expect(page.getByRole('group', { name: '艦橋指令' })).toBeVisible({ timeout: 15000 })
 })
 
-test('manual overwrite and sortie share the selected slot and preserve cancellation', async ({ page }, info) => {
+async function editSecondSlot(page: Page) {
+  // Keep the purchase prompt separate from blueprint confirmation.
+  await page.evaluate(part => localStorage.setItem('battleship-campaign-v1',
+    JSON.stringify({ armaments: { [part]: 1 } })), starterGunPart)
+  await page.reload()
+  await page.keyboard.press('Enter')
   const click = (name: string) => button(page, name).click()
   await click('設計図管理')
   await click('保存枠 2')
@@ -50,6 +56,12 @@ test('manual overwrite and sortie share the selected slot and preserve cancellat
   await click('主砲を1基追加')
   const edited = await page.locator('.sd-design-status').innerText()
   await click('母港へ')
+  return { original, edited }
+}
+
+test('manual overwrite and sortie share the selected slot and preserve cancellation', async ({ page }, info) => {
+  const click = (name: string) => button(page, name).click()
+  const { original, edited } = await editSecondSlot(page)
   await click('作戦海図')
   await expect(page.getByRole('img', { name: /進入経路/ })).toBeVisible()
   await click('母港へ')
@@ -92,14 +104,7 @@ test('manual overwrite and sortie share the selected slot and preserve cancellat
 test('a blueprint can be overwritten and loaded in port on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   const click = (name: string) => button(page, name).click()
-  await click('設計図管理')
-  await click('保存枠 2')
-  await click('保存')
-  const original = await saved(page)
-  await click('艦船設計局')
-  await click('主砲を1基追加')
-  const edited = await page.locator('.sd-design-status').innerText()
-  await click('母港へ')
+  const { original, edited } = await editSecondSlot(page)
   await click('設計図管理')
   await click('保存')
   await click('上書き保存')
@@ -231,7 +236,9 @@ test('4K menus keep navigation, equipment and dialogs proportional', async ({ pa
   await dialog.getByRole('button', { name: /射撃管制レーダー/ }).click()
   await expect(page.locator('.sd-mounted-aux button').last()).toContainText('射撃管制レーダー')
   await page.locator('button.sd-hlg-component[aria-label^="10cm"]').first().click()
+  await button(page, '兵装設定').click()
   await expect(page.locator('.sd-barrel-picker select')).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('Escape')
   for (const name of ['艦隊編成', '技術開発', '作戦海図']) {
     await page.locator('.sd-stations').getByRole('button', { name }).click()
     await expect(page.locator('#sd-station-title')).toHaveText(name)

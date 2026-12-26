@@ -35,20 +35,31 @@ function aftRingLimit(draft: number): number {
   return limit
 }
 
-/** Test the below-deck ring and the measured gun base, excluding projecting barrels. */
-export function mainGunFitsHull(hull: HullCatalogEntry, spec: HLGGridSpec, body: Box, ring: { top: number; h: number }): boolean {
+/** Measure the hardware seated on deck, not the projecting barrels or launch tubes. */
+export function weaponFitsHull(hull: HullCatalogEntry, spec: HLGGridSpec, body: Box, ring?: { top: number; h: number } | null): boolean {
   const frame = shipFrame(hull)
   const pitch = MOUNT_LENGTH_SCALE * 2 / (spec.lengthCells - 1)
   const along = (row: number) => (row - spec.topR) * pitch - MOUNT_LENGTH_SCALE
   const aft = along(body.y + body.l), fore = along(body.y)
+  if (aft >= .5 || fore <= -.5) return false
   const offset = Math.max(Math.abs(body.x - spec.centerC - .5), Math.abs(body.x + body.w - spec.centerC - .5))
   const halfWidth = offset * MOUNT_BEAM_SCALE * 2 / spec.beamCells
   // Same deck loft as scripts/blender/build_battleship.py, measured at both ends of the base.
   const dd = frame.profile.kind === 'destroyer'
   const stern = Math.sqrt(1 - (1 - Math.min(1, (.5 - aft) / (dd ? .30 : .22))) ** 2)
   const bow = Math.sin(Math.min(1, (.5 + fore) / (dd ? .42 : .36)) * Math.PI / 2) ** .85
-  const draft = hullMetres(hull.templateId, frame.profile.kind).draft
-  return along(ring.top + ring.h) <= aftRingLimit(draft) && halfWidth <= .5 * Math.min(stern, bow)
+  if (halfWidth > .5 * Math.min(stern, bow)) return false
+  return !ring || along(ring.top + ring.h) <= aftRingLimit(hullMetres(hull.templateId, frame.profile.kind).draft)
+}
+
+/** A fixed rack needs an unobstructed path from the bed to the water. */
+export function obstructsLaunch(body: Box, direction: HLGComponentInstance['rotation'], other: GunClearance, spec: HLGGridSpec): boolean {
+  const path = { ...body }
+  if (direction === 0) path.y -= spec.rows
+  if (direction === 270) path.x -= spec.cols
+  if (direction === 0 || direction === 180) path.l += spec.rows
+  else path.w += spec.cols
+  return hitsBody(path, other)
 }
 
 export function componentGunGeometry(part: HLGPartDefinition) {

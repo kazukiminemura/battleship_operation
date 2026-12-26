@@ -4,17 +4,20 @@ import { calculateHLGStats, defaultHLGDesign, HLG_PARTS } from '../../src/design
 import { equipmentProjects } from '../../src/game/campaign/equipment'
 import { researchTracks } from '../../src/game/campaign/progress'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { rocketDepth, starterDepth, starterMine } from '../../src/game/data/weapon-branches'
 
 describe('equipment development catalog', () => {
   it('maps each part to exactly one nonempty reward per part', () => {
     const nodes = equipmentTrees.flatMap(t => t.nodes)
     expect(nodes).toHaveLength(33)
-    expect(nodes.map(n => n.id)).toEqual(equipmentProjects.map(p => p.id))
+    expect(nodes.map(n => n.id).sort()).toEqual(equipmentProjects.map(p => p.id).sort())
     expect(nodes.flatMap(n => n.parts)).toHaveLength(equipmentByPart.size)
     for (const tree of equipmentTrees) {
       for (const node of tree.nodes) {
-        expect(node.rewards).toHaveLength(node.id === 'artillery-4' ? 8 : node.id === 'engine-1' ? 4 : node.id === 'engine-2' ? 2 : 3)
-        expect(node.rewards.map(r => r.id)).toEqual(node.rewards.map((_, i) => node.id + '.' + (i + 1)))
+        const legacyIds = node.id === 'missile-3' ? ['missile-3.1', 'missile-3.2', 'missile-3.3', 'missile-5.2']
+          : node.id === 'missile-5' ? ['missile-5.1', 'missile-5.3'] : null
+        expect(node.rewards).toHaveLength(legacyIds?.length ?? (node.id === 'artillery-4' ? 8 : node.id === 'engine-1' ? 4 : node.id === 'engine-2' ? 2 : 3))
+        expect(node.rewards.map(r => r.id)).toEqual(legacyIds ?? node.rewards.map((_, i) => node.id + '.' + (i + 1)))
         expect(node.parts).toEqual(node.rewards.flatMap(r => r.parts))
         for (const reward of node.rewards) {
           expect(reward.name.trim()).not.toBe('')
@@ -29,11 +32,11 @@ describe('equipment development catalog', () => {
             expect(level.id).toBe(tree.id !== 'artillery' ? level.partIds[0] : reward.id + '@' + suffix)
             expect(level.mark.trim()).not.toBe('')
             expect(level.partIds.length).toBeGreaterThan(0)
-            if (level.id === 'artillery-1.1@bore' || (tree.id === 'engine' && isStarterPart(level.id, 'destroyer'))) expect(level.cost).toBe(0)
+            if (level.id === 'artillery-1.1@bore' || isStarterPart(level.id, 'destroyer')) expect(level.cost).toBe(0)
             else expect(level.cost).toBeGreaterThan(0)
             if (tree.id !== 'artillery' && tree.id !== 'systems') {
               expect(level.mark).toMatch(/^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]$/)
-              if (['machinegun', 'engine'].includes(tree.id) && index === 0) expect(level.requires).toBeNull()
+              if ([starterMine, starterDepth, rocketDepth].includes(level.id) || (['machinegun', 'engine'].includes(tree.id) && index === 0)) expect(level.requires).toBeNull()
               else expect(level.requires).toBeTruthy()
             } else if (bridge && level.mark === '1') {
               expect(level.requires).toBe(reward.id === 'systems-1.2' ? null : level.id.replace('.rear.', '.front.'))
@@ -53,6 +56,14 @@ describe('equipment development catalog', () => {
     const basic = ['part.bridge.dd', 'part.bridge.ca', 'part.bridge.bb', 'part.aux.radar']
     for (const part of HLG_PARTS) {
       const id = part.partId
+      if (id === starterDepth) {
+        expect(equipmentByPart.get(id)?.tree).toBe('asw')
+        continue
+      }
+      if (id === starterMine) {
+        expect(equipmentByPart.get(id)?.tree).toBe('torpedo')
+        continue
+      }
       if (id === 'part.weapon.weapon.gun.100mm.l30' || id === 'part.weapon.weapon.gun.127mm.l30') {
         // The starter remains the reference model for the shared 30-caliber root.
         expect(equipmentByPart.get(id)?.level).toBe('artillery-1.1@bore')

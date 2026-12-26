@@ -19,6 +19,24 @@ function placementFixture() {
 }
 
 describe('drafting workbench edits', () => {
+  it('merges either side into one combat mount and restores both identities on undo', () => {
+    const { design, cell, pair } = placementFixture()
+    const original = { ...design, components: pair }
+    const centre = { ...cell, c: hlgGridSpec(hull).centerC }
+    for (const source of pair) {
+      const preview = mirrorWeaponEdit(hull, original, source, centre, true)
+      const edit = mirrorWeaponEdit(hull, original, source, centre)
+      expect(edit.design).toEqual(preview.design)
+      expect(edit.design.components).toMatchObject([{ instanceId: source.instanceId, cell: centre }])
+      expect(hlgDesignToLoadout(hull, edit.design)[0]!.mounts).toHaveLength(1)
+      const history = reduceDesignHistory(initialDesignHistory(original), { type: 'edit', update: edit.design })
+      expect(reduceDesignHistory(history, { type: 'undo' }).present.components).toEqual(pair)
+    }
+    const unrelated = { ...pair[1]!, weaponSlot: 1 }
+    const separate = { ...design, components: [pair[0]!, unrelated] }
+    expect(mirrorWeaponEdit(hull, separate, pair[0]!, centre).design.components).toContain(unrelated)
+  })
+
   it('turns both mounts aft only after crossing the middle of the hull', () => {
     const { design, cell, pair } = placementFixture()
     const { topR, lengthCells } = hlgGridSpec(hull)

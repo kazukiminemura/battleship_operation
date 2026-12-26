@@ -140,6 +140,8 @@ describe('height-aware gun clearance', () => {
   })
 
   it('rejects barrel contact beyond a non-overlapping turret footprint and accepts superfiring clearance', () => {
+    // Allow room for the 40.6 cm gunhouse itself before testing the barrel overhang.
+    const rear = makeComponent(gun, { c: spec.centerC, r: 84 }, 0, 0)
     const design = { ...blank, components: [front] }
     expect(canPlaceHLGPart(hull, blank, gun, front.cell, 0, 0)).toBe(true)
     expect(canPlaceHLGPart(hull, blank, gun, rear.cell, 0, 0)).toBe(true)
@@ -152,9 +154,11 @@ describe('height-aware gun clearance', () => {
   })
 
   it('detects crossing barrels, and respects all four placement directions', () => {
-    const small = { ...gun, footprint: { w: 1, h: 1 }, barrels: 1 }
+    // A one-cell icon no longer shrinks a battleship turret. Use the actual light gun.
+    const small = HLG_PART_BY_ID['part.weapon.weapon.gun.100mm.l30']!
     const a = makeComponent(small, { c: 10, r: 20 }, 0, 0)
-    const b = makeComponent(small, { c: 9, r: 19 }, 90, 0)
+    // Cross the muzzle ends beyond both rings, clear of the raised pedestal.
+    const b = makeComponent(small, { c: 7, r: 18 }, 90, 0)
     const ca = gunClearance(a, small), cb = gunClearance(b, small)
     expect(barrelsInterfere({ body: null, barrels: ca.barrels }, { body: null, barrels: cb.barrels })).toBe(true)
     expect(barrelsInterfere(gunClearance({ ...a, mountHeight: 4 }, small), cb)).toBe(false)
@@ -196,12 +200,16 @@ describe('height-aware gun clearance', () => {
     // Pedestals and tubes use hull metres, independent of deck grid compression.
     expect(raisedMount.position.y - lowerMount.position.y).toBeCloseTo(4 * MODEL_UNITS_PER_METRE)
     expect(raisedModel.getObjectByName(`gun-pedestal-${rear.instanceId}`)).toBeDefined()
-    const barrel = raisedMount.getObjectByName('gun-barrel-1') as THREE.Mesh
-    const g = config.weapons[1]!.gunGeometry!
-    expect(-barrel.position.z).toBeCloseTo((g.barrelRoot + g.barrelLength / 2) * MODEL_UNITS_PER_METRE)
-    expect(barrel.position.y).toBeCloseTo(g.barrelHeight * MODEL_UNITS_PER_METRE)
-    // The full L/45 bore is not an additional 18 m outside a compact turret.
-    expect(g.barrelLength).toBeLessThan(.406 * 45 * .8)
-    expect(g.barrelRoot + g.barrelLength).toBeLessThanOrEqual(g.bodyLength * 1.8)
+    // The metric tube includes its breech, inside the armoured housing.
+    const local = raisedMount.clone()
+    local.rotation.set(0, 0, 0)
+    local.position.set(0, 0, 0)
+    local.updateMatrixWorld(true)
+    const barrel = new THREE.Box3().setFromObject(local.getObjectByName('gun-barrel-1')!, true)
+    const housing = new THREE.Box3().setFromObject(local.getObjectByName('gun-turret-housing')!, true)
+    expect(barrel.max.z - barrel.min.z).toBeCloseTo(.406 * 45 * MODEL_UNITS_PER_METRE, 4)
+    expect(barrel.max.z).toBeLessThan(housing.max.z)
+    expect(barrel.max.z).toBeGreaterThan(housing.min.z)
+    expect(barrel.min.z).toBeLessThan(housing.min.z)
   })
 })

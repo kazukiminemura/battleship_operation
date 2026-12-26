@@ -194,7 +194,7 @@ describe('campaign storage', () => {
     let saved = JSON.stringify(legacy)
     vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } })
     const migrated = loadProgress()
-    expect(migrated).toEqual({ ...legacy, nationalHulls: [], escorts: [], specialties: [], equipment: [], refits: [], shipClass: 'destroyer', hullLevels: { destroyer: 3, cruiser: 1, battleship: 1 }, unlocked: 11, bestScores: [...legacy.bestScores, ...Array(50).fill(0)] })
+    expect(migrated).toEqual({ ...legacy, gameLevel: 'normal', nationalHulls: [], escorts: [], specialties: [], equipment: [], refits: [], shipClass: 'destroyer', hullLevels: { destroyer: 3, cruiser: 1, battleship: 1 }, unlocked: 11, bestScores: [...legacy.bestScores, ...Array(50).fill(0)] })
     expect(saveProgress(migrated)).toBe(true)
     expect(loadProgress()).toEqual(migrated)
   })

@@ -2,44 +2,31 @@ import type { CombatState, ShipEntity, WeaponState } from './types'
 
 export function selectedWeapon(state: CombatState, weaponSlot: number): WeaponState | undefined {
   const player = state.entities.get('ship.player')
-  if (!player || player.kind !== 'ship') return undefined
-  return (player as ShipEntity).weapons[weaponSlot]
+  return player?.kind === 'ship' ? player.weapons[weaponSlot] : undefined
 }
 
-export function isBossStage(state: CombatState): boolean {
-  return [...state.entities.values()].some(
-    e => e.kind === 'ship' && !e.destroyed && (e as ShipEntity).templateId === 'hull.enemy.boss.dreadnought',
-  )
+function updatePlayer(state: CombatState, update: (ship: ShipEntity) => ShipEntity): CombatState {
+  const player = state.entities.get('ship.player')
+  if (player?.kind !== 'ship') return state
+  const entities = new Map(state.entities)
+  entities.set('ship.player', update(player))
+  return { ...state, entities }
 }
 
 export function toggleWeaponAutoFire(state: CombatState, weaponSlot: number): CombatState {
-  const player = state.entities.get('ship.player')
-  if (!player || player.kind !== 'ship') return state
-  const ship = player as ShipEntity
-  const weapons = ship.weapons.map((w, i) =>
-    i === weaponSlot ? { ...w, autoFire: !w.autoFire } : w,
-  )
-  const entities = new Map(state.entities)
-  entities.set('ship.player', { ...ship, weapons })
-  return { ...state, entities }
+  return updatePlayer(state, ship => ({
+    ...ship,
+    weapons: ship.weapons.map((w, i) => i === weaponSlot ? { ...w, autoFire: !w.autoFire } : w),
+  }))
 }
 
 export function toggleAutoPilot(state: CombatState): CombatState {
-  const player = state.entities.get('ship.player')
-  if (!player || player.kind !== 'ship') return state
-  const ship = player as ShipEntity
-  const entities = new Map(state.entities)
-  entities.set('ship.player', { ...ship, autoPilot: !ship.autoPilot })
-  return { ...state, entities }
+  return updatePlayer(state, ship => ({ ...ship, autoPilot: !ship.autoPilot }))
 }
 
 export function toggleAllAutoFire(state: CombatState): CombatState {
-  const player = state.entities.get('ship.player')
-  if (!player || player.kind !== 'ship') return state
-  const ship = player as ShipEntity
-  const allAuto = ship.weapons.every(w => w.autoFire)
-  const weapons = ship.weapons.map(w => ({ ...w, autoFire: !allAuto }))
-  const entities = new Map(state.entities)
-  entities.set('ship.player', { ...ship, weapons })
-  return { ...state, entities }
+  return updatePlayer(state, ship => {
+    const autoFire = !ship.weapons.every(w => w.autoFire)
+    return { ...ship, weapons: ship.weapons.map(w => ({ ...w, autoFire })) }
+  })
 }

@@ -109,7 +109,7 @@ describe('fixed tick turret traverse', () => {
     expect(combatStep(fired, [shot], rng, STATIC_DATA).metrics.playerAmmoSpent).toBe(3)
   })
 
-  it.each([true, false])('fires the railgun and main battery astern on tick one (auto %s)', autoFire => {
+  it.each([true, false])('rejects stern shots from forward railgun and main battery (auto %s)', autoFire => {
     for (const initial of [createDebugState('battleship'), createInitialState('battleship')]) {
       const ship = player(initial)
       const enemy = [...initial.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy')!
@@ -124,9 +124,15 @@ describe('fixed tick turret traverse', () => {
         { type: 'fire.slot', actorId: ship.id, tick: 0, value: 0, target: enemy.pos },
       ], createRngStreams(53), STATIC_DATA)
       const shots = next.eventLog.filter(e => e.type === 'weapon.fired' && e.sourceId === ship.id)
-      expect(shots).toHaveLength(1)
-      expect(shots[0]).toMatchObject({ tick: 1, weaponId: ship.weapons[0]!.id })
-      expect(player(next).weapons[0]!.cooldownTick).toBeGreaterThan(0)
+      expect(shots).toHaveLength(0)
+      expect(player(next).traverse!.orders).toHaveLength(0)
+      expect(player(next).weapons[0]!.cooldownTick).toBe(0)
+      expect(player(next).weapons[0]!.ammo).toBe(ship.weapons[0]!.ammo)
+      expect(next.metrics.playerAmmoSpent).toBe(0)
+      // An invalid tap must not fire belatedly after the bow turns.
+      player(next).angle = Math.PI
+      const turned = combatStep(next, [], createRngStreams(54), STATIC_DATA)
+      expect(turned.metrics.playerAmmoSpent > 0).toBe(autoFire)
     }
   })
 })

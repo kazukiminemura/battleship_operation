@@ -12,7 +12,8 @@ function encounter(distances: number[]) {
   const template = [...state.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy') as ShipEntity
   state.entities.clear()
   ship.pos = { x: 6000, y: 6000, z: 0 }
-  ship.angle = 0
+  // A broadside gives all three mounts a clear sector for target allocation.
+  ship.angle = Math.PI / 2
   ship.autoPilot = false
   ship.weapons = ship.weapons.slice(0, 3).map(w => ({ ...w, autoFire: true }))
   state.entities.set(ship.id, ship)

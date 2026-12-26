@@ -1,9 +1,12 @@
 import { traceFor } from '../data/extended-weapons'
+import { isSubmarine } from './anti-submarine'
+import { depthChargeRadius, isSeabedBase } from './depth-charge'
 import { applyDamage, checkDestroyed } from './damage'
 import { recordBuildingDestruction } from './port-damage'
 import { firstShoreImpact } from './shore-contact'
-import type { CombatEvent, Entity, MapObstacle, Metrics, ProjectileEntity, ShipEntity } from './types'
+import type { CombatEvent, CombatState, Entity, MapObstacle, Metrics, ProjectileEntity, ShipEntity } from './types'
 import { getWeaponStrategy } from './weapon-strategies'
+import { addWeaponTotal } from './weapon-metrics'
 
 // Scale the affected area with the rolled damage, including research bonuses.
 export function blastRadius(power: number): number {
@@ -12,14 +15,15 @@ export function blastRadius(power: number): number {
 
 export function applyBlast(
   impact: CombatEvent, shot: ProjectileEntity, team: ShipEntity['team'], entities: Map<string, Entity>,
-  islands: readonly MapObstacle[], events: CombatEvent[], metrics: Metrics,
+  islands: readonly MapObstacle[], events: CombatEvent[], metrics: Metrics, state: CombatState,
 ): Metrics {
   const origin = impact.position
   if (!origin || shot.weaponType === 'aa' || traceFor(shot.weaponId)) return metrics
   const torpedo = shot.weaponType === 'torpedo'
   const timedMine = shot.weaponId === 'weapon.torpedo.mine.timer' && shot.vel.x === 0 && shot.vel.y === 0
-  if (torpedo && impact.type === 'weapon.missed' && !timedMine) return metrics
-  const radius = blastRadius(shot.damage)
+  const depthRadius = depthChargeRadius(shot.weaponId)
+  if (torpedo && impact.type === 'weapon.missed' && !timedMine && !depthRadius) return metrics
+  const radius = depthRadius || blastRadius(shot.damage)
   if (!radius) return metrics
   impact.blastRadius = radius
   const strategy = getWeaponStrategy(shot.weaponType)
@@ -30,10 +34,17 @@ export function applyBlast(
     const dx = target.pos.x - origin.x, dy = target.pos.y - origin.y
     if (dx * dx + dy * dy >= radius * radius) continue
     const distance = Math.hypot(dx, dy)
-    if (target.kind === 'ship' ? !strategy.canDamageShip(target) : !strategy.canTargetBuilding(target)) continue
+    if (target.kind === 'ship') {
+      if (!strategy.canDamageShip(target, shot.weaponId, state)) continue
+    } else if (depthRadius ? !isSeabedBase(target.templateId) : !strategy.canTargetBuilding(target)) continue
     if (torpedo && firstShoreImpact(origin, target.pos, islands)) continue
 
-    const amount = shot.damage * .25 * (1 - distance / radius)
+    // The inner third of the shock wave can catch several submarines at full power.
+    // Surface ships only receive the usual attenuated splash.
+    const falloff = 1 - distance / radius
+    const amount = depthRadius && target.kind === 'building' ? target.hp
+      : depthRadius && isSubmarine(target) ? shot.damage * Math.min(1, 1.5 * falloff)
+      : shot.damage * .25 * falloff
     let next = checkDestroyed(applyDamage(target, amount))
     const damage = target.hp - next.hp
     dealt += damage
@@ -52,7 +63,7 @@ export function applyBlast(
   if (taken || sunk) metrics = { ...metrics, playerDamageTaken: metrics.playerDamageTaken + taken, enemiesDestroyed: metrics.enemiesDestroyed + sunk }
   if (team === 'player' && dealt > 0) {
     const id = shot.weaponId ?? shot.weaponType
-    return { ...metrics, damageByWeapon: { ...metrics.damageByWeapon, [id]: (metrics.damageByWeapon[id] ?? 0) + dealt } }
+    return { ...metrics, damageByWeapon: addWeaponTotal(metrics.damageByWeapon, id, dealt) }
   }
   return metrics
 }

@@ -1,18 +1,18 @@
 import { expect, it } from 'vitest'
 import { createInitialState } from '../../src/game/data/masterdata'
-import { evaluateMission, missionProgress } from '../../src/game/simulation/mission'
+import { evaluateObjective, missionProgress } from '../../src/game/simulation/mission'
 import { BattleSequence } from '../../src/game/ui/battle-sequence'
 
-it.each([[4, 11], [8, 18]] as const)('stage %i accepts its facility quota with hostile ships still afloat', (stage, required) => {
+it.each([[8, 18], [12, 12]] as const)('stage %i accepts its facility quota with hostile ships still afloat', (stage, required) => {
   const state = createInitialState('battleship', stage)
   const sites = [...state.entities.values()].filter(e => e.kind === 'building')
   for (const b of sites.slice(0, required - 1)) Object.assign(b, { hp: 0, destroyed: true })
-  expect(evaluateMission(state)).toBe('none')
+  expect(evaluateObjective(state)).toBe('none')
   Object.assign(sites[required - 1]!, { hp: 0, destroyed: true })
   expect(missionProgress(state).sunk).toBe(0)
-  expect(evaluateMission(state)).toBe('completed')
+  expect(evaluateObjective(state)).toBe('completed')
   Object.assign(state.entities.get('ship.player')!, { hp: 0, destroyed: true })
-  expect(evaluateMission(state)).toBe('failed')
+  expect(evaluateObjective(state)).toBe('failed')
 })
 
 it('keeps the fleet route open and requires it on patrol stages', () => {
@@ -21,9 +21,9 @@ it('keeps the fleet route open and requires it on patrol stages', () => {
     for (const e of state.entities.values()) {
       if (stage === 1 && e.kind === 'building') e.destroyed = true
     }
-    expect(evaluateMission(state)).toBe('none')
+    expect(evaluateObjective(state)).toBe('none')
     for (const e of state.entities.values()) if (e.kind === 'ship' && e.team === 'enemy') e.destroyed = true
-    expect(evaluateMission(state)).toBe('completed')
+    expect(evaluateObjective(state)).toBe('completed')
   }
 })
 

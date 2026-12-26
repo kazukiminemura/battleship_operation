@@ -45,7 +45,7 @@ export function prepareOperation(state: CombatState, commands: readonly Command[
   }
   const plan = assignment(state.stage)
   const player = state.entities.get('ship.player')
-  if (!plan || player?.kind !== 'ship' || player.destroyed) return state
+  if (state.extraction || !plan || player?.kind !== 'ship' || player.destroyed) return state
   if (plan.kind === 'escort' && state.engagementTick !== undefined && state.tick === state.engagementTick + 1) {
     return deployTransport(state, player)
   }
@@ -79,6 +79,7 @@ function distance(a: Vec3, b: Vec3) {
 
 // Alternative victory paths preserve the standard fleet and port objectives.
 export function stepOperation(state: CombatState): CombatState {
+  if (state.extraction) return state
   const player = state.entities.get('ship.player')
   if (state.entryPath?.length || state.tick === state.engagementTick || !state.operation || player?.kind !== 'ship' || player.destroyed) return state
   const op = { ...state.operation }
@@ -129,6 +130,7 @@ export function stepOperation(state: CombatState): CombatState {
 }
 
 export function operationTarget(state: CombatState): Vec3 | undefined {
+  if (state.extraction) return state.extraction.target
   const cargo = state.entities.get(TRANSPORT_ID)
   return cargo?.kind === 'ship' ? cargo.pos : state.operation?.target
 }

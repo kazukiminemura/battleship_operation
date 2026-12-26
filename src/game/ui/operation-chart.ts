@@ -48,7 +48,7 @@ export class OperationChart {
     text(stage.approach, .22, .022)
     const goal = stage.opening ? openingOrders[stage.opening] : stage.flagshipGoal ? '敵旗艦の撃沈'
       : stage.facilityGoal ? `施設${stage.facilityGoal}%破壊 または 敵艦全滅` : '敵艦全滅'
-    text('目標　' + (operationBrief(stage.stage) || goal), .275, .022, '#ffda85')
+    text(`目標　${operationBrief(stage.stage) || goal} → 海域離脱`, .275, .022, '#ffda85')
     const fleet = fleetLines(stage)
     fleet.forEach((line, i) => {
       text('▲ ' + line, .31 + i * .13 / fleet.length, .022, '#ffaaa2')

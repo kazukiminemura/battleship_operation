@@ -1,3 +1,4 @@
+import { buttonAt, drawMissionBackground, drawMissionPanel, type ButtonRegion } from './mission-screen'
 import { damageStatus } from '../simulation/damage-control'
 import { fireAdvice } from '../simulation/fire-survey'
 import { masteryGoal } from '../campaign/mastery'
@@ -19,12 +20,10 @@ function lossReport(state: CombatState) {
 
 export type ResultAction = 'next' | 'retry' | 'title'
 
-interface Region { id: ResultAction; x: number; y: number; w: number; h: number }
-
 export class ResultsScreen {
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
-  private regions: Region[] = []
+  private regions: ButtonRegion<ResultAction>[] = []
   private hovered: ResultAction | null = null
   private selected: ResultAction | null = null
   private onMoveRef: (e: MouseEvent) => void
@@ -32,7 +31,7 @@ export class ResultsScreen {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
     this.ctx = canvas.getContext('2d')!
-    this.onMoveRef = (e) => this.onMouseMove(e)
+    this.onMoveRef = e => { this.hovered = buttonAt(this.canvas, e, this.regions) }
   }
 
   attach(): void {
@@ -47,13 +46,7 @@ export class ResultsScreen {
   }
 
   checkClick(e: MouseEvent): ResultAction | null {
-    const rect = this.canvas.getBoundingClientRect()
-    const mx = e.clientX - rect.left
-    const my = e.clientY - rect.top
-    for (const r of this.regions) {
-      if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) return r.id
-    }
-    return null
+    return buttonAt(this.canvas, e, this.regions)
   }
 
   checkKeyDown(e: KeyboardEvent, state: CombatState): ResultAction | null {
@@ -93,18 +86,6 @@ export class ResultsScreen {
     return null
   }
 
-  private onMouseMove(e: MouseEvent): void {
-    const rect = this.canvas.getBoundingClientRect()
-    const mx = e.clientX - rect.left
-    const my = e.clientY - rect.top
-    this.hovered = null
-    for (const r of this.regions) {
-      if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
-        this.hovered = r.id; break
-      }
-    }
-  }
-
   render(state: CombatState, showAccessKeys = false, reward?: CampaignReward): void {
     const { ctx, canvas } = this
     const W = canvas.width
@@ -119,23 +100,7 @@ export class ResultsScreen {
     ctx.textBaseline = 'alphabetic'
 
     // Background
-    const bg = ctx.createLinearGradient(0, 0, 0, H)
-    bg.addColorStop(0, '#020d1a')
-    bg.addColorStop(1, '#051e38')
-    ctx.fillStyle = bg
-    ctx.fillRect(0, 0, W, H)
-
-    ctx.strokeStyle = 'rgba(30,80,130,0.12)'
-    ctx.lineWidth = 1
-    for (let y = 60; y < H; y += 40) {
-      ctx.beginPath()
-      for (let x = 0; x <= W; x += 8) {
-        const wy = y + Math.sin(x * 0.018) * 4
-        if (x === 0) ctx.moveTo(x, wy)
-        else ctx.lineTo(x, wy)
-      }
-      ctx.stroke()
-    }
+    drawMissionBackground(ctx, W, H, 0.12)
 
     // Result header
     const story = campaignStory[state.stage - 1]
@@ -294,13 +259,7 @@ export class ResultsScreen {
     x: number, y: number, w: number, h: number,
     state: CombatState, H: number,
   ): void {
-    ctx.fillStyle = 'rgba(10,24,46,0.85)'
-    roundRect(ctx, x, y, w, h, 12)
-    ctx.fill()
-    ctx.strokeStyle = '#1e3a5f'
-    ctx.lineWidth = 1
-    roundRect(ctx, x, y, w, h, 12)
-    ctx.stroke()
+    drawMissionPanel(ctx, x, y, w, h)
 
     ctx.textAlign = 'left'
     ctx.fillStyle = '#c2d6e8'
@@ -353,13 +312,7 @@ export class ResultsScreen {
     state: CombatState, H: number, reward?: CampaignReward,
   ): void {
     const m = state.metrics
-    ctx.fillStyle = 'rgba(10,24,46,0.85)'
-    roundRect(ctx, x, y, w, h, 12)
-    ctx.fill()
-    ctx.strokeStyle = '#1e3a5f'
-    ctx.lineWidth = 1
-    roundRect(ctx, x, y, w, h, 12)
-    ctx.stroke()
+    drawMissionPanel(ctx, x, y, w, h)
 
     ctx.textAlign = 'left'
     ctx.fillStyle = '#c2d6e8'

@@ -4,12 +4,20 @@ test('final victory shows the ending and credits before the next lap', async ({ 
   await page.addInitScript(() => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 60, unlocked: 60 }))
   })
-  // Sink the enemy fleet on the first mission check, retaining the real win and settlement logic.
+  // Skip the approach and simulate the last sinking. Leave the actual extraction
+  // check in place until the test moves the ship into its assigned zone.
   await page.route('**/src/game/simulation/mission.ts*', async route => {
     const response = await route.fetch()
-    const body = (await response.text()).replace('function evaluateMission(state) {', `function evaluateMission(state) {
+    const body = (await response.text()).replace('function beginExtraction(state) {', `function beginExtraction(state) {
+      state.entryPath = []
       for (const ship of state.entities.values()) {
         if (ship.kind === 'ship' && ship.team === 'enemy') ship.destroyed = true
+      }
+      if (state.extraction) {
+        document.documentElement.dataset.extracting = 'true'
+        if (document.documentElement.dataset.arrive) {
+          state.entities.get('ship.player').pos = { ...state.extraction.target }
+        }
       }`)
     await route.fulfill({ response, body })
   })
@@ -19,6 +27,12 @@ test('final victory shows the ending and credits before the next lap', async ({ 
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.keyboard.press('Space')
   const ending = page.getByRole('dialog', { name: 'エンディング' })
+  await expect(page.locator('html')).toHaveAttribute('data-extracting', 'true', { timeout: 15000 })
+  await expect(ending).toBeHidden()
+  const pending = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-campaign-v1') ?? '{}'))
+  expect(pending.stage).toBe(60)
+  expect(pending.laps ?? 0).toBe(0)
+  await page.evaluate(() => { document.documentElement.dataset.arrive = 'true' })
   await expect(ending).toBeVisible({ timeout: 18000 })
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   await expect(ending.getByText('全便、定刻どおり。')).toBeVisible()

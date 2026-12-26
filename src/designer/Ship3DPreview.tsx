@@ -23,7 +23,7 @@ export function Ship3DPreview({ hull, design, armorBonus, refits, inPort }: Prop
   }), [armorBonus, design, hull, refits])
 
   if (inPort) return <PortPreview config={config} />
-  return <ShipModelPreview config={config} subtitle="自由配置反映" />
+  return <ShipModelPreview config={config} />
 }
 
 function PortPreview({ config }: { config: ShipDesignerPreviewConfig }) {
@@ -34,7 +34,7 @@ function PortPreview({ config }: { config: ShipDesignerPreviewConfig }) {
   return <div className="port-flagship" ref={host} role="img" aria-label={`旗艦 ${config.hull.name}`} />
 }
 
-export function ShipModelPreview({ config, subtitle }: { config: ShipDesignerPreviewConfig; subtitle: string }) {
+function ShipModelPreview({ config }: { config: ShipDesignerPreviewConfig }) {
   const { hull } = config
   const size = hull.templateId === 'hull.bb.yukimura' ? undefined : hullMetres(hull.templateId, hull.shipType)
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -75,7 +75,7 @@ export function ShipModelPreview({ config, subtitle }: { config: ShipDesignerPre
           <div className="sd-3d-preview-title">3D艦船プレビュー
             {size && `　全長 ${size.length} m ／ 全幅 ${size.beam} m ／ 喫水 ${size.draft} m`}
           </div>
-          <div className="sd-3d-preview-subtitle">{hull.name} / {subtitle}</div>
+          <div className="sd-3d-preview-subtitle">{hull.name} / 自由配置反映</div>
         </div>
         <div className="sd-3d-preview-help">左ドラッグで回転 / 右ドラッグで移動 / ホイールでズーム / ダブルクリックでリセット</div>
       </div>

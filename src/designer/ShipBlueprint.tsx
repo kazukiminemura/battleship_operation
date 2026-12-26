@@ -1,20 +1,27 @@
 import { PartOutline } from './PartOutline'
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { sideDragCell, type ComponentMovePreview } from './design-preview'
 import { PartElevation } from './PartDrawing'
 import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import { DRAWING_HEIGHT, drawingFrame, deckDrawing, hullDrawing, partDrawing } from './drawing-frame'
 import { hullMetres } from '../game/data/ship-dimensions'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import { HLG_PART_BY_ID, mountedWeight, rotateFootprint, turretRing, type HLGDesign, type HLGCell, type HLGComponentInstance } from './hlg-system'
-import { isMachinery } from './design-area'
+import { HLG_PART_BY_ID, mountedWeight, placementRotation, rotateFootprint, turretRing, type HLGDesign, type HLGCell, type HLGComponentInstance } from './hlg-system'
+import { inDesignArea } from './design-area'
 import { designerLayerForPart } from './design-placement'
 
 export { PartSymbol } from './PartDrawing'
 
 /** A longitudinal projection of the same component cells edited in the plan. */
-export function ShipBlueprint({ legalCells, machinery, hull, design, refitSide, selectedId, onSelect, onMovePreview, onMove }: {
+export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design, refitSide, selectedId, onSelect, onMovePreview, onMove, onStartCopy, onCopy, placement, onPlace, planLayer, mateId }: {
+  onStartCopy: (source: HLGComponentInstance) => void
+  onCopy: (id: string, cell: HLGCell) => boolean
+  mateId?: string
+  placement?: HLGComponentInstance
+  onPlace: (cell: HLGCell) => void
+  planLayer: (node: SVGGElement | null) => void
   legalCells: ReadonlySet<number>
+  vacantCells?: ReadonlySet<number>
   machinery: boolean
   refitSide?: string
   hull: HullCatalogEntry; design: HLGDesign; selectedId: string | null; onSelect: (id: string) => void
@@ -22,17 +29,44 @@ export function ShipBlueprint({ legalCells, machinery, hull, design, refitSide, 
   onMove?: (id: string, cell: HLGCell) => boolean
 }) {
   const svgRef = useRef<SVGSVGElement | null>(null)
-  const dragRef = useRef<{ id: string; x: number; origin: HLGCell; cell: HLGCell } | null>(null)
+  const dragRef = useRef<{ id: string; x: number; origin: HLGCell; cell: HLGCell; copying: boolean } | null>(null)
+  const suppressCopyClick = useRef(false)
   const frame = drawingFrame(hull)
+  const [pointerRow, setPointerRow] = useState<number | null>(null)
   const { spec, waterline, metre, pitch } = frame
   // Side drags keep the transverse position. For new parts project all available rows.
-  const track = selectedId && (dragRef.current?.origin.c ?? design.components.find(c => c.instanceId === selectedId)?.cell.c)
+  const source = placement ?? design.components.find(c => c.instanceId === (dragRef.current?.id ?? selectedId))
+  const track = placement ? undefined : dragRef.current?.origin.c ?? source?.cell.c
   const stations = new Set<number>()
+  const columns = new Map<number, number>()
+  const freeStations = new Set(Array.from(vacantCells ?? [], index => Math.floor(index / spec.cols)))
   for (const index of legalCells) {
-    if (typeof track !== 'number' || index % spec.cols === track) stations.add(Math.floor(index / spec.cols))
+    const r = Math.floor(index / spec.cols), c = index % spec.cols
+    if (track !== undefined && c !== track) continue
+    stations.add(r)
+    const previous = columns.get(r)
+    if (previous === undefined || Math.abs(c - spec.centerC) < Math.abs(previous - spec.centerC)) columns.set(r, c)
   }
+  const target = (row: number) => {
+    const r = !machinery || freeStations.has(row)
+      ? [row, row - 1, row + 1, row - 2, row + 2].find(candidate => stations.has(candidate)) ?? row
+      : row
+    return { r, c: columns.get(r) ?? track ?? spec.centerC }
+  }
+  const rowAt = (clientX: number, clientY: number) => {
+    const matrix = svgRef.current?.getScreenCTM()
+    if (!matrix) return null
+    const { x } = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse())
+    const row = spec.rows - 1 - Math.floor((x - frame.left) / pitch)
+    return row >= 0 && row < spec.rows ? row : null
+  }
+  const cell = pointerRow === null ? null : target(pointerRow)
+  const part = source && HLG_PART_BY_ID[source.partId]
+  const preview = source && part && cell ? { ...source, cell, rotation: placementRotation(spec, part, cell, source.rotation) } : null
+  const stationPath = (rows: Set<number>) => Array.from(rows, row =>
+    `M${frame.left + (spec.rows - row - 1) * pitch} 260h${pitch}v6h${-pitch}Z`).join(' ')
   const size = hullMetres(hull.templateId, hull.shipType)
-  const cancelMove = useCallback(() => { dragRef.current = null; onMovePreview?.(null) }, [onMovePreview])
+  const cancelMove = useCallback(() => { dragRef.current = null; setPointerRow(null); onMovePreview?.(null) }, [onMovePreview])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') cancelMove() }
     window.addEventListener('blur', cancelMove)
@@ -40,28 +74,35 @@ export function ShipBlueprint({ legalCells, machinery, hull, design, refitSide, 
     return () => { window.removeEventListener('blur', cancelMove); window.removeEventListener('keydown', onKey) }
   }, [cancelMove])
   const beginMove = (event: ReactPointerEvent<SVGGElement>, component: HLGComponentInstance) => {
-    if (event.button !== 0 || !onMove) return
+    suppressCopyClick.current = false
+    if (event.button !== 0 || !onMove || (placement && !event.ctrlKey)) return
+    setPointerRow(null)
     event.preventDefault()
     onSelect(component.instanceId)
-    dragRef.current = { id: component.instanceId, x: event.clientX, origin: { ...component.cell }, cell: { ...component.cell } }
+    dragRef.current = { id: component.instanceId, x: event.clientX, origin: { ...component.cell }, cell: { ...component.cell }, copying: event.ctrlKey }
+    if (event.ctrlKey) onMovePreview?.({ instanceId: component.instanceId, cell: component.cell, copying: true, hidden: true })
     event.currentTarget.setPointerCapture(event.pointerId)
   }
   const updateMove = (event: ReactPointerEvent<SVGGElement>) => {
     const drag = dragRef.current, rect = svgRef.current?.getBoundingClientRect()
     if (!drag || !rect) return
+    if (event.ctrlKey && !drag.copying) {
+      drag.copying = true
+      onMovePreview?.({ instanceId: drag.id, cell: drag.origin, copying: true, hidden: true })
+    }
     if (drag.cell.r === drag.origin.r && Math.abs(event.clientX - drag.x) < 5) return
     const cell = sideDragCell(drag.origin, event.clientX - drag.x, rect.width, rect.height, spec.rows, pitch, DRAWING_HEIGHT)
+    setPointerRow(cell.r)
+    if (drag.copying) {
+      drag.cell = cell.r === drag.origin.r ? cell : target(cell.r)
+      return
+    }
     if (cell.r === drag.origin.r) {
       drag.cell = cell
       onMovePreview?.(null)
       return
     }
-    for (const offset of [0, -1, 1, -2, 2]) {
-      if (stations.has(cell.r + offset)) {
-        cell.r += offset
-        break
-      }
-    }
+    cell.r = target(cell.r).r
     drag.cell = cell
     onMovePreview?.(stations.has(cell.r) ? { instanceId: drag.id, cell } : null)
   }
@@ -71,12 +112,29 @@ export function ShipBlueprint({ legalCells, machinery, hull, design, refitSide, 
     updateMove(event)
     dragRef.current = null
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-    if (drag.cell.r !== drag.origin.r && stations.has(drag.cell.r)) onMove?.(drag.id, drag.cell)
+    if (drag.copying) {
+      suppressCopyClick.current = true
+      if (drag.cell.r === drag.origin.r && source) onStartCopy(source)
+      else if (stations.has(drag.cell.r)) onCopy(drag.id, drag.cell)
+    } else if (drag.cell.r !== drag.origin.r && stations.has(drag.cell.r)) onMove?.(drag.id, drag.cell)
     onMovePreview?.(null)
   }
   return <section className="sd-blueprint" aria-label="艦船側面図">
     <div className="sd-drawing-caption"><span>SIDE ELEVATION / 側面図</span><span>← 艦尾　　艦首 →</span></div>
-    <svg ref={svgRef} viewBox={`0 0 1000 ${DRAWING_HEIGHT}`} role="group" aria-label={`${hull.name}の側面配置図`}>
+    <svg ref={svgRef} viewBox={`0 0 1000 ${DRAWING_HEIGHT}`} role="group" aria-label={`${hull.name}の側面配置図`}
+      onPointerMove={event => {
+        if (!source || dragRef.current || event.buttons) return
+        setPointerRow(rowAt(event.clientX, event.clientY))
+      }}
+      onPointerLeave={() => { if (!dragRef.current) setPointerRow(null) }}
+      onClick={event => {
+        if (!source || !event.detail) return
+        const row = rowAt(event.clientX, event.clientY)
+        if (row !== null) {
+          const destination = target(row)
+          if (stations.has(destination.r)) onPlace(destination)
+        }
+      }}>
       <path d={hullDrawing(frame).side} transform={`translate(500 ${waterline})`} fill="none" stroke="#89b7c1" strokeWidth=".6" />
       {frame.model.shape === 'battleship' && <g transform={`translate(0 ${waterline})`} stroke="#89b7c1" strokeWidth=".65" fill="none">
         <path d="M40 -4H955L968 -14M105 -5V-19H211V-5M218 -5L290 -12H733L805 -6" opacity=".7" />
@@ -97,11 +155,20 @@ export function ShipBlueprint({ legalCells, machinery, hull, design, refitSide, 
         const mountHeight = normalizedMountHeight(component.mountHeight)
         const height = internal ? 5 * metre : Math.max(12, 4 * metre)
         const y = internal ? waterline - height / 2 : deck - height - mountHeight * metre
-        const selected = component.instanceId === selectedId
-        const active = isMachinery(part.category) === machinery
+        const selected = component.instanceId === selectedId || component.instanceId === mateId
+        const active = inDesignArea(part.category, machinery)
         const controls = active ? {
           role: 'button', tabIndex: 0, 'aria-label': `${part.name}を選択`,
-          onClick: () => onSelect(component.instanceId),
+          onClick: (event: React.MouseEvent) => {
+            if (suppressCopyClick.current && event.detail) {
+              suppressCopyClick.current = false
+              event.stopPropagation()
+              return
+            }
+            if (placement && event.detail) return
+            event.stopPropagation()
+            onSelect(component.instanceId)
+          },
           onPointerDown: (event: ReactPointerEvent<SVGGElement>) => beginMove(event, component),
           onPointerMove: updateMove, onPointerUp: finishMove, onPointerCancel: cancelMove, onLostPointerCapture: cancelMove,
           onKeyDown: (event: React.KeyboardEvent) => {
@@ -124,11 +191,32 @@ export function ShipBlueprint({ legalCells, machinery, hull, design, refitSide, 
           {mountHeight > 0 && <text x={x} y={y - 14} textAnchor="middle" stroke="none" fill="#f4dfa1" fontSize="10">+{mountHeight}m</text>}
         </g>
       })}
-      {stations.size > 0 && <path className="sd-placement-stations" pointerEvents="none"
-        d={Array.from(stations, row => `M${frame.left + (spec.rows - row - 1) * pitch} 263h${pitch * .92}`).join(' ')}
-        stroke="#56f596" strokeWidth="6" />}
+      {freeStations.size > 0 && <path className="sd-free-stations" pointerEvents="none" d={stationPath(freeStations)}
+        fill="#339b75" stroke="#073b4759" strokeWidth=".8" shapeRendering="crispEdges" />}
+      {stations.size > 0 && <path className="sd-placement-stations" pointerEvents="none" d={stationPath(stations)}
+        fill="#51efa1" stroke="#073b4759" strokeWidth=".8" shapeRendering="crispEdges" />}
       <path d="M20 270v10m0-5H980m0-5v10" stroke="#638c90" fill="none" />
       {frame.model.shape !== 'yukimura' && <text x="500" y="292" textAnchor="middle" fill="#bad6d8" fontSize="11">全長 {size.length} m ／ 全幅 {size.beam} m ／ 喫水 {size.draft} m</text>}
+      <g ref={planLayer} pointerEvents="none" aria-hidden="true" />
+      {preview && <SideGhost frame={frame} component={preview} valid={stations.has(preview.cell.r)} />}
     </svg>
   </section>
+}
+
+export function SideGhost({ frame, component, valid }: {
+  frame: ReturnType<typeof drawingFrame>; component: HLGComponentInstance; valid: boolean
+}) {
+  const part = HLG_PART_BY_ID[component.partId]!
+  const { x, deck } = frame.origin(component)
+  const width = rotateFootprint(part.footprint, component.rotation).h * frame.pitch
+  const internal = designerLayerForPart(part) === 'internal'
+  const height = internal ? 5 * frame.metre : Math.max(12, 4 * frame.metre)
+  const y = internal ? frame.waterline - height / 2 : deck - height - normalizedMountHeight(component.mountHeight) * frame.metre
+  const lines = !internal && partDrawing(frame, component, part)
+  return <g className="sd-side-ghost" data-valid={valid} pointerEvents="none" aria-hidden="true"
+    transform={`translate(${x} 0)`} stroke="currentColor" fill="none">
+    <rect x={-width / 2} y={y} width={width} height={height} fill="#041a22bb" strokeDasharray={valid ? undefined : '3 2'} />
+    {lines ? <path d={lines.side + (lines.battery?.side ?? '')} transform={`translate(0 ${deck})`} vectorEffect="non-scaling-stroke" />
+      : <g transform={`translate(${-width / 2} ${y}) scale(${width / 100} ${height / 100})`} className="sd-part-elevation"><PartElevation part={part} /></g>}
+  </g>
 }

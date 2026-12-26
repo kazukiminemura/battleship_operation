@@ -41,11 +41,17 @@ function restoreCareer(data: Career, p: CampaignProgress): Career {
 export function loadProgress(): CampaignProgress {
   const p = initialProgress()
   try {
-    const data = JSON.parse(localStorage.getItem(campaignKey) ?? 'null') as Partial<CampaignProgress> | null
+    const data = JSON.parse(localStorage.getItem(campaignKey) ?? 'null') as (Partial<CampaignProgress> & { huntReturnStage?: number }) | null
     if (!data) return p
     p.unlocked = Math.max(1, integer(data.unlocked, p.bestScores.length))
     p.stage = Math.max(1, integer(data.stage, p.unlocked))
+    if (data.gameLevel === 'easy' || data.gameLevel === 'threat') p.gameLevel = data.gameLevel
     p.credits = integer(data.credits)
+    if (data.armaments && typeof data.armaments === 'object') {
+      const stock = Object.entries(data.armaments).filter(([id, count]) =>
+        /^part\.(weapon|aux)\.[\w.-]{1,128}(:tube)?$/.test(id) && integer(count) > 0)
+      if (stock.length) p.armaments = Object.fromEntries(stock)
+    }
     if (data.approach === 'flank' || data.approach === 'direct' || data.approach === 'standard') {
       p.approach = data.approach
     }
@@ -75,6 +81,10 @@ export function loadProgress(): CampaignProgress {
     restoreHullLevels(p, data.hullLevels)
     p.nationalHulls = restoreNationalHulls(p, data.nationalHulls)
     p.bestScores = p.bestScores.map((_, i) => integer(data.bestScores?.[i]))
+    if (integer(data.huntBest)) p.huntBest = integer(data.huntBest)
+    const resume = integer(data.huntReturnStage, p.unlocked)
+    // Older saves stored the optional hunt on chart 2. Resume the original campaign.
+    if (resume && p.stage === 2) p.stage = resume
     return p
   } catch {
     return initialProgress()

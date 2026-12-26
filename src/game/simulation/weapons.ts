@@ -1,12 +1,15 @@
-import { weaponMountDimensions, combatModelScale, MODEL_UNITS_PER_METRE, SHIP_DIMS } from '../data/ship-dimensions'
+import { weaponLocalOffset, weaponMountDimensions, combatModelScale, MODEL_UNITS_PER_METRE, SHIP_DIMS } from '../data/ship-dimensions'
 import { isDebugBattery } from '../data/debug-batteries'
+import { MAX_TORPEDO_TUBES } from '../data/default-armament'
 import { onTarget, turretPivot, type Turret } from './turret-traverse'
 import { blockedByGun } from './gun-line-of-fire'
+import { mineKind } from './mines'
+import { isDepthCharge } from './depth-charge'
 import { MAX_MAIN_GUN_BARRELS } from './types'
-import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent } from './types'
+import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent, Vec3, WeaponMount } from './types'
 import type { SeededRandom } from './random'
-import { getWeaponConfig } from './weapon-strategies'
-import { GUN_PROFILES, calcDispersionHalfAngle } from './gun-profiles'
+import { getWeaponConfig, projectileFlightTicks } from './weapon-strategies'
+import { ballisticProfile, calcDispersionHalfAngle } from './gun-profiles'
 import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
 export { WEAPON_CONFIGS } from './weapon-strategies'
 
@@ -67,7 +70,7 @@ export function fireWeaponAtSlot(
   const instant = firesImmediately(actorId, weaponType)
   const cfg = getWeaponConfig(weapon.id, weaponType)
   const profile = (weaponType === 'gun' || weaponType === 'secondary')
-    ? GUN_PROFILES[weapon.id]
+    ? ballisticProfile(weapon.id)
     : undefined
 
   const entities = new Map(state.entities)
@@ -78,6 +81,7 @@ export function fireWeaponAtSlot(
   const leader = actorId.startsWith('ship.escort.') ? entities.get('ship.player') : undefined
   const command = leader?.kind === 'ship' && !leader.destroyed ? leader.systems?.command ?? 0 : 0
   const dispersion = (1 - (ship.systems?.accuracy ?? 0) / 200) * (1 - command / 200)
+  const areaFactor = Math.sqrt(1 - (ship.systems?.dispersionArea ?? 0) / 100)
   let ammoRemaining = weapon.ammo
   let totalShots = 0
   let firstTarget = target
@@ -88,21 +92,12 @@ export function fireWeaponAtSlot(
     const turret = ship.traverse?.mounts.find(t => t.slot === weaponIdx && t.index === index)
     if (!instant && turret && !onTarget(ship, turret, target)) continue
     if (ammoRemaining <= 0) break
-    const mountedWeapon = { ...weapon, mount: mountEntry.mount, firingArc: mountEntry.firingArc,
-      barrels: mountEntry.barrels, muzzle: mountEntry.muzzle ?? weapon.muzzle }
-    const muzzle = weaponMuzzlePosition(ship, mountedWeapon, weaponIdx, target, turret)
-    const dx = target.x - muzzle.x
-    const dy = target.y - muzzle.y
-    const distance = Math.sqrt(dx * dx + dy * dy)
-    if (!instant) {
-      if (distance > cfg.maxRange || !isWithinFiringArc(ship, mountedWeapon, dx, dy)) continue
-      if ((weaponType === 'gun' || weaponType === 'secondary') &&
-        blockedByGun(ship, weaponIdx, index, target)) continue
-    }
+    const { muzzle, dx, dy, range, distance, obstruction } = mountAim(ship, weaponIdx, index, mountEntry, target, turret)
+    if (obstruction || (!instant && distance > cfg.maxRange)) continue
 
     // Keep the aim direction on distant clicks, including beams that snap to targetPos.
-    const baseDirX = distance > 0 ? dx / distance : 1
-    const baseDirY = distance > 0 ? dy / distance : 0
+    const baseDirX = dx / range
+    const baseDirY = dy / range
     const dist = Math.min(distance, cfg.maxRange)
     const endpoint = distance > dist
       ? { ...target, x: muzzle.x + baseDirX * dist, y: muzzle.y + baseDirY * dist }
@@ -112,23 +107,37 @@ export function fireWeaponAtSlot(
     const barrelOffsets = barrelMuzzleOffsets(Math.min(requestedBarrels, ammoRemaining), weaponType)
     const grouped = weapon.ammo > 1 && (mountEntries.length > 1 || barrelOffsets.length > 1)
     const concentration = grouped ? ship.systems?.concentration ?? 0 : 0
-    const flightTicks = Math.max(1, Math.ceil(dist / cfg.speed))
-    const speed = distance > dist ? dist / flightTicks : cfg.speed
+    const interference = 1 + .12 * (barrelOffsets.length - 1)
+    const spread = profile ? calcDispersionHalfAngle(profile, dist, cfg.maxRange)
+      * dispersion * (1 - concentration / 200) * areaFactor * interference : 0
+    const flightTicks = projectileFlightTicks(dist, cfg)
+    const speed = cfg.speed
 
     for (let barrelIndex = 0; barrelIndex < barrelOffsets.length; barrelIndex++) {
       const barrelOffset = barrelOffsets[barrelIndex]!
       let dirX = baseDirX
       let dirY = baseDirY
+      let landing = endpoint
+      let ticks = flightTicks
+      const launchPos = offsetMuzzleByBarrel(muzzle, baseDirX, baseDirY, barrelOffset)
 
       if (profile) {
-        const halfAngle = calcDispersionHalfAngle(profile, dist, cfg.maxRange) * dispersion * (1 - concentration / 200)
-        const spread = rng.nextFloat(-halfAngle, halfAngle)
-        ;[dirX, dirY] = rotateDir(dirX, dirY, spread)
+        // Uniform area, with greater error in depth. Reflect the outer part at maximum
+        // range instead of concentrating every overshoot on the range limit.
+        const phase = rng.next() * Math.PI * 2
+        const radius = Math.sqrt(rng.next()) * spread
+        const sampled = dist * (1 + 1.25 * radius * Math.sin(phase))
+        const range = cfg.maxRange - Math.abs(cfg.maxRange - sampled)
+        ;[dirX, dirY] = rotateDir(dirX, dirY, .85 * radius * Math.cos(phase))
+        landing = { x: launchPos.x + dirX * range, y: launchPos.y + dirY * range, z: endpoint.z }
+        ticks = projectileFlightTicks(range, cfg)
       } else if (weaponType === 'torpedo') {
         ;[dirX, dirY] = rotateDir(dirX, dirY, torpedoFanAngle(barrelIndex, barrelOffsets.length))
+        if (barrelOffset && (mineKind(weapon.id) || isDepthCharge(weapon.id))) {
+          landing = { x: launchPos.x + dirX * dist, y: launchPos.y + dirY * dist, z: 0 }
+        }
       }
 
-      const launchPos = offsetMuzzleByBarrel(muzzle, baseDirX, baseDirY, barrelOffset)
       firstMuzzle ??= muzzle
       muzzlePositions.push(launchPos)
       const damage = rng.nextFloat(cfg.damageMin, cfg.damageMax) * (weapon.damageRate ?? 1)
@@ -143,10 +152,10 @@ export function fireWeaponAtSlot(
         weaponId: weapon.id,
         weaponType,
         launchPos,
-        targetPos: { ...endpoint },
+        targetPos: { ...landing },
         damage,
-        lifetime: Math.min(cfg.lifetime, flightTicks),
-        initialLifetime: Math.min(cfg.lifetime, flightTicks),
+        lifetime: Math.min(cfg.lifetime, ticks),
+        initialLifetime: Math.min(cfg.lifetime, ticks),
         maxHeight: cfg.maxHeight,
         destroyed: false,
       }
@@ -194,7 +203,9 @@ function rotateDir(x: number, y: number, angle: number): [number, number] {
 }
 
 export function salvoSize(weaponType: WeaponType, barrels: number): number {
-  const limit = weaponType === 'missile' ? 30 : weaponType === 'gun' ? MAX_MAIN_GUN_BARRELS : 4
+  const limit = weaponType === 'missile' ? 30
+    : weaponType === 'gun' ? MAX_MAIN_GUN_BARRELS
+      : weaponType === 'torpedo' ? MAX_TORPEDO_TUBES : 4
   return Math.min(limit, Math.max(1, Math.round(Number.isFinite(barrels) ? barrels : 1)))
 }
 
@@ -222,7 +233,7 @@ function offsetMuzzleByBarrel(
 }
 
 function defaultBarrelsForWeapon(weaponId: string, weaponType: WeaponType): number {
-  if (weaponId.includes('single')) return 1
+  if (weaponId.includes('single') || isDepthCharge(weaponId)) return 1
   if (weaponId.includes('.twin')) return 2
   if (weaponType === 'torpedo' || weaponType === 'missile') return 4
   if (weaponType === 'aa') return 2
@@ -243,41 +254,57 @@ function legacyMountFromWeaponId(weaponId: string): { x: number; y: number } | u
   return undefined
 }
 
-function weaponMuzzlePosition(
+type Obstruction = '射角外' | '射線遮断'
+
+// Immediate traverse never overrides the designed sector or a blocked line of fire.
+function mountAim(ship: ShipEntity, slot: number, index: number, entry: WeaponMount, target: Vec3, turret?: Turret) {
+  const weapon = ship.weapons[slot]!
+  const mounted = { ...weapon, mount: entry.mount, firingArc: entry.firingArc, muzzle: entry.muzzle ?? weapon.muzzle }
+  const pivot = weaponPivot(ship, mounted, slot, turret)
+  const dx = target.x - pivot.x
+  const dy = target.y - pivot.y
+  const gun = weapon.type === 'gun' || weapon.type === 'secondary'
+  const scale = mounted.muzzle ? combatModelScale(ship.templateId) * MODEL_UNITS_PER_METRE : 1
+  const barrel = mounted.muzzle ? mounted.muzzle.extensionM * scale
+    : weaponMuzzleExtension(weapon.type, weapon.id, SHIP_DIMS[ship.templateId] ?? weaponMountDimensions(ship.templateId))
+  const range = Math.hypot(dx, dy)
+  const obstruction: Obstruction | undefined = !isWithinFiringArc(ship, mounted, dx, dy) ? '射角外'
+    : range <= barrel || (gun && blockedByGun(ship, slot, index, target)) ? '射線遮断' : undefined
+  const extension = range > 0 ? barrel / range : 0
+  const muzzle = { x: pivot.x + dx * extension, y: pivot.y + dy * extension, z: (mounted.muzzle?.heightM ?? 0) * scale }
+  return { muzzle, dx, dy, range, distance: Math.max(0, range - barrel), obstruction }
+}
+
+export function slotAim(ship: ShipEntity, slot: number, target: Vec3): { distance: number; obstruction?: Obstruction } {
+  const weapon = ship.weapons[slot]!
+  const entries = weapon.mounts?.length ? weapon.mounts : [weapon]
+  let obstruction: Obstruction = '射角外'
+  for (const [index, entry] of entries.entries()) {
+    if (ship.damageControl?.guns[slot + ':' + index]) continue
+    const turret = ship.traverse?.mounts.find(t => t.slot === slot && t.index === index)
+    const aim = mountAim(ship, slot, index, entry, target, turret)
+    if (!aim.obstruction) return aim
+    if (aim.obstruction === '射線遮断') obstruction = aim.obstruction
+  }
+  return { distance: 0, obstruction }
+}
+
+function weaponPivot(
   ship: ShipEntity,
   weapon: ShipEntity['weapons'][number],
   weaponIdx: number,
-  target?: { x: number; y: number; z: number },
   turret?: Turret,
-): { x: number; y: number; z: number } {
+) {
+  if (turret) return turretPivot(ship, turret)
   const dim = weaponMountDimensions(ship.templateId)
   const offset = weapon.mount
     ? weaponMountOffset(weapon.mount, dim)
-    : weaponLocalOffset(weapon.id, weaponIdx, dim)
+    : weaponLocalOffset(weapon.id, weaponIdx, dim) ?? { lon: 0, lat: 0 }
   const cosA = Math.cos(ship.angle)
   const sinA = Math.sin(ship.angle)
-  const mountWorld = turret ? { ...turretPivot(ship, turret), z: 0 } : {
+  return {
     x: ship.pos.x + cosA * offset.lon + sinA * offset.lat,
     y: ship.pos.y + sinA * offset.lon - cosA * offset.lat,
-    z: 0,
-  }
-  if (!target) return mountWorld
-
-  const scale = weapon.muzzle ? combatModelScale(ship.templateId) * MODEL_UNITS_PER_METRE : 1
-  if (weapon.muzzle) mountWorld.z = weapon.muzzle.heightM * scale
-  const barrel = weapon.muzzle ? weapon.muzzle.extensionM * scale
-    : weaponMuzzleExtension(weapon.type, weapon.id, SHIP_DIMS[ship.templateId] ?? dim)
-  if (barrel <= 0) return mountWorld
-
-  const dx = target.x - mountWorld.x
-  const dy = target.y - mountWorld.y
-  const dist = Math.hypot(dx, dy)
-  if (dist <= 0.001) return mountWorld
-
-  return {
-    x: mountWorld.x + (dx / dist) * barrel,
-    y: mountWorld.y + (dy / dist) * barrel,
-    z: mountWorld.z,
   }
 }
 
@@ -286,20 +313,6 @@ function weaponMountOffset(mount: { x: number; y: number }, dim: { l: number; w:
     lon: -mount.y * dim.l * 0.42,
     lat: -mount.x * dim.w * 0.30,
   }
-}
-
-function weaponLocalOffset(weaponId: string, weaponIdx: number, dim: { l: number; w: number }): { lon: number; lat: number } {
-  if (weaponId.includes('forward')) return { lon: dim.l * 0.34, lat: 0 }
-  if (weaponId.includes('center')) return { lon: dim.l * 0.10, lat: 0 }
-  if (weaponId.includes('aft')) return { lon: -dim.l * 0.32, lat: 0 }
-  if (weaponId.includes('port')) return { lon: -dim.l * 0.08, lat: dim.w * 0.28 }
-  if (weaponId.includes('starboard')) return { lon: -dim.l * 0.08, lat: -dim.w * 0.28 }
-  if (weaponId.includes('torpedo')) return { lon: -dim.l * 0.03, lat: weaponIdx % 2 === 0 ? dim.w * 0.36 : -dim.w * 0.36 }
-  if (weaponId.includes('aa')) return { lon: -dim.l * 0.02, lat: 0 }
-  if (weaponId.includes('missile')) return { lon: -dim.l * 0.18, lat: 0 }
-  if (weaponIdx === 0) return { lon: dim.l * 0.26, lat: 0 }
-  if (weaponIdx === 1) return { lon: -dim.l * 0.26, lat: 0 }
-  return { lon: 0, lat: 0 }
 }
 
 function weaponMuzzleExtension(type: WeaponType, weaponId: string, dim: { l: number; w: number }): number {

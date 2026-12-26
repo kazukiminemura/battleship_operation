@@ -20,7 +20,7 @@ interface Props {
 }
 
 const familyIcons = {
-  artillery: 'heavy', defense: 'defense', machinegun: 'burst', torpedo: 'torpedo',
+  artillery: 'heavy', defense: 'defense', machinegun: 'burst', torpedo: 'torpedo', asw: 'sonar',
   missile: 'missile', special: 'lightning', systems: 'radar', engine: 'engine',
 } as const
 
@@ -50,6 +50,7 @@ const label = ({ reward, level }: Choice) => reward.name + (reward.levels.length
 export function EquipmentTree({ progress, shipType, onChange }: Props) {
   const [bridgeType, setBridgeType] = useState(shipType)
   const [selection, setSelection] = useState<Choice>()
+  const [showFunnels, setShowFunnels] = useState(false)
   const [lastPurchase, setLastPurchase] = useState('')
   const ids = progress.equipment
   const owned = (level: Level) => hasLevel(ids, level.id)
@@ -58,7 +59,7 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
   const first = (t: Tree) => t === systems ? byId.get(front!.levels[0]!.id)! : choices.find(c => c.tree === t && available(c)) ?? choices.find(c => c.tree === t)!
   const selected = selection ?? first(equipmentTrees[0]!)
   const { tree, reward, level } = selected
-  const bridge = reward.id === frontBridge || reward.id === rearBridge
+  const bridge = !showFunnels && (reward.id === frontBridge || reward.id === rearBridge)
   const main = tree.id === 'artillery'
   const complete = owned(level)
   const compatible = (part: Reward['parts'][number]) =>
@@ -96,6 +97,7 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
   const next = (r: Reward) => r.levels.find(l => !owned(l)) ?? r.levels.at(-1)!
 
   function select(c: Choice) {
+    setShowFunnels(false)
     setSelection(c)
     setLastPurchase('')
   }
@@ -124,10 +126,11 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
     {tree === systems && <div className="sd-bridge-tabs" role="group" aria-label="艦船設備の種類">
       {[front!, rear!, auxiliary!].map(r => <button type="button" key={r.id}
         data-reward={r === auxiliary ? undefined : r.id} data-bridge-tab={r === auxiliary ? 'aux' : undefined}
-        aria-pressed={r === auxiliary ? !bridge : r === reward}
+        aria-pressed={!showFunnels && (r === auxiliary ? !bridge : r === reward)}
         onClick={() => select(byId.get(next(r).id)!)}>
         {r === auxiliary ? '補助兵装' : r.name}
       </button>)}
+      <button type="button" aria-pressed={showFunnels} onClick={() => setShowFunnels(true)}>煙突</button>
       {bridge && <select aria-label="艦橋の艦種" value={bridgeType} onChange={e => setBridgeType(e.target.value as PlayerShipType)}>
         {(['destroyer', 'cruiser', 'battleship'] as const).map(type =>
           <option key={type} value={type}>{shipProjects[type].name}</option>)}
@@ -135,7 +138,7 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
     </div>}
     {bridge ? <BridgeResearch key={reward.id + bridgeType} reward={reward} type={bridgeType}
       progress={progress} onChange={onChange} /> : tree.id === 'systems' || tree.id === 'engine' || isWeaponFamily(tree.id) ?
-      <BranchResearch key={tree.id} family={tree.id} onPrerequisite={id => {
+      <BranchResearch key={showFunnels ? 'funnel' : tree.id} family={showFunnels ? 'funnel' : tree.id} onPrerequisite={id => {
         const target = required(id)
         select(target)
         requestAnimationFrame(() => {

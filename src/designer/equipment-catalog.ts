@@ -1,6 +1,7 @@
 import { equipmentProjects, equipmentTreeIds } from '../game/campaign/equipment'
 import type { PlayerShipType } from '../game/data/masterdata'
 import { starterWeapons } from '../game/data/weapon-catalog'
+import { starterMine } from '../game/data/weapon-branches'
 import { HLG_PART_BY_ID } from './hlg-system'
 
 type TreeId = typeof equipmentTreeIds[number]
@@ -9,14 +10,16 @@ const titles: Record<TreeId, [string, ...string[]]> = {
   machinegun: ['機銃', '対空機銃'],
   engine: ['機関', '推進機関', '排煙'],
   defense: ['副砲・防空', '副砲・機関砲', '速射砲', '近接防御', '先進砲', '防空ミサイル'],
-  torpedo: ['魚雷', '重魚雷・機雷', '酸素魚雷', '誘導魚雷', '特殊弾頭', '対潜兵装'],
-  missile: ['ミサイル', '噴進砲', '対艦誘導弾', '対潜ミサイル技術', '長距離攻撃', '垂直発射装置'],
+  torpedo: ['魚雷', '重魚雷・機雷', '酸素魚雷', '誘導魚雷', '特殊弾頭'],
+  asw: ['対潜', '爆雷・対潜魚雷', '対潜ロケット・ミサイル'],
+  missile: ['ミサイル', '噴進砲', '対艦誘導弾', '長距離攻撃', '垂直発射装置'],
   special: ['特殊兵装', '試作エネルギー砲', '光学兵装', '電磁砲', '粒子兵装', '超兵器砲'],
   systems: ['艦船設備', '艦橋・補助兵装', '射撃管制', '操艦・応急', '自動装填・照準', '電子防御'],
 }
 
 const starterParts = new Set([
   ...Object.values(starterWeapons).map(w => 'part.weapon.' + w.id),
+  starterMine,
   'part.bridge.dd', 'part.boiler.light', 'part.turbine.light', 'part.funnel.small',
 ])
 

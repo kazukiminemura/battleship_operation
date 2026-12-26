@@ -26,6 +26,9 @@ export const defenseGroups = [
 ]
 
 export const torpedoRoot = 'artillery-1.2@bore'
+export const starterMine = 'part.weapon.weapon.torpedo.mine.contact'
+export const starterDepth = 'part.weapon.weapon.torpedo.depth'
+export const rocketDepth = 'part.weapon.weapon.torpedo.asw.depth'
 const sizes = [324, 450, 483, 533, 560, 610, 680, 740, 800, 1000]
 const torpedoes = (kind: string) => sizes.map(size => 'torpedo.' + size + 'mm.' + kind).join(' ')
 export const torpedoGroups = [
@@ -34,11 +37,9 @@ export const torpedoGroups = [
     branch('O', '酸素魚雷', 'T01', torpedoes('oxygen')),
     branch('U', '誘導魚雷', 'T01', torpedoes('guided')),
   ] },
-  { name: '特殊・機雷・対潜', columns: [
+  { name: '特殊・機雷', columns: [
     branch('S', '特殊魚雷', 'O06', 'torpedo.supersonic torpedo.special torpedo.photon torpedo.quantum'),
     branch('M', '機雷', '', 'torpedo.mine.contact torpedo.mine.field torpedo.mine.timer torpedo.mine.guided'),
-    branch('P', '爆雷', 'M01', 'torpedo.depth torpedo.depth.ii torpedo.asw.depth'),
-    branch('Q', '対潜魚雷', 'U04', 'torpedo.asw.guided torpedo.asw.advanced'),
   ] },
 ]
 
@@ -55,15 +56,23 @@ const missileGroups = [
     branch('SL', '連装・多目的発射機', 'SS01', 'missile.ssm.twin missile.ssm.quad missile.ssm.cluster missile.ssm.multi'),
     branch('SC', '長距離ミサイル', 'SS02', 'missile.cruise.cl missile.large missile.dimension missile.battleship.longrange'),
   ] },
-  { name: '対潜', columns: [
-    branch('AR', '対潜ロケット', 'RL01', 'missile.asw.rocket missile.asw.rocket.ii'),
-    branch('AH', '高速対潜ロケット', 'AR01', 'missile.asw.new missile.asw.new.ii'),
-    branch('AS', '拡散・誘導', 'AR01', 'missile.asw.spread missile.asw.missile'),
-  ] },
   { name: '垂直発射（VLS）', columns: [
     branch('VS', '対艦 VLS', 'SS02', 'missile.vls.ship missile.vls.ship.ii'),
-    branch('VA', '対潜 VLS', 'AS02', 'missile.asw.vls missile.asw.vls.ii'),
     branch('VM', '多目的 VLS', 'SL04', 'missile.vls.multi missile.vls.multiwarhead missile.vls.special missile.vls.flare'),
+  ] },
+]
+
+const aswGroups = [
+  { name: '爆雷・対潜魚雷', columns: [
+    branch('P', '爆雷', '', 'torpedo.depth torpedo.depth.ii'),
+    branch('PR', '噴進爆雷', '', 'torpedo.asw.depth'),
+    branch('Q', '対潜魚雷', 'P01', 'torpedo.asw.guided torpedo.asw.advanced'),
+  ] },
+  { name: '対潜ロケット・ミサイル', columns: [
+    branch('AR', '対潜ロケット', 'PR01', 'missile.asw.rocket missile.asw.rocket.ii'),
+    branch('AH', '高速対潜ロケット', 'AR01', 'missile.asw.new missile.asw.new.ii'),
+    branch('AS', '拡散・誘導', 'AR01', 'missile.asw.spread missile.asw.missile'),
+    branch('VA', '対潜 VLS', 'AS02', 'missile.asw.vls missile.asw.vls.ii'),
   ] },
 ]
 
@@ -99,6 +108,7 @@ export const weaponFamilies = {
   special: { root: specialRoot, groups: specialGroups },
   defense: { root: firstGun, groups: defenseGroups },
   torpedo: { root: torpedoRoot, groups: torpedoGroups },
+  asw: { root: null, groups: aswGroups },
   missile: { root: missileRoot, groups: missileGroups },
 }
 
@@ -113,7 +123,7 @@ for (const { root, groups } of Object.values(weaponFamilies)) {
   for (const group of groups) for (const column of group.columns) {
     column.ids.forEach((id, i) => {
       const code = column.key + String(i + 1).padStart(2, '0')
-      const requires = column.ids[i - 1] ?? (column.parent ? ids.get(column.parent) : root)
+      const requires = id === starterMine ? null : column.ids[i - 1] ?? (column.parent ? ids.get(column.parent) : root)
       const mark = 'ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ'[i]
       if (!mark || requires === undefined || ids.has(code) || weaponModels.has(id)) throw new Error('Invalid weapon branch ' + code)
       ids.set(code, id)

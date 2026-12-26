@@ -8,10 +8,11 @@ export const stations = [
 ] as const
 
 export type Station = typeof stations[number][0]
+export type Destination = Station | 'port'
 
 interface Props {
   current: Station
-  onSelect: (destination: Station | 'port') => void
+  onSelect: (destination: Destination) => void
 }
 
 export function StationNav({ current, onSelect }: Props) {

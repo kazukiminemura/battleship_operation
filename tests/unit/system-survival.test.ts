@@ -43,8 +43,8 @@ describe('survival equipment', () => {
     expect(player(state).damageControl).toMatchObject({ fire: 40, flood: 52, engine: 50 })
   })
 
-  it('doubles acceleration at 100 without changing the speed cap or substep integration', () => {
-    const state = createInitialState()
+  it.each([[1, 100], [4, 40]])('doubles acceleration without changing the speed cap or substep integration in stage %i', (stage, ticks) => {
+    const state = createInitialState('destroyer', stage)
     const ship = player(state)
     const start = { ...ship, speed: 0, angle: 0, targetSpeed: ship.maxSpeed }
     state.entities.set(ship.id, start)
@@ -55,6 +55,6 @@ describe('survival equipment', () => {
     const split = player(stepMovement(stepMovement(state, .5), .5))
     expect(split.pos.x).toBeCloseTo(accelerated.pos.x)
     expect(split.speed).toBeCloseTo(accelerated.speed)
-    expect(player(stepMovement(state, 40)).speed).toBe(ship.maxSpeed)
+    expect(player(stepMovement(state, ticks)).speed).toBe(ship.maxSpeed)
   })
 })

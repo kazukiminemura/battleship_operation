@@ -14,11 +14,12 @@ const state = createDebugState()
 const hit: CombatEvent = { tick: 20, type: 'weapon.hit', targetId: 'building.debug.airfield',
   weaponId: 'weapon.gun.460mm', position: { x: 300, y: 260, z: 0 } }
 
-function render(events: CombatEvent[], tick: number, project = (x: number, y: number): [number, number] => [x, y]) {
+function render(events: CombatEvent[], tick: number, project = (x: number, y: number): [number, number] => [x, y],
+  entities = state.entities) {
   const ctx = new Proxy({ canvas: { width: 800, height: 600 }, createRadialGradient: () => ({ addColorStop() {} }) },
     { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) })
   vi.mocked(drawBlast).mockClear()
-  renderShipExplosions(ctx as unknown as CanvasRenderingContext2D, { scale: .25 }, project, events, tick, state.entities)
+  renderShipExplosions(ctx as unknown as CanvasRenderingContext2D, { scale: .25 }, project, events, tick, entities)
   return vi.mocked(drawBlast).mock.calls
 }
 
@@ -90,6 +91,21 @@ it('shows a large tank fireball and two delayed bursts for one fuel explosion', 
   expect(calls).toHaveLength(3)
   expect(calls[0]?.[3]).toBeCloseTo(240)
   expect(render([pulse], 96)).toHaveLength(0)
+})
+
+it('makes a starter shell hit smaller and shorter than a destroyed warehouse', () => {
+  const { entities } = createInitialState()
+  const warehouse = [...entities.values()].find(e =>
+    e.kind === 'building' && e.templateId === 'building.port.warehouse')
+  if (!warehouse) throw new Error('Missing warehouse')
+  const impact: CombatEvent = { ...hit, weaponId: 'weapon.gun.100mm.l30', targetId: warehouse.id, blastRadius: 50 }
+  const destroyed: CombatEvent = { ...impact, type: 'entity.destroyed', blastRadius: undefined }
+  const draw = (events: CombatEvent[], tick: number) => render(events, tick, undefined, entities)
+  const diameter = draw([impact], 25)[0]![3]
+  expect(draw([impact, destroyed], 25)[0]![3]).toBeGreaterThan(diameter * 2)
+  expect(draw([impact], 40)).toHaveLength(0)
+  expect(draw([impact, destroyed], 40)).toHaveLength(1)
+  expect(draw([impact, destroyed], 70)).toHaveLength(0)
 })
 
 it.each([1, .8])('labels only the flagship among enemies at zoom %s', zoomLevel => {

@@ -6,6 +6,7 @@ import { initialProgress, outfitFleet, type CampaignProgress } from '../../src/g
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { combatStep } from '../../src/game/simulation/combat'
 import { initialControl, weaponFault } from '../../src/game/simulation/damage-control'
+import { TICKS_PER_SECOND as TPS } from '../../src/game/simulation/ticker'
 import { createRngStreams } from '../../src/game/simulation/random'
 
 it('unlocks the reef channel after one lap and allows a fleet to clear it', () => {
@@ -21,7 +22,12 @@ it('unlocks the reef channel after one lap and allows a fleet to clear it', () =
   let state = outfitFleet(createInitialState('battleship', sea, getVeteranLoadout('battleship')), p)
   expect(state.weather).toBe('night')
   const rng = createRngStreams(1704)
-  for (let n = 0; n < 4100 && state.missionResult === 'none'; n++) {
+  for (let n = 0; n < 4100 && !state.extraction && state.missionResult === 'none'; n++) {
+    state = combatStep(state, [], rng, STATIC_DATA)
+  }
+  expect(state.extraction).toBeDefined()
+  expect(state.missionResult).toBe('none')
+  for (let i = 0; i < 120 * TPS && state.missionResult === 'none'; i++) {
     state = combatStep(state, [], rng, STATIC_DATA)
   }
   expect(state.missionResult).toBe('completed')

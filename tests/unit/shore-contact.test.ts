@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createDebugState, createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { hullTouchesLand } from '../../src/game/simulation/shore-contact'
-import { MOVEMENT_SCALE, stepCollisions, stepMovement } from '../../src/game/simulation/movement'
+import { movementScale, stepCollisions, stepMovement } from '../../src/game/simulation/movement'
 import { shipContact, shipContactDimensions } from '../../src/game/simulation/ship-contact'
 import type { CombatState, MapObstacle, ShipEntity } from '../../src/game/simulation/types'
 
@@ -63,7 +63,7 @@ describe('shore contact along the hull', () => {
     const ship = vessel(5000 - beam / 2 - 5, Math.PI / 2, 3)
     const next = stepMovement(scenario(coast, ship)).entities.get(ship.id) as ShipEntity
     expect(next.pos.x).toBeCloseTo(ship.pos.x)
-    expect(next.pos.y).toBeCloseTo(ship.pos.y + ship.speed * MOVEMENT_SCALE)
+    expect(next.pos.y).toBeCloseTo(ship.pos.y + ship.speed * movementScale(initial))
     expect(next.speed).toBe(ship.speed)
   })
 

@@ -1,6 +1,6 @@
 import { engineSeries } from '../data/propulsion'
 import { exhaustSeries } from '../data/exhaust'
-import { isWeaponFamily, machinegunGroup, weaponModels } from '../data/weapon-branches'
+import { isWeaponFamily, machinegunGroup, rocketDepth, starterDepth, starterMine, weaponModels } from '../data/weapon-branches'
 import { auxiliaryRequirement } from '../data/auxiliary-research'
 import { firstGun, gunRewards } from '../data/gun-research'
 import { bridgeSeries, equipmentSeries } from '../data/equipment-series'
@@ -9,7 +9,7 @@ import type { CampaignProgress } from './progress'
 
 const legacyTreeIds = ['artillery', 'defense', 'torpedo', 'missile', 'special', 'systems'] as const
 
-export const equipmentTreeIds = [...legacyTreeIds, 'machinegun', 'engine'] as const
+export const equipmentTreeIds = [...legacyTreeIds, 'machinegun', 'engine', 'asw'] as const
 
 // Root, two branches, then one further upgrade on each branch.
 const steps = [
@@ -146,7 +146,7 @@ const weaponEntry = { defense: 50, torpedo: 80, missile: 150, special: 220 }
 function weaponLevels(reward: typeof oldBridges[number], entry: number) {
   const levels = reward.levels.flatMap(old => old.partIds.map(id => {
     const { mark, requires } = weaponModels.get(id)!
-    let cost = entry
+    let cost = id === starterMine || id === starterDepth ? 0 : entry
     let parent = requires && weaponModels.get(requires)
     while (parent) {
       cost += 20
@@ -192,9 +192,15 @@ const engineProjects = [engineSeries, exhaustSeries].map((series, group) => {
   return { tree: 'engine', id: projectId, requires: null, rewards }
 })
 
+// Keep legacy purchase IDs, including the VLS reward formerly under missile-5.
+const aswVls = originalProjects.find(p => p.id === 'missile-5')!.rewards[1]!
 export const equipmentProjects = [...originalProjects.map(project => {
   const tree = project.tree
-  if (isWeaponFamily(tree)) return { ...project, rewards: project.rewards.map(reward => weaponLevels(reward, weaponEntry[tree])) }
+  if (isWeaponFamily(tree)) {
+    const rewards = project.id === 'missile-3' ? [...project.rewards, aswVls] : project.rewards.filter(r => r !== aswVls)
+    const family = project.id === 'torpedo-5' || project.id === 'missile-3' ? 'asw' as const : tree
+    return { ...project, tree: family, rewards: rewards.map(reward => weaponLevels(reward, weaponEntry[tree])) }
+  }
   if (project.tree === 'artillery') return { ...project, rewards: gunRewards(project.id, oldGuns) }
   if (project.tree === 'systems') return {
     ...project, rewards: project.rewards.map((r, slot) => oldBridges.includes(r) ? nationalBridges(r) : auxiliaryLevels(r, slot)),
@@ -241,6 +247,8 @@ export function toggleRefit(p: CampaignProgress, id: string): CampaignProgress {
 export function restoreEquipment(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   const ids = new Set(value)
+  // Saves from the free-launcher period contain the paid successor alone.
+  if (ids.has('part.weapon.weapon.missile.asw.rocket')) ids.add(rocketDepth)
   const valid: string[] = []
   for (const project of originalProjects) {
     if (!legacyOpen(valid, project.requires)) continue

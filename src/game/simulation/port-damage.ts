@@ -1,7 +1,9 @@
 import { fuelTank } from '../data/port'
+import { isSubmerged } from './anti-submarine'
+import { isSeabedBase } from './depth-charge'
 import { applyDamage, checkDestroyed } from './damage'
 import { shipContactDimensions } from './ship-contact'
-import type { BuildingEntity, CombatEvent, Entity, ShipEntity } from './types'
+import type { BuildingEntity, CombatEvent, CombatState, Entity, ShipEntity } from './types'
 
 const blastDelay = 10
 const blastRadius = 600
@@ -22,7 +24,7 @@ function distanceToHull(ship: ShipEntity, dx: number, dy: number) {
 }
 
 // One pulse per tank. Neighbours destroyed by this pulse only propagate on a later tick.
-export function stepPortBlasts(entities: Map<string, Entity>, tick: number, events: CombatEvent[]) {
+export function stepPortBlasts(entities: Map<string, Entity>, tick: number, events: CombatEvent[], state: CombatState) {
   let playerDamage = 0, enemiesDestroyed = 0
   for (const source of entities.values()) {
     if (source.kind !== 'building' || source.blastTick === undefined || source.blastTick > tick) continue
@@ -30,6 +32,8 @@ export function stepPortBlasts(entities: Map<string, Entity>, tick: number, even
     events.push({ tick, type: 'tank.exploded', sourceId: source.id, position: { ...source.pos }, blastRadius })
     for (const target of entities.values()) {
       if ((target.kind !== 'building' && target.kind !== 'ship') || target.destroyed || target.team === 'neutral') continue
+      if (target.kind === 'ship' && isSubmerged(target, state)) continue
+      if (target.kind === 'building' && isSeabedBase(target.templateId)) continue
       const dx = target.pos.x - source.pos.x, dy = target.pos.y - source.pos.y
       const distance = target.kind === 'ship' ? distanceToHull(target, dx, dy) : Math.hypot(dx, dy)
       if (distance >= blastRadius) continue

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateHLGStats, defaultHLGDesign, HLG_PART_BY_ID, hlgDesignToLoadout } from '../../src/designer/hlg-system'
+import { calculateHLGStats, defaultHLGDesign, HLG_PART_BY_ID, hlgDesignToLoadout, normalizeHLGDesign, slotBarrels } from '../../src/designer/hlg-system'
 import { quickOutfit } from '../../src/designer/quick-outfit'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState } from '../../src/game/data/masterdata'
@@ -11,7 +11,27 @@ const basic = HULL_CATALOG.filter(h => h.minStage === 1)
 const destroyer = basic.find(h => h.shipType === 'destroyer')!
 
 describe('quick outfit', () => {
+  it('repairs mixed starter racks without changing all-quad designs', () => {
+    const design = defaultHLGDesign(destroyer)
+    const racks = (d: typeof design) => d.components.filter(c => c.partId.endsWith('.torpedo.533mm.basic'))
+    const [first, second] = racks(design)
+    first!.barrels = 4
+    expect(racks(normalizeHLGDesign(destroyer, design)).map(c => c.barrels)).toEqual([3, 3])
+    second!.barrels = 4
+    const restored = normalizeHLGDesign(destroyer, design)
+    expect(racks(restored).map(c => c.barrels)).toEqual([4, 4])
+    expect(slotBarrels(restored, HLG_PART_BY_ID[first!.partId]!, first!.weaponSlot)).toBe(4)
+  })
   for (const hull of basic) {
+    it(`${hull.name} adds a forward contact mine without replacing existing weapons`, () => {
+      const design = defaultHLGDesign(hull)
+      const result = quickOutfit(hull, design, 'mine')
+      if ('reason' in result) throw new Error(result.reason)
+      expect(result.design.components).toEqual([...design.components, result.added])
+      const mine = hlgDesignToLoadout(hull, result.design).find(w => w.id === 'weapon.torpedo.mine.contact')
+      expect(mine?.firingArc?.center).toBe(0)
+    })
+
     it.each(['gun', 'aa', 'torpedo'] as const)(`${hull.name} adds one fireable %s mount facing the nearest end`, role => {
       const design = defaultHLGDesign(hull)
       const snapshot = structuredClone(design)
@@ -20,7 +40,7 @@ describe('quick outfit', () => {
       expect(design).toEqual(snapshot)
       expect(quickOutfit(hull, design, role)).toEqual(result)
       expect(result.design.components).toEqual([...snapshot.components, result.added])
-      // The smaller starter leaves space for a matching 61 cm rack on the destroyer.
+      if (role === 'torpedo') expect(result.added.barrels).toBe(3)
       expect(design.components.some(c =>
         c.partId === result.added.partId && c.weaponSlot === result.added.weaponSlot)).toBe(true)
       expect(calculateHLGStats(hull, result.design).canDeploy).toBe(true)
@@ -64,6 +84,7 @@ describe('quick outfit', () => {
   it('rejects excess weight without touching the original design', () => {
     const design = defaultHLGDesign(destroyer)
     // Leave less than one 50 t starter mount available.
+    design.components = design.components.filter(c => !c.partId.includes('depth'))
     design.components.find(c => c.partId.endsWith('127mm.l30'))!.barrels = 2
     design.armorPlan = { belt: '31cm', deck: '25cm', bulkhead: 4 }
     const stats = calculateHLGStats(destroyer, design)

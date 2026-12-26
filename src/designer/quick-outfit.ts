@@ -1,15 +1,16 @@
 import { starterWeapons } from '../game/data/weapon-catalog'
+import { starterMine } from '../game/data/weapon-branches'
 import { GUN_MOUNT_HEIGHTS } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { MAX_WEAPON_SLOTS } from '../game/simulation/types'
 import { designerLayerForPart } from './design-placement'
 import { barrelsInterfere, bodiesInterfere, gunClearance } from './gun-clearance'
 import {
-  calculateHLGStats, mountedWeight, slotBarrels, componentRect, HLG_PART_BY_ID, hlgCellIsInsideHull, hlgDesignToLoadout, hlgGridSpec, placementRotation,
+  calculateHLGStats, depthMount, mountedWeight, slotBarrels, componentRect, HLG_PART_BY_ID, hlgCellIsInsideHull, hlgDesignToLoadout, hlgGridSpec, placementRotation,
   type HLGComponentInstance, type HLGDesign, type HLGPartDefinition,
 } from './hlg-system'
 
-type Role = 'gun' | 'torpedo' | 'aa'
+type Role = 'gun' | 'torpedo' | 'aa' | 'mine'
 type Result = { design: HLGDesign; added: HLGComponentInstance } | { reason: string }
 
 /** Match an installed weapon group first. New groups use only starting equipment. */
@@ -21,13 +22,15 @@ export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: Rol
   for (const component of design.components) {
     if (component.weaponSlot == null) continue
     occupied.add(component.weaponSlot)
-    if (HLG_PART_BY_ID[component.partId]?.type === role && !groups.has(component.partId)) {
+    const part = HLG_PART_BY_ID[component.partId]
+    const matches = role === 'mine' ? component.partId === starterMine : part?.type === role && part.weaponFamily !== '機雷兵装' && !depthMount(part)
+    if (matches && !groups.has(component.partId)) {
       groups.set(component.partId, component.weaponSlot)
     }
   }
   let free = 0
   while (occupied.has(free)) free++
-  const starter = 'part.weapon.' + starterWeapons[role].id
+  const starter = role === 'mine' ? starterMine : 'part.weapon.' + starterWeapons[role].id
   if (free < MAX_WEAPON_SLOTS && !groups.has(starter)) groups.set(starter, free)
   if (!groups.size) return { reason: '兵装枠が満杯です。使わない兵装を外してください' }
 
@@ -52,11 +55,12 @@ function place(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinitio
     if (!p || designerLayerForPart(p) === 'internal') return []
     return [{ rect: componentRect(component, p), clearance: gunClearance(component, p, hull, spec) }]
   })
-  // Guns favour the centreline. AA and launchers start near the sides amidships.
-  const offset = part.type === 'gun' ? 0 : Math.max(0, Math.floor((spec.beamCells - part.footprint.w) / 2))
+  // Centreline torpedo mounts near the bow can launch mines straight ahead.
+  const forward = part.type === 'gun' || part.partId === starterMine
+  const offset = forward ? 0 : Math.max(0, Math.floor((spec.beamCells - part.footprint.w) / 2))
   const priority = (c: number) => Math.abs(Math.abs(c - spec.centerC) - offset)
   const columns = Array.from({ length: spec.cols }, (_, i) => i).sort((a, b) => priority(a) - priority(b))
-  const preferred = spec.topR + Math.round(spec.lengthCells * (part.type === 'gun' ? .2 : .5))
+  const preferred = spec.topR + Math.round(spec.lengthCells * (forward ? .2 : .5))
   const rows = Array.from({ length: spec.rows }, (_, i) => i).sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred))
   const heights = part.type === 'gun' ? GUN_MOUNT_HEIGHTS : [0]
   for (const mountHeight of heights) for (const c of columns) for (const r of rows) {

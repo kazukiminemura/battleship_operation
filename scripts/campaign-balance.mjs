@@ -35,7 +35,9 @@ try {
         const seed = 12345 + stage * 1009 + i * 9973
         const rng = createRngStreams(seed)
         let s = structuredClone(start)
-        while (s.missionResult === 'none' && s.tick < 180 * TICKS_PER_SECOND) s = combatStep(s, [], rng, STATIC_DATA)
+        while (s.missionResult === 'none' && s.tick < (s.extraction
+          ? s.extraction.startedTick + 150 * TICKS_PER_SECOND
+          : 180 * TICKS_PER_SECOND)) s = combatStep(s, [], rng, STATIC_DATA)
         const p = s.entities.get('ship.player')
         const alive = [...s.entities.values()].filter(e => e.kind === 'ship' && !e.destroyed)
         console.log([stage, profile, seed, s.missionResult, Math.round(s.tick / TICKS_PER_SECOND),

@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { pointInCoast } from '../../src/game/data/coastlines'
 import { createIslandSurface } from '../../src/game/rendering/island-terrain'
-import { projectilePixelSize, projectileVisualPoint } from '../../src/game/rendering/projectile-renderer'
+import { projectilePixelSize, projectileVisualPoint, shellDisplaySize } from '../../src/game/rendering/projectile-renderer'
 import { worldUnitsPerMetre } from '../../src/game/data/ship-dimensions'
 import type { ProjectileEntity } from '../../src/game/simulation/types'
 
 describe('terrain and projectile visuals', () => {
+  it('makes main shells wider and longer with caliber even at minimum zoom', () => {
+    let previous = { diameter: 0, length: 0 }
+    for (const mm of [100, 127, 203, 406, 460, 500, 1000]) {
+      const size = shellDisplaySize(mm, .4, .1)
+      expect(size.diameter).toBeGreaterThan(previous.diameter)
+      expect(size.length).toBeGreaterThan(previous.length)
+      previous = size
+    }
+  })
+
   it.each([
     ['gun', 'weapon.gun.127mm.twin', .508, .127],
     ['gun', 'weapon.gun.460mm', 1.84, .46],
@@ -47,6 +57,16 @@ describe('terrain and projectile visuals', () => {
     expect(a.pixels[(16 * 32 + 16) * 4 + 3]).toBe(255)
     const colors = new Set(Array.from({ length: 32 * 32 }, (_, i) => a.pixels[i * 4 + 1]))
     expect(colors.size).toBeGreaterThan(12)
+  })
+
+  it.each(['weapon.gun.100mm.l30', 'weapon.secondary.152mm.twin'])('keeps %s low without shifting the impact', weaponId => {
+    const shot = { weaponType: 'gun', weaponId, pos: { x: 400, y: 0, z: 0 }, vel: { x: 25, y: 0, z: 0 },
+      initialLifetime: 32, lifetime: 16, maxHeight: 220 } as ProjectileEntity
+    const project = (x: number, y: number): [number, number] => [x, y]
+    const point = (p: number) => projectileVisualPoint({ scale: 1 }, project, shot, p)
+    expect(point(0)).toMatchObject({ hx: 0, hy: 0 })
+    expect(point(.5)).toMatchObject({ hx: 400, hy: -44 })
+    expect(point(1)).toMatchObject({ hx: 800, hy: 0 })
   })
 
   it('keeps shells on their projected path and torpedoes at sea level', () => {

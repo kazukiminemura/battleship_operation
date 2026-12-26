@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { portGuideKey } from '../game/storage/save-keys'
-import { stations, type Station } from './StationNav'
+import { stations, type Destination, type Station } from './StationNav'
 import './PortGuide.css'
-
-type Destination = Station | 'port'
 
 function readVisits(progress: CampaignProgress): Station[] | null {
   try {

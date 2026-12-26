@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { CampaignProgress } from '../game/campaign/progress'
+import { gameLevels } from '../game/campaign/game-level'
 import { difficultyOf } from '../game/campaign/career'
 import { campaignStory } from '../game/data/campaign-story'
 import { approachLabels } from '../game/ui/approach-labels'
@@ -45,7 +46,7 @@ export function HomePort({ progress, ship, flagship, guide, recommended, speed, 
     <footer>
       <div><small>旗艦</small><strong>{ship}</strong><span>{speed.toFixed(1)} kt</span></div>
       <div><small>第{progress.stage}海域　{mission.area}</small><strong>{nightRoute ? '双礁水道' : mission.title}</strong>
-        <span>進入 {approachLabels[progress.approach ?? 'standard']}　{difficultyLabel}</span>
+        <span>敵レベル {gameLevels[progress.gameLevel ?? 'normal'].label}　進入 {approachLabels[progress.approach ?? 'standard']}　{difficultyLabel}</span>
       </div>
       <button type="button" onClick={onDeploy}>{ready ? '出撃' : '設計を修正'}</button>
     </footer>

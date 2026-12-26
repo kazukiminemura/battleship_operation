@@ -1,4 +1,6 @@
 import { weaponFault } from '../simulation/damage-control'
+import { isAnchoredMine, mineKind } from '../simulation/mines'
+import { depthChargeRadius, isDepthCharge } from '../simulation/depth-charge'
 import { isDebugBattery } from '../data/debug-batteries'
 import { phaseFor } from '../data/campaign-phases'
 import { drawRush } from './rush-hud'
@@ -43,10 +45,31 @@ const WEAPON_LABELS: Record<WeaponType, string> = {
   missile: '誘導',
 }
 
+function weaponLabel(weapon?: ShipEntity['weapons'][number]) {
+  if (!weapon) return '空'
+  if (isDepthCharge(weapon.id)) return '爆雷'
+  return mineKind(weapon.id) ? '機雷' : WEAPON_LABELS[weapon.type]
+}
+
 const RADAR_SIZE = 160   // px, radar panel side length
 const RADAR_PAD  = 12
 const RADAR_WORLD_RANGE = 4500
 const RADAR_CONTACT_TICKS = 120
+
+const sensorDisplays = {
+  sonar: { label: '音探', color: '#6abaff', background: '#041a35' },
+  radar: { label: '電探', color: '#ff8585', background: '#300b12' },
+  both: { label: '音探＋電探', color: '#66eb9b', background: '#03261b' },
+}
+type SensorDisplay = typeof sensorDisplays[keyof typeof sensorDisplays]
+
+function sensorDisplay({ systems }: ShipEntity): SensorDisplay | undefined {
+  const sonar = (systems?.sonar ?? 0) > 0
+  const radar = (systems?.radar ?? 0) > 0
+  if (sonar && radar) return sensorDisplays.both
+  if (sonar) return sensorDisplays.sonar
+  if (radar) return sensorDisplays.radar
+}
 
 interface RadarContact {
   tick: number
@@ -63,8 +86,11 @@ export class HUD {
   private ctx: CanvasRenderingContext2D
   private clickRegions: ClickRegion[] = []
   private showWorld = false
+  private display?: SensorDisplay
 
-  switchMap() { this.showWorld = !this.showWorld }
+  switchMap() { if (this.display) this.showWorld = !this.showWorld }
+
+  private get chartOffset() { return (this.display ? 2 : 1) * (RADAR_SIZE + RADAR_PAD) }
 
   touchTurnAt(x: number, y: number) {
     if (!battleViewport(this.canvas.width, this.canvas.height).compact) return
@@ -97,7 +123,7 @@ export class HUD {
     return x >= 0 && x <= this.canvas.width &&
       (y <= 138 * scale || y >= bar * scale ||
         (y >= (bar - RADAR_SIZE - RADAR_PAD - 2) * scale &&
-          x >= (width - 2 * RADAR_SIZE - 2 * RADAR_PAD) * scale))
+          x >= (width - this.chartOffset) * scale))
   }
 
   checkAccessKey(e: KeyboardEvent): string | null {
@@ -111,6 +137,13 @@ export class HUD {
   render(state: CombatState, weaponMode: WeaponMode, worldSize: number, bgmEnabled: boolean, subtitle = '', showAccessKeys = false, autoPilot = false, showOrders = true): void {
     const player = state.entities.get('ship.player') as ShipEntity | undefined
     if (!player) return
+
+    const display = sensorDisplay(player)
+    if (this.display !== display) {
+      this.radarContacts.clear()
+      this.showWorld = false
+      this.display = display
+    }
 
     const v = battleViewport(this.canvas.width, this.canvas.height)
     this.layout = hudLayout(this.canvas)
@@ -126,7 +159,7 @@ export class HUD {
     const next = state.entryPath?.[0]
     const objective = next ? { ...next, z: 0 } : operationTarget(state)
     const guidance = objective && this.project
-      ? (next ? (state.entryPath?.length === 1 ? '◎ 進入終点　' : '◎ 次の通過点　') : '◎ 作戦地点　') + directionLabel(player, {
+      ? (next ? (state.entryPath?.length === 1 ? '◎ 進入終点　' : '◎ 次の通過点　') : state.extraction ? '◎ 離脱地点　' : '◎ 作戦地点　') + directionLabel(player, {
           pos: objective,
           distance: Math.hypot(objective.x - player.pos.x, objective.y - player.pos.y),
         }, this.project)
@@ -143,11 +176,12 @@ export class HUD {
     }
     if (v.compact) {
       const weapon = player.weapons[weaponMode]
-      this.clickRegions = drawTouchHud(this.ctx, state, player, weaponMode, subtitle, weapon ? WEAPON_LABELS[weapon.type] : '空')
+      this.clickRegions = drawTouchHud(this.ctx, state, player, weaponMode, subtitle, weaponLabel(weapon))
       renderOrders()
       const map = this.clickRegions.find(r => r.id === 'switch-map')!
-      if (this.showWorld) this.renderGlobalMap(state, player, worldSize, map)
-      else this.renderRadar(state, player, worldSize, map)
+      if (!display) map.id = 'chart'
+      if (!display || this.showWorld) this.renderGlobalMap(state, player, worldSize, map)
+      else this.renderRadar(state, player, worldSize, display, map)
       return
     }
     this.clickRegions = []
@@ -157,7 +191,7 @@ export class HUD {
     this.ctx.textBaseline = 'alphabetic'
     this.renderTopBar(state, player, weaponMode, bgmEnabled, showAccessKeys, autoPilot)
     if (state.rush && state.missionResult === 'none') this.clickRegions.push(drawRush(this.ctx, state.rush, state.tick))
-    this.renderRadar(state, player, worldSize)
+    if (display) this.renderRadar(state, player, worldSize, display)
     this.renderGlobalMap(state, player, worldSize)
     this.renderBottomBar(state, weaponMode)
     renderOrders()
@@ -247,7 +281,7 @@ export class HUD {
       const x = slotsStartX + i * (slotW + slotGap)
       const isSelected = weaponMode === i
       const isAuto = weapon?.autoFire ?? false
-      const wType = weapon?.type
+      const mine = mineKind(weapon?.id)
       const fault = weaponFault(player, i)
       const ready = !fault && weapon && weapon.ammo > 0 && weapon.cooldownTick <= 0 && player.hp > 0
 
@@ -261,7 +295,7 @@ export class HUD {
       // label
       ctx.font = 'bold 12px monospace'
       ctx.fillStyle = ready ? '#ffda42' : weapon ? '#94a3b8' : '#475569'
-      ctx.fillText(`[${i + 1}] ${wType ? WEAPON_LABELS[wType] : '空'}`, x + 6, slotY + 17)
+      ctx.fillText(`[${i + 1}] ${weaponLabel(weapon)}`, x + 6, slotY + 17)
 
       ctx.font = isDebugBattery(weapon?.id) ? 'bold 12px sans-serif' : '10px monospace'
       ctx.fillStyle = ready ? '#ffda42' : weapon ? '#cbd5e1' : '#475569'
@@ -270,7 +304,16 @@ export class HUD {
       // ammo
       ctx.font = '11px monospace'
       ctx.fillStyle = !weapon ? '#475569' : weapon.ammo === 0 ? '#ef4444' : '#e2e8f0'
-      ctx.fillText(weapon ? `残弾 ${weapon.ammo}` : '---', x + 6, slotY + 44)
+      let ammo = weapon ? `残弾 ${weapon.ammo}` : '---'
+      if (mine && weapon) {
+        let active = 0
+        for (const e of state.entities.values()) {
+          if (e.kind === 'projectile' && !e.destroyed && e.ownerId === player.id &&
+              e.weaponId === weapon.id && isAnchoredMine(e)) active++
+        }
+        ammo += `  敷設中 ${active}`
+      }
+      ctx.fillText(ammo, x + 6, slotY + 44, slotW - 12)
 
       // cooldown bar
       const cdMax = weapon ? getWeaponConfig(weapon.id, weapon.type).cooldown : 1
@@ -300,10 +343,17 @@ export class HUD {
       ctx.font = 'bold 10px monospace'
       ctx.fillStyle = !weapon ? '#63706b' : fault || weapon.ammo === 0 ? '#f87171' : cdRatio > 0 ? '#e9bd69' : '#b9d78d'
       const status = !weapon ? '—' : weapon.ammo <= 0 ? '弾薬なし' : fault ? fault : cdRatio > 0 ? '装填中'
-        : firesImmediately(player.id, weapon.type) ? '射撃準備完了' : '装填済み'
+        : mine ? '敷設準備完了' : firesImmediately(player.id, weapon.type) ? '射撃準備完了' : '装填済み'
       ctx.fillText(status, x + 6, slotY + 91, slotW - 12)
       // A simple original equipment silhouette, rather than a borrowed icon.
-      if (weapon && !player.gallery?.length) {
+      if (weapon && isDepthCharge(weapon.id) && !player.gallery?.length) {
+        ctx.fillStyle = '#81dfd4'
+        ctx.fillText(`衝撃半径 ${depthChargeRadius(weapon.id)}m`, x + 6, slotY + 112, slotW - 12)
+      } else if (mine && !player.gallery?.length) {
+        ctx.fillStyle = '#81dfd4'
+        const hint = { contact: '触発 20秒', field: '3方向 20秒', timer: '着点から4秒', guided: '感応 半径75' }
+        ctx.fillText(hint[mine], x + 6, slotY + 112, slotW - 12)
+      } else if (weapon && !player.gallery?.length) {
         ctx.fillStyle = isSelected ? '#d0b46f' : '#7c8985'
         ctx.fillRect(x + 10, slotY + 108, 20, 7)
         ctx.fillRect(x + 24, slotY + 105, Math.min(30, slotW - 34), 3)
@@ -468,15 +518,15 @@ export class HUD {
     ctx.fillRect(x + stopIdx * segW - 1, y + 16, 2, barH + 2)
   }
 
-  private renderRadar(state: CombatState, player: ShipEntity, worldSize: number, map?: ClickRegion): void {
+  private renderRadar(state: CombatState, player: ShipEntity, worldSize: number, display: SensorDisplay, map?: ClickRegion): void {
     const { ctx, layout: canvas } = this
     const rSize = map?.w ?? RADAR_SIZE
     const rX = map?.x ?? canvas.width - RADAR_PAD - RADAR_SIZE
     const rY = map?.y ?? canvas.height - rSize - commandLayout(canvas.width).height - 2 - RADAR_PAD
 
     // background
-    ctx.fillStyle = '#020812'
-    ctx.strokeStyle = '#1e4a6a'
+    ctx.fillStyle = display.background
+    ctx.strokeStyle = display.color
     ctx.lineWidth = 1.5
     roundRect(ctx, rX, rY, rSize, rSize, 6)
     ctx.fill(); ctx.stroke()
@@ -569,7 +619,7 @@ export class HUD {
     ctx.restore()
 
     // sweep rings
-    ctx.strokeStyle = 'rgba(0,200,80,0.15)'
+    ctx.strokeStyle = display.color + '42'
     ctx.lineWidth = 1
     for (const r of [0.25, 0.5, 0.75, 1]) {
       ctx.beginPath()
@@ -578,7 +628,7 @@ export class HUD {
     }
 
     // crosshair
-    ctx.strokeStyle = 'rgba(0,200,80,0.12)'
+    ctx.strokeStyle = display.color + '33'
     ctx.beginPath()
     ctx.moveTo(rX + rSize / 2, rY)
     ctx.lineTo(rX + rSize / 2, rY + rSize)
@@ -590,7 +640,7 @@ export class HUD {
     const detR = (observerRange(player, state.weather) / RADAR_WORLD_RANGE) * radarR
     ctx.beginPath()
     ctx.arc(cX, cY, detR, 0, Math.PI * 2)
-    ctx.strokeStyle = 'rgba(20,200,160,0.45)'
+    ctx.strokeStyle = display.color + '99'
     ctx.lineWidth = 1
     ctx.setLineDash([4, 3])
     ctx.stroke()
@@ -630,6 +680,7 @@ export class HUD {
     ctx.rect(rX, rY, rSize, rSize)
     ctx.clip()
     ctx.globalCompositeOperation = 'screen'
+    ctx.fillStyle = display.color
     const sweepSteps = 7
     for (let i = 0; i < sweepSteps; i++) {
       const width = 0.12 + i * 0.055
@@ -638,15 +689,16 @@ export class HUD {
       ctx.moveTo(cX, cY)
       ctx.arc(cX, cY, radarR, sweepAngle - width, sweepAngle - width * 0.18)
       ctx.closePath()
-      ctx.fillStyle = `rgba(74,222,128,${alpha})`
+      ctx.globalAlpha = alpha
       ctx.fill()
     }
+    ctx.globalAlpha = 1
     const sx = cX + Math.cos(sweepAngle) * radarR
     const sy = cY + Math.sin(sweepAngle) * radarR
     const sweepGrad = ctx.createLinearGradient(cX, cY, sx, sy)
-    sweepGrad.addColorStop(0, 'rgba(134,239,172,0.08)')
-    sweepGrad.addColorStop(0.75, 'rgba(74,222,128,0.48)')
-    sweepGrad.addColorStop(1, 'rgba(187,247,208,0.85)')
+    sweepGrad.addColorStop(0, display.color + '14')
+    sweepGrad.addColorStop(0.75, display.color + '90')
+    sweepGrad.addColorStop(1, display.color)
     ctx.beginPath()
     ctx.moveTo(cX, cY)
     ctx.lineTo(sx, sy)
@@ -760,20 +812,22 @@ export class HUD {
     ctx.restore()
 
     // label
-    ctx.fillStyle = 'rgba(0,200,80,0.6)'
-    ctx.font = map ? 'bold 11px sans-serif' : '9px monospace'
-    ctx.textAlign = 'right'
-    ctx.fillText(map ? '全図へ ›' : 'RADAR', rX + rSize - 4, rY + 12)
-    ctx.fillStyle = 'rgba(148,225,180,0.55)'
+    ctx.fillStyle = display.color
+    ctx.font = map ? 'bold 11px sans-serif' : 'bold 13px sans-serif'
     ctx.textAlign = 'left'
-    ctx.fillText(`${(RADAR_WORLD_RANGE / 1000).toFixed(1)}km`, rX + 5, rY + rSize - 6)
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillText(display.label, rX + 5, rY + 14)
+    ctx.font = rSize < 90 ? 'bold 10px sans-serif' : 'bold 11px sans-serif'
+    ctx.fillText(`${(RADAR_WORLD_RANGE / 1000).toFixed(1)}km`, rX + 4, rY + rSize - 5)
+    ctx.textAlign = 'right'
+    ctx.fillText(map ? '全図へ ›' : 'RADAR', rX + rSize - 4, rY + rSize - 5)
     ctx.textAlign = 'left'
   }
 
   private renderGlobalMap(state: CombatState, player: ShipEntity, worldSize: number, map?: ClickRegion): void {
     const { ctx, layout: canvas } = this
     const mSize = map?.w ?? RADAR_SIZE
-    const mX = map?.x ?? Math.max(RADAR_PAD, canvas.width - RADAR_PAD * 2 - RADAR_SIZE * 2)
+    const mX = map?.x ?? Math.max(RADAR_PAD, canvas.width - this.chartOffset)
     const mY = map?.y ?? canvas.height - mSize - commandLayout(canvas.width).height - 2 - RADAR_PAD
 
     ctx.fillStyle = '#020812'
@@ -879,16 +933,16 @@ export class HUD {
     ctx.fillStyle = 'rgba(0,200,80,0.6)'
     ctx.font = map ? 'bold 11px sans-serif' : '9px monospace'
     ctx.textAlign = 'right'
-    ctx.fillText(map ? '索敵へ ›' : 'MAP', mX + mSize - 4, mY + 12)
+    ctx.fillText(map && this.display ? '索敵へ ›' : 'MAP', mX + mSize - 4, mY + 12)
     ctx.textAlign = 'left'
-    const next = state.entryPath?.[0]
+    const next = state.extraction?.target ?? state.entryPath?.[0]
     if (next && state.missionResult === 'none') {
       const distance = Math.hypot(next.x - player.pos.x, next.y - player.pos.y)
       ctx.fillStyle = '#041628'
       ctx.fillRect(mX + 2, mY + mSize - 16, mSize - 4, 14)
       ctx.fillStyle = '#98e1ff'
       ctx.font = 'bold 11px sans-serif'
-      ctx.fillText('次点 ' + directionLabel(player, { pos: { ...next, z: 0 }, distance }, toMap),
+      ctx.fillText((state.extraction ? '離脱 ' : '次点 ') + directionLabel(player, { pos: { ...next, z: 0 }, distance }, toMap),
         mX + 5, mY + mSize - 5, mSize - 10)
     }
   }

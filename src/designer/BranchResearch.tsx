@@ -1,5 +1,5 @@
 import { firstGun } from '../game/data/gun-research'
-import { isWeaponFamily, missileRoot, specialRoot, torpedoRoot, weaponFamilies } from '../game/data/weapon-branches'
+import { isWeaponFamily, missileRoot, specialRoot, starterMine, torpedoRoot, weaponFamilies } from '../game/data/weapon-branches'
 import { ComparisonStats } from './ComparisonStats'
 import { partRatings } from '../game/data/system-ratings'
 import { systemRows } from './research-stats'
@@ -14,7 +14,7 @@ import { HLG_PART_BY_ID } from './hlg-system'
 import './AuxiliaryResearch.css'
 
 interface Props {
-  family: 'systems' | 'engine' | keyof typeof weaponFamilies
+  family: 'systems' | 'engine' | 'funnel' | keyof typeof weaponFamilies
   progress: CampaignProgress
   shipType: PlayerShipType
   onPrerequisite: (id: string) => void
@@ -42,7 +42,7 @@ function AuxiliaryPurpose({ column }: { column: typeof auxiliaryColumns[number] 
   const ratings = partRatings(first.parts[0]!.partId)
   const next = auxiliaryColumns.find(c => c.models[0]!.requires === first.id)
   return <>
-    {systemRows(ratings).map(row => <span className="sd-system-effect" key={row.key}>{row.label}100で{row.effect}</span>)}
+    {systemRows(ratings).map(row => <span className="sd-system-effect" key={row.key}>{row.label}{row.key === 'dispersionArea' && '　'}{row.maximum}</span>)}
     <span className="sd-system-unlock">{next ? '初型で解放 → ' + next.name : '他系列への分岐なし'}</span>
   </>
 }
@@ -63,11 +63,14 @@ const engines = equipmentTrees.find(tree => tree.id === 'engine')!.nodes.map(nod
 
 const branches = {
   engine: engines,
+  // Both entry points use the same exhaust levels and purchase history.
+  funnel: engines.filter(group => group.levels[0]?.parts[0]?.category === 'funnel'),
   systems: auxiliary,
   machinegun: weaponGroups(weaponFamilies.machinegun.groups),
   special: weaponGroups(weaponFamilies.special.groups),
   defense: weaponGroups(weaponFamilies.defense.groups),
   torpedo: weaponGroups(weaponFamilies.torpedo.groups),
+  asw: weaponGroups(weaponFamilies.asw.groups),
   missile: weaponGroups(weaponFamilies.missile.groups),
 }
 
@@ -83,9 +86,9 @@ function prerequisiteName(id: string) {
 
 export function BranchResearch({ family, progress, shipType, onChange, onPrerequisite }: Props) {
   const groups: ReturnType<typeof weaponGroups> = branches[family]
-  const ranked = family !== 'systems' && family !== 'engine'
-  const engine = family === 'engine'
-  const title = ranked || engine ? equipmentTrees.find(tree => tree.id === family)!.name : '補助兵装'
+  const ranked = isWeaponFamily(family)
+  const engine = family === 'engine' || family === 'funnel'
+  const title = family === 'funnel' ? '煙突' : family === 'systems' ? '補助兵装' : equipmentTrees.find(tree => tree.id === family)!.name
   const root = isWeaponFamily(family) ? weaponFamilies[family].root : null
   const [selected, setSelected] = useState(groups[0]!)
   const [message, setMessage] = useState('')
@@ -112,6 +115,10 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
         : '煙突の排煙能力の合計が、機関の排煙要求以上になるように搭載してください。原子力に煙突は不要です。'}
     </p> : family === 'machinegun' ? <p className="sd-lab-guide">
       <strong>✓ 20mm 機銃　開発済</strong>　各口径を連装 → 三連装 → 四連装の順に開発できます。
+    </p> : family === 'asw' ? <p className="sd-lab-guide">
+      <strong>爆雷投射機は初期開発済</strong>　噴進爆雷砲を開発すると、艦首や舷側からも潜水艦や海底基地を攻撃できます。
+    </p> : selected.levels.some(level => level.id === starterMine) ? <p className="sd-lab-guide">
+      <strong>✓ 触発機雷敷設魚雷　開発済</strong>　上位の機雷を開発できます。
     </p> : root ? <p className="sd-lab-guide">
       {hasLevel(progress.equipment, root) ? prerequisiteName(root) + 'から分岐。' :
         <button type="button" className="sd-aux-prior" onClick={() => onPrerequisite(root)}>
@@ -119,7 +126,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
         </button>}
     </p> :
       <div className="sd-system-guide">
-        <strong>開発後、艦に搭載すると有効</strong>　各能力の上限は100。列の見出しは最大時の効果、各型の「＋」は搭載時の加算値です。
+        <strong>開発後、艦に搭載すると有効</strong>　「＋」の能力は合計100が上限です。散布界縮小率は最も高い装置だけが有効です。
         <div>合計は「手動設計 → 性能」で確認できます。{marks.length > 1 && '同じ系列の上位型へは換装で切り替えます。'}</div>
       </div>}
     <div className="sd-bridge-legend">

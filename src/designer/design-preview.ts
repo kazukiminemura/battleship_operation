@@ -1,11 +1,11 @@
 import { HLG_PART_BY_ID, placementRotation, type HLGGridSpec, type HLGFootprint, type HLGCell, type HLGDesign } from './hlg-system'
 
-export interface ComponentMovePreview { instanceId: string; cell: HLGCell; copying?: boolean }
+export interface ComponentMovePreview { instanceId: string; cell: HLGCell; copying?: boolean; hovering?: boolean; hidden?: boolean }
 export const COPY_PREVIEW_ID = 'design-copy-preview'
 
 /** A shared drawing snapshot only; never writes to saved design or undo history. */
 export function previewDesignMove(design: HLGDesign, preview: ComponentMovePreview | null, spec: HLGGridSpec): HLGDesign {
-  if (!preview) return design
+  if (!preview || preview.hidden) return design
   const source = design.components.find(component => component.instanceId === preview.instanceId)
   if (!source) return design
   const part = HLG_PART_BY_ID[source.partId]

@@ -1,3 +1,4 @@
+import { batterySpec } from './coastal-battery'
 import { worldUnitsPerMetre } from './ship-dimensions'
 
 // The orthographic bake spans frame / sqrt(2) Blender units horizontally.
@@ -24,7 +25,7 @@ export const facilities = {
 } as const
 
 export function buildingSite(templateId: string) {
-  if (templateId === 'building.battery') return 'battery'
+  if (batterySpec(templateId)) return 'battery'
   if (templateId.includes('airfield')) return 'airfield'
   if (templateId.includes('radar')) return 'radar'
   if (templateId.includes('depot')) return 'depot'

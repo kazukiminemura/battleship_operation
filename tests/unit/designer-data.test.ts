@@ -19,6 +19,26 @@ describe('designer save slots', () => {
     } as Storage
   })
 
+  it('retires only the unresearched former bow launcher without rewriting the slot', () => {
+    const dd = HULL_CATALOG.find(h => h.templateId === 'hull.destroyer.basic')!
+    const design = defaultHLGDesign(dd)
+    const partId = 'part.weapon.weapon.torpedo.asw.depth'
+    const launcher = { instanceId: 'former-bow', partId, weaponSlot: 5, category: 'weapon' as const,
+      cell: { c: 6, r: 4 }, rotation: 0 as const, barrels: 1, mountHeight: 0 }
+    design.components.push(launcher)
+    saveDesign(design)
+    const raw = localStorage.getItem(STORAGE_KEY)
+    const start = initialProgress()
+    const restored = loadDesignerState(dd, 1, start).design
+    expect(restored.components).toEqual(design.components.slice(0, -1))
+    expect(inspectDesignSlot(1, start).design).toEqual(restored)
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(raw)
+    expect(loadDesignerState(dd, 1, { ...start, equipment: [partId] }).design.components).toContainEqual(launcher)
+    launcher.weaponSlot = 6
+    saveDesign(design)
+    expect(inspectDesignSlot(1, start).design?.components).toContainEqual(launcher)
+  })
+
   it('distinguishes empty, protected and unreadable designs from a loadable slot', () => {
     const p = initialProgress()
     const dd = HULL_CATALOG.find(h => h.templateId === 'hull.destroyer.basic')!

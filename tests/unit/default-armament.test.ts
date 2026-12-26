@@ -7,7 +7,7 @@ import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 import { normalizeHLGDesign, defaultHLGDesign, validateHLGDesign, calculateHLGStats, hlgDesignToLoadout, previewWeaponsFromHLG, HLG_PART_BY_ID, findNearestValidCell, hlgGridSpec } from '../../src/designer/hlg-system'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
-const expected = { destroyer: 9, cruiser: 11, battleship: 12 }
+const expected = { destroyer: 10, cruiser: 11, battleship: 12 }
 const barrels = { destroyer: 1, cruiser: 2, battleship: 3 }
 describe('complete standard armament', () => {
   it('fits all selectable hulls without overlap or lost weapon mounts', () => {
@@ -23,7 +23,8 @@ describe('complete standard armament', () => {
       expect(stats.totalWeight, hull.templateId).toBeLessThanOrEqual(stats.maxWeight)
       const actual = hlgDesignToLoadout(hull, design)
       const standard = getDefaultLoadout(hull.shipType)
-      const tubes = previewWeaponsFromHLG(hull, design).filter(w => w.type === 'torpedo')
+      const tubes = previewWeaponsFromHLG(hull, design).filter(w => w.id === 'weapon.torpedo.533mm.basic')
+      expect(tubes.length).toBeGreaterThan(0)
       expect(tubes.every(w => w.rotation === 90 || w.rotation === 270)).toBe(true)
       expect(actual.flatMap(w => w.mounts?.map(m => m.mountHeight))).toEqual(standard.flatMap(w => w.mounts?.map(m => m.mountHeight)))
       expect(actual.map(w => [w.id, w.mounts?.length, w.mounts?.map(m => m.barrels)])).toEqual(standard.map(w => [w.id, w.mounts?.length, w.mounts?.map(m => m.barrels)]))
@@ -43,7 +44,7 @@ describe('complete standard armament', () => {
       { weaponId: 'weapon.gun.127mm.l30', salvoCount: 1 },
     ])
     const after = second.entities.get(ship.id) as ShipEntity
-    expect(after.weapons.map((w, i) => ship.weapons[i]!.ammo - w.ammo)).toEqual([2, 0, 0, 1])
+    expect(after.weapons.map((w, i) => ship.weapons[i]!.ammo - w.ammo)).toEqual([2, 0, 0, 1, 0])
   })
   it('uses only starter batteries except the debug gun overrides', () => {
     for (const kind of ['destroyer', 'cruiser', 'battleship'] as const) {
@@ -52,18 +53,19 @@ describe('complete standard armament', () => {
         const elevation = kind === 'battleship' ? 6 : 4
         const guns = player.weapons.filter(w => w.type === 'gun')
         const gunIds = guns.flatMap(w => w.mounts?.map(() => w.id) ?? [])
-        const firstPair = kind === 'battleship' && state.stage === 99
-          ? ['weapon.gun.railgun', 'weapon.gun.laser']
-          : ['weapon.gun.100mm.l30', 'weapon.gun.100mm.l30']
-        expect(gunIds).toEqual([...firstPair, 'weapon.gun.127mm.l30'])
+        expect(gunIds).toEqual(kind === 'battleship' && state.stage === 99
+          ? ['weapon.gun.railgun', 'weapon.gun.laser', 'weapon.gun.500mm.debug']
+          : ['weapon.gun.100mm.l30', 'weapon.gun.100mm.l30', 'weapon.gun.127mm.l30'])
         const mounts = guns.flatMap(w => w.mounts ?? [])
         expect(mounts.map(m => m.mountHeight)).toEqual([0, elevation, 0])
         expect(mounts.every(m => m.barrels === barrels[kind])).toBe(true)
-        expect(player.weapons.some(w => w.type === 'secondary' || w.type === 'missile')).toBe(false)
+        const debugBB = kind === 'battleship' && state.stage === 99
+        const extra = player.weapons.filter(w => w.type === 'secondary' || w.type === 'missile')
+        expect(extra.map(w => w.id)).toEqual(debugBB ? ['weapon.secondary.research.laser'] : [])
         const torpedo = player.weapons.find(w => w.type === 'torpedo')
         expect(torpedo?.id).toBe('weapon.torpedo.533mm.basic')
         expect(torpedo?.mounts?.every(m => m.barrels === 3)).toBe(true)
-        expect(player.weapons.reduce((sum, w) => sum + (w.mounts?.length ?? 1), 0)).toBe(expected[kind])
+        expect(player.weapons.reduce((sum, w) => sum + (w.mounts?.length ?? 1), 0)).toBe(expected[kind] + (debugBB ? 3 : 0))
         expect(player.weapons.every(w => w.ammo > 0 && w.mounts?.every(m => m.firingArc))).toBe(true)
       }
     }

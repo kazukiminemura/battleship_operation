@@ -10,6 +10,10 @@ describe('weapon audio classification', () => {
   })
 
   it('maps ids to distinct sound classes', () => {
+    for (const key of ['railgun', 'rail.turret', 'rail.orbital', 'coil.small', 'research.flash']) {
+      expect(inferWeaponSoundClass('weapon.gun.' + key)).toBe('railgun')
+    }
+    expect(inferWeaponSoundClass('weapon.aa.pulse-laser.ii')).toBe('laser')
     expect(inferWeaponSoundClass('weapon.aa.basic')).toBe('machineGun')
     expect(inferWeaponSoundClass('weapon.gun.406mm.single')).toBe('cannon')
     expect(inferWeaponSoundClass('weapon.missile.basic')).toBe('missile')

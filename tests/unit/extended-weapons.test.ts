@@ -31,10 +31,11 @@ describe('expanded designer arsenal', () => {
         }
         const id = 'weapon.gun.' + (legacy.get(key) ?? key)
         expect(GUN_PROFILES[id]).toEqual({ caliber: mm, barrelLength: length, shellType: 'AP' })
-        const { speed, maxRange } = getWeaponConfig(id, 'gun')
+        const { speed, maxRange, muzzleMps } = getWeaponConfig(id, 'gun')
         expect(speed).toBeGreaterThan(previousSpeed)
         expect(maxRange).toBeGreaterThan(previousRange)
-        if (length >= 55) expect(speed).toBe(length - 32)
+        expect(muzzleMps).toBe(350 + 10 * length)
+        expect(speed * 30).toBeCloseTo(muzzleMps! * 2)
         previousSpeed = speed
         previousRange = maxRange
         if (legacy.has(key)) {
@@ -85,4 +86,24 @@ describe('expanded designer arsenal', () => {
       }
     }
   })
+})
+
+it('scales only travelling main and secondary rounds and preserves their ranges', () => {
+  for (const [id, type, speed, range] of [
+    ['weapon.gun.100mm.l30', 'gun', 1300 / 30, 1160],
+    ['weapon.gun.127mm.ap', 'gun', 1460 / 30, 1380],
+    ['weapon.secondary.127mm.dual', 'secondary', 1600 / 30, 1580],
+    ['weapon.secondary.152mm.twin.port', 'secondary', 60, 1300],
+    ['weapon.gun.railgun', 'gun', 560, 4400],
+    ['weapon.gun.laser', 'gun', 3400, 3400],
+    ['weapon.gun.coastal', 'gun', 20, 1200],
+    ['weapon.torpedo.533mm.basic', 'torpedo', 8, 1200],
+    ['weapon.aa.20mm.dd', 'aa', 30, 650],
+    ['weapon.missile.antiship.dd', 'missile', 11, 1760],
+  ] as const) {
+    const cfg = getWeaponConfig(id, type)
+    if (id.endsWith('laser') || id.endsWith('coastal')) expect(cfg.muzzleMps).toBeUndefined()
+    expect(cfg, id).toMatchObject({ speed, maxRange: range })
+    if (type === 'gun' || type === 'secondary') expect(cfg.lifetime).toBe(Math.ceil(range / speed))
+  }
 })

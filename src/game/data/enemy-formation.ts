@@ -2,14 +2,22 @@ import { enemyClasses } from './enemy-classes'
 export { enemyClasses, enemyGrade, enemyLabel } from './enemy-classes'
 import type { StageDefinition } from './masterdata'
 
-export type Opening = 'boats' | 'destroyers' | 'convoy'
+export type Opening = 'boats' | 'destroyers' | 'convoy' | 'submarines'
 export const openingOrders = {
+  submarines: '潜水艦撃破',
   boats: '小型船撃破',
   destroyers: '駆逐艦撃破',
   convoy: '輸送船撃破',
 }
 
+export function isOpeningTarget(opening: Opening | undefined, templateId: string) {
+  if (opening === 'convoy') return templateId === 'hull.enemy.transport'
+  if (opening === 'submarines') return templateId === 'hull.enemy.submarine'
+  return true
+}
+
 export function openingBrief(opening: Opening) {
+  if (opening === 'submarines') return '潜水艦2隻を撃沈し、離脱地点へ向かえ。'
   const instruction = opening === 'convoy' ? '輸送船3隻を沈めよ。護衛の撃沈は任意。'
     : opening === 'boats' ? '高速ボート3隻と哨戒艇2隻を沈めよ。' : '敵駆逐艦3隻を沈めよ。'
   return `${openingOrders[opening]}。${instruction}`
@@ -27,12 +35,12 @@ export function enemyFormation(stage: StageDefinition) {
       ? { role: 'transport', templateId: 'hull.enemy.transport', label: '輸送船', count: 3 }
       : { role: 'cruiser', templateId: 'hull.cruiser.basic', label: '巡洋艦', count: stage.cruisers },
   ]
-  if (stage.opening) return formation
+  if (stage.opening && stage.opening !== 'submarines') return formation
 
   // Keep the patrol size, approach coordinates and the separate boss slot intact.
   // New types lead their group on debut. Older variants rotate back into service.
   type Entry = typeof enemyClasses[number]
-  const available = (group: Entry['group']) => enemyClasses.filter(item => item.group === group && item.debut <= n)
+  const available = (group: Entry['group']) => enemyClasses.filter(item => item.group === group && item.rotationStart <= n)
   function replace(slot: 0 | 1, entry: Entry | undefined, requested = 1) {
     const base = formation[slot]
     if (!base) return
@@ -44,7 +52,7 @@ export function enemyFormation(stage: StageDefinition) {
   }
   function rotate(entries: Entry[]) {
     const latest = entries.at(-1)
-    if (!latest || latest.debut === n || n % 3 === 0) return latest
+    if (!latest || latest.rotationStart === n || n % 3 === 0) return latest
     return entries[n % entries.length]
   }
   const screen = available('screen')
@@ -54,5 +62,8 @@ export function enemyFormation(stage: StageDefinition) {
   replace(1, line.at(-1))
   if (n >= 17) replace(1, rotate(line.slice(0, -1)))
   if (n >= 31) replace(1, rotate(air))
+  if (stage.opening === 'submarines') {
+    replace(0, enemyClasses.find(e => e.role === 'submarine'), 2)
+  }
   return formation
 }

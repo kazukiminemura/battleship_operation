@@ -2,9 +2,10 @@ import { coastalBatteries } from './coastal-battery'
 import { enemyClasses, gradePatrol } from './enemy-classes'
 import { enemyFormation, type Opening } from './enemy-formation'
 import { FLAGSHIP_ID } from '../simulation/mission'
-import { debugBatteries } from './debug-batteries'
+import { debugBatteries, TEST_SHIP_ID, TEST_SHIP } from './debug-batteries'
+import { mineKind } from '../simulation/mines'
 import { HAYATE_HULL, HAYATE_ID, HAYATE_WEAPONS } from './hayate'
-import type { MuzzleGeometry } from '../simulation/types'
+import type { WeaponMount } from '../simulation/types'
 import { equipSuperweapon } from '../simulation/superweapon'
 import { buildingScale, buildingSite } from './facilities'
 import { isPortSite, portSites } from './port'
@@ -14,7 +15,8 @@ import { MAX_WEAPON_SLOTS, type BuildingEntity, type ShipEntity, type CombatStat
 import { naturalCoastline } from './coastlines'
 import { NATIONAL_HULLS } from './hull-catalog'
 import shipTemplates from './ships.json'
-import { getDefaultLoadout } from './weapon-catalog'
+import { getDefaultLoadout, mountedWeapon } from './weapon-catalog'
+import { specifications } from './extended-weapons'
 import type { ShipDesignLayout } from './ship-design-layout'
 import { KNOTS_PER_UNIT, WORLD_SIZE } from '../simulation/movement'
 import { clearShore } from '../simulation/shore-contact'
@@ -31,25 +33,12 @@ export interface ShipTemplate {
   weapons: WeaponTemplate[]
 }
 
-export interface WeaponTemplate {
-  muzzle?: MuzzleGeometry
+export interface WeaponTemplate extends WeaponMount {
   id: string
-  instanceId?: string
   name?: string
   type: WeaponType
   ammo: number
-  barrels?: number
-  mountHeight?: number
-  mount?: { x: number; y: number }
-  firingArc?: { center: number; width: number }
-  mounts?: Array<{
-    muzzle?: MuzzleGeometry
-    instanceId?: string
-    mount?: { x: number; y: number }
-    firingArc?: { center: number; width: number }
-    barrels?: number
-    mountHeight?: number
-  }>
+  mounts?: WeaponMount[]
 }
 
 export interface StaticData {
@@ -119,6 +108,24 @@ const PLAYER_TEMPLATE_BY_TYPE: Record<PlayerShipType, string> = {
   battleship: 'hull.battleship.basic',
 }
 
+function testShipWeapons(): WeaponTemplate[] {
+  const weapons = getDefaultLoadout('battleship').map((weapon, slot) => ({ ...weapon, ...debugBatteries[slot] }))
+  // Keep the first five keys and clear the funnel and its AA gallery.
+  const rapid = specifications.get('weapon.secondary.research.laser')!
+  const mounts = [{ x: 0, y: .38, barrels: 1, mountHeight: 6 }]
+  weapons.push(mountedWeapon(rapid, mounts, weapons.length))
+  for (const [kind, y] of [['field', -.79], ['timer', .85]] as const) {
+    const launcher = specifications.get('weapon.torpedo.mine.' + kind)!
+    weapons.push(mountedWeapon(launcher, [{ x: 0, y, barrels: launcher.barrels, mountHeight: 0 }], weapons.length))
+  }
+  return weapons
+}
+
+STATIC_DATA.ships[TEST_SHIP_ID] = {
+  id: TEST_SHIP_ID, hp: TEST_SHIP.hp, armor: TEST_SHIP.armor, maxSpeed: TEST_SHIP.maxSpeed,
+  turnRate: TEST_SHIP.turnRate, detectionRange: DEBUG_PLAYER_DETECTION_RANGE, weapons: testShipWeapons(),
+}
+
 STATIC_DATA.ships[HAYATE_ID] = {
   id: HAYATE_ID, hp: HAYATE_HULL.hp, armor: HAYATE_HULL.armor,
   maxSpeed: HAYATE_HULL.maxSpeed, turnRate: HAYATE_HULL.turnRate,
@@ -151,7 +158,8 @@ function makePlayerShip(type: PlayerShipType, deployment: StageDefinition['deplo
     ...deployment,
     team: 'player',
     }),
-    weapons: (customTemplateId === HAYATE_ID ? HAYATE_WEAPONS : getDefaultLoadout(type)).map(makeWeaponState),
+    ...(customTemplateId === HAYATE_ID || customTemplateId === TEST_SHIP_ID
+      ? {} : { weapons: getDefaultLoadout(type).map(makeWeaponState) }),
     autoPilot: true,
   }
 }
@@ -212,7 +220,8 @@ function makeWeaponState(template: WeaponTemplate): WeaponState {
     cooldownTick: 0,
     ammo: template.ammo,
     maxAmmo: template.ammo,
-    autoFire: true,
+    // Let the player choose the patch of water before spending a mine.
+    autoFire: !mineKind(template.id),
   }
 }
 
@@ -275,19 +284,8 @@ export function createInitialState(
     }))
   }
 
-  clearSpawnPositions(entities, stage.mapObstacles)
-  const islandBuildings = makeStageBuildings(stage)
-  for (const [id, x, y, hp, radius, templateId] of islandBuildings) {
-    entities.set(id, makeBuilding(id, x, y, hp, radius, templateId))
-  }
-
-  const metrics: Metrics = {
-    result: 'none', durationTicks: 0, playerDamageTaken: 0, playerAmmoSpent: 0,
-    hitCountByWeapon: {}, shotCountByWeapon: {}, damageByWeapon: {}, enemiesDestroyed: 0,
-  }
-
   return equipSuperweapon({
-    tick: 0,
+    ...initialBattle(entities, stage.mapObstacles, makeStageBuildings(stage)),
     stage: stage.stage,
     stageName: stage.name,
     opening: stage.opening,
@@ -297,25 +295,13 @@ export function createInitialState(
     flagshipGoal: stage.flagshipGoal,
     maxStage: STATIC_DATA.stages.length,
     weather: stage.weather ?? 'clear',
-    mapObstacles: stage.mapObstacles.map(obstacle => ({ ...obstacle })),
-    entities,
-    eventLog: [],
-    missionResult: 'none',
-    metrics,
-    detectedByPlayer: new Set<string>(),
-    enemyContacts: new Map(),
   })
-}
-
-function clearSpawnPositions(entities: Map<string, Entity>, islands: MapObstacle[]) {
-  for (const ship of entities.values()) {
-    if (ship.kind === 'ship') ship.pos = clearShore(ship, islands, WORLD_SIZE)
-  }
 }
 
 export function createDebugState(playerType: PlayerShipType = 'battleship', customTemplateId?: string): CombatState {
   const entities = new Map<string, Entity>()
-  const player = makePlayerShip(playerType, { x: 8000, y: 15000, angle: -Math.PI / 2 }, customTemplateId)
+  const templateId = customTemplateId ?? (playerType === 'battleship' ? TEST_SHIP_ID : undefined)
+  const player = makePlayerShip(playerType, { x: 8000, y: 15000, angle: -Math.PI / 2 }, templateId)
   entities.set('ship.player', {
     ...player,
     speed: DEBUG_PLAYER_SPEED,
@@ -324,11 +310,10 @@ export function createDebugState(playerType: PlayerShipType = 'battleship', cust
     maxSpeed: DEBUG_PLAYER_SPEED,
     detectionRange: DEBUG_PLAYER_DETECTION_RANGE,
     armor: 9900,
-    weapons: player.weapons.map((w, slot) => {
+    weapons: player.weapons.map(w => {
       // Preserve sustained firing time with the faster reloads.
       const reloadRate = DEBUG_RELOAD_RATE[w.type]
-      const upgrade = playerType === 'battleship' && player.templateId !== HAYATE_ID ? debugBatteries[slot] : undefined
-      return { ...w, ...upgrade, reloadRate, ammo: w.ammo * reloadRate, maxAmmo: w.maxAmmo * reloadRate }
+      return { ...w, reloadRate, ammo: w.ammo * reloadRate, maxAmmo: w.maxAmmo * reloadRate }
     }),
   })
 
@@ -354,10 +339,23 @@ export function createDebugState(playerType: PlayerShipType = 'battleship', cust
     team: 'enemy',
   })))
 
-  clearSpawnPositions(entities, DEBUG_MAP_OBSTACLES)
-  for (const [id, x, y, hp, radius, templateId] of makeDebugBuildings()) {
-    entities.set(id, makeBuilding(id, x, y, hp, radius, templateId))
+  return {
+    ...initialBattle(entities, DEBUG_MAP_OBSTACLES, makeDebugBuildings()),
+    stage: DEBUG_STAGE_NUMBER,
+    stageName: 'Debug Maze Fleet',
+    maxStage: DEBUG_STAGE_NUMBER,
+    weather: 'clear',
   }
+}
+
+type BuildingSpawn = Parameters<typeof makeBuilding>
+
+function initialBattle(entities: Map<string, Entity>, islands: MapObstacle[], buildings: BuildingSpawn[]):
+  Pick<CombatState, 'tick' | 'mapObstacles' | 'entities' | 'eventLog' | 'missionResult' | 'metrics' | 'detectedByPlayer' | 'enemyContacts'> {
+  for (const ship of entities.values()) {
+    if (ship.kind === 'ship') ship.pos = clearShore(ship, islands, WORLD_SIZE)
+  }
+  for (const spawn of buildings) entities.set(spawn[0], makeBuilding(...spawn))
 
   const metrics: Metrics = {
     result: 'none', durationTicks: 0, playerDamageTaken: 0, playerAmmoSpent: 0,
@@ -366,11 +364,7 @@ export function createDebugState(playerType: PlayerShipType = 'battleship', cust
 
   return {
     tick: 0,
-    stage: DEBUG_STAGE_NUMBER,
-    stageName: 'Debug Maze Fleet',
-    maxStage: DEBUG_STAGE_NUMBER,
-    weather: 'clear',
-    mapObstacles: DEBUG_MAP_OBSTACLES.map(obstacle => ({ ...obstacle })),
+    mapObstacles: islands.map(obstacle => ({ ...obstacle })),
     entities,
     eventLog: [],
     missionResult: 'none',
@@ -401,14 +395,17 @@ function hardenDebugEnemy(ship: ShipEntity): ShipEntity {
   return { ...ship, hp: maxHp, maxHp }
 }
 
-function makeStageBuildings(stage: StageDefinition): [string, number, number, number, number, string][] {
+function makeStageBuildings(stage: StageDefinition): BuildingSpawn[] {
   const templates: [string, number, number, string][] = [
     ['command', 180, 44, 'building.command.bunker'],
     ['radar', 95, 34, 'building.radar.tower'],
     ['depot', 130, 40, 'building.supply.depot'],
   ]
   const port = stage.mapObstacles.find(o => o.port)!
-  const buildings: [string, number, number, number, number, string][] = []
+  const buildings: BuildingSpawn[] = []
+  if (stage.opening === 'submarines') {
+    buildings.push(['building.stage4.seabed', 8150, 10100, 200, 48, 'building.enemy.seabed'])
+  }
   for (let i = 0; i < Math.min(stage.buildings, templates.length); i++) {
     const obstacle = i === 0 ? port : stage.mapObstacles[i - 1]!
     const [name, hp, radius, templateId] = templates[i]!
@@ -435,7 +432,7 @@ function makeStageBuildings(stage: StageDefinition): [string, number, number, nu
   return buildings
 }
 
-function makeDebugBuildings(): [string, number, number, number, number, string][] {
+function makeDebugBuildings(): BuildingSpawn[] {
   return [
     ['building.debug.airfield', debugAirfield.x, debugAirfield.y, 300, 85, 'building.airfield.ns'],
     ['building.debug.command.north', 8000, 3400, 220, 50, 'building.command.bunker'],

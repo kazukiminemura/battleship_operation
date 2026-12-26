@@ -4,9 +4,11 @@ test.use({ isMobile: true, hasTouch: true })
 
 for (const [width, height] of [[390, 844], [844, 390]] as const) {
   test('touch sortie, helm, zoom and pause at ' + width, async ({ page }) => {
+    const withRadar = width === 844
     await page.setViewportSize({ width, height })
     // Watch labels actually drawn by the canvas HUD without exposing app state.
-    await page.addInitScript(() => {
+    await page.addInitScript(ownsRadar => {
+      if (ownsRadar) localStorage.setItem('battleship-campaign-v1', JSON.stringify({ armaments: { 'part.aux.radar': 1 } }))
       const draw = CanvasRenderingContext2D.prototype.fillText
       CanvasRenderingContext2D.prototype.fillText = function (label, x, y, maxWidth) {
         if (this.canvas.id === 'game-canvas') {
@@ -17,11 +19,11 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
           }
           if (label.startsWith('◎ 進入終点')) this.canvas.dataset.entry = label
           if (label.startsWith('最寄りの敵艦')) this.canvas.dataset.enemy = label
-          if (label === '索敵へ ›' || label === '全図へ ›') this.canvas.dataset.map = label
+          if (label === '索敵へ ›' || label === '全図へ ›' || label === 'MAP') this.canvas.dataset.map = label
         }
         draw.call(this, label, x, y, maxWidth)
       }
-    })
+    }, withRadar)
     await page.goto('/')
     const canvas = page.locator('#game-canvas')
     const tap = (x: number, y: number) => page.touchscreen.tap(x, y)
@@ -31,6 +33,10 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     await expect(page.locator('.home-port')).toBeVisible()
     await page.getByRole('button', { name: '艦船設計局', exact: true }).tap()
     await expect(page.locator('.sd-root--design')).toBeVisible()
+    if (withRadar) {
+      await page.getByRole('button', { name: '補助兵装スロット1 空', exact: true }).tap()
+      await page.getByRole('dialog').getByRole('button', { name: /射撃管制レーダー/ }).tap()
+    }
     await page.getByRole('button', { name: '出撃', exact: true }).tap()
     await expect(page.locator('.dock-transition')).toHaveCount(0)
     await expect(canvas).toHaveAttribute('data-action', '出撃')
@@ -48,8 +54,9 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     await expect(canvas).toHaveAttribute('data-helm', '手動')
     await expect(canvas).toHaveAttribute('data-entry', /[→↘↓↙←↖↑↗].*m$/)
     await expect(canvas).not.toHaveAttribute('data-enemy', /./)
+    await expect(canvas).toHaveAttribute('data-map', withRadar ? '全図へ ›' : 'MAP')
     await tap(width - 50, 104)
-    await expect(canvas).toHaveAttribute('data-map', '索敵へ ›')
+    await expect(canvas).toHaveAttribute('data-map', withRadar ? '索敵へ ›' : 'MAP')
     await page.getByRole('button', { name: '戦場を拡大' }).tap()
     await expect(page.locator('#zoom-reset')).toHaveText('1.10×')
     await tap(width - 30, 26)

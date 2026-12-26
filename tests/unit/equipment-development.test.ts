@@ -29,7 +29,8 @@ describe('equipment development', () => {
     const available = levels.filter(level => developEquipment(start, level.id) !== start)
     expect(hasLevel(start.equipment, 'artillery-1.1@bore')).toBe(true)
     expect(developEquipment(start, 'artillery-1.1@bore')).toBe(start)
-    expect(available).toHaveLength(26)
+    // Both launchers are supplied, opening heavy charges, ASW torpedoes and rockets.
+    expect(available).toHaveLength(30)
     expect(available.filter(l => l.id.includes('.machinegun.')).map(l => l.id)).toEqual([20, 25, 30].map(mm => 'part.weapon.weapon.aa.machinegun.' + mm + 'mm.2'))
     expect(available.filter(l => l.requires === 'artillery-1.1@bore')).toHaveLength(5)
     expect(available.filter(l => /^part[.]bridge[.](dd|ca|bb)[.]front[.](jp|us|uk|de)$/.test(l.id))).toHaveLength(12)
@@ -41,6 +42,42 @@ describe('equipment development', () => {
       const funded = { ...owned, credits: level.cost }
       expect(developEquipment(funded, level.id)).toBe(funded)
     }
+  })
+
+  it('grants contact mines on new and existing saves and preserves paid successors', () => {
+    const contact = 'part.weapon.weapon.torpedo.mine.contact'
+    const field = 'part.weapon.weapon.torpedo.mine.field'
+    const timer = 'part.weapon.weapon.torpedo.mine.timer'
+    const start = { ...initialProgress(), credits: 1000 }
+    for (const p of [start, { ...start, equipment: restoreEquipment(['escort-1']) }]) {
+      expect(hasLevel(p.equipment, contact)).toBe(true)
+      expect(developEquipment(p, contact)).toBe(p)
+      for (const ship of ['destroyer', 'cruiser', 'battleship'] as const) {
+        expect(isStarterPart(contact, ship)).toBe(true)
+        expect(neededResearch(contact, ship, p)).toBeUndefined()
+      }
+      expect(neededResearch(field, 'destroyer', p)).toContain('機雷')
+      expect(developEquipment(p, timer)).toBe(p)
+      const next = developEquipment(p, field)
+      expect(next.credits).toBeLessThan(p.credits)
+      expect(restoreEquipment(next.equipment)).toContain(field)
+      expect(neededResearch(field, 'destroyer', next)).toBeUndefined()
+      expect(developEquipment(next, timer).equipment).toContain(timer)
+    }
+  })
+
+  it('charges for rocket depth charges while preserving previous ASW rocket purchases', () => {
+    const launcher = 'part.weapon.weapon.torpedo.asw.depth'
+    const rocket = 'part.weapon.weapon.missile.asw.rocket'
+    const start = { ...initialProgress(), credits: 1000 }
+    expect(neededResearch('part.weapon.weapon.torpedo.depth', 'destroyer', start)).toBeUndefined()
+    expect(neededResearch(launcher, 'destroyer', start)).toContain('対潜')
+    expect(developEquipment(start, rocket)).toBe(start)
+    const purchased = developEquipment(start, launcher)
+    expect(purchased.credits).toBe(920)
+    expect(neededResearch(launcher, 'destroyer', purchased)).toBeUndefined()
+    expect(developEquipment(purchased, rocket).equipment).toContain(rocket)
+    expect(restoreEquipment([rocket])).toEqual(expect.arrayContaining([launcher, rocket]))
   })
 
   it('opens the next category and its branches after the first model of the required reward', () => {
@@ -163,7 +200,8 @@ describe('equipment development', () => {
 
   it('prices upgrades above prerequisites and uses the same totals as the purchase catalogue', () => {
     expect(fleetProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(31000)
-    expect(equipmentProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(98270)
+    // The ASW rocket-depth launcher costs 80, the stern rack stays free.
+    expect(equipmentProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(97850)
     const items = [...levels, ...fleetProjects]
     const prices = new Map(items.map(item => [item.id, item.cost]))
     for (const item of items) {
@@ -222,9 +260,10 @@ describe('equipment development', () => {
         for (const part of node.parts) expect(hasLevel([node.id, 'defense-1'], part.partId)).toBe(hasLevel([], part.partId))
         continue
       }
-      const project = { ...start, equipment: [node.id] }
-      for (const [index, reward] of node.rewards.entries()) {
-        const keys = researchRewards[node.id]![index]![1].split(' ')
+      for (const reward of node.rewards) {
+        const project = { ...start, equipment: [reward.projectId] }
+        const index = Number(reward.id.split('.')[1]) - 1
+        const keys = researchRewards[reward.projectId]![index]![1].split(' ')
         const originals = keys.map(key => key.startsWith('part.') ? key : 'part.weapon.weapon.' + key)
         const owned = { ...start, equipment: [reward.id] }
         if (reward.id === 'systems-1.2' || reward.id === 'systems-1.3') {
@@ -313,8 +352,8 @@ it('separates defense types while keeping old bundles', () => {
 
 it('opens separate oxygen and guided torpedoes and restores old torpedo bundles', () => {
   const models = equipmentProjects.filter(p => p.tree === 'torpedo').flatMap(p => p.rewards.flatMap(r => r.levels))
-  expect(models).toHaveLength(41)
-  expect(models.filter(l => l.mark === 'Ⅰ')).toHaveLength(7)
+  expect(models).toHaveLength(36)
+  expect(models.filter(l => l.mark === 'Ⅰ')).toHaveLength(5)
   const start = { ...initialProgress(), credits: 5000, equipment: ['artillery-1.1@bore', 'artillery-1.2@bore'] }
   const prefix = 'part.weapon.weapon.torpedo.'
   const base = developEquipment(start, prefix + '560mm.standard')
@@ -334,8 +373,8 @@ it('opens separate oxygen and guided torpedoes and restores old torpedo bundles'
 
 it('branches missile development by mission and keeps legacy variants separate', () => {
   const models = equipmentProjects.filter(p => p.tree === 'missile').flatMap(p => p.rewards.flatMap(r => r.levels))
-  expect(models).toHaveLength(39)
-  expect(models.filter(l => l.mark === 'Ⅰ')).toHaveLength(13)
+  expect(models).toHaveLength(31)
+  expect(models.filter(l => l.mark === 'Ⅰ')).toHaveLength(9)
   const equipment = ['artillery-1.1@bore', 'artillery-1.2@bore', 'artillery-1.3@bore', 'artillery-2.1@bore']
   const start = { ...initialProgress(), credits: 5000, equipment }
   const id = (key: string) => 'part.weapon.weapon.missile.' + key

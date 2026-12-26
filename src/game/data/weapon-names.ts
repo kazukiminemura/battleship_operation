@@ -1,13 +1,18 @@
-import { WEAPON_CATALOG } from './weapon-catalog'
 import { WEAPON_SHOP } from './weapon-shop'
 import { HAYATE_WEAPONS } from './hayate'
+import { triple500 } from './debug-batteries'
 
 const WEAPON_NAME_BY_ID = new Map<string, string>([
   ...HAYATE_WEAPONS.map(w => [w.id, w.name] as const),
   ...WEAPON_SHOP.map(w => [w.id, w.name] as const),
-  ...Object.values(WEAPON_CATALOG).flatMap(slots =>
-    slots.flatMap(slot => slot.options.map(opt => [opt.id, opt.name] as const))
-  ),
+  // Compact battle labels differ from the shop descriptions.
+  [triple500.id, triple500.name],
+  ['weapon.aa.cruiser', '中対空砲'],
+  ['weapon.secondary.127mm.twin', '12.7cm 副砲'],
+  ['weapon.missile.antiship.dd', '対艦ミサイル'],
+  ['weapon.missile.antiship.bb', '対艦ミサイル'],
+  ['weapon.torpedo.610mm.cl', '61cm 重魚雷'],
+  ['weapon.torpedo.610mm.bb', '61cm 重魚雷'],
 ])
 
 const TYPE_LABELS: Record<string, string> = {

@@ -16,12 +16,12 @@ import { approachPayout, relics, type CampaignProgress } from '../game/campaign/
 import { campaignStages } from '../game/data/campaign-stages'
 import { campaignStory } from '../game/data/campaign-story'
 import { campaignPhases, phaseFor } from '../game/data/campaign-phases'
-import { StationNav, type Station } from './StationNav'
+import { StationNav, type Destination, type Station } from './StationNav'
 import './CampaignPanel.css'
 
 interface Props {
   panel: Exclude<Station, 'design'>
-  onSelect: (destination: Station | 'port') => void
+  onSelect: (destination: Destination) => void
   design: HLGDesign
   shipType: PlayerShipType
   progress: CampaignProgress

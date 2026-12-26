@@ -1,3 +1,4 @@
+import { applyGameLevel, type GameLevel } from './game-level'
 import { approachFirepower, type Approach } from '../data/approach'
 import { balanceEnemy } from './balance'
 import { masteryReward } from './mastery'
@@ -13,6 +14,9 @@ import { crewLevel, designKey, difficultyOf, payout, recordBattle, salvage, thre
 
 export type Research = 'guns' | 'hull' | 'reload'
 export interface CampaignProgress {
+  gameLevel?: GameLevel
+  huntBest?: number
+  armaments?: Record<string, number>
   career?: Career
   approach?: Approach
   escorts: EscortRole[]
@@ -103,7 +107,7 @@ export const relics: Relic[] = [
 
 export function initialProgress(): CampaignProgress {
   return {
-    escorts: [], stage: 1, unlocked: 1, credits: 0, levels: { guns: 0, hull: 0, reload: 0 },
+    gameLevel: 'normal', escorts: [], stage: 1, unlocked: 1, credits: 0, levels: { guns: 0, hull: 0, reload: 0 },
     nationalHulls: [],
     hullLevels: { destroyer: 1, cruiser: 1, battleship: 1 },
     specialties: [], equipment: [], refits: [], shipClass: 'destroyer', owned: [], equipped: null, laps: 0, bestScores: campaignStages.map(() => 0),
@@ -217,5 +221,6 @@ export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HL
   }
   const escorts = mode === 'solo' ? [] : p.escorts.filter(id => !id.startsWith('escort-') || p.equipment.includes(id))
   const bonusSeed = p.laps > 0 ? p.laps * 1009 + (p.career?.victories ?? 0) : undefined
-  return deployEscorts({ ...state, entities, bonusSeed, weather: mode === 'night' ? 'night' : state.weather }, escorts)
+  const fleet = deployEscorts({ ...state, entities, bonusSeed, weather: mode === 'night' ? 'night' : state.weather }, escorts)
+  return applyGameLevel(fleet, p.gameLevel ?? 'normal')
 }

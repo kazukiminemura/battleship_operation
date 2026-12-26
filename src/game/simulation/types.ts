@@ -19,30 +19,24 @@ export interface MapObstacle {
 
 export type WeaponType = 'gun' | 'secondary' | 'torpedo' | 'aa' | 'missile'
 
-export type EntityType = 'ship' | 'projectile' | 'torpedo' | 'objective' | 'building' | 'aircraft'
-
 export type SpeedLevel = 'full' | 'cruise' | 'slow' | 'stop' | 'reverse'
 
 export type WeatherCondition = 'clear' | 'rain' | 'night'
 
-export interface WeaponState {
+export interface WeaponMount {
   muzzle?: MuzzleGeometry
-  id: string
   instanceId?: string
-  name: string
-  type: WeaponType
   mount?: { x: number; y: number }
   firingArc?: { center: number; width: number }
   barrels?: number
   mountHeight?: number
-  mounts?: Array<{
-    muzzle?: MuzzleGeometry
-    instanceId?: string
-    mount?: { x: number; y: number }
-    firingArc?: { center: number; width: number }
-    barrels?: number
-    mountHeight?: number
-  }>
+}
+
+export interface WeaponState extends WeaponMount {
+  id: string
+  name: string
+  type: WeaponType
+  mounts?: WeaponMount[]
   cooldownTick: number
   reloadRate?: number
   damageRate?: number
@@ -104,6 +98,7 @@ export interface ProjectileEntity {
 }
 
 export interface BuildingEntity {
+  nextShotTick?: number
   blastTick?: number
   runwayHits?: { along: number; across: number; tick: number }[]
   kind: 'building'
@@ -145,9 +140,7 @@ export interface ObjectiveEntity {
 export type Entity = ShipEntity | ProjectileEntity | ObjectiveEntity | BuildingEntity | AircraftEntity
 
 export function isShip(e: Entity): e is ShipEntity        { return e.kind === 'ship' }
-export function isProjectile(e: Entity): e is ProjectileEntity { return e.kind === 'projectile' }
 export function isBuilding(e: Entity): e is BuildingEntity { return e.kind === 'building' }
-export function isObjective(e: Entity): e is ObjectiveEntity  { return e.kind === 'objective' }
 
 export interface EnemyContact {
   pos: Vec3
@@ -166,10 +159,12 @@ export interface RushState {
 }
 
 export interface CombatState {
+  enemyModifiers?: Readonly<{ hp: number; attack: number; speed: number }>
   sonarContact?: { pos: Vec3; distance: number }
   entryPath?: { x: number; y: number }[]
   approachRoute?: import('../data/approach').Approach
   engagementTick?: number
+  extraction?: { target: Vec3; startedTick: number }
   operation?: import('./operations').Operation
   selectedEscort?: string
   escortOrders?: Record<string, import('./escorts').FleetOrder>

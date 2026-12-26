@@ -1,3 +1,5 @@
+import { isOpeningTarget } from '../data/enemy-formation'
+import { EXTRACTION_RADIUS } from '../simulation/extraction'
 import { RECOVERY_RANGE } from '../simulation/bonus-mission'
 import { FLAGSHIP_ID } from '../simulation/mission'
 import { operationRadius, operationTarget, requiresOperation } from '../simulation/operations'
@@ -15,6 +17,7 @@ const fleetLabel = (mark: Marker) => mark.label.endsWith('撃沈目標') || mark
 export function operationBounds(state: CombatState, surface: Surface, radarShips?: ReadonlySet<string>): Marker[] {
   const player = state.entities.get('ship.player')
   if (state.stage >= 90 || state.missionResult !== 'none' || player?.kind !== 'ship') return []
+  if (state.extraction) return [{ pos: state.extraction.target, label: '離脱', radius: EXTRACTION_RADIUS }]
   const chart = surface === 'map' || surface === 'briefing'
   if (!chart && state.entryPath?.length) return []
   const marks: Marker[] = []
@@ -49,11 +52,12 @@ export function operationBounds(state: CombatState, surface: Surface, radarShips
       continue
     }
     if (surface === 'radar' && !radarShips?.has(e.id)) continue
-    if (state.opening === 'convoy' && e.templateId !== 'hull.enemy.transport' && task?.kind !== 'intercept') continue
+    if (!isOpeningTarget(state.opening, e.templateId) && task?.kind !== 'intercept') continue
     const flagship = e.id === FLAGSHIP_ID
     const intercept = task?.kind === 'intercept'
     if (!intercept && (!showShips || (state.flagshipGoal && !flagship))) continue
-    const target = e.templateId === 'hull.enemy.boat' ? '高速ボート' : e.templateId === 'hull.enemy.patrol' ? '哨戒艇' : ''
+    const target = e.templateId === 'hull.enemy.submarine' ? '潜水艦'
+      : e.templateId === 'hull.enemy.boat' ? '高速ボート' : e.templateId === 'hull.enemy.patrol' ? '哨戒艇' : ''
     const label = flagship ? (state.flagshipGoal ? '旗艦' : '決戦') : intercept ? '迎撃' : target ? target + '・撃沈目標' : '撃沈目標'
     marks.push({ pos: e.pos, label, bonus: intercept })
   }
@@ -78,12 +82,16 @@ export function drawOperationBounds(ctx: CanvasRenderingContext2D, state: Combat
   const battle = surface === 'battle'
   if (surface !== 'briefing' && state.entryPath?.length && state.missionResult === 'none') {
     const ship = state.entities.get('ship.player')
-    if (ship?.kind === 'ship') drawEntryPath(ctx, project, ship.pos, state.entryPath, battle)
+    if (ship?.kind === 'ship') drawRoute(ctx, project, ship.pos, state.entryPath, battle)
     if (surface !== 'map') return
   }
   const small = surface === 'map' || surface === 'radar'
   const marks = operationBounds(state, surface, radarShips)
   if (!marks.length) return
+  const player = state.entities.get('ship.player')
+  if (state.extraction && player?.kind === 'ship') {
+    drawRoute(ctx, project, player.pos, [state.extraction.target], battle, true)
+  }
   // Reserve space for unique objectives first. Every ship still gets its brackets.
   if (battle) marks.sort((a, b) => Number(fleetLabel(a)) - Number(fleetLabel(b)))
   const occupied: { x: number; y: number; width: number }[] = []
@@ -145,9 +153,10 @@ export function drawOperationBounds(ctx: CanvasRenderingContext2D, state: Combat
 
 // Route distances are measured in world space. Use the same projection as
 // the hull so the bearing also follows rotation and zoom on the battlefield.
-function drawEntryPath(ctx: CanvasRenderingContext2D, project: Project, from: Vec3,
-  points: readonly { x: number; y: number }[], battle: boolean) {
+function drawRoute(ctx: CanvasRenderingContext2D, project: Project, from: Vec3,
+  points: readonly { x: number; y: number }[], battle: boolean, leaving = false) {
   ctx.save()
+  const accent = leaving ? '#72f7e6' : '#98e1ff'
   const [sx, sy] = project(from.x, from.y)
   ctx.lineJoin = 'round'
   ctx.setLineDash(battle ? [10, 7] : [4, 3])
@@ -157,7 +166,7 @@ function drawEntryPath(ctx: CanvasRenderingContext2D, project: Project, from: Ve
   ctx.strokeStyle = '#03243b'
   ctx.lineWidth = battle ? 4 : 3
   ctx.stroke()
-  ctx.strokeStyle = '#98e1ff'
+  ctx.strokeStyle = accent
   ctx.lineWidth = battle ? 2 : 1.5
   ctx.stroke()
   ctx.setLineDash([])
@@ -170,11 +179,11 @@ function drawEntryPath(ctx: CanvasRenderingContext2D, project: Project, from: Ve
     ctx.fill()
     ctx.stroke()
     if (index) continue
-    ctx.fillStyle = '#98e1ff'
+    ctx.fillStyle = accent
     ctx.beginPath()
     ctx.arc(x, y, radius * .4, 0, Math.PI * 2)
     ctx.fill()
-    if (battle) {
+    if (battle && !leaving) {
       const distance = Math.round(Math.hypot(from.x - point.x, from.y - point.y))
       const text = (points.length === 1 ? '進入終点' : '通過点') + ' ' + distance + 'm'
       ctx.save()

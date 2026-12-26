@@ -43,23 +43,24 @@ export function drawingFrame(hull: HullCatalogEntry) {
   return { hull, model, spec, scale, metre, beam, pitch, across, width, height, left, waterline, origin }
 }
 type Frame = ReturnType<typeof drawingFrame>
-interface Lines { plan: string; side: string; battery?: { plan: string; side: string } }
+interface Lines { plan: string; side: string; silhouette?: string; battery?: { plan: string; side: string } }
 const drawings = new Map<string, Lines>()
 
 // Orthographic feature edges from the dock geometry. Cache the two outlines per
 // pose, never per cell. Pointer movement only translates the existing linework.
-function outlines(key: string, scale: number, build: () => Object3D, section?: string): Lines {
+function outlines(key: string, scale: number, build: () => Object3D, section?: string, hull = false): Lines {
   const cached = drawings.get(key)
   if (cached) return cached
-  const result = projectOutlines(build(), scale, section)
+  const result = projectOutlines(build(), scale, section, hull)
   drawings.set(key, result)
   return result
 }
 
-function projectOutlines(root: Object3D, scale: number, section?: string): Lines {
+function projectOutlines(root: Object3D, scale: number, section?: string, hull = false): Lines {
   root.updateMatrixWorld(true)
   const plan = new Set<string>(), side = new Set<string>()
   const battery = { plan: new Set<string>(), side: new Set<string>() }
+  const silhouette: string[] = []
   const round = (n: number) => Math.round(n * scale * 4) / 4
   root.traverseVisible(node => {
     if (!(node instanceof Mesh)) return
@@ -97,6 +98,8 @@ function projectOutlines(root: Object3D, scale: number, section?: string): Lines
       for (let i = 0; i < (index?.count ?? vertices.length); i += 3) {
         const a = at(i), b = at(i + 1), c = at(i + 2)
         if (!a || !b || !c || (b.x - a.x) * (c[axis] - a[axis]) <= (c.x - a.x) * (b[axis] - a[axis])) continue
+        // Identical winding lets an SVG pattern fill the union of projected faces.
+        if (hull && axis === 'plan') silhouette.push(`M${a.x} ${a.plan}L${b.x} ${b.plan} ${c.x} ${c.plan}Z`)
         edge(a, b)
         edge(b, c)
         edge(c, a)
@@ -109,6 +112,7 @@ function projectOutlines(root: Object3D, scale: number, section?: string): Lines
     }
   })
   const result: Lines = { plan: [...plan].join(''), side: [...side].join('') }
+  if (hull) result.silhouette = silhouette.join('')
   if (battery.plan.size) result.battery = { plan: [...battery.plan].join(''), side: [...battery.side].join('') }
   return result
 }
@@ -155,10 +159,10 @@ function hullElevation({ hull, model, scale, metre }: Frame) {
 
 export function hullDrawing(frame: Frame) {
   const { model, scale } = frame
-  const lines = outlines(frame.hull.templateId, scale, () => model.shape === 'yukimura' ? buildYukimuraSnowman(model.l) : finishedHull(frame.hull, model))
+  const lines = outlines(frame.hull.templateId, scale, () => model.shape === 'yukimura' ? buildYukimuraSnowman(model.l) : finishedHull(frame.hull, model), undefined, true)
   if (model.shape === 'yukimura' || frame.hull.national?.family.startsWith('潜水')) return lines
   const { shell, fittings } = hullElevation(frame)
-  return { plan: lines.plan, side: shell + fittings + lines.side }
+  return { ...lines, side: shell + fittings + lines.side }
 }
 
 export function partDrawing({ model, hull, spec, scale }: Frame, component: HLGComponentInstance, part: HLGPartDefinition) {

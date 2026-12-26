@@ -39,7 +39,7 @@ it('narrows seeded gun dispersion without changing damage rolls or concentrating
   expect(base).toHaveLength(2)
   expect(base[0]!.angle).not.toBe(0)
   player.systems = systemRatings([{ partId: 'part.aux.radio-sight.mk1' }, { partId: 'part.aux.fire-delay.mk1' }])
-  expect(shoot(state, player)[0]!.angle).toBeCloseTo(base[0]!.angle * .9 * .9, 9)
+  expect(shoot(state, player)[0]!.angle).toBeCloseTo(base[0]!.angle * .9 * Math.sqrt(.9), 9)
   player.systems = systemRatings([])
   player.systems!.accuracy = 100
   expect(shoot(state, player)[0]!.angle).toBeCloseTo(base[0]!.angle / 2, 9)
@@ -48,7 +48,7 @@ it('narrows seeded gun dispersion without changing damage rolls or concentrating
   expect(tight.map(p => p.damage)).toEqual(base.map(p => p.damage))
   expect(tight[1]!.angle).toBeCloseTo(base[1]!.angle / 4, 9)
   gun.barrels = 1
-  expect(shoot(state, player)[0]!.angle).toBeCloseTo(base[0]!.angle / 2, 9)
+  expect(shoot(state, player)[0]!.angle).toBeCloseTo(base[0]!.angle / 2 / 1.12, 9)
 })
 
 it('uses the flagship command rating for escort station response and gun dispersion', () => {

@@ -18,8 +18,7 @@ type Specification = ShopWeapon & {
 }
 const entries: Specification[] = []
 
-interface Options {
-  speed: number
+type Options = ({ speed: number } | { muzzleMps: number }) & {
   power: number
   range: number
   reload: number
@@ -28,12 +27,28 @@ interface Options {
   profile?: GunProfile
   trace?: Specification['trace']
   usage?: string
+  pricePower?: number
 }
+// Naval batteries share the same flight scale, including legacy and enemy mounts.
+const SHELL_TIME_SCALE = 2
+
+export function muzzleSpeedMps(barrelLength = 45) {
+  return 350 + 10 * barrelLength
+}
+
+export function gunFlight(muzzleMps: number, maxRange: number) {
+  const speed = muzzleMps * SHELL_TIME_SCALE / TICKS_PER_SECOND
+  return { muzzleMps, speed, maxRange, lifetime: Math.ceil(maxRange / speed) }
+}
+
 function register(type: WeaponType, family: string, key: string, name: string, options: Options) {
   const { power, range, reload, mass, profile, trace, usage, barrels = 1 } = options
-  const speed = trace === 'beam' ? range : options.speed
+  const flight = trace === 'beam' ? { speed: range, maxRange: range, lifetime: 1 }
+    : 'muzzleMps' in options ? gunFlight(options.muzzleMps, range)
+    : type === 'gun' || type === 'secondary' ? gunFlight(options.speed * TICKS_PER_SECOND, range)
+    : { speed: options.speed, maxRange: range, lifetime: Math.ceil(range / options.speed) }
   const weight = Math.round(mass)
-  const cost = Math.round(100 + weight * .42 + power * 3 + (trace ? 850 : 0))
+  const cost = Math.round(100 + weight * .42 + (options.pricePower ?? power) * 3 + (trace ? 850 : 0))
   const cooldown = Math.max(1, Math.round(reload * TICKS_PER_SECOND))
   entries.push({
     id: 'weapon.' + type + '.' + key, name, family, type, cost, barrels, weight, profile, trace,
@@ -41,7 +56,7 @@ function register(type: WeaponType, family: string, key: string, name: string, o
     minStage: Math.min(10, Math.ceil(cost / 360)),
     ammo: Math.max(12, Math.ceil(130 / reload)) * barrels,
     config: {
-      speed, cooldown, maxRange: range, lifetime: Math.ceil(range / speed),
+      ...flight, cooldown,
       damageMin: Math.max(1, Math.round(power * .85)), damageMax: Math.round(power * 1.15),
       hitRadius: type === 'aa' ? 16 : type === 'torpedo' ? 30 : 24,
       maxHeight: trace || type === 'torpedo' ? 0 : Math.round(range * .14),
@@ -52,14 +67,14 @@ function register(type: WeaponType, family: string, key: string, name: string, o
 for (const { mm, length, key, original } of gunSizes()) {
   if (original) continue
   const family = mm >= 560 ? '超大口径主砲' : mm >= 381 ? '大口径主砲' : mm >= 203 ? '中口径主砲' : '小口径主砲'
-  // Short guns start at 13 units/tick and gain 2 per step up to the existing L/55 speed.
-  const speed = length < 55 ? 13 + (length - 30) * .4 : length - 32
+  const light = mm <= 127
+  const pricePower = Math.round(mm * .32)
   register('gun', family, key, mm / 10 + 'cm ' + length + '口径砲', {
-    speed, power: Math.round(mm * .32), range: 500 + mm * 3 + length * 12,
+    muzzleMps: muzzleSpeedMps(length), pricePower, power: light ? pricePower + (mm === 100 ? 4 : 3) : pricePower, range: 500 + mm * 3 + length * 12,
     reload: mm / 100, mass: mm * mm * length / 6000, profile: { caliber: mm, barrelLength: length, shellType: 'AP' },
   })
 }
-register('secondary', '両用砲', '127mm.dual', '12.7cm 両用砲', {speed: 38, power: 31, range: 1580, reload: .9, mass: 210, barrels: 2})
+register('secondary', '両用砲', '127mm.dual', '12.7cm 両用砲', {muzzleMps: muzzleSpeedMps(), power: 31, range: 1580, reload: .9, mass: 210, barrels: 2})
 
 for (const mm of [324,450,483,533,560,610,680,740,800,1000]) {
   for (const kind of ['standard','oxygen','guided']) {
@@ -86,7 +101,7 @@ for (const mm of [20, 25, 30]) {
 
 function automatic(family: string, key: string, sizes: number[], type: WeaponType, interval: number) {
   for (const mm of sizes) register(type, family, key + '.' + mm + 'mm', mm + 'mm ' + family, {
-    speed: 42, power: Math.ceil(mm * .18), range: 840 + mm * 5,
+    ...(type === 'secondary' ? { muzzleMps: muzzleSpeedMps() } : { speed: 42 }), power: Math.ceil(mm * .18), range: 840 + mm * 5,
     reload: interval + mm / 600, mass: 30 + mm * 2, barrels: mm < 90 ? 2 : 1,
   })
 }
@@ -123,11 +138,14 @@ register('missile', 'ミサイル発射機', 'ssm.twin', '2連装ミサイル発
 series('missile', '噴進砲', {'rocket.cluster': '多弾頭噴進砲', 'cluster': '集束爆弾発射機'},
   {speed: 21, power: 58, range: 1650, reload: 8, mass: 310, barrels: 6})
 
-// The current battlefield has surface ships and aircraft, but no submarine entities.
-series('torpedo', '対潜兵装', {'depth': '爆雷投射機', 'asw.guided': '対潜誘導魚雷', 'asw.depth': '噴進爆雷砲'},
-  {speed: 12, power: 125, range: 850, reload: 6, mass: 120, usage: '水上艦向けの近距離攻撃として運用'})
+register('torpedo', '爆雷', 'depth', '爆雷投射機',
+  {speed: 10, power: 240, range: 600, reload: 6, mass: 120, usage: '艦尾から投射。水中衝撃で潜水艦・海底基地を攻撃'})
+register('torpedo', '対潜兵装', 'asw.guided', '対潜誘導魚雷',
+  {speed: 12, power: 125, range: 850, reload: 6, mass: 120, usage: '潜航中の潜水艦にも有効'})
+register('torpedo', '爆雷', 'asw.depth', '噴進爆雷砲',
+  {speed: 26, power: 260, range: 1500, reload: 8, mass: 140, usage: '前方に投射。水中衝撃で潜水艦・海底基地を攻撃'})
 series('missile', '対潜兵装', {'asw.rocket': '対潜ロケット', 'asw.spread': '拡散対潜ロケット', 'asw.vls': '対潜ミサイルVLS', 'asw.missile': '対潜ミサイル発射機'},
-  {speed: 32, power: 64, range: 1450, reload: 7, mass: 240, barrels: 3, usage: '水上目標用に調整'})
+  {speed: 32, power: 64, range: 1450, reload: 7, mass: 240, barrels: 3, usage: '潜航中の潜水艦にも有効'})
 const mine = {speed: 8, power: 195, range: 1280, reload: 9, mass: 210}
 register('torpedo', '機雷兵装', 'mine.contact', '触発機雷敷設魚雷', {...mine, usage: '着点を20秒封鎖'})
 register('torpedo', '機雷兵装', 'mine.field', '機雷投射機', {...mine, power: 110, barrels: 3, usage: '3方向を20秒封鎖'})
@@ -161,11 +179,13 @@ series('secondary', '特殊投射兵装', {'water': '放水砲', 'foam': '消火
   {speed: 21, power: 16, range: 620, reload: .24, mass: 90, usage: '搭載時に消火を加速'})
 
 // Late designs trade magazine endurance for faster or heavier salvos.
-series('torpedo', '対潜兵装', {'asw.advanced': '改良型対潜誘導魚雷', 'depth.ii': '重爆雷投射機'},
-  {speed: 16, power: 160, range: 1020, reload: 7, mass: 190, usage: '水上艦向けの近距離攻撃として運用'})
+register('torpedo', '対潜兵装', 'asw.advanced', '改良型対潜誘導魚雷',
+  {speed: 16, power: 160, range: 1020, reload: 7, mass: 190, usage: '潜航中の潜水艦にも有効'})
+register('torpedo', '爆雷', 'depth.ii', '重爆雷投射機',
+  {speed: 12, power: 320, range: 720, reload: 7, mass: 190, usage: '艦尾から投射。広い水中衝撃で潜水艦・海底基地を攻撃'})
 register('torpedo', '魚雷', 'special', '特殊弾頭魚雷', {speed: 13, power: 320, range: 2050, reload: 26, mass: 560})
 series('missile', '対潜兵装', {'asw.rocket.ii': '対潜ロケットⅡ', 'asw.new': '高速対潜ロケット', 'asw.new.ii': '高速対潜ロケットⅡ', 'asw.vls.ii': '対潜ミサイルVLSⅡ'},
-  {speed: 40, power: 90, range: 1800, reload: 8, mass: 315, barrels: 3, usage: '水上目標用に調整'})
+  {speed: 40, power: 90, range: 1800, reload: 8, mass: 315, barrels: 3, usage: '潜航中の潜水艦にも有効'})
 register('missile', '垂直発射装置 VLS', 'vls.ship.ii', '対艦ミサイルVLSⅡ', {speed: 35, power: 117, range: 3500, reload: 13, mass: 510, barrels: 4})
 series('aa', '防空ミサイル', {'sam.vls.ii': '対空ミサイルVLSⅡ', 'sam.hybrid': '対空・対潜ミサイルVLS'},
   {speed: 65, power: 42, range: 2200, reload: 2, mass: 270, barrels: 2, usage: '防空用として運用'})

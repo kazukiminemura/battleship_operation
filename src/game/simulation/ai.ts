@@ -2,7 +2,7 @@ import type { CombatState, ShipEntity, BuildingEntity, Command, Vec3, MapObstacl
 import { isShip, isBuilding } from './types'
 import type { SeededRandom } from './random'
 import { getWeaponConfig, WEAPON_CONFIGS, WEAPON_AIM_ERRORS } from './weapon-strategies'
-import { isOnLand, MOVEMENT_SCALE, WORLD_SIZE } from './movement'
+import { isOnLand, movementScale, WORLD_SIZE } from './movement'
 import { courseBlocked } from './shore-contact'
 import { coastalWaypoint } from './coastal-route'
 import { shipContactDimensions } from './ship-contact'
@@ -92,7 +92,7 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
       const astern = Math.max(0, number - convoy.length) * 650
       const vx = cargo.vel.x + (cargo.pos.x + astern - enemy.pos.x) / 60
       const vy = cargo.vel.y + (cargo.pos.y - 600 - enemy.pos.y) / 60
-      const speed = Math.min(enemy.maxSpeed, Math.hypot(vx, vy) / MOVEMENT_SCALE)
+      const speed = Math.min(enemy.maxSpeed, Math.hypot(vx, vy) / movementScale(state))
       maneuver = { heading: speed > .01 ? Math.atan2(vy, vx) : enemy.angle, speed }
     } else if (anchor) maneuver = planGunRun(enemy, anchor, 540)
     else if (closestDist === Infinity) {
@@ -111,7 +111,7 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
     } else maneuver = planGunRun(enemy, focus.pos, preferredRange)
     const avoidance = shipCollisionAvoidance(enemy, state)
     const coastEscape = elapsed >= 25 * second && enemy.speed < 1
-      ? coastalManeuver(enemy, state.mapObstacles, maneuver.heading) : undefined
+      ? coastalManeuver(enemy, state, maneuver.heading) : undefined
     const shore = coastEscape ? 0 : obstacleSteer(enemy, state.mapObstacles)
     const angleDiff = normalizeAngle(maneuver.heading - enemy.angle)
     const steer = coastEscape?.steer ?? (shore || avoidance?.steer || (Math.abs(angleDiff) > .05 ? Math.sign(angleDiff) : 0))
@@ -226,29 +226,45 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
   const tick = state.tick
   const cmds: Command[] = []
 
-  const objective = state.operation
-  const waypoint = state.entryPath?.[0]
-  const target = waypoint ? { ...waypoint, z: 0 } : objective?.target ?? findTarget(state, ship) ?? searchPoint(state)
+  const exit = state.extraction?.target
+  const objective = exit ? undefined : state.operation
+  const waypoint = exit ? undefined : state.entryPath?.[0]
+  // In a siege, close on the last visible defender when it is nearer than the
+  // installation. A long-range chase toward the port wastes shells on both.
+  let destination = objective?.target
+  if (!waypoint && destination && objective?.kind === 'siege' && !state.flagshipGoal) {
+    const defenders = [...state.entities.values()].filter(e => isShip(e) && e.team === 'enemy' && !e.destroyed)
+    const last = defenders[0]
+    const distance = (pos: Vec3) => Math.hypot(ship.pos.x - pos.x, ship.pos.y - pos.y)
+    if (defenders.length === 1 && last?.kind === 'ship' && state.detectedByPlayer.has(last.id) &&
+      distance(last.pos) < distance(destination)) destination = last.pos
+  }
+  const target = waypoint ? { ...waypoint, z: 0 } : exit ?? destination ?? findTarget(state, ship) ?? searchPoint(state)
   if (!waypoint && objective?.target && (objective.kind === 'recon' || objective.kind === 'defend') &&
       Math.hypot(target.x - ship.pos.x, target.y - ship.pos.y) < 320) {
     return [{ tick, actorId, type: 'stop' }]
   }
   const elapsed = tick - (state.engagementTick ?? 0)
-  const reroute = !waypoint && (elapsed >= 60 * second || objective?.kind === 'defend')
+  const reroute = !waypoint && (exit || elapsed >= 60 * second || objective?.kind === 'defend')
   const course = reroute ? coastalWaypoint(ship.pos, target, state.mapObstacles) : target
   const bearing = Math.atan2(course.y - ship.pos.y, course.x - ship.pos.x)
   const avoidance = shipCollisionAvoidance(ship, state)
   const desired = avoidance ? ship.angle + avoidance.steer * ship.turnRate : bearing
   // A cape beside the bow can block the normal turning circle. Back away until
   // the helm can swing, then pivot before accelerating into the new channel.
-  if (course !== target && Math.abs(ship.speed) < .5 && Math.abs(normalizeAngle(bearing - ship.angle)) > .35) {
+  if ((exit || (course !== target && Math.abs(ship.speed) < .5)) && Math.abs(normalizeAngle(bearing - ship.angle)) > .35) {
     const turn = Math.sign(normalizeAngle(bearing - ship.angle)) * ship.turnRate
     if (courseBlocked(ship, ship.angle + turn, 0, state.mapObstacles)) {
+      // A reef beside the stern blocks both a pivot and backing away.
+      // Move the bow ahead until the stern has room to swing clear.
+      if (exit && courseBlocked(ship, ship.angle, -1, state.mapObstacles)) {
+        return [{ tick, actorId, type: 'move', value: .3 * ship.maxSpeed }]
+      }
       return [{ tick, actorId, type: 'move', value: -.3 * ship.maxSpeed }]
     }
     return [{ tick, actorId, type: 'rotate', value: turn }, { tick, actorId, type: 'stop' }]
   }
-  const maneuver = coastalManeuver(ship, state.mapObstacles, desired) ?? avoidance
+  const maneuver = coastalManeuver(ship, state, desired) ?? avoidance
   if (maneuver) {
     if (maneuver.steer) cmds.push({ tick, actorId, type: 'rotate', value: maneuver.steer * ship.turnRate })
     cmds.push({ tick, actorId, type: 'move', value: ship.maxSpeed * maneuver.speedFactor })
@@ -267,10 +283,11 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
   return cmds
 }
 
-function coastalManeuver(ship: ShipEntity, islands: readonly MapObstacle[], desired: number) {
+function coastalManeuver(ship: ShipEntity, state: CombatState, desired: number) {
+  const islands = state.mapObstacles
   if (!islands.length || ship.turnRate <= 0) return
   const { length, beam } = shipContactDimensions(ship)
-  const turnRadius = ship.maxSpeed * MOVEMENT_SCALE / ship.turnRate
+  const turnRadius = ship.maxSpeed * movementScale(state) / ship.turnRate
   const ahead = Math.max(length, 4 * turnRadius)
   const delta = normalizeAngle(desired - ship.angle)
   const next = ship.angle + Math.sign(delta) * ship.turnRate
@@ -333,6 +350,9 @@ export function shipCollisionAvoidance(ship: ShipEntity, state: CombatState): { 
   let nearest = Infinity, side = -1
   for (const entity of state.entities.values()) {
     if (!isShip(entity) || entity.id === ship.id || entity.destroyed) continue
+    // During extraction escorts yield to the flagship. Mutual avoidance
+    // otherwise alternates the exit turn with braking in a tight formation.
+    if (state.extraction && ship.id === 'ship.player' && entity.id.startsWith('ship.escort.')) continue
     if (entity.team !== ship.team && (ship.team === 'player'
       ? !state.detectedByPlayer.has(entity.id)
       : !enemyCanDetectPlayer(ship, entity, state.weather))) continue

@@ -28,10 +28,16 @@ export function onRunway(along: number, across: number) {
   return Math.abs(along) <= airfield.runway / 2 && Math.abs(across) <= airfield.width / 2
 }
 
+// Shared by point hits and laser segment clipping.
+const { runway, width, apron, row, depth, lane, taxiway, taxiWidth } = airfield
+const apronHalfDepth = (row + depth / 3 - lane) / 2
+export const pavementRects = [
+  { x: 0, y: 0, halfX: runway / 2, halfY: width / 2 },
+  { x: 0, y: lane + apronHalfDepth, halfX: apron / 2, halfY: apronHalfDepth },
+  { x: 0, y: lane, halfX: taxiway / 2, halfY: taxiWidth / 2 },
+  ...[-1, 1].map(side => ({ x: side * (taxiway - taxiWidth) / 2, y: lane / 2, halfX: taxiWidth / 2, halfY: lane / 2 })),
+]
+
 export function onAirfieldPavement(along: number, across: number) {
-  const { apron, row, depth, lane, taxiway, taxiWidth } = airfield
-  return onRunway(along, across) ||
-    (Math.abs(along) <= apron / 2 && across >= lane && across <= row + depth / 3) ||
-    (Math.abs(along) <= taxiway / 2 && Math.abs(across - lane) <= taxiWidth / 2) ||
-    (Math.abs(Math.abs(along) - (taxiway - taxiWidth) / 2) <= taxiWidth / 2 && across >= 0 && across <= lane)
+  return pavementRects.some(r => Math.abs(along - r.x) <= r.halfX && Math.abs(across - r.y) <= r.halfY)
 }

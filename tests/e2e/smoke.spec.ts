@@ -132,11 +132,16 @@ test('world chart view follows the camera and zoom inside the sea border', async
     const { commandLayout } = await import('/src/game/ui/command-layout.ts')
     const mapCenterY = canvas.height - commandLayout(canvas.width).height - 14 - 80
     const frames: number[][] = []
-    for (const [scale, x] of [[1, 8000], [2, 8000], [2, 9000]]) {
+    const { systemRatings } = await import('/src/game/data/system-ratings.ts')
+    const player = state.entities.get('ship.player')
+    if (player?.kind !== 'ship') throw new Error('Missing flagship')
+    // Without a sensor the chart occupies the rightmost panel. Fitting one moves it left.
+    for (const [scale, x, radar] of [[1, 8000, false], [2, 8000, false], [2, 9000, false], [2, 9000, true]] as const) {
+      player.systems = systemRatings(radar ? [{ partId: 'part.aux.radar' }] : [])
       zoom = scale
       cameraX = x
       hud.render(state, 0, 16000, true)
-      const pixels = ctx.getImageData(936, mapCenterY, 160, 1).data
+      const pixels = ctx.getImageData(radar ? 936 : 1108, mapCenterY, 160, 1).data
       const edges = []
       for (let i = 0; i < 160; i++) {
         if (pixels[i * 4]! > 150 && pixels[i * 4 + 2]! > 160) edges.push(i)
@@ -148,6 +153,7 @@ test('world chart view follows the camera and zoom inside the sea border', async
   expect(frames[0]).toEqual(expect.arrayContaining([48, 112]))
   expect(frames[1]).toEqual(expect.arrayContaining([64, 96]))
   expect(frames[2]).toEqual(expect.arrayContaining([74, 106]))
+  expect(frames[3]).toEqual(expect.arrayContaining([74, 106]))
 })
 
 test('Space cycles once per press and P freezes weapon selection until resumed', async ({ page }) => {

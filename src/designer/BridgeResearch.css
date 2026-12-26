@@ -33,7 +33,7 @@
 .sd-root .sd-bridge-research button[data-develop]:enabled:hover { background: #986528; }
 .sd-root .sd-bridge-research [data-owned="true"] button:disabled { background: #103734; color: #97f0d4; }
 @media (max-width: 700px) {
-  .sd-bridge-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sd-bridge-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .sd-bridge-tabs select { grid-column: 1 / -1; }
   .sd-tech .sd-bridge-tabs button { font-size: 13px; padding-inline: 2px; }
   .sd-bridge-research .sd-lab-guide::after { content: ' 横にスクロールして比較できます。'; }

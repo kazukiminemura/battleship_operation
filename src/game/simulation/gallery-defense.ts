@@ -1,4 +1,5 @@
 import { galleryGuns } from '../data/yamato-aa'
+import { recordShots } from './weapon-metrics'
 import { combatModelScale } from '../data/ship-dimensions'
 import { predictLeadPosition } from './player-auto-commands'
 import type { SeededRandom } from './random'
@@ -97,7 +98,5 @@ export function stepGalleryDefense(state: CombatState, rng: SeededRandom): Comba
     return { ...trained, ready: state.tick + Math.round(gun.reload * TICKS_PER_SECOND), spent: g.spent + gun.barrels }
   })
   entities.set(ship.id, { ...ship, gallery })
-  const metrics = state.metrics
-  return { ...state, entities, eventLog, metrics: { ...metrics, playerAmmoSpent: metrics.playerAmmoSpent + shots,
-    shotCountByWeapon: { ...metrics.shotCountByWeapon, aa: (metrics.shotCountByWeapon.aa ?? 0) + shots } } }
+  return { ...state, entities, eventLog, metrics: recordShots(state.metrics, 'aa', shots) }
 }
