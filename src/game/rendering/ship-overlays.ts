@@ -1,0 +1,153 @@
+import { TEST_SHIP } from '../data/debug-batteries'
+import type { ShipEntity } from '../simulation/types'
+import { scaledShipDims } from './ship-rendering-data'
+import type { ThreeBattlefieldRenderer } from './three-battlefield-renderer'
+import { type DamageSmokeRenderer, damageSmokeLevel } from './damage-smoke'
+import { type BattleLayer, signedNoise, renderTargetLabel } from './battle-layer'
+
+export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[], tick: number): void {
+  const { ctx } = view
+
+  for (const ship of ships) {
+    const hpRatio = ship.maxHp > 0 ? ship.hp / ship.maxHp : 1
+    if (ship.damageControl?.smoke) {
+      const [x, y] = view.project(ship.pos.x, ship.pos.y)
+      const radius = Math.max(16, Math.min(100, view.iso.scale * 140))
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.scale(1, .55)
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4 + tick * .012
+        const cx = Math.cos(angle) * radius, cy = Math.sin(angle) * radius
+        const cloud = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius)
+        cloud.addColorStop(0, 'rgba(226,239,240,.48)')
+        cloud.addColorStop(1, 'rgba(192,211,218,0)')
+        ctx.fillStyle = cloud
+        ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2)
+      }
+      ctx.restore()
+    }
+    if (hpRatio > 0.64 && !ship.damageControl?.fire) continue
+
+    const dim = scaledShipDims(ship.templateId, ship.armorBonus)
+    const cosA = Math.cos(ship.angle)
+    const sinA = Math.sin(ship.angle)
+    const damage = Math.max(ship.damageControl?.fire ? .6 : 0, 1 - hpRatio)
+    const sourceCount = hpRatio < 0.25 ? 4 : hpRatio < 0.45 ? 3 : 2
+
+    for (let i = 0; i < sourceCount; i++) {
+      const lon = dim.l * signedNoise(ship.pos.x, ship.pos.y, i + 1140) * 0.30
+      const lat = dim.w * signedNoise(ship.pos.y, ship.pos.x, i + 1150) * 0.26
+      const wx = ship.pos.x + cosA * lon + sinA * lat
+      const wy = ship.pos.y + sinA * lon - cosA * lat
+      const [sx, sy] = view.project(wx, wy)
+      const phase = tick * 0.18 + i * 1.91 + ship.id.length
+      const pulse = 0.76 + Math.sin(phase) * 0.24
+      const baseR = Math.max(2.5, dim.w * view.iso.scale * (0.18 + damage * 0.22))
+      const lift = dim.h * view.iso.scale * (0.62 + damage * 0.85)
+
+      ctx.save()
+      ctx.globalCompositeOperation = 'screen'
+      ctx.translate(sx, sy - lift)
+      ctx.scale(1.18, 0.86)
+      const fire = ctx.createRadialGradient(0, 0, 0, 0, 0, baseR * (2.0 + pulse))
+      fire.addColorStop(0, `rgba(255,244,182,${0.45 * damage})`)
+      fire.addColorStop(0.34, `rgba(255,111,24,${0.42 * damage})`)
+      fire.addColorStop(1, 'rgba(120,24,8,0)')
+      ctx.beginPath()
+      ctx.arc(0, 0, baseR * (2.0 + pulse), 0, Math.PI * 2)
+      ctx.fillStyle = fire
+      ctx.fill()
+      ctx.restore()
+    }
+  }
+}
+
+export function renderShipSmoke(
+  view: BattleLayer, ships: readonly ShipEntity[], tick: number,
+  threeRenderer: Pick<ThreeBattlefieldRenderer, 'shipWaterlinePoint'>, damageSmoke: DamageSmokeRenderer,
+) {
+  const { ctx, iso } = view
+  for (const ship of ships) {
+    const severity = damageSmokeLevel(ship.hp, ship.maxHp)
+    if (!severity) continue
+    const anchor = threeRenderer.shipWaterlinePoint(ship.id, 0.06)
+    if (!anchor) continue
+    const dim = scaledShipDims(ship.templateId, ship.armorBonus)
+    damageSmoke.render(ctx, anchor[0], anchor[1] - dim.h * iso.scale * .8,
+      Math.max(5, dim.w * iso.scale * .8), severity, tick, ship.id.length)
+  }
+}
+
+export function renderShipStatusOverlays(
+  view: BattleLayer, ships: readonly ShipEntity[], compactView: boolean, zoomLevel: number,
+  threeRenderer: Pick<ThreeBattlefieldRenderer, 'shipWaterlinePoint'>,
+): void {
+  const { ctx } = view
+  for (const ship of ships) {
+    const dim = scaledShipDims(ship.templateId, ship.armorBonus)
+    const [cx, cy] = view.project(ship.pos.x, ship.pos.y)
+    const hPx = dim.h * view.iso.scale * 0.9
+    const barW = Math.max(12, dim.l * view.iso.scale * 0.65)
+    const transport = ship.templateId === 'hull.enemy.transport'
+    const barY = transport
+      ? Math.min(threeRenderer.shipWaterlinePoint(ship.id, -.5)?.[1] ?? cy,
+        threeRenderer.shipWaterlinePoint(ship.id, .5)?.[1] ?? cy) - dim.w * view.iso.scale * 2 - 9
+      : cy - hPx - 12
+    const hpRatio = Math.max(0, Math.min(1, ship.hp / ship.maxHp))
+    const accent = ship.team === 'player' ? '94,234,212' : '250,204,21'
+    const boss = ship.team === 'enemy' && ship.templateId === 'hull.enemy.boss.dreadnought'
+    const compact = (compactView || zoomLevel < 1) && ship.team !== 'player'
+
+    ctx.save()
+    if (!compact && (boss || ship.team === 'player')) {
+      ctx.globalCompositeOperation = 'screen'
+      ctx.strokeStyle = `rgba(${accent},0.30)`
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(cx + barW * 0.28, barY + 2)
+      ctx.lineTo(cx + barW * 0.72, barY - 18)
+      ctx.lineTo(cx + barW * 1.04, barY - 18)
+      ctx.stroke()
+    }
+
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.fillStyle = 'rgba(0,12,18,0.48)'
+    ctx.fillRect(cx - barW / 2 - 2, barY - 2, barW + 4, 8)
+    ctx.fillStyle = hpRatio > 0.55 ? '#22c55e' : hpRatio > 0.25 ? '#f59e0b' : '#ef4444'
+    ctx.fillRect(cx - barW / 2, barY, barW * hpRatio, 4)
+    ctx.strokeStyle = `rgba(${accent},0.70)`
+    ctx.lineWidth = 0.8
+    ctx.strokeRect(cx - barW / 2 - 1, barY - 1, barW + 2, 6)
+
+    if (ship.team === 'enemy' && !boss) {
+      if (transport) renderTargetLabel(ctx, '輸送船', cx, barY)
+      ctx.restore()
+      continue
+    }
+    ctx.font = 'bold 10px monospace'
+    ctx.fillStyle = `rgba(${accent},0.72)`
+    ctx.textAlign = 'left'
+    if (boss) {
+      const x = compact ? cx + barW / 2 + 3 : cx + barW * 1.07
+      const y = compact ? barY + 5 : barY - 14
+      ctx.font = 'bold 13px sans-serif'
+      ctx.strokeStyle = '#150f16'
+      ctx.lineWidth = 3
+      ctx.lineJoin = 'round'
+      ctx.strokeText('BOSS', x, y)
+      ctx.fillStyle = '#ffaff1'
+      ctx.fillText('BOSS', x, y)
+    } else if (ship.id === 'ship.player') {
+      const label = ship.templateId === TEST_SHIP.templateId ? TEST_SHIP.name : '自艦'
+      ctx.font = 'bold 12px sans-serif'
+      ctx.strokeStyle = '#061725'
+      ctx.lineWidth = 2
+      ctx.strokeText(label, cx + barW * 1.07, barY - 14)
+      ctx.fillStyle = '#90ffec'
+      ctx.fillText(label, cx + barW * 1.07, barY - 14)
+    } else if (ship.id.startsWith('ship.escort.')) ctx.fillText('僚' + ship.id.slice(-1), cx + barW / 2 + 3, barY + 5)
+    else ctx.fillText(ship.id === 'ship.transport' ? '輸送' : 'ALLY', cx + barW * 1.07, barY - 14)
+    ctx.restore()
+  }
+}

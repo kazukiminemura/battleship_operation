@@ -3,7 +3,7 @@ import { createInitialState } from '../../src/game/data/masterdata'
 import { stepCollisions, stepMovementAndCollisions } from '../../src/game/simulation/movement'
 import { shipContact, shipContactDimensions } from '../../src/game/simulation/ship-contact'
 import type { CombatState, ShipEntity } from '../../src/game/simulation/types'
-import { CanvasRenderer } from '../../src/game/rendering/canvas'
+import { BuildingRenderer } from '../../src/game/rendering/building-renderer'
 
 const initial = () => createInitialState()
 function ship(id: string, overrides: Partial<ShipEntity> = {}): ShipEntity {
@@ -75,8 +75,9 @@ it('keeps destroyed facility geometry at its original dimensions and adds fire',
   const boxes: unknown[][] = []
   const gradient = { addColorStop() {} }
   const context = new Proxy({ createRadialGradient: () => gradient }, { get: (target, prop) => prop in target ? target[prop as keyof typeof target] : () => {} })
-  const renderer = Object.create(CanvasRenderer.prototype)
-  Object.assign(renderer, { ctx: context, iso: { scale: .2 }, w2s: (x:number, y:number) => [x,y], drawIsoBox: (...args:unknown[]) => boxes.push(args) })
+  const renderer = Object.create(BuildingRenderer.prototype)
+  renderer.view = { ctx: context, iso: { scale: .2 }, project: (x: number, y: number) => [x, y] }
+  renderer.drawIsoBox = (...args: unknown[]) => boxes.push(args)
   const building = { kind: 'building', id: 'base', templateId: 'building.command.bunker', hp: 100, maxHp: 100, radius: 44, pos: { x: 100, y: 100, z: 0 }, destroyed: false }
   renderer.renderBuilding(building, 100)
   const intact = boxes.map(args => args.slice(0,5))

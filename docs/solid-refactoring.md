@@ -1,5 +1,22 @@
 # SOLID Refactoring Guide
 
+## 変更箇所の早見表
+
+調査は該当行の実装とテストから始める。呼び出し元は `rg -n '関数名' src tests` で絞り、状態の受け渡しや描画順が関係するときに親コンポーネントを読む。艦船設計の型と関数の公開先は [hlg-system.ts](../src/designer/hlg-system.ts) で引ける。
+
+| 変更したいこと | 最初に読む実装 | 関連テスト |
+| --- | --- | --- |
+| 部品検索、分類 | [part-palette](../src/designer/part-palette.ts) | [兵装検索・開発](../tests/e2e/designer-weapons.spec.ts) |
+| 換装、砲身数、搭載一覧 | [WeaponRefit](../src/designer/WeaponRefit.tsx)、[weapon-slots](../src/designer/weapon-slots.ts)、[LoadoutPanel](../src/designer/LoadoutPanel.tsx) | [換装](../tests/e2e/designer-refit.spec.ts) |
+| 配置操作、射角表示 | [HLGGrid](../src/designer/HLGGrid.tsx)、[FiringArcOverlay](../src/designer/FiringArcOverlay.tsx) | [設計図](../tests/e2e/designer-drawings.spec.ts) |
+| 配置可否、初期装備、旧データ移行 | [hlg-placement](../src/designer/hlg-placement.ts)、[hlg-layout](../src/designer/hlg-layout.ts) | [配置](../tests/unit/hlg-system.test.ts)、[簡易設計](../tests/e2e/designer-quick.spec.ts) |
+| 性能計算、数値表示、出撃時の変換 | [hlg-stats](../src/designer/hlg-stats.ts)、[ShipStats](../src/designer/ShipStats.tsx)、[hlg-loadout](../src/designer/hlg-loadout.ts) | [設計と戦闘の一致](../tests/unit/design-combat-sync.test.ts) |
+| レーダー、全体図、上下パネル | [hud-radar](../src/game/ui/hud-radar.ts)、[hud-chart](../src/game/ui/hud-chart.ts)、[hud-panels](../src/game/ui/hud-panels.ts) | [HUD](../tests/unit/combat-hud-panels.test.ts)、[画面操作](../tests/e2e/smoke.spec.ts) |
+| 視界、施設、艦の状態表示 | [visible-scene](../src/game/rendering/visible-scene.ts)、[building-renderer](../src/game/rendering/building-renderer.ts)、[ship-overlays](../src/game/rendering/ship-overlays.ts) | [艦隊の接触](../tests/unit/fleet-contact.test.ts) |
+| 発射、飛翔、着弾 | [weapon-effects](../src/game/rendering/weapon-effects.ts) | [戦場エフェクト](../tests/unit/battlefield-effects.test.ts) |
+
+設計画面のブラウザテストは `npm run test:e2e -- designer-refit` のように機能名で選べる。設計関連の分割前と同じ範囲をまとめて確認するときは `npm run test:e2e -- designer-` を使う。
+
 ## 目的
 
 この文書は、Battleship Operation を機能追加しながら安全に分割していくための設計ルールを定義する。目標は「大きいファイルを小さくすること」ではなく、変更理由ごとに責務を分け、テストしやすく、差し替えやすく、壊れにくい構造へ寄せること。

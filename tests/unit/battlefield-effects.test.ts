@@ -1,3 +1,6 @@
+import { renderWaterSplashes } from '../../src/game/rendering/weapon-effects'
+import { renderShipStatusOverlays } from '../../src/game/rendering/ship-overlays'
+import type { BattleLayer } from '../../src/game/rendering/battle-layer'
 import { drawWaterImpact } from '../../src/game/rendering/water-impact'
 import { describe, expect, it, vi } from 'vitest'
 import { createDebugState, createInitialState } from '../../src/game/data/masterdata'
@@ -36,14 +39,15 @@ describe('battlefield effects', () => {
   })
 
   it('only draws active sea misses and preserves the splash phase on pause', () => {
-    const renderer = Object.assign(Object.create(CanvasRenderer.prototype), {
-      ctx: { canvas: { width: 800, height: 600 } }, iso: { scale: .4 }, w2s: (x: number, y: number) => [x, y],
-    })
-    const miss = { ...hit, type: 'weapon.missed' }
+    const view: BattleLayer = {
+      ctx: { canvas: { width: 800, height: 600 } } as CanvasRenderingContext2D,
+      iso: { scale: .4, tiltFactor: 1 }, project: (x, y) => [x, y],
+    }
+    const miss: CombatEvent = { ...hit, type: 'weapon.missed' }
     const events = [hit, miss, { ...miss, tick: 31 }, { ...miss, position: { x: 300, y: 260, z: 20 } }]
-    for (let frame = 0; frame < 2; frame++) renderer.renderWaterSplashes(events, 30, [])
-    renderer.renderWaterSplashes([miss], 60, [])
-    renderer.renderWaterSplashes([miss], 30, [{ x: 300, y: 260, rx: 50, ry: 50 }])
+    for (let frame = 0; frame < 2; frame++) renderWaterSplashes(view, events, 30, [])
+    renderWaterSplashes(view, [miss], 60, [])
+    renderWaterSplashes(view, [miss], 30, [{ id: 'island', x: 300, y: 260, rx: 50, ry: 50 }])
     const calls = vi.mocked(drawWaterImpact).mock.calls
     expect(calls).toHaveLength(2)
     expect(calls[0]).toEqual(calls[1])
@@ -114,10 +118,11 @@ it.each([1, .8])('labels only the flagship among enemies at zoom %s', zoomLevel 
   const labels: string[] = []
   const ctx = new Proxy({ fillText: (label: string) => labels.push(label) },
     { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) })
-  const renderer = Object.assign(Object.create(CanvasRenderer.prototype), {
-    ctx, zoomLevel, viewport: { compact: false }, iso: { scale: .1 }, w2s: () => [100, 100],
-  })
-  renderer.renderShipStatusOverlays(ships)
+  const view: BattleLayer = {
+    ctx: ctx as unknown as CanvasRenderingContext2D,
+    iso: { scale: .1, tiltFactor: 1 }, project: () => [100, 100],
+  }
+  renderShipStatusOverlays(view, ships, false, zoomLevel, { shipWaterlinePoint: () => undefined })
   expect(labels.filter(label => label === 'BOSS')).toHaveLength(1)
   expect(labels).not.toContain('Enemy')
   expect(labels.filter(label => label === '自艦')).toHaveLength(1)

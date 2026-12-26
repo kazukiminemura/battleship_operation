@@ -9,7 +9,7 @@ import type { CombatState, ShipEntity } from '../simulation/types'
 import { createShipVisual, rescaleShipVisual, useTacticalModel, shipDesignKey, type ShipVisual } from './combat-ship-visual'
 import { setShipScreenPose, type WorldToScreen } from './ship-projection'
 import { updateWeaponTraverse } from './ship-turret-traverse'
-import type { WeatherMode } from './canvas'
+import type { WeatherMode } from './visible-scene'
 
 interface ProjectionContext {
   scale: number
