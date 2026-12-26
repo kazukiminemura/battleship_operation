@@ -68,6 +68,23 @@ const fired = (tick: number, x = 0): CombatEvent => ({
 })
 const settle = async () => { await Promise.resolve(); await Promise.resolve() }
 
+// Carry the asset URL through the same byte copy and decode path as a real fetch.
+async function withSamples(samples: Record<string, { duration: number }>) {
+  vi.stubGlobal('fetch', async (url: string) => ({
+    ok: true, arrayBuffer: async () => new TextEncoder().encode(url).buffer,
+  }))
+  const sound = new SoundSystem()
+  const ctx = sound.getAudioContext() as unknown as Context
+  Object.assign(ctx, {
+    decodeAudioData: async (data: ArrayBuffer) => {
+      const url = new TextDecoder().decode(data)
+      return Object.entries(samples).find(([name]) => url.includes(name))?.[1] ?? null
+    },
+  })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  return { sound, ctx }
+}
+
 describe('SoundSystem mix and playback lifecycle', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
@@ -279,16 +296,14 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(Music.all[0]!.volume).toBe(0)
   })
 
-  it('plays the player main battery through a saturated battle without cutting older voices', () => {
-    const sound = new SoundSystem()
-    const ctx = sound.getAudioContext() as unknown as Context
+  it('plays the player main battery through a saturated battle without cutting older voices', async () => {
+    const sample = { duration: 3.45 }
+    const { sound, ctx } = await withSamples({ 'cannon-09b.mp3': sample })
     for (let tick = 1; tick <= 4; tick++) {
       ctx.currentTime = tick * 0.15
       sound.processEvents(Array.from({ length: 10 }, () => fired(tick)), tick)
     }
     expect(ctx.panners).toHaveLength(28)
-    const sample = { duration: 3.45 }
-    Object.assign(sound, { launchBuffers: { thunder: sample } })
     const sources = vi.spyOn(ctx, 'createBufferSource')
     sound.processEvents([{ ...fired(5), sourceId: 'ship.player', weaponId: 'weapon.gun.500mm.debug', salvoCount: 3 }], 5)
     expect(sources.mock.results.filter(({ value }) => value.buffer === sample)).toHaveLength(3)
@@ -301,14 +316,12 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(ctx.panners[28]!.disconnect).toHaveBeenCalledOnce()
   })
 
-  it.each([100, 203, 460, 500])('lets a %i mm salvo ring out without sustained tones', caliber => {
-    const sound = new SoundSystem()
-    const ctx = sound.getAudioContext() as unknown as Context
+  it.each([100, 203, 460, 500])('lets a %i mm salvo ring out without sustained tones', async caliber => {
+    const sample = { duration: 4 }
+    const { sound, ctx } = await withSamples({ 'cannon-08.mp3': sample, 'cannon-04.mp3': sample, 'cannon-09b.mp3': sample })
     const oscillators = vi.spyOn(ctx, 'createOscillator')
     const sources = vi.spyOn(ctx, 'createBufferSource')
     const filters = vi.spyOn(ctx, 'createBiquadFilter')
-    const sample = { duration: 4 }
-    Object.assign(sound, { launchBuffers: { light: sample, heavy: sample, thunder: sample } })
     sound.processEvents([{ ...fired(1), weaponId: `weapon.gun.${caliber}mm`, salvoCount: 3 }], 1)
     expect(oscillators).not.toHaveBeenCalled()
     const cut = filters.mock.results.find(({ value }) => value.type === 'highpass')!.value.frequency.value
@@ -323,11 +336,9 @@ describe('SoundSystem mix and playback lifecycle', () => {
     }
   })
 
-  it('selects cannon samples and pitch by bore in mm, independent of barrel length', () => {
-    const sound = new SoundSystem()
-    const ctx = sound.getAudioContext() as unknown as Context
+  it('selects cannon samples and pitch by bore in mm, independent of barrel length', async () => {
     const light = { duration: 4 }, thunder = { duration: 4 }
-    Object.assign(sound, { launchBuffers: { light, thunder } })
+    const { sound, ctx } = await withSamples({ 'cannon-08.mp3': light, 'cannon-09b.mp3': thunder })
     const sources = vi.spyOn(ctx, 'createBufferSource')
     let tick = 0
     const pitch = (id: string, sample: typeof light) => {
@@ -343,11 +354,9 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(pitch('500mm.debug', thunder)).toBeLessThan(pitch('460mm.l45', thunder))
   })
 
-  it('deepens the report through 1000 mm without multiplying the pressure tail per barrel', () => {
-    const sound = new SoundSystem()
-    const ctx = sound.getAudioContext() as unknown as Context
+  it('deepens the report through 1000 mm without multiplying the pressure tail per barrel', async () => {
     const sample = { duration: 4 }
-    Object.assign(sound, { launchBuffers: { light: sample, heavy: sample, thunder: sample } })
+    const { sound, ctx } = await withSamples({ 'cannon-08.mp3': sample, 'cannon-04.mp3': sample, 'cannon-09b.mp3': sample })
     const sources = vi.spyOn(ctx, 'createBufferSource')
     let previous = Infinity
     for (const mm of [100, 203, 460, 500, 1000]) {
@@ -483,27 +492,39 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(ctx.panners).toHaveLength(2)
   })
 
-  it('plays one tube latch per torpedo salvo, even with four tubes', async () => {
-    const latch = { duration: 0.9 }
-    const sample = new ArrayBuffer(1)
-    vi.stubGlobal('fetch', async (url: string) => ({
-      ok: true, arrayBuffer: async () => url.includes('torpedo.wav') ? sample : new ArrayBuffer(0),
-    }))
+  it('keeps heavy cannon and underwater explosion buffers distinct', async () => {
+    const cannon = { duration: 4 }, blast = { duration: 1 }
+    const { sound, ctx } = await withSamples({ 'cannon-04.mp3': cannon, 'big-explosion1.mp3': blast })
+    const sources = vi.spyOn(ctx, 'createBufferSource')
+    sound.processEvents([{ ...fired(1), weaponId: 'weapon.gun.203mm' }], 1)
+    expect(sources.mock.results.some(({ value }) => value.buffer === cannon)).toBe(true)
+    sources.mockClear()
+    sound.processEvents([{ ...fired(2), type: 'weapon.hit' }], 2)
+    expect(sources.mock.results.some(({ value }) => value.buffer === blast)).toBe(true)
+  })
+
+  it('shares pending launch and blast loads and avoids retrying failed samples on each event', async () => {
+    const requests = vi.mocked(fetch)
     const sound = new SoundSystem()
     const ctx = sound.getAudioContext() as unknown as Context
-    const sources: Array<Node & { buffer?: unknown }> = []
-    Object.assign(ctx, { decodeAudioData: async (data: ArrayBuffer) => data.byteLength ? latch : null })
-    ctx.createBufferSource = () => {
-      const node = new Node()
-      sources.push(node)
-      return node
-    }
-    // Let the mocked fetch and decode promise chains finish before firing.
+    const play = (tick: number) => sound.processEvents([fired(tick), { ...fired(tick), type: 'weapon.hit' }], tick)
+    play(1)
     await new Promise(resolve => setTimeout(resolve, 0))
+    play(2)
+    expect(ctx.panners).toHaveLength(4)
+    for (const name of ['torpedo.wav', 'big-explosion1.mp3']) {
+      expect(requests.mock.calls.filter(([url]) => String(url).includes(name))).toHaveLength(1)
+    }
+  })
+
+  it('plays one tube latch per torpedo salvo, even with four tubes', async () => {
+    const latch = { duration: 0.9 }
+    const { sound, ctx } = await withSamples({ 'torpedo.wav': latch })
+    const sources = vi.spyOn(ctx, 'createBufferSource')
     const salvo = { ...fired(1), salvoCount: 4 }
     sound.processEvents([salvo], 1)
     sound.processEvents([salvo], 2)
-    expect(sources.filter(source => source.buffer === latch && source.start.mock.calls.length)).toHaveLength(1)
+    expect(sources.mock.results.filter(({ value }) => value.buffer === latch && value.start.mock.calls.length)).toHaveLength(1)
   })
 
   it('does not queue pre-gesture battle sounds in a suspended context', () => {

@@ -2,39 +2,19 @@ import { ballisticProfile } from '../simulation/gun-profiles'
 import { energyBuffer, playEnergyShot, type EnergyShot } from './energy-shot'
 import { cannonBlast } from './cannon-blast'
 import { isDepthCharge } from '../simulation/depth-charge'
-import { BGM_TRACKS, bossTrackIndex, type BgmMode } from './music-tracks'
+import type { BgmMode } from './music-tracks'
+import { BgmPlayer } from './bgm-player'
+import { CombatSamples, type LaunchSample } from './combat-samples'
+import { filteredNoise, pulseTone, sineDecay, sweepTone } from './sound-synthesis'
+import { clampVolume } from './volume'
 import { traceFor } from '../data/extended-weapons'
 import type { CombatEvent, WeaponType } from '../simulation/types'
 import dockCloseUrl from '../../assets/audio/ui/dock-close.wav?url'
 import dockOpenUrl from '../../assets/audio/ui/dock-open.wav?url'
 import buttonUrl from '../../assets/audio/ui/bridge-switch.wav?url'
-import surfaceExplosionUrl from '../../assets/audio/soundeffect-lab/bomb4.mp3?url'
-import heavyExplosionUrl from '../../assets/audio/soundeffect-lab/big-explosion1.mp3?url'
-import cannon04Url from '../../assets/audio/cannon/cannon-04.mp3?url'
-import cannon06Url from '../../assets/audio/cannon/cannon-06.mp3?url'
-import cannon08Url from '../../assets/audio/cannon/cannon-08.mp3?url'
-import cannon09Url from '../../assets/audio/cannon/cannon-09.mp3?url'
-import cannon09bUrl from '../../assets/audio/cannon/cannon-09b.mp3?url'
-import torpedoUrl from '../../assets/audio/patrol/torpedo.wav?url'
 import { inferWeaponSoundClass, inferWeaponType, type WeaponSoundClass } from './weapon-audio'
 
-type ExplosionSample = keyof typeof EXPLOSION_SAMPLE_URLS
-type LaunchSample = keyof typeof LAUNCH_SAMPLE_URLS
 type SpeedDirection = 'up' | 'down'
-
-const EXPLOSION_SAMPLE_URLS = {
-  surface: surfaceExplosionUrl,
-  heavy: heavyExplosionUrl,
-} as const
-
-const LAUNCH_SAMPLE_URLS = {
-  torpedo: torpedoUrl,
-  light: cannon08Url,
-  medium: cannon06Url,
-  heavy: cannon04Url,
-  superHeavy: cannon09Url,
-  thunder: cannon09bUrl,
-} as const
 
 export class SoundSystem {
   private actx: AudioContext | null = null
@@ -42,11 +22,8 @@ export class SoundSystem {
   private energyBuffers: Partial<Record<EnergyShot, AudioBuffer>> = {}
   private blastBuffer?: AudioBuffer
   private lastProcessedTick = -1
-  private explosionBuffers: Partial<Record<ExplosionSample, AudioBuffer>> = {}
-  private explosionLoads: Partial<Record<ExplosionSample, Promise<AudioBuffer | null>>> = {}
-  private launchBuffers: Partial<Record<LaunchSample, AudioBuffer>> = {}
-  private launchLoads: Partial<Record<LaunchSample, Promise<AudioBuffer | null>>> = {}
-  private bgmEnabled = false
+  private readonly music = new BgmPlayer()
+  private samples!: CombatSamples
   private buttonBuffer: Promise<AudioBuffer | null> | undefined
   private readonly dockBuffers: Partial<Record<'close' | 'open', AudioBuffer>> = {}
   private lastButtonTime = -Infinity
@@ -56,23 +33,7 @@ export class SoundSystem {
   private effectWindowStart = -1
   private effectWindowCount = 0
   private paused = false
-  private musicVolume = 0.7
   private effectsVolume = 0.8
-  private voiceActive = false
-  private bgmMode: BgmMode = 'normal'
-  private bgmAudio: HTMLAudioElement | null = null
-  private bgmFades = new Map<HTMLAudioElement, ReturnType<typeof setInterval>>()
-  private bgmTrackIndex: Record<BgmMode, number> = {
-    title: 0,
-    prep: 0,
-    intro: 0,
-    cruise: 0,
-    normal: 0,
-    boss: 0,
-    bossBattle: 0,
-    results: 0,
-    defeat: 0,
-  }
 
   reset(): void {
     this.lastProcessedTick = -1
@@ -86,56 +47,27 @@ export class SoundSystem {
   }
 
   isBgmEnabled(): boolean {
-    return this.bgmEnabled
+    return this.music.isBgmEnabled()
   }
 
-  setBgmEnabled(enabled: boolean, mode: BgmMode = this.bgmMode): void {
-    const previousMode = this.bgmMode
-    this.bgmMode = mode
-    if (enabled === this.bgmEnabled) {
-      if (enabled && this.bgmAudio && previousMode !== mode &&
-          !BGM_TRACKS[previousMode].playlist && !BGM_TRACKS[mode].playlist &&
-          this.trackUrl(previousMode) === this.trackUrl(mode)) {
-        // Preserve playback when consecutive screens share one loop.
-        this.updateMusicVolume()
-      } else if (enabled && previousMode !== mode) {
-        this.restartBgm()
-      } else if (enabled && !this.bgmAudio) {
-        this.startBgm()
-      }
-      return
-    }
-    this.bgmEnabled = enabled
-    if (enabled) {
-      this.startBgm()
-    } else {
-      this.stopBgm()
-    }
+  setBgmEnabled(enabled: boolean, mode?: BgmMode): void {
+    this.music.setBgmEnabled(enabled, mode)
   }
 
   toggleBgm(): boolean {
-    this.setBgmEnabled(!this.bgmEnabled)
-    return this.bgmEnabled
+    return this.music.toggleBgm()
   }
 
   beginBriefing(stage: number, enabled: boolean): void {
-    this.bgmTrackIndex.intro = (stage - 1) % BGM_TRACKS.intro.urls.length
-    this.setBgmEnabled(enabled, 'intro')
+    this.music.beginBriefing(stage, enabled)
   }
 
   beginSortie(stage: number, enabled: boolean): void {
-    this.bgmTrackIndex.cruise = (stage - 1) % BGM_TRACKS.cruise.urls.length
-    this.bgmTrackIndex.bossBattle = bossTrackIndex(stage)
-    this.bgmTrackIndex.normal = (stage - 1) % BGM_TRACKS.normal.urls.length
-    this.setBgmEnabled(enabled, 'cruise')
+    this.music.beginSortie(stage, enabled)
   }
 
   setBgmMode(mode: BgmMode): void {
-    if (mode === this.bgmMode) return
-    this.bgmMode = mode
-    if (this.bgmEnabled) {
-      this.restartBgm()
-    }
+    this.music.setBgmMode(mode)
   }
 
   /** Call from a user gesture; a rejected autoplay attempt is safe to retry. */
@@ -144,25 +76,18 @@ export class SoundSystem {
       const ctx = this.getCtx()
       if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
     }
-    if (this.bgmEnabled && !this.paused) this.startBgm()
+    this.music.unlock()
   }
 
   setPaused(paused: boolean): void {
     if (this.paused === paused) return
     this.paused = paused
     this.updateEffectsVolume()
-    if (paused) {
-      if (this.bgmAudio) this.clearBgmFade(this.bgmAudio)
-      this.bgmAudio?.pause()
-      for (const audio of this.bgmFades.keys()) this.stopBgmAudio(audio)
-    } else if (this.bgmEnabled) {
-      this.startBgm()
-    }
+    this.music.setPaused(paused)
   }
 
   setMusicVolume(volume: number): void {
-    this.musicVolume = clampVolume(volume)
-    this.updateMusicVolume()
+    this.music.setMusicVolume(volume)
   }
 
   setEffectsVolume(volume: number): void {
@@ -171,9 +96,7 @@ export class SoundSystem {
   }
 
   setVoiceActive(active: boolean): void {
-    if (this.voiceActive === active) return
-    this.voiceActive = active
-    this.updateMusicVolume()
+    this.music.setVoiceActive(active)
   }
 
   getAudioContext(): AudioContext {
@@ -251,7 +174,7 @@ export class SoundSystem {
         } else if (ev.type === 'weapon.missed' && ev.weaponId) {
           this.playSplash(inferWeaponType(ev.weaponId))
         } else if (ev.type === 'entity.destroyed') {
-          if (ev.sourceId?.includes('.port.')) this.playExplosionSample('heavy', now, .5, .85)
+          if (ev.sourceId?.includes('.port.')) this.samples.playExplosion(gain, 'heavy', now, .5, .85)
           else this.playSinking()
         }
       } finally {
@@ -440,8 +363,7 @@ export class SoundSystem {
       this.buttonBuffer = loadUi(buttonUrl)
       void loadUi(dockCloseUrl).then(buffer => { if (buffer) this.dockBuffers.close = buffer })
       void loadUi(dockOpenUrl).then(buffer => { if (buffer) this.dockBuffers.open = buffer })
-      this.preloadExplosionSamples(this.actx)
-      this.preloadLaunchSamples(this.actx)
+      this.samples = new CombatSamples(context)
     }
     return this.actx
   }
@@ -455,119 +377,11 @@ export class SoundSystem {
     this.effectsGain.gain.setTargetAtTime(this.paused ? 0 : this.effectsVolume, this.actx.currentTime, 0.025)
   }
 
-  private musicTarget(): number {
-    return BGM_TRACKS[this.bgmMode].volume * this.musicVolume * (this.voiceActive ? 0.30 : 1)
-  }
-
-  private updateMusicVolume(): void {
-    if (this.paused && this.bgmAudio) this.bgmAudio.volume = this.musicTarget()
-    // Old crossfade tails must also yield to voice or a music mute.
-    if (this.voiceActive || this.musicVolume === 0) {
-      for (const audio of [...this.bgmFades.keys()]) {
-        if (audio !== this.bgmAudio) {
-          this.fadeBgmTo(audio, 0, 120, () => this.stopBgmAudio(audio))
-        }
-      }
-    }
-    if (this.bgmAudio && this.bgmEnabled && !this.paused) {
-      this.fadeBgmTo(this.bgmAudio, this.musicTarget(), this.voiceActive ? 120 : 450)
-    }
-  }
-
-  // Make the boss cue distinct even while the navigator is speaking.
-  private get trackFadeMs(): number {
-    return this.bgmMode === 'boss' || this.bgmMode === 'bossBattle' ? 150 : 700
-  }
-
-  private trackUrl(mode: BgmMode): string {
-    const { urls } = BGM_TRACKS[mode]
-    return urls[this.bgmTrackIndex[mode] % urls.length]!
-  }
-
-  private startBgm(): void {
-    if (!this.bgmEnabled || this.paused) return
-    const track = BGM_TRACKS[this.bgmMode]
-    if (!this.bgmAudio) {
-      const audio = new Audio(this.trackUrl(this.bgmMode))
-      audio.loop = !track.playlist
-      audio.preload = 'auto'
-      audio.volume = 0
-      const mode = this.bgmMode
-      if (track.playlist) audio.onended = () => this.playNextBgmTrack(mode)
-      this.bgmAudio = audio
-    }
-    const audio = this.bgmAudio
-    if (!audio.paused) return
-    void audio.play().then(() => {
-      if (this.bgmAudio === audio && this.bgmEnabled && !this.paused) {
-        this.fadeBgmTo(audio, this.musicTarget(), this.trackFadeMs)
-      } else {
-        // A pending play can resolve after a pause or rapid screen transition.
-        audio.pause()
-      }
-    }).catch(() => {
-      // unlock() retries this same track on the next user gesture.
-    })
-  }
-
-  private playNextBgmTrack(mode: BgmMode): void {
-    if (!this.bgmEnabled || mode !== this.bgmMode || this.paused) return
-    this.bgmTrackIndex[mode] = (this.bgmTrackIndex[mode] + 1) % BGM_TRACKS[mode].urls.length
-    this.restartBgm()
-  }
-
-  private restartBgm(): void {
-    const previous = this.bgmAudio
-    this.bgmAudio = null
-    if (previous) {
-      previous.onended = null
-      this.fadeBgmTo(previous, 0, this.trackFadeMs, () => this.stopBgmAudio(previous))
-    }
-    this.startBgm()
-  }
-
-  private stopBgm(): void {
-    const previous = this.bgmAudio
-    this.bgmAudio = null
-    if (previous) {
-      previous.onended = null
-      this.fadeBgmTo(previous, 0, 350, () => this.stopBgmAudio(previous))
-    }
-  }
-
-  private stopBgmAudio(audio: HTMLAudioElement): void {
-    this.clearBgmFade(audio)
-    audio.onended = null
-    audio.pause()
-    audio.currentTime = 0
-  }
-
-  private fadeBgmTo(audio: HTMLAudioElement, target: number, durationMs: number, done?: () => void): void {
-    this.clearBgmFade(audio)
-    const from = audio.volume
-    const startedAt = performance.now()
-    const timer = setInterval(() => {
-      const t = Math.min(1, (performance.now() - startedAt) / durationMs)
-      audio.volume = clampVolume(from + (target - from) * t)
-      if (t >= 1) {
-        this.clearBgmFade(audio)
-        done?.()
-      }
-    }, 32)
-    this.bgmFades.set(audio, timer)
-  }
-
-  private clearBgmFade(audio: HTMLAudioElement): void {
-    const timer = this.bgmFades.get(audio)
-    if (timer !== undefined) clearInterval(timer)
-    this.bgmFades.delete(audio)
-  }
-
   private playSinking(): void {
     const ctx = this.getCtx()
     const dst = this.dest()
     const now = ctx.currentTime
-    this.playExplosionSample('heavy', now, 0.58, 0.65, { type: 'lowpass', freq: 650, Q: 0.6 })
+    this.samples.playExplosion(dst, 'heavy', now, 0.58, 0.65, { type: 'lowpass', freq: 650, Q: 0.6 })
     filteredNoise(ctx, dst, now + 0.12, 0.32, 'bandpass', 190, 2.6, 0.12, 1.8)
     filteredNoise(ctx, dst, now + 0.45, 0.30, 'lowpass', 420, 0.7, 0.4, 3.2)
     sineDecay(ctx, dst, now + 0.16, 52, 0.42, 0.1, 2.8)
@@ -627,7 +441,7 @@ export class SoundSystem {
       const sampleRate = cannonPlaybackRateForBore(caliber, i) * (1 - heavyMain * .21)
       const sampleVolume = (0.26 + size * 0.30 + heavyMain * 0.22) * stagger / (1 + heavyMain * shots * .45)
 
-      this.playLaunchSample(sample, t, sampleVolume, sampleRate,
+      this.samples.playLaunch(dst, sample, t, sampleVolume, sampleRate,
         { type: 'lowpass', freq: 2400 - size * 900, Q: 0.55 }, 110 - heavyMain * 55, duration)
       // A short pressure burst keeps the impact without a pitched engine-like tail.
       filteredNoise(ctx, dst, t, (0.08 + size * 0.08) * stagger, 'highpass', 900 + size * 550, 0.42, 0.002, 0.040)
@@ -667,7 +481,7 @@ export class SoundSystem {
 
   private playTorpedoLaunch(ctx: AudioContext, dst: AudioNode, now: number, salvoCount: number): void {
     // One latch transient per salvo. The synthesized air and water still follow each tube.
-    this.playLaunchSample('torpedo', now, 0.42, 1)
+    this.samples.playLaunch(dst, 'torpedo', now, 0.42, 1)
     const tubes = Math.max(1, Math.min(4, Math.round(salvoCount)))
     for (let i = 0; i < tubes; i++) {
       const t = now + i * 0.060
@@ -687,7 +501,7 @@ export class SoundSystem {
 
     if (inferWeaponSoundClass(weaponId) === 'torpedo') {
       // Underwater explosion: sampled blast, filtered down into a deep hull-shaking thump.
-      this.playExplosionSample('heavy', now + 0.000, vol * 0.55, 0.76, { type: 'lowpass', freq: 520, Q: 0.65 })
+      this.samples.playExplosion(dst, 'heavy', now + 0.000, vol * 0.55, 0.76, { type: 'lowpass', freq: 520, Q: 0.65 })
       filteredNoise(ctx, dst, now + 0.000, vol * 0.22, 'bandpass',  700, 1.3, 0.002, 0.075)
       filteredNoise(ctx, dst, now + 0.005, vol * 0.82, 'lowpass',   140, 0.8, 0.012, 0.680)
       sineDecay   (ctx, dst, now + 0.005, 30,          vol * 0.95,       0.015, 1.000)
@@ -695,175 +509,12 @@ export class SoundSystem {
       sineDecay   (ctx, dst, now + 0.080, 21,          vol * 0.42,       0.060, 0.900)
     } else {
       // Surface explosion: Effect Lab "bomb4" sample with extra naval low-end.
-      this.playExplosionSample('surface', now + 0.000, vol * 0.78, 0.92)
+      this.samples.playExplosion(dst, 'surface', now + 0.000, vol * 0.78, 0.92)
       filteredNoise(ctx, dst, now + 0.000, vol * 0.22, 'bandpass', 3200, 2.5, 0.001, 0.045)
       filteredNoise(ctx, dst, now + 0.004, vol * 0.52, 'lowpass',   360, 0.8, 0.004, 0.300)
       sineDecay   (ctx, dst, now + 0.006, 40,          vol * 0.68,       0.007, 0.540)
       filteredNoise(ctx, dst, now + 0.035, vol * 0.34, 'lowpass',    95, 0.8, 0.030, 0.760)
     }
-  }
-
-  private preloadExplosionSamples(ctx: AudioContext): void {
-    this.loadExplosionSample(ctx, 'surface')
-    this.loadExplosionSample(ctx, 'heavy')
-  }
-
-  private preloadLaunchSamples(ctx: AudioContext): void {
-    for (const sample of Object.keys(LAUNCH_SAMPLE_URLS) as LaunchSample[]) {
-      this.loadLaunchSample(ctx, sample)
-    }
-  }
-
-  private loadExplosionSample(ctx: AudioContext, sample: ExplosionSample): Promise<AudioBuffer | null> {
-    const loaded = this.explosionBuffers[sample]
-    if (loaded) return Promise.resolve(loaded)
-
-    const loading = this.explosionLoads[sample]
-    if (loading) return loading
-
-    const url = EXPLOSION_SAMPLE_URLS[sample]
-    const request = fetch(url)
-      .then((res) => {
-        if (!res.ok) throw new Error(`Failed to load explosion sample: ${res.status}`)
-        return res.arrayBuffer()
-      })
-      .then((data) => ctx.decodeAudioData(data.slice(0)))
-      .then((buffer) => {
-        this.explosionBuffers[sample] = buffer
-        return buffer
-      })
-      .catch(() => null)
-
-    this.explosionLoads[sample] = request
-    return request
-  }
-
-  private loadLaunchSample(ctx: AudioContext, sample: LaunchSample): Promise<AudioBuffer | null> {
-    const loaded = this.launchBuffers[sample]
-    if (loaded) return Promise.resolve(loaded)
-
-    const loading = this.launchLoads[sample]
-    if (loading) return loading
-
-    const url = LAUNCH_SAMPLE_URLS[sample]
-    const request = fetch(url)
-      .then((res) => {
-        if (!res.ok) throw new Error(`Failed to load launch sample: ${res.status}`)
-        return res.arrayBuffer()
-      })
-      .then((data) => ctx.decodeAudioData(data.slice(0)))
-      .then((buffer) => {
-        this.launchBuffers[sample] = buffer
-        return buffer
-      })
-      .catch(() => null)
-
-    this.launchLoads[sample] = request
-    return request
-  }
-
-  private playExplosionSample(
-    sample: ExplosionSample,
-    start: number,
-    volume: number,
-    playbackRate: number,
-    filter?: { type: BiquadFilterType, freq: number, Q: number },
-  ): void {
-    const ctx = this.getCtx()
-    const buffer = this.explosionBuffers[sample]
-    if (!buffer) {
-      this.loadExplosionSample(ctx, sample)
-      return
-    }
-
-    const src = ctx.createBufferSource()
-    src.buffer = buffer
-    src.playbackRate.setValueAtTime(playbackRate, start)
-
-    const gain = ctx.createGain()
-    const duration = buffer.duration / playbackRate
-    const fadeOutStart = Math.max(start + 0.03, start + duration - 0.060)
-    gain.gain.setValueAtTime(0, start)
-    gain.gain.linearRampToValueAtTime(volume, start + 0.006)
-    gain.gain.setValueAtTime(volume, fadeOutStart)
-    gain.gain.linearRampToValueAtTime(0, start + duration)
-
-    if (filter) {
-      const filt = ctx.createBiquadFilter()
-      filt.type = filter.type
-      filt.frequency.value = filter.freq
-      filt.Q.value = filter.Q
-      src.connect(filt)
-      filt.connect(gain)
-    } else {
-      src.connect(gain)
-    }
-
-    gain.connect(this.dest())
-    src.start(start)
-    src.stop(start + duration + 0.02)
-  }
-
-  private playLaunchSample(
-    sample: LaunchSample,
-    start: number,
-    volume: number,
-    playbackRate: number,
-    filter?: { type: BiquadFilterType, freq: number, Q: number },
-    bassCutoff = 110,
-    maxDuration = Infinity,
-  ): void {
-    const ctx = this.getCtx()
-    const buffer = this.launchBuffers[sample]
-    if (!buffer) {
-      this.loadLaunchSample(ctx, sample)
-      return
-    }
-
-    const src = ctx.createBufferSource()
-    src.buffer = buffer
-    src.playbackRate.setValueAtTime(playbackRate, start)
-
-    const gain = ctx.createGain()
-    const cannon = sample !== 'torpedo'
-    const duration = Math.min(buffer.duration / playbackRate, maxDuration)
-    gain.gain.setValueAtTime(0, start)
-    gain.gain.linearRampToValueAtTime(volume, start + 0.010)
-    if (cannon && maxDuration > 0.65) {
-      // Preserve the body of the slowed recording, then roll off the bass tail.
-      gain.gain.setValueAtTime(volume, start + duration * 0.2)
-      gain.gain.exponentialRampToValueAtTime(volume * 0.16, start + duration * 0.7)
-      gain.gain.linearRampToValueAtTime(0, start + duration)
-    } else if (cannon) {
-      // The recordings contain sustained bass, especially at battleship playback rates.
-      gain.gain.setValueAtTime(volume, start + Math.min(0.18, duration / 2))
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration)
-    } else {
-      gain.gain.setValueAtTime(volume, start + Math.max(0.025, duration - 0.070))
-      gain.gain.linearRampToValueAtTime(0, start + duration)
-    }
-
-    let output: AudioNode = src
-    if (cannon) {
-      const cut = ctx.createBiquadFilter()
-      cut.type = 'highpass'
-      cut.frequency.value = bassCutoff
-      cut.Q.value = 0.7
-      output.connect(cut)
-      output = cut
-    }
-    if (filter) {
-      const filt = ctx.createBiquadFilter()
-      filt.type = filter.type
-      filt.frequency.value = filter.freq
-      filt.Q.value = filter.Q
-      output.connect(filt)
-      output = filt
-    }
-    output.connect(gain)
-    gain.connect(this.dest())
-    src.start(start)
-    src.stop(start + duration + 0.02)
   }
 
   private playSplash(type: WeaponType): void {
@@ -885,126 +536,6 @@ export class SoundSystem {
       sineDecay   (ctx, dst, now + 0.005, 55, 0.20 * volScale,          0.010, 0.300)
     }
   }
-}
-
-// White noise through a biquad filter with envelope
-function filteredNoise(
-  ctx:    AudioContext,
-  dst:    AudioNode,
-  start:  number,
-  volume: number,
-  type:   BiquadFilterType,
-  freq:   number,
-  Q:      number,
-  attack: number,
-  decay:  number,
-): void {
-  const len = Math.ceil(ctx.sampleRate * (attack + decay + 0.02))
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate)
-  const data = buf.getChannelData(0)
-  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1
-
-  const src = ctx.createBufferSource()
-  src.buffer = buf
-
-  const filt = ctx.createBiquadFilter()
-  filt.type = type
-  filt.frequency.value = freq
-  filt.Q.value = Q
-
-  const gain = ctx.createGain()
-  const t0 = start
-  gain.gain.setValueAtTime(0, t0)
-  gain.gain.linearRampToValueAtTime(volume, t0 + Math.max(attack, 0.001))
-  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + attack + decay)
-
-  src.connect(filt)
-  filt.connect(gain)
-  gain.connect(dst)
-  src.start(t0)
-  src.stop(t0 + attack + decay + 0.02)
-}
-
-// Sine oscillator with pitch drop and envelope
-function sineDecay(
-  ctx:    AudioContext,
-  dst:    AudioNode,
-  start:  number,
-  freq:   number,
-  volume: number,
-  attack: number,
-  decay:  number,
-): void {
-  const osc = ctx.createOscillator()
-  osc.type = 'sine'
-  osc.frequency.setValueAtTime(freq, start)
-  osc.frequency.exponentialRampToValueAtTime(freq * 0.35, start + attack + decay)
-
-  const gain = ctx.createGain()
-  gain.gain.setValueAtTime(0, start)
-  gain.gain.linearRampToValueAtTime(volume, start + Math.max(attack, 0.001))
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay)
-
-  osc.connect(gain)
-  gain.connect(dst)
-  osc.start(start)
-  osc.stop(start + attack + decay + 0.02)
-}
-
-function pulseTone(
-  ctx: AudioContext,
-  dst: AudioNode,
-  start: number,
-  freq: number,
-  volume: number,
-  duration: number,
-  type: OscillatorType,
-): void {
-  const osc = ctx.createOscillator()
-  osc.type = type
-  osc.frequency.setValueAtTime(freq, start)
-
-  const gain = ctx.createGain()
-  gain.gain.setValueAtTime(0, start)
-  gain.gain.linearRampToValueAtTime(volume, start + 0.006)
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration)
-
-  osc.connect(gain)
-  gain.connect(dst)
-  osc.start(start)
-  osc.stop(start + duration + 0.01)
-}
-
-function sweepTone(
-  ctx: AudioContext,
-  dst: AudioNode,
-  start: number,
-  startFreq: number,
-  endFreq: number,
-  volume: number,
-  duration: number,
-): void {
-  const osc = ctx.createOscillator()
-  osc.type = 'sawtooth'
-  osc.frequency.setValueAtTime(startFreq, start)
-  osc.frequency.exponentialRampToValueAtTime(endFreq, start + duration)
-
-  const filt = ctx.createBiquadFilter()
-  filt.type = 'lowpass'
-  filt.frequency.setValueAtTime(1000, start)
-  filt.frequency.exponentialRampToValueAtTime(520, start + duration)
-  filt.Q.value = 0.7
-
-  const gain = ctx.createGain()
-  gain.gain.setValueAtTime(0, start)
-  gain.gain.linearRampToValueAtTime(volume, start + 0.010)
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration)
-
-  osc.connect(filt)
-  filt.connect(gain)
-  gain.connect(dst)
-  osc.start(start)
-  osc.stop(start + duration + 0.01)
 }
 
 function soundBoreMm(weaponId: string): number {
@@ -1037,8 +568,4 @@ function cannonPlaybackRateForBore(caliber: number, shotIndex: number): number {
         : caliber >= 150 ? 0.96
           : 1.08 + Math.max(0, 100 - caliber) * .002
   return base + (shotIndex % 2 === 0 ? 0 : 0.025)
-}
-
-function clampVolume(volume: number): number {
-  return Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0
 }

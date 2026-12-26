@@ -15,6 +15,22 @@
 | 視界、施設、艦の状態表示 | [visible-scene](../src/game/rendering/visible-scene.ts)、[building-renderer](../src/game/rendering/building-renderer.ts)、[ship-overlays](../src/game/rendering/ship-overlays.ts) | [艦隊の接触](../tests/unit/fleet-contact.test.ts) |
 | 発射、飛翔、着弾 | [weapon-effects](../src/game/rendering/weapon-effects.ts) | [戦場エフェクト](../tests/unit/battlefield-effects.test.ts) |
 
+### 音声
+
+[SoundSystem](../src/game/audio/sounds.ts) が [main.ts](../src/main.ts) と [画面遷移](../src/game/ui/screen-manager.ts) からの呼び出しを受ける。個別の変更は次の表から調べる。
+
+| 変更したいこと | 最初に読む実装 | 関連テスト |
+| --- | --- | --- |
+| 戦況による選曲、曲の割り当て | [combat-music](../src/game/audio/combat-music.ts)、[music-tracks](../src/game/audio/music-tracks.ts) | [戦況と選曲](../tests/unit/naval-soundscape.test.ts)、[ローカル曲](../tests/unit/local-music.test.ts) |
+| BGM の切り替え、フェード、一時停止、音声中の減音 | [bgm-player](../src/game/audio/bgm-player.ts) | [再生と停止](../tests/unit/sound-system.test.ts) |
+| 発射音・爆発音の読み込みと再生、合成音の波形 | [combat-samples](../src/game/audio/combat-samples.ts)、[sound-synthesis](../src/game/audio/sound-synthesis.ts) | [音源と再生回数](../tests/unit/sound-system.test.ts) |
+| 兵装の音の分類、同時発音数、距離と定位 | [weapon-audio](../src/game/audio/weapon-audio.ts)、[sounds](../src/game/audio/sounds.ts) の `processEvents` | [兵装分類](../tests/unit/weapon-audio.test.ts)、[戦闘音](../tests/unit/sound-system.test.ts) |
+| ミュート、音量設定、ボタン音 | [audio-settings](../src/game/audio/audio-settings.ts)、[button-feedback](../src/game/audio/button-feedback.ts) | [設定](../tests/unit/audio-settings.test.ts)、[ブラウザ操作](../tests/e2e/audio.spec.ts) |
+
+音声の単体テストは `npm test -- sound-system naval-soundscape weapon-audio audio-settings local-music`、ブラウザ確認は `npm run test:e2e -- audio.spec.ts` で実行する。
+
+### 設計画面の検証
+
 設計画面のブラウザテストは `npm run test:e2e -- designer-refit` のように機能名で選べる。設計関連の分割前と同じ範囲をまとめて確認するときは `npm run test:e2e -- designer-` を使う。
 
 ## 目的
