@@ -1,3 +1,4 @@
+import type { SavedDesignerState } from '../../src/designer/types'
 import { test, expect } from '@playwright/test'
 import { openDesigner, openFundedDesigner, purchaseAndDeploy, selectHull } from './designer-helpers'
 
@@ -50,7 +51,7 @@ test('caliber changes retain main gun count and switch secondary models before d
   await expect(page.locator('button.sd-hlg-component[aria-label^="12.7cm 速射副砲"]')).toHaveCount(1)
   await purchaseAndDeploy(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
-  const parts = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design.components)
+  const parts = await page.evaluate(() => (JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!) as SavedDesignerState).design.components)
   expect(parts.filter(p => p.partId.endsWith('gun.127mm.l35')).map(p => p.barrels)).toEqual([2, 2])
   expect(parts.some(p => p.partId.endsWith('secondary.127mm.twin'))).toBe(true)
 })
@@ -112,7 +113,7 @@ test('torpedo racks share a tube count in the drawing, refit and deployed design
   await expect(slot).toContainText('5連装')
   await purchaseAndDeploy(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
-  const counts = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design.components
+  const counts = await page.evaluate(() => (JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!) as SavedDesignerState).design.components
     .filter(c => c.weaponSlot === 1).map(c => c.barrels))
   expect(counts).toEqual([5, 5])
 })

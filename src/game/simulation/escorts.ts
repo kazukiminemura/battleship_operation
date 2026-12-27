@@ -4,15 +4,15 @@ import { formationOffset, screenHeading, stationFor, stations } from './escort-f
 import { movementScale } from './movement'
 import { hullTouchesLand } from './shore-contact'
 import { generateShipFireCommands } from './player-auto-commands'
-import type { CombatState, Command } from './types'
+import { activeFlagship, type CombatState, type Command } from './types'
 
 export { escortProjects, type EscortRole } from '../data/escort-projects'
 export { deployEscorts, deployTransport, TRANSPORT_ID } from './escort-deployment'
 export { cycleEscort, cycleFleetOrder, fleetOrderLabel, type FleetOrder } from './fleet-orders'
 
 export function escortCommands(state: CombatState): Command[] {
-  const leader = state.entities.get('ship.player')
-  if (leader?.kind !== 'ship' || leader.destroyed || state.missionResult !== 'none') return []
+  const leader = activeFlagship(state)
+  if (!leader || state.missionResult !== 'none') return []
   const commands: Command[] = []
   const convoy = state.entities.get(TRANSPORT_ID)
   const heading = screenHeading(state, leader)

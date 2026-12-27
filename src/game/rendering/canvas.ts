@@ -28,8 +28,6 @@ interface IsoParams {
   oy: number
 }
 
-export type { WeatherMode } from './visible-scene'
-
 export class CanvasRenderer {
   private readonly aircraftEffects = new AircraftEffectsRenderer()
   private ctx: CanvasRenderingContext2D

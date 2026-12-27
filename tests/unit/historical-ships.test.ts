@@ -6,7 +6,7 @@ import { combatShipPreviewConfig } from '../../src/game/rendering/combat-ship-co
 import { buildShip, designerCameraDistance } from '../../src/game/rendering/three-ship-designer-renderer'
 import { visualScaleForShip } from '../../src/game/data/ship-dimensions'
 import { historicalProfile } from '../../src/game/rendering/historical-ship-profiles'
-import { bowSheer, navalDeck } from '../../src/game/rendering/naval-geometry'
+import { bowSheer, navalHull } from '../../src/game/rendering/naval-geometry'
 
 describe('historical fleet appearance', () => {
   it('uses close hero framing while keeping every combat ship clearly visible', () => {
@@ -66,13 +66,21 @@ describe('historical fleet appearance', () => {
   })
 
   it('raises the bow deck continuously with upward-facing triangles', () => {
-    const geometry = navalDeck(10, 1, 1)
+    const geometry = navalHull(10, 1, 0.44)
     const positions = geometry.getAttribute('position')
-    const normals = geometry.getAttribute('normal')
-    for (let i = 0; i < positions.count; i++) {
-      expect(positions.getZ(i)).toBeCloseTo(bowSheer(positions.getX(i) / 10 + 0.5, 1))
-      expect(normals.getZ(i)).toBeGreaterThanOrEqual(0)
+    const indices = geometry.getIndex()!
+    const triangle = new THREE.Triangle()
+    let deckFaces = 0
+    for (let i = 0; i < indices.count; i += 3) {
+      triangle.setFromAttributeAndIndices(positions, indices.getX(i), indices.getX(i + 1), indices.getX(i + 2))
+      const corners = [triangle.a, triangle.b, triangle.c]
+      if (corners.some(v => v.y < Math.fround(0.44))) continue
+      for (const v of corners) expect(v.y).toBeCloseTo(0.44 + bowSheer(v.x / 10 + 0.5, 1))
+      // Vertex normals also include adjacent hull sides. Check the deck face itself.
+      expect(triangle.getNormal(new THREE.Vector3()).y).toBeGreaterThanOrEqual(0)
+      deckFaces++
     }
+    expect(deckFaces).toBe(64 * 2)
     expect(bowSheer(0.95, 1)).toBeGreaterThan(bowSheer(0.3, 1))
   })
 })

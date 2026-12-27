@@ -3,13 +3,18 @@
 ## 変更箇所の早見表
 
 - 変更前に `rg -n '関数名' src tests scripts` で呼び出し元を確認する。検証スクリプトには Vite 経由でモジュールを読み込むものもある。
-- 変更後は `npm run typecheck` で未使用のローカル変数と引数も検査する。対象は `src` と `tests/unit`。公開 API の参照は別途検索する。
+- 変更後は `npm run typecheck` で未使用のローカル変数と引数も検査する。対象は `src` と `tests` 全体。E2E の `/src/…` は Vite の配信パスに合わせて [tsconfig.json](../tsconfig.json) で解決する。型検査だけではブラウザ操作を確認できない。
 - 下表のテストは `npm test -- tests/unit/ファイル名.test.ts` または `npm run test:e2e -- tests/e2e/ファイル名.spec.ts` で絞り込める。
+- 削除前は `rg -n '識別子|ファイル名' src tests scripts docs .github` で実行経路も確認する。[海域検証](campaign-balance.md) は Node から [Vite 経由](../scripts/game-modules.mjs) で TS を読み込むため、[package.json](../package.json) の `knip.entry` に直接実行するスクリプトを登録し、`npx knip@6.58.0` で未使用候補を確認する。
 
 艦船設計の型と関数の公開先は [hlg-system.ts](../src/designer/hlg-system.ts) で引ける。
 
 | 変更したいこと | 最初に読む実装 | 関連テスト |
 | --- | --- | --- |
+| 旗艦の生存判定、戦闘更新 | [types](../src/game/simulation/types.ts) の `activeFlagship`、[combat](../src/game/simulation/combat.ts) | [戦闘](../tests/unit/combat.test.ts)、[命令順](../tests/unit/combat-command-order.test.ts) |
+| 海域拡張と陸地の境界 | [campaign-stages](../src/game/data/campaign-stages.ts)、[coastlines](../src/game/data/coastlines.ts) | [海岸線](../tests/unit/coast-bounds.test.ts)、[海図とHUD](../tests/e2e/operation-bounds.spec.ts) |
+| 艦首ドリルの寸法・接触・描画 | [bow-drill](../src/game/data/bow-drill.ts)、[drill-contact](../src/game/simulation/drill-contact.ts)、[national-fittings](../src/game/rendering/national-fittings.ts) | [接触](../tests/unit/drill-contact.test.ts)、[形状](../tests/unit/national-fittings.test.ts) |
+| 研究画面の船体・装備プレビュー | [NationalResearch](../src/designer/NationalResearch.tsx)、[WeaponPreview](../src/designer/WeaponPreview.tsx)、[weapon-studio](../src/game/rendering/weapon-studio.ts) | [船体](../tests/e2e/designer-hulls.spec.ts)、[装備](../tests/e2e/research-equipment-model.spec.ts) |
 | 部品検索、分類 | [part-palette](../src/designer/part-palette.ts) | [兵装検索・開発](../tests/e2e/designer-weapons.spec.ts) |
 | 換装、砲身数、搭載一覧 | [WeaponRefit](../src/designer/WeaponRefit.tsx)、[weapon-slots](../src/designer/weapon-slots.ts)、[LoadoutPanel](../src/designer/LoadoutPanel.tsx) | [換装](../tests/e2e/designer-refit.spec.ts) |
 | 選択・移動・Ctrlコピー | [ShipDesigner](../src/designer/ShipDesigner.tsx) の `handleMoveComponent`・`startCopy`・`handleCopyComponent`、[上面図](../src/designer/HLGGrid.tsx) の `gridStyle`、[側面図](../src/designer/ShipBlueprint.tsx) | [連続配置とコピー](../tests/e2e/continuous-placement.spec.ts)、[左右対称](../tests/e2e/design-area.spec.ts) |

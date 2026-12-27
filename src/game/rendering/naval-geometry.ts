@@ -13,26 +13,7 @@ export function bowSheer(u: number, height: number): number {
   return height * 0.14 * t * t * (3 - 2 * t)
 }
 
-export function navalHull(length: number, beam: number, bottom: number, top: number, lower = false): THREE.BufferGeometry {
-  const vertices: number[] = []
-  const indices: number[] = []
-  const sections = 64
-  for (let i = 0; i <= sections; i++) {
-    const u = i / sections
-    const half = hullHalfWidth(u, beam)
-    const deckTop = lower || top <= 0 ? top : top + bowSheer(u, top / 0.44)
-    const x = (u - 0.5) * length
-    const ring = lower
-      ? [[top, -half], [bottom * 0.6 + top * 0.4, -half * 0.72], [bottom, -half * 0.28], [bottom, half * 0.28], [bottom * 0.6 + top * 0.4, half * 0.72], [top, half]]
-      : [[deckTop, -half], [bottom * 0.3 + top * 0.7, -half * 0.98], [bottom, -half * 0.91], [bottom, half * 0.91], [bottom * 0.3 + top * 0.7, half * 0.98], [deckTop, half]]
-    for (const [y, z] of ring) vertices.push(x, y!, z!)
-  }
-  for (let i = 0; i < sections; i++) {
-    for (let j = 0; j < 6; j++) {
-      const a = i * 6 + j, b = i * 6 + (j + 1) % 6, c = a + 6, d = b + 6
-      indices.push(a, c, b, b, c, d)
-    }
-  }
+export function indexedSurface(vertices: number[], indices: number[]) {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
   geometry.setIndex(indices)
@@ -40,21 +21,32 @@ export function navalHull(length: number, beam: number, bottom: number, top: num
   return geometry
 }
 
-export function navalDeck(length: number, beam: number, height = 0): THREE.BufferGeometry {
-  const vertices: number[] = [], uv: number[] = [], indices: number[] = []
-  for (let i = 0; i <= 64; i++) {
-    const u = i / 64, x = (u - 0.5) * length, half = hullHalfWidth(u, beam)
-    for (const side of [-1, 1]) {
-      vertices.push(x, side * half, bowSheer(u, height))
-      uv.push(x, side * half)
+export function navalHull(length: number, beam: number, height: number): THREE.BufferGeometry {
+  const vertices: number[] = []
+  const indices: number[] = []
+  const sections = 64
+  const stride = 6
+  for (let i = 0; i <= sections; i++) {
+    const u = i / sections
+    const half = hullHalfWidth(u, beam)
+    const deck = height + bowSheer(u, height / 0.44)
+    const x = (u - 0.5) * length
+    // Cross-section from port deck edge through the keel to starboard.
+    vertices.push(
+      x, deck, -half,
+      x, height * 0.7, -half * 0.98,
+      x, 0, -half * 0.91,
+      x, 0, half * 0.91,
+      x, height * 0.7, half * 0.98,
+      x, deck, half,
+    )
+    if (i === sections) break
+    for (let j = 0; j < stride; j++) {
+      const a = i * stride + j, b = i * stride + (j + 1) % stride
+      indices.push(a, a + stride, b, b, a + stride, b + stride)
     }
-    if (i < 64) { const a = i * 2; indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3) }
   }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-  geometry.setIndex(indices); geometry.computeVertexNormals()
-  return geometry
+  return indexedSurface(vertices, indices)
 }
 
 /** Small repeatable timber texture, shared by every ship, including headless rendering. */

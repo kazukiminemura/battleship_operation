@@ -2,7 +2,7 @@ import { assignment, operationRadius, requiresOperation, type Assignment } from 
 import { campaignStages } from '../data/campaign-stages'
 import { cycleEscort, cycleFleetOrder, deployTransport, TRANSPORT_ID } from './escorts'
 import { TICKS_PER_SECOND as TPS } from './ticker'
-import type { CombatState, Command, Vec3 } from './types'
+import { activeFlagship, type CombatState, type Command, type Vec3 } from './types'
 
 export { assignment, operationRadius, requiresOperation }
 
@@ -44,8 +44,8 @@ export function prepareOperation(state: CombatState, commands: readonly Command[
     if (command.type === 'fleet.next') state = cycleFleetOrder(state)
   }
   const plan = assignment(state.stage)
-  const player = state.entities.get('ship.player')
-  if (state.extraction || !plan || player?.kind !== 'ship' || player.destroyed) return state
+  const player = activeFlagship(state)
+  if (state.extraction || !plan || !player) return state
   if (plan.kind === 'escort' && state.engagementTick !== undefined && state.tick === state.engagementTick + 1) {
     return deployTransport(state, player)
   }
@@ -80,8 +80,8 @@ function distance(a: Vec3, b: Vec3) {
 // Alternative victory paths preserve the standard fleet and port objectives.
 export function stepOperation(state: CombatState): CombatState {
   if (state.extraction) return state
-  const player = state.entities.get('ship.player')
-  if (state.entryPath?.length || state.tick === state.engagementTick || !state.operation || player?.kind !== 'ship' || player.destroyed) return state
+  const player = activeFlagship(state)
+  if (state.entryPath?.length || state.tick === state.engagementTick || !state.operation || !player) return state
   const op = { ...state.operation }
   switch (op.kind) {
     case 'escort': {

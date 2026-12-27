@@ -295,11 +295,13 @@ test('初期状態から連装機銃を開発し、三連装を解放して連�
   await count.selectOption('2')
   await expect(aa).toHaveAccessibleName(/20mm 連装機銃/)
   await page.evaluate(async url => {
-    const { HUD } = await import(url)
+    const { HUD }: typeof import('../../src/game/ui/hud') = await import(url)
     const render = HUD.prototype.render
     HUD.prototype.render = function (state, ...args) {
-      const battery = state.entities.get('ship.player').weapons.find(w => w.type === 'aa')
-      document.body.dataset.aaBattery = battery?.id + ':' + battery?.mounts.map(m => m.barrels).join(',')
+      const player = state.entities.get('ship.player')
+      if (player?.kind !== 'ship') throw new Error('Missing player ship')
+      const battery = player.weapons.find(w => w.type === 'aa')
+      document.body.dataset.aaBattery = battery?.id + ':' + battery?.mounts?.map(m => m.barrels).join(',')
       return render.call(this, state, ...args)
     }
   }, (await hudModule).url())

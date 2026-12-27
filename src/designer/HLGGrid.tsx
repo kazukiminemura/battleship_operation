@@ -395,13 +395,13 @@ export function HLGGrid({
   const placeSelectedPartAtPointer = (event: ReactPointerEvent<HTMLElement> | ReactMouseEvent<HTMLElement>): boolean => {
     if (!selectedPart) return false
     const cell = hullCellAt(event.clientX, event.clientY)
-    if (!cell || componentAtCell(design, cell, selectedPart)) return false
+    if (!cell || componentAtCell(design, cell, designerLayerForPart(selectedPart))) return false
     onCellClick(snap(cell))
     return true
   }
 
   const frame = drawingFrame(hull)
-  const showPlacement = selectedPart && placementPreviewCell && !componentAtCell(design, placementPreviewCell, selectedPart)
+  const showPlacement = selectedPart && placementPreviewCell && !componentAtCell(design, placementPreviewCell, designerLayerForPart(selectedPart))
   const previewComponent: HLGComponentInstance | undefined = showPlacement ? {
     instanceId: 'placement-preview',
     mountHeight: placementHeight,

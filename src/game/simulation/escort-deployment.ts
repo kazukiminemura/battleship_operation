@@ -4,7 +4,7 @@ import { stations, stationFor } from './escort-formation'
 import { WORLD_SIZE } from './movement'
 import { contactEnvelope, shipContact } from './ship-contact'
 import { hullTouchesLand } from './shore-contact'
-import type { CombatState, ShipEntity } from './types'
+import { activeFlagship, type CombatState, type ShipEntity } from './types'
 
 /** Try the formation station first, then nearby water in a fixed order. */
 function findBerth(ship: ShipEntity, state: CombatState) {
@@ -24,8 +24,8 @@ function findBerth(ship: ShipEntity, state: CombatState) {
 }
 
 export function deployEscorts(state: CombatState, roles: readonly (EscortRole | null)[]): CombatState {
-  const leader = state.entities.get('ship.player')
-  if (leader?.kind !== 'ship' || leader.destroyed || !roles.length) return state
+  const leader = activeFlagship(state)
+  if (!leader || !roles.length) return state
   const fleet = { ...state, entities: new Map(state.entities) }
   for (const [index, station] of stations.entries()) {
     const role = roles[index]

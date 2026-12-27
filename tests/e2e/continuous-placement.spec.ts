@@ -1,5 +1,5 @@
 import { expectPlacementColor, openDesigner, selectHull, openPartShortcuts } from './designer-helpers'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 for (const [area, name, finishWithEscape] of [
   ['兵装設計', '10cm 30口径砲', true],
@@ -231,10 +231,7 @@ test('boiler snaps inward at the edge of the magnetic area without shifting the 
   expect(moved.y + moved.height / 2).toBeCloseTo(centre.y + centre.height / 2, 0)
 })
 
-test('copy button allows an exact opposite boiler and keeps copying until stopped', async ({ page }) => {
-  await page.setViewportSize({ width: 3840, height: 2160 })
-  await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ shipClass: 'battleship' })))
-  await page.emulateMedia({ reducedMotion: 'reduce' })
+async function selectBoilerOnEmptyBattleship(page: Page) {
   await openDesigner(page)
   await selectHull(page, 'hull.battleship.basic')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -244,6 +241,14 @@ test('copy button allows an exact opposite boiler and keeps copying until stoppe
   await button('機関設計').click()
   await page.getByRole('searchbox').fill('ボイラーI')
   await page.locator('button.sd-hlg-part').first().click()
+  return button
+}
+
+test('copy button allows an exact opposite boiler and keeps copying until stopped', async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 })
+  await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ shipClass: 'battleship' })))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const button = await selectBoilerOnEmptyBattleship(page)
   await page.getByLabel('左右対称配置').uncheck()
   const cells = page.locator('.sd-hlg-cell--valid')
   const centre = await page.locator('.sd-hlg-centerline').evaluate(el => Number(el.style.gridRow) - 1)
@@ -297,15 +302,7 @@ test('placement sound plays once for a pair, skips invalid drops and respects mu
       return set.call(this, value, time)
     }
   })
-  await openDesigner(page)
-  await selectHull(page, 'hull.battleship.basic')
-  const button = (name: string) => page.getByRole('button', { name, exact: true })
-  await button('手動設計').click()
-  await page.getByRole('button', { name: '一括操作' }).click()
-  await button('全装備を外す').click()
-  await button('機関設計').click()
-  await page.getByRole('searchbox').fill('ボイラーI')
-  await page.locator('button.sd-hlg-part').first().click()
+  const button = await selectBoilerOnEmptyBattleship(page)
   const sounds = () => page.evaluate(() => Number(document.documentElement.dataset.placements ?? 0))
   const cells = page.locator('.sd-hlg-cell--valid')
   await cells.first().hover()

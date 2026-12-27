@@ -297,27 +297,31 @@ test('automatic AA has its own ammunition and reload display on both battle layo
   const hudModule = page.waitForResponse(r => new URL(r.url()).pathname === '/src/game/ui/hud.ts')
   await openBattleshipWithGallery(page)
   await page.evaluate(async url => {
-    const { HUD } = await import(url)
+    const { HUD }: typeof import('../../src/game/ui/hud') = await import(url)
     const render = HUD.prototype.render
     HUD.prototype.render = function (state, ...args) {
       const player = state.entities.get('ship.player')
+      if (player?.kind !== 'ship') throw new Error('Missing player ship')
       if (document.body.dataset.reload && player.gallery?.length) {
         // Freeze one reload in the HUD input only, leaving the simulation untouched.
         const gallery = player.gallery.slice()
         const i = gallery.findIndex(g => g.type === 'twin')
-        gallery[i] = { ...gallery[i], spent: 2, ready: state.tick + 36 }
+        const twin = gallery[i]
+        if (!twin) throw new Error('Missing twin gallery mount')
+        gallery[i] = { ...twin, spent: 2, ready: state.tick + 36 }
         state = { ...state, entities: new Map(state.entities).set(player.id, { ...player, gallery }) }
       }
       const labels: string[] = []
-      const original = this.ctx.fillText
-      this.ctx.fillText = function (value, ...coords) {
+      const ctx = this['ctx']
+      const original = ctx.fillText
+      ctx.fillText = function (value, ...coords) {
         labels.push(value)
         original.call(this, value, ...coords)
       }
       try {
         return render.call(this, state, ...args)
       } finally {
-        this.ctx.fillText = original
+        ctx.fillText = original
         document.body.dataset.battleLabels = labels.join('|')
       }
     }

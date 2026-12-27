@@ -1,3 +1,4 @@
+import type { SavedDesignerState } from '../../src/designer/types'
 import { test, expect } from '@playwright/test'
 import { skipOpening, openDesigner, openFundedDesigner, purchaseAndDeploy, openBattleshipWithGallery, selectHull } from './designer-helpers'
 
@@ -170,12 +171,16 @@ test('higher power batteries occupy more deck space', async ({ page }, testInfo)
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.evaluate(() => {
     const key = 'battleship-freeform-designer-v1'
-    const saved = JSON.parse(localStorage.getItem(key)!)
+    const saved: SavedDesignerState = JSON.parse(localStorage.getItem(key)!)
     const guns = saved.design.components.filter(p => p.partId.includes('.gun.'))
-    saved.design.components = ['coil.small', 'rail.ultimate', 'gravity'].map((id, i) => ({
-      ...guns[i], partId: 'part.weapon.weapon.gun.' + id, cell: { c: guns[i].cell.c, r: 40 + i * 55 },
-      rotation: 0, mountHeight: 0, barrels: 1,
-    }))
+    saved.design.components = ['coil.small', 'rail.ultimate', 'gravity'].map((id, i) => {
+      const gun = guns[i]
+      if (!gun) throw new Error('Missing gun ' + i)
+      return {
+        ...gun, partId: 'part.weapon.weapon.gun.' + id, cell: { c: gun.cell.c, r: 40 + i * 55 },
+        rotation: 0, mountHeight: 0, barrels: 1,
+      }
+    })
     localStorage.setItem(key, JSON.stringify(saved))
   })
   await page.getByRole('button', { name: '設計図管理', exact: true }).click()
@@ -201,7 +206,7 @@ test('pulse gun sectors point outboard on both sides of the design', async ({ pa
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.evaluate(() => {
     const key = 'battleship-freeform-designer-v1'
-    const saved = JSON.parse(localStorage.getItem(key)!)
+    const saved: SavedDesignerState = JSON.parse(localStorage.getItem(key)!)
     for (const part of saved.design.components) {
       if (!part.partId.includes('.secondary.')) continue
       part.partId = 'part.weapon.weapon.secondary.pulse.30mm'
@@ -300,9 +305,11 @@ test('a weapon moved off centre can be mirrored automatically or on demand', asy
   await page.locator('.sd-btn-deploy').click()
   await skipOpening(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design)
+  const saved = await page.evaluate(() => (JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!) as SavedDesignerState).design)
   const mounts = saved.components.filter(c => c.partId.endsWith('aa.20mm.dd'))
-  expect(mounts.at(-1)).toMatchObject({ weaponSlot: mounts[0].weaponSlot, rotation: 0, cell: { c: 8, r: mounts[0].cell.r } })
+  const first = mounts[0]
+  if (!first) throw new Error('Missing source mount')
+  expect(mounts.at(-1)).toMatchObject({ weaponSlot: first.weaponSlot, rotation: 0, cell: { c: 8, r: first.cell.r } })
 })
 
 test('gun warnings keep both drawings stationary when selecting and changing height', async ({ page }, testInfo) => {

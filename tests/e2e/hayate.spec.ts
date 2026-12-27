@@ -4,10 +4,11 @@ test('デバッグ海域ではミサイル艇の固定兵装を使用できる',
   const hud = page.waitForResponse(response => new URL(response.url()).pathname === '/src/game/ui/hud.ts')
   await page.goto('/?debug=map&ship=hayate')
   await page.evaluate(async url => {
-    const { HUD } = await import(url)
+    const { HUD }: typeof import('/src/game/ui/hud.ts') = await import(url)
     const render = HUD.prototype.render
     HUD.prototype.render = function (state, ...args) {
       const player = state.entities.get('ship.player')
+      if (player?.kind !== 'ship') throw new Error('Missing flagship')
       document.body.dataset.playerHull = player.templateId
       document.body.dataset.battery = player.weapons.map(weapon => weapon.type).join(',')
       return render.call(this, state, ...args)

@@ -28,20 +28,15 @@ export function componentSelection(component: HLGComponentInstance, part: HLGPar
   return { left, top, w, h, rise }
 }
 
-export function componentAtCell(design: HLGDesign, cell: HLGCell, placingPart?: HLGPartDefinition, layer?: 'deck' | 'internal'): HLGComponentInstance | null {
+export function componentAtCell(design: HLGDesign, cell: HLGCell, layer: 'deck' | 'internal'): HLGComponentInstance | null {
   const hull = hullById.get(design.hullTemplateId)
   return design.components.find(component => {
     const part = HLG_PART_BY_ID[component.partId]
     if (!part || part.category === 'aux') return false
-    if (layer && designerLayerForPart(part) !== layer) return false
-    if (placingPart && !componentsShareDesignerLayer(part, placingPart)) return false
+    if (designerLayerForPart(part) !== layer) return false
     const rect = componentSelection(component, part, hull)
     return cell.c >= Math.floor(rect.left) && cell.c < Math.ceil(rect.left + rect.w) && cell.r >= Math.floor(rect.top) && cell.r < Math.ceil(rect.top + rect.h)
   }) ?? null
-}
-
-function componentsShareDesignerLayer(a: HLGPartDefinition, b: HLGPartDefinition): boolean {
-  return designerLayerForPart(a) === designerLayerForPart(b)
 }
 
 export function nextRotation(rotation: HLGRotation): HLGRotation {

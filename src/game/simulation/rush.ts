@@ -1,4 +1,4 @@
-import type { CombatState, Command, RushState } from './types'
+import { activeFlagship, type CombatState, type Command, type RushState } from './types'
 import { TICKS_PER_SECOND } from './ticker'
 import { generateAutoFireCommands } from './player-auto-commands'
 
@@ -9,8 +9,8 @@ export const initialRush: Readonly<RushState> = {
 }
 
 export function prepareRush(state: CombatState, orders: Command[]): CombatState {
-  const player = state.entities.get('ship.player')
-  if (player?.kind !== 'ship' || player.destroyed) return state
+  const player = activeFlagship(state)
+  if (!player) return state
   const rush = { ...(state.rush ?? initialRush) }
   if (state.tick >= rush.chainUntil) rush.chain = 0
   if (rush.charge === 100 && orders.some(c => c.actorId === player.id && c.type === 'rush')) rush.armed = !rush.armed

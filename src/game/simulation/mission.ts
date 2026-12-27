@@ -2,7 +2,7 @@ import { isOpeningTarget } from '../data/enemy-formation'
 import { requiresOperation } from '../data/campaign-operations'
 import { campaignStages } from '../data/campaign-stages'
 import { EXTRACTION_RADIUS, extractionTarget } from './extraction'
-import type { CombatState, ShipEntity } from './types'
+import { activeFlagship, type CombatState, type ShipEntity } from './types'
 
 export const FLAGSHIP_ID = 'ship.enemy.boss.dreadnought'
 
@@ -55,8 +55,8 @@ export function beginExtraction(state: CombatState): CombatState {
 
 export function evaluateMission(state: CombatState): CombatState['missionResult'] {
   if (!campaignMission(state)) return evaluateObjective(state)
-  const player = state.entities.get('ship.player')
-  if (player?.kind !== 'ship' || player.destroyed) return 'failed'
+  const player = activeFlagship(state)
+  if (!player) return 'failed'
   if (!state.extraction) return state.operation?.outcome === 'failed' ? 'failed' : 'none'
   const { target } = state.extraction
   return Math.hypot(player.pos.x - target.x, player.pos.y - target.y) <= EXTRACTION_RADIUS ? 'completed' : 'none'

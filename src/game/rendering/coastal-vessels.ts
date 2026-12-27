@@ -27,7 +27,7 @@ export function coastalVessel({ hull, weapons }: ShipDesignerPreviewConfig) {
   ship.name = strikeBoat ? id : cargo ? '輸送船' : patrol ? '哨戒艇' : '高速ボート'
   let plating = hulls.get(id)
   if (!plating) {
-    plating = navalHull(l, w, 0, h)
+    plating = navalHull(l, w, h)
     hulls.set(id, plating)
   }
   const shell = new THREE.Mesh(plating, cargo ? oxide : MATERIALS.hull)

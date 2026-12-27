@@ -1,7 +1,7 @@
 import { airfield, airfieldPoint, airfieldAxes } from '../data/airfield'
 import { FIRST_AIR_STAGE } from '../data/coastal-battery'
 import { enemyTactics, isSubmerged } from './enemy-tactics'
-import type { AircraftEntity, CombatState, ShipEntity } from './types'
+import { activeFlagship, type AircraftEntity, type CombatState, type ShipEntity } from './types'
 import { TICKS_PER_SECOND } from './ticker'
 
 type Airframe = NonNullable<AircraftEntity['airframe']>
@@ -31,8 +31,8 @@ function registerLaunch(next: CombatState, plane: AircraftEntity): void {
 }
 
 export function launchCarrierWing(state: CombatState, ship: ShipEntity, capacity: number, offsets: readonly number[]): CombatState {
-  const player = state.entities.get('ship.player')
-  if (player?.kind !== 'ship' || player.destroyed) return state
+  const player = activeFlagship(state)
+  if (!player) return state
   capacity -= airborneCount(state, ship.id)
   if (capacity <= 0) return state
   const next = { ...state, entities: new Map(state.entities), eventLog: [...state.eventLog] }

@@ -30,7 +30,7 @@ test('entry guidance gives way to the defense boundary on the chart, sea and tou
   await page.getByRole('button', { name: '出撃', exact: true }).click()
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   const canvas = page.locator('#game-canvas')
-  await expect.poll(() => canvas.evaluate(c => {
+  await expect.poll(() => canvas.evaluate((c: HTMLCanvasElement) => {
     const { width, height } = c
     const data = c.getContext('2d')!.getImageData(width * .67, height * .32, width * .27, height * .25).data
     let pixels = 0

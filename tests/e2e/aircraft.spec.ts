@@ -20,6 +20,7 @@ test('detected strike aircraft appear over the battlefield and disappear after i
     ]) {
       for (const plane of state.entities.values()) {
         if (plane.kind !== 'aircraft') continue
+        if (!plane.airframe) throw new Error(`Aircraft ${plane.id} has no airframe`)
         renderer.setCamera(plane.pos.x, plane.pos.y)
         const [x, y] = renderer.w2s(plane.pos.x, plane.pos.y)
         state.detectedByPlayer.add(plane.id)
@@ -30,7 +31,11 @@ test('detected strike aircraft appear over the battlefield and disappear after i
         const live = pixels()
         state.entities.set(plane.id, { ...plane, phase: 'crashed', destroyed: true, impactTick: state.tick - 60 })
         const gone = pixels()
-        results[plane.airframe] = live.reduce((n, v, i) => n + Number(Math.abs(v - gone[i]) > 20), 0)
+        results[plane.airframe] = live.reduce((n, v, i) => {
+          const after = gone[i]
+          if (after === undefined) throw new Error('Incomplete post-impact frame')
+          return n + Number(Math.abs(v - after) > 20)
+        }, 0)
       }
     }
     return results

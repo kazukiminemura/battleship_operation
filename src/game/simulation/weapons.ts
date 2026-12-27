@@ -13,7 +13,6 @@ import { getWeaponConfig, projectileFlightTicks } from './weapon-strategies'
 import { ballisticProfile, calcDispersionHalfAngle } from './gun-profiles'
 import { radarSpreadReduction } from '../data/system-ratings'
 import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
-export { WEAPON_CONFIGS } from './weapon-strategies'
 
 let projectileCounter = 0
 
@@ -87,7 +86,6 @@ export function fireWeaponAtSlot(
   const dispersion = (1 - (ship.systems?.accuracy ?? 0) / 200) * (1 - command / 200)
   const areaFactor = Math.sqrt(1 - (ship.systems?.dispersionArea ?? 0) / 100)
   let ammoRemaining = weapon.ammo
-  let totalShots = 0
   let firstTarget = target
   let firstMuzzle: Vec3 | null = null
 
@@ -149,6 +147,7 @@ export function fireWeaponAtSlot(
       const damage = rng.nextFloat(cfg.damageMin, cfg.damageMax) * (weapon.damageRate ?? 1)
       const projId = `proj.${actorId}.${weaponType}.${projectileCounter++}`
 
+      const lifetime = Math.min(cfg.lifetime, ticks)
       const projectile: ProjectileEntity = {
         kind: 'projectile',
         id: projId,
@@ -160,18 +159,17 @@ export function fireWeaponAtSlot(
         launchPos,
         targetPos: { ...landing },
         damage,
-        lifetime: Math.min(cfg.lifetime, ticks),
-        initialLifetime: Math.min(cfg.lifetime, ticks),
+        lifetime,
+        initialLifetime: lifetime,
         maxHeight: cfg.maxHeight,
         destroyed: false,
       }
 
       entities.set(projId, projectile)
       ammoRemaining--
-      totalShots++
     }
   }
-  if (totalShots === 0 || !firstMuzzle) return state
+  if (!firstMuzzle) return state
 
   const updatedWeapons = ship.weapons.map((w, i) =>
     i === weaponIdx ? { ...w, cooldownTick: cfg.cooldown, autoFireDelayTicks: 0, ammo: ammoRemaining } : w
@@ -184,7 +182,7 @@ export function fireWeaponAtSlot(
     weaponId: weapon.id,
     position: { ...firstMuzzle },
     targetPosition: { ...firstTarget },
-    salvoCount: totalShots,
+    salvoCount: muzzlePositions.length,
     muzzlePositions,
   }
 

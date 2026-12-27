@@ -1,7 +1,7 @@
 import { batterySpec } from '../data/coastal-battery'
 import { laser } from '../data/debug-batteries'
 import { TICKS_PER_SECOND } from './ticker'
-import type { CombatState, ProjectileEntity } from './types'
+import { activeFlagship, type CombatState, type ProjectileEntity } from './types'
 import { getWeaponConfig } from './weapon-strategies'
 
 const batteryWeapons = {
@@ -13,8 +13,8 @@ const batteryWeapons = {
 export function stepCoastalBattery(state: CombatState): CombatState {
   const sinceFirstShot = state.tick - (state.engagementTick ?? 0) - 3 * TICKS_PER_SECOND
   if (state.missionResult !== 'none' || state.entryPath?.length || sinceFirstShot < 0) return state
-  const player = state.entities.get('ship.player')
-  if (player?.kind !== 'ship' || player.destroyed) return state
+  const player = activeFlagship(state)
+  if (!player) return state
   let next = state
   for (const gun of state.entities.values()) {
     if (gun.kind !== 'building' || gun.team !== 'enemy' || gun.destroyed || gun.hp <= 0) continue

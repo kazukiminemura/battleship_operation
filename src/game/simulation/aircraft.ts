@@ -1,4 +1,4 @@
-import type { AircraftEntity, CombatState, ProjectileEntity, ShipEntity } from './types'
+import { activeFlagship, type AircraftEntity, type CombatState, type ProjectileEntity, type ShipEntity } from './types'
 import { advanceAircraft } from './aircraft-flight'
 import { launchScheduledAircraft } from './aircraft-launch'
 
@@ -17,8 +17,8 @@ function releaseBomb(state: CombatState, plane: AircraftEntity, player: ShipEnti
 
 export function stepAircraft(state: CombatState): CombatState {
   if (state.missionResult !== 'none') return state
-  const player = state.entities.get('ship.player')
-  if (player?.kind !== 'ship' || player.destroyed) return state
+  const player = activeFlagship(state)
+  if (!player) return state
 
   const next = launchScheduledAircraft(state)
   for (const entity of next.entities.values()) {

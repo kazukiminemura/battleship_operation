@@ -255,6 +255,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     mirrorPlacement && (!!oppositeWeapon(hull, design, source) ||
       (canMirror(source) && source.cell.c !== cell.c)),
   [mirrorPlacement, canMirror, hull, design])
+  const spec = hlgGridSpec(hull)
   const drawingDesign = useMemo(() => {
     if (movePreview && !movePreview.copying) {
       const source = design.components.find(c => c.instanceId === movePreview.instanceId)
@@ -262,8 +263,8 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
         return mirrorWeaponEdit(hull, design, source, movePreview.cell, true).design
       }
     }
-    return previewDesignMove(design, movePreview, hlgGridSpec(hull))
-  }, [design, movePreview, hull, mirrorMove])
+    return previewDesignMove(design, movePreview, spec)
+  }, [design, movePreview, hull, spec, mirrorMove])
   const refitLines = useMemo(() => refitDrawing(hull, drawingDesign, progress.refits), [hull, drawingDesign, progress.refits])
   const blocked = useMemo(() => gunObstructions(hull, drawingDesign), [hull, drawingDesign])
   const blockedIds = [...blocked.keys()]
@@ -284,7 +285,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const paletteGroups = useMemo(() => groupPaletteParts(visibleParts), [visibleParts])
   const selectedPart = selectedPartId ? HLG_PART_BY_ID[selectedPartId] : undefined
   const placementPart = draggingPartId ? HLG_PART_BY_ID[draggingPartId] ?? selectedPart : selectedPart
-  const { centerC, topR, cols } = hlgGridSpec(hull)
+  const { centerC, topR, cols } = spec
   const placedParts = useMemo(() => design.components.filter(item => item.category !== 'aux' && inDesignArea(item.category, machinery))
     .sort((a, b) => a.cell.r - b.cell.r || a.cell.c - b.cell.c), [design.components, machinery])
   const selectedComponent = design.components.find(component => component.instanceId === selectedComponentId) ?? null
@@ -317,12 +318,11 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const legalCells = useMemo(() => {
     const valid = new Set<number>()
     const source = placementPart ? null : selectedComponent
-    const part = placementPart ?? selectedDefinition
+    const part = activePart
     if (!part || placementRestriction || part.category === 'aux' || (!source && part.type && selectedPlacementSlot == null)) return valid
     const key = JSON.stringify([part.partId, source?.instanceId, mateId, movePreviewCopy, selectedPlacementSlot, placementHeight, copyRotation])
     const cached = placementCache.get(key)
     if (cached) return cached
-    const spec = hlgGridSpec(hull)
     const base = source && !movePreviewCopy
       ? { ...design, components: design.components.filter(item => item !== source && item !== selectedMate) }
       : design
@@ -347,17 +347,15 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     if (placementCache.size >= 8) placementCache.delete(placementCache.keys().next().value!)
     placementCache.set(key, valid)
     return valid
-  }, [hull, design, placementPart, placementRestriction, selectedComponent, selectedDefinition, selectedPlacementSlot, placementHeight, selectedMate, movePreviewCopy, copyRotation, mateId, placementCache])
+  }, [hull, design, placementPart, placementRestriction, selectedComponent, activePart, spec, selectedPlacementSlot, placementHeight, selectedMate, movePreviewCopy, copyRotation, mateId, placementCache])
 
   // Empty space is only a visual guide. Snapping always uses the selected part's legal cells.
   const vacantCells = useMemo(() => {
-    if (!machinery && (placementPart || selectedDefinition)) return
-    const spec = hlgGridSpec(hull)
-    const active = placementPart ?? selectedDefinition
-    if (machinery && active && isSharedDeckPart(active.category)) {
+    if (!machinery && activePart) return
+    if (machinery && activePart && isSharedDeckPart(activePart.category)) {
       // Tubes and barrels can extend past the occupied deck cells.
-      const rotation = placementRotation(spec, active, { c: spec.centerC, r: 0 }, selectedComponent?.rotation ?? copyRotation)
-      return new Set(placementTargets(legalCells, spec.cols, rotateFootprint(active.footprint, rotation)).keys())
+      const rotation = placementRotation(spec, activePart, { c: spec.centerC, r: 0 }, selectedComponent?.rotation ?? copyRotation)
+      return new Set(placementTargets(legalCells, spec.cols, rotateFootprint(activePart.footprint, rotation)).keys())
     }
     const free = new Set<number>()
     for (let r = 0; r < spec.rows; r++) {
@@ -380,7 +378,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       }
     }
     return free
-  }, [placementPart, selectedDefinition, selectedComponent, selectedMate, movePreviewCopy, hull, design, layer, machinery, legalCells, copyRotation])
+  }, [activePart, spec, selectedComponent, selectedMate, movePreviewCopy, hull, design, layer, machinery, legalCells, copyRotation])
   const centreTrack = legalCells.size > 0 && Array.from(legalCells).every(index => index % cols === centerC)
   const placementHint = !selectedPart ? '' : placementRestriction ? placementRestriction
     : legalCells.size && copying ? `${copyLabel}中　緑のマスをクリック`
@@ -432,22 +430,16 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     }
   }, [draggingPartId])
 
-  const selectComponent = (instanceId: string | null) => {
+  const selectComponent = useCallback((instanceId: string | null) => {
     setMovePreview(null)
     setNotice('')
     setSelectedComponentId(instanceId)
     setPlacement(null)
     const component = instanceId ? design.components.find(item => item.instanceId === instanceId) : null
     setSelectedWeaponSlot(component?.weaponSlot ?? null)
-  }
+  }, [design.components])
 
-  const clearSelection = useCallback(() => {
-    setSelectedComponentId(null)
-    setPlacement(null)
-    setSelectedWeaponSlot(null)
-    setMovePreview(null)
-    setNotice('')
-  }, [])
+  const clearSelection = useCallback(() => selectComponent(null), [selectComponent])
 
   const replaceDesign = useCallback((next: HLGDesign, clearHistory = false, mode?: OutfitMode) => {
     clearSelection()
@@ -626,7 +618,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
         handleMoveComponent(selectedComponent.instanceId, cell)
         return
       }
-      const hit = componentAtCell(design, cell, undefined, layer)
+      const hit = componentAtCell(design, cell, layer)
       selectComponent(hit && inDesignArea(hit.category, machinery) ? hit.instanceId : null)
       return
     }
@@ -635,7 +627,6 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
 
   const placeSuggested = () => {
     if (!selectedPart || !legalCells.size) return
-    const spec = hlgGridSpec(hull)
     const preferred = preferredCellForGroupedPart(hull, selectedPart)
     if (copying) {
       for (const item of design.components) {
@@ -661,7 +652,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     const part = HLG_PART_BY_ID[partId]
     if (!part || part.category === 'aux' || !availableParts.includes(part)) return false
     const isCopy = copying && selectedPartId === partId
-    const rotation = placementRotation(hlgGridSpec(hull), part, cell, isCopy ? copyRotation : undefined)
+    const rotation = placementRotation(spec, part, cell, isCopy ? copyRotation : undefined)
     const weaponSlot = resolveWeaponSlotForPart(part)
     if (weaponSlot === null) return false
     const allowed = intent === 'auto' || (placementPart?.partId === partId && isGreenCell(cell))
@@ -670,7 +661,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       : []
     const component = components[0]
     if (!component) {
-      const existing = !isCopy && intent === 'click' && componentAtCell(design, cell, undefined, layer)
+      const existing = !isCopy && intent === 'click' && componentAtCell(design, cell, layer)
       if (existing && inDesignArea(existing.category, machinery)) selectComponent(existing.instanceId)
       else showToast(placementIssue(hull, design, part, cell, rotation, weaponSlot, placementHeight) ?? '緑のマスに配置してください')
       return false
@@ -697,7 +688,6 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       setNotice(restriction)
       return
     }
-    const spec = hlgGridSpec(hull)
     // Leave room amidships for the other AA fitting on the narrow cruiser deck.
     const section = hull.shipType === 'cruiser' && gallerySection(part.partId)
     const position = section === 'bridge' ? .4 : section === 'funnel' ? .55 : .5
@@ -863,7 +853,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     const part = component ? HLG_PART_BY_ID[component.partId] : undefined
     if (!component || !part || (component.cell.c === cell.c && component.cell.r === cell.r)) return false
     const without = { ...design, components: design.components.filter(item => item !== component && item !== selectedMate) }
-    const rotation = placementRotation(hlgGridSpec(hull), part, cell, component.rotation)
+    const rotation = placementRotation(spec, part, cell, component.rotation)
     const issue = placementIssue(hull, without, part, cell, rotation, component.weaponSlot, component.mountHeight, component.barrels, component.factoryGallery)
     if (issue) {
       showToast(issue)
@@ -887,11 +877,11 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     handleMoveComponent(selectedComponent.instanceId, { c: c + dc, r: r + dr })
   }
   const handleCopyComponent = (instanceId: string, cell: HLGCell): boolean => {
-    const component = design.components.find(item => item.instanceId === instanceId)
-    const part = component ? HLG_PART_BY_ID[component.partId] : undefined
-    if (!component || !part || !availableParts.includes(part)) return false
-    const rotation = placementRotation(hlgGridSpec(hull), part, cell, component.rotation)
-    if (selectedComponent !== component || placementPart || !movePreviewCopy || !isGreenCell(cell)) return false
+    const component = selectedComponent
+    const part = selectedDefinition
+    if (component?.instanceId !== instanceId || !part || !availableParts.includes(part)) return false
+    if (placementPart || !movePreviewCopy || !isGreenCell(cell)) return false
+    const rotation = placementRotation(spec, part, cell, component.rotation)
     const copies = makePlacementComponents(hull, design, part, cell, rotation, component.weaponSlot,
       mirrorPlacement && !isSharedDeckPart(part.category), component.mountHeight)
     if (!copies.length) return false
@@ -917,7 +907,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       showToast('追加できる空き位置がありません')
       return
     }
-    const component = { ...makeComponent(part, cell, placementRotation(hlgGridSpec(hull), part, cell), slotIndex), barrels: slotBarrels(design, part, slotIndex), mountHeight: height }
+    const component = { ...makeComponent(part, cell, placementRotation(spec, part, cell), slotIndex), barrels: slotBarrels(design, part, slotIndex), mountHeight: height }
     onPlaced?.()
     setDesign(prev => ({ ...prev, components: [...prev.components, component] }))
     setPlacement(null)
@@ -951,7 +941,6 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const refitWeapon = (slot: WeaponSlotItem, part: HLGPartDefinition, requestedBarrels?: number, inline = false): string => {
     if (!availableParts.includes(part)) return 'この艦に搭載できない装備です'
     let next: HLGDesign
-    const spec = hlgGridSpec(hull)
     const barrels = adjustableMount(part) ? mountCount(part, requestedBarrels) : part.barrels
     if (slot.components.length) {
       next = { ...design, components: design.components.map(item => slot.components.includes(item) ? {

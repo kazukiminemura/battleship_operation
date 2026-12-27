@@ -146,6 +146,11 @@ export type Entity = ShipEntity | ProjectileEntity | ObjectiveEntity | BuildingE
 export function isShip(e: Entity): e is ShipEntity        { return e.kind === 'ship' }
 export function isBuilding(e: Entity): e is BuildingEntity { return e.kind === 'building' }
 
+export function activeFlagship(state: CombatState): ShipEntity | undefined {
+  const ship = state.entities.get('ship.player')
+  return ship?.kind === 'ship' && !ship.destroyed ? ship : undefined
+}
+
 export interface EnemyContact {
   pos: Vec3
   tick: number  // tick when last detected

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { HullCatalogEntry } from '../data/hull-catalog'
 import { bowDrill } from '../data/bow-drill'
-import { bowSheer } from './naval-geometry'
+import { bowSheer, indexedSurface } from './naval-geometry'
 import { hullShell, MATERIALS, type shipFrame } from './weapon-model'
 
 type Frame = ReturnType<typeof shipFrame>
@@ -51,11 +51,7 @@ function drillFlight() {
     const a = i * 3
     indices.push(a, a + 1, a + 3, a + 1, a + 4, a + 3, a + 1, a + 2, a + 4, a + 2, a + 5, a + 4)
   }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
+  return indexedSurface(vertices, indices)
 }
 const flightBlade = drillFlight()
 

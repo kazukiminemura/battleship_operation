@@ -4,7 +4,7 @@ import { isSubmerged } from './enemy-tactics'
 import { missileDetectionRange, radarDetectionRange, sonarDetectionRange } from '../data/system-ratings'
 import { mineKind } from './mines'
 import { isDepthCharge, isSeabedBase } from './depth-charge'
-import type { CombatState, ShipEntity, EnemyContact, WeatherCondition } from './types'
+import { activeFlagship, type CombatState, type ShipEntity, type EnemyContact, type WeatherCondition } from './types'
 
 // Contact persistence: ticks to keep last-known position after losing detection
 export const CONTACT_PERSIST_TICKS = 180
@@ -84,8 +84,8 @@ export function fleetObservers(state: CombatState) {
 }
 
 export function stepDetection(state: CombatState): CombatState {
-  const player = state.entities.get('ship.player') as ShipEntity | undefined
-  if (!player || player.destroyed) {
+  const player = activeFlagship(state)
+  if (!player) {
     return { ...state, sonarContact: undefined, missileContact: undefined, detectedThreatIds: [], detectedByPlayer: new Set(), radarLocks: new Map(), enemyContacts: new Map(state.enemyContacts) }
   }
 

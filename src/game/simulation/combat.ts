@@ -7,7 +7,7 @@ import { prepareRush, scoreSalvo } from './rush'
 import { stepGalleryDefense } from './gallery-defense'
 import { recordShots } from './weapon-metrics'
 import { fireSlot, trainGuns, turretSlot } from './turret-traverse'
-import type { CombatState, Command, ShipEntity, CombatEvent } from './types'
+import { activeFlagship, type CombatState, type Command, type ShipEntity, type CombatEvent } from './types'
 import type { RngStreams } from './random'
 import type { StaticData } from '../data/masterdata'
 import { stepMovementAndCollisions, applyMoveCommand, applySpeedUpCommand, applySpeedDownCommand, applyRotateCommand, applyStopCommand } from './movement'
@@ -24,8 +24,8 @@ import { generateAutoFireCommands } from './player-auto-commands'
 function advanceApproach(state: CombatState, autoEngaged: boolean): CombatState {
   const path = state.entryPath
   if (!path?.length) return state
-  const ship = state.entities.get('ship.player')
-  if (ship?.kind !== 'ship' || ship.destroyed) return state
+  const ship = activeFlagship(state)
+  if (!ship) return state
   const distance = (p: { x: number; y: number }) => Math.hypot(p.x - ship.pos.x, p.y - ship.pos.y)
   const reached = distance(path[path.length - 1]!) <= 400
   const contact = [...state.entities.values()].some(e =>

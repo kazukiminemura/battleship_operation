@@ -115,8 +115,9 @@ test('battle HUD shows one set of instruments and one direction per target', asy
     const hud = new HUD(canvas, (x: number, y: number) => [x, y])
     const state = createInitialState('destroyer', 10)
     const player = state.entities.get('ship.player')
-    player.angle = 359.9 * Math.PI / 180
     const boss = state.entities.get(FLAGSHIP_ID)
+    if (player?.kind !== 'ship' || boss?.kind !== 'ship') throw new Error('Missing flagship in stage 10')
+    player.angle = 359.9 * Math.PI / 180
     boss.pos = { ...player.pos, x: player.pos.x + 1 }
     hud.render(stepDetection(state), 0, 16000, true)
     return text
@@ -266,11 +267,16 @@ test('battle orders share the left edge and block shots only on the relocated pa
     const state = createInitialState('destroyer', 21)
     const player = state.entities.get('ship.player')
     const boss = state.entities.get(FLAGSHIP_ID)
-    boss.pos = { ...player.pos, x: player.pos.x + 2600 }
     const enemy = [...state.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy' && e.id !== FLAGSHIP_ID)
+    if (player?.kind !== 'ship' || boss?.kind !== 'ship' || enemy?.kind !== 'ship') {
+      throw new Error('Stage 21 requires both flagships and another enemy ship')
+    }
+    boss.pos = { ...player.pos, x: player.pos.x + 2600 }
     enemy.pos = { ...player.pos, x: player.pos.x - 706 }
-    state.rush = { charge: 35, score: 300, chain: 2, chainUntil: 60, until: 0 }
-    state.bonus = { kind: 'intercept', status: 'complete', required: 1, reward: 750 }
+    state.rush = { charge: 35, score: 300, chain: 2, chainUntil: 60, best: 2, armed: false, until: 0, limit: 0 }
+    state.bonus = {
+      kind: 'intercept', status: 'complete', required: 1, reward: 750, progress: 1, initialKills: 0, deadline: 0,
+    }
     const battle = stepDetection(state)
     return [[1280, 800], [390, 844], [844, 390]].map(([width, height]) => {
       const canvas = document.createElement('canvas')

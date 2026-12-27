@@ -25,7 +25,7 @@ test('title level changes with arrows and clicks, survives reload and leaves Ent
 })
 
 test.describe('touch level selection', () => {
-  test.use({ hasTouch: true, reducedMotion: 'reduce' })
+  test.use({ hasTouch: true, contextOptions: { reducedMotion: 'reduce' } })
   test('keeps the level controls and start button separate on rotation', async ({ page }, info) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/')

@@ -1,3 +1,4 @@
+import type { SavedDesignerState } from '../../src/designer/types'
 import { test, expect } from '@playwright/test'
 import { skipOpening, openDesigner, openFundedDesigner, purchaseAndDeploy, selectHull, openPartShortcuts } from './designer-helpers'
 
@@ -51,7 +52,12 @@ test('old starter destroyer loads and deploys without the unresearched bow launc
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.evaluate(() => {
     const key = 'battleship-freeform-designer-v1'
-    const saved = JSON.parse(localStorage.getItem(key)!)
+    const saved: SavedDesignerState = JSON.parse(localStorage.getItem(key)!)
+    // Restore the v3 margins for the whole ship before adding the old bow launcher.
+    saved.design.gridVersion = 3
+    for (const part of saved.design.components) {
+      if (part.category !== 'aux') part.cell = { c: part.cell.c - 1, r: part.cell.r - 7 }
+    }
     saved.design.components.push({ partId: 'part.weapon.weapon.torpedo.asw.depth', instanceId: 'former-bow',
       category: 'weapon', cell: { c: 6, r: 4 }, rotation: 0, weaponSlot: 5, barrels: 1, mountHeight: 0 })
     localStorage.setItem(key, JSON.stringify(saved))
@@ -75,7 +81,7 @@ test('quick design refits locked torpedoes from the warning and supports undo', 
     const key = 'battleship-freeform-designer-v1'
     const raw = localStorage.getItem(key)
     if (!raw) throw new Error('Missing blueprint')
-    const saved = JSON.parse(raw)
+    const saved: SavedDesignerState = JSON.parse(raw)
     for (const part of saved.design.components) {
       if (part.partId === 'part.weapon.weapon.torpedo.533mm.basic') part.partId = 'part.weapon.weapon.torpedo.610mm.dd'
     }
@@ -255,11 +261,12 @@ test('おまかせ restores propulsion on the selected hull in one undoable edit
   await page.getByRole('button', { name: /やり直し/ }).click()
   const speed = await page.locator('.sd-quick-capacity b').last().innerText()
   await page.evaluate(async url => {
-    const { HUD } = await import(url)
+    const { HUD }: typeof import('../../src/game/ui/hud') = await import(url)
     const { KNOTS_PER_UNIT } = await import('/src/game/simulation/movement.ts')
     const render = HUD.prototype.render
     HUD.prototype.render = function (state, ...args) {
       const player = state.entities.get('ship.player')
+      if (player?.kind !== 'ship') throw new Error('Missing player ship')
       document.body.dataset.maxKnots = (player.maxSpeed * KNOTS_PER_UNIT).toFixed(1) + ' kt'
       return render.call(this, state, ...args)
     }
@@ -269,7 +276,7 @@ test('おまかせ restores propulsion on the selected hull in one undoable edit
   await skipOpening(page)
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   await expect(page.locator('.sd-root')).toHaveCount(0)
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design)
+  const saved = await page.evaluate(() => (JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!) as SavedDesignerState).design)
   await page.keyboard.press('Space')
   await expect(page.locator('body')).toHaveAttribute('data-max-knots', speed)
   expect(saved.hullTemplateId).toBe('hull.battleship.basic')
@@ -312,8 +319,10 @@ test('おまかせ mirrors matching launchers on the starting destroyer', async 
   }
   await purchaseAndDeploy(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
-  const parts = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design.components)
-  const center = parts.find(p => p.category === 'bridge').cell.c
+  const parts = await page.evaluate(() => (JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!) as SavedDesignerState).design.components)
+  const bridge = parts.find(p => p.category === 'bridge')
+  if (!bridge) throw new Error('Missing bridge')
+  const center = bridge.cell.c
   const launchers = parts.filter(p => p.partId.endsWith('.torpedo.533mm.basic'))
   expect(launchers.every(p => p.barrels === 3)).toBe(true)
   // Four triple racks fit in mirrored pairs with the stern depth-charge mount installed.
