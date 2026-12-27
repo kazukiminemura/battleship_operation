@@ -35,16 +35,6 @@ export class ThreeBattlefieldRenderer {
     this.canvas = document.createElement('canvas')
     this.canvas.id = 'three-battlefield-canvas'
     this.canvas.setAttribute('aria-hidden', 'true')
-    this.canvas.style.position = 'fixed'
-    this.canvas.style.inset = '0'
-    this.canvas.style.width = '100vw'
-    this.canvas.style.height = '100vh'
-    this.canvas.style.pointerEvents = 'none'
-    this.canvas.style.zIndex = '0'
-    overlayCanvas.style.position = 'fixed'
-    overlayCanvas.style.inset = '0'
-    overlayCanvas.style.zIndex = '1'
-    overlayCanvas.style.background = 'transparent'
     overlayCanvas.parentElement?.insertBefore(this.canvas, overlayCanvas)
 
     this.renderer = new THREE.WebGLRenderer({
@@ -82,7 +72,7 @@ export class ThreeBattlefieldRenderer {
     this.scene.add(this.ocean, this.foam.mesh)
   }
 
-  resize(width: number, height: number, debugMap = false): void {
+  private resize(width: number, height: number, debugMap: boolean): void {
     const ratio = Math.min(window.devicePixelRatio || 1, debugMap ? 1 : 2)
     if (width === this.width && height === this.height && ratio === this.renderer.getPixelRatio()) return
     this.width = Math.max(1, width)

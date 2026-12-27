@@ -1,10 +1,44 @@
-import { defineConfig } from 'vite'
+import { readFileSync } from 'node:fs'
+import { basename } from 'node:path'
+import { gzipSync } from 'node:zlib'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { transformMesh } from './src/game/rendering/mesh-deltas.ts'
+
+function shipMeshes(): Plugin {
+  return {
+    name: 'ship-meshes',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (!id.endsWith('.json?url&mesh')) return
+      const file = id.split('?')[0]!
+      const model = JSON.parse(readFileSync(file, 'utf8'))
+      // The game builds national bridges and launcher platforms procedurally.
+      if (model.parts) {
+        delete model.parts.bridge
+        delete model.parts.launcher
+      }
+      transformMesh(model, 'pack')
+      const ref = this.emitFile({
+        type: 'asset', name: basename(file, '.json') + '.mesh',
+        source: gzipSync(JSON.stringify(model), { level: 9 }),
+      })
+      return `export default import.meta.ROLLUP_FILE_URL_${ref}`
+    },
+    transformIndexHtml(_, { bundle, path }) {
+      if (path !== '/index.html') return
+      return Object.keys(bundle ?? {}).filter(name => name.endsWith('.mesh')).map(href => ({
+        tag: 'link', attrs: { rel: 'preload', as: 'fetch', href, crossorigin: '' },
+      }))
+    },
+  }
+}
 
 export default defineConfig(({ mode }) => ({
   root: '.',
   base: mode === 'pages' ? '/battleship_operation/' : '/',
-  plugins: [react()],
+  plugins: [react(), shipMeshes()],
   build: {
     outDir: 'dist',
     target: 'es2022',

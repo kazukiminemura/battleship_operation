@@ -47,7 +47,7 @@ export class CanvasRenderer {
   private fogRenderer = new FogOfWarRenderer()
   private terrainRenderer = new IslandTerrainRenderer()
   private damageSmoke = new DamageSmokeRenderer()
-  private readonly threeRenderer: ThreeBattlefieldRenderer
+  private threeRenderer?: ThreeBattlefieldRenderer
   private readonly project = this.w2s.bind(this)
   private readonly unproject = this.s2w.bind(this)
 
@@ -56,7 +56,6 @@ export class CanvasRenderer {
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Could not get 2D context')
     this.ctx = ctx
-    this.threeRenderer = new ThreeBattlefieldRenderer(canvas)
     this.resize()
     window.addEventListener('resize', () => this.resize())
   }
@@ -82,7 +81,6 @@ export class CanvasRenderer {
   private resize(): void {
     this.canvas.width = window.innerWidth
     this.canvas.height = window.innerHeight
-    this.threeRenderer.resize(this.canvas.width, this.canvas.height)
     this.recalcIso()
   }
 
@@ -143,6 +141,7 @@ export class CanvasRenderer {
 
     const view: BattleLayer = { ctx, iso: this.iso, project: this.project }
     const { player, weather, ships, sinking, projectiles, buildings, aircraft, visibleEffects } = visibleScene(view, this.effectLog, state)
+    this.threeRenderer ??= new ThreeBattlefieldRenderer(this.canvas)
     this.threeRenderer.render(state, ships, weather, this.iso, this.project, this.unproject, sinking)
     if (state.stage >= 90) renderGrid(view, this.zoomLevel)
     this.renderIslands(state.mapObstacles, state.tick)

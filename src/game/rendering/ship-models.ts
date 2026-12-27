@@ -1,15 +1,19 @@
-// Dev and Vitest need the meshes ready at module evaluation. Production caches them separately.
+import { transformMesh } from './mesh-deltas'
+
+// Dev and Vitest read Blender sources. The production build emits gzip-compressed deltas.
 const assets = import.meta.env.DEV
   ? import.meta.glob('./assets/{*-kit,hayate-07}.json', { eager: true, import: 'default' })
-  : import.meta.glob('./assets/{*-kit,hayate-07}.json', { eager: true, query: '?url', import: 'default' })
+  : import.meta.glob('./assets/{*-kit,hayate-07}.json', { eager: true, query: '?url&mesh', import: 'default' })
 
 async function model<T>(name: string): Promise<T> {
   const asset = assets[`./assets/${name}.json`]
   if (!asset) throw new Error(`Unknown model: ${name}`)
   if (typeof asset !== 'string') return asset as T
   const response = await fetch(asset)
-  if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`)
-  return response.json()
+  if (!response.ok || !response.body) throw new Error(`${name}: HTTP ${response.status}`)
+  const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json()
+  transformMesh(data, 'unpack')
+  return data
 }
 
 const status = import.meta.env.SSR ? null : document.getElementById('model-loading')

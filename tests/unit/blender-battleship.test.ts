@@ -10,8 +10,20 @@ import { createInitialState } from '../../src/game/data/masterdata'
 import { combatShipPreviewConfig } from '../../src/game/rendering/combat-ship-config'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { historicalProfile } from '../../src/game/rendering/historical-ship-profiles'
+import { transformMesh } from '../../src/game/rendering/mesh-deltas'
+import { armament, hayate } from '../../src/game/rendering/ship-models'
 
 describe('Blender fleet asset integration', () => {
+  it('restores all five models exactly after delta packing and JSON transport', () => {
+    for (const model of [destroyer, cruiser, battleship, armament, hayate]) {
+      const packed = structuredClone(model)
+      transformMesh(packed, 'pack')
+      const decoded = JSON.parse(JSON.stringify(packed))
+      transformMesh(decoded, 'unpack')
+      expect(JSON.stringify(decoded)).toBe(JSON.stringify(model))
+    }
+  })
+
   it('mirrors the AA galleries and installs them once on direct-start battleships', () => {
     const ship = createInitialState('battleship').entities.get('ship.player') as ShipEntity
     const model = buildShip(combatShipPreviewConfig(ship))

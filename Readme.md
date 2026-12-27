@@ -246,7 +246,9 @@ npm run test:e2e   # Playwright E2E tests
 ### ビルドサイズの確認
 
 `npm run build -- --mode pages` の出力で、各 JS が圧縮前 500 kB 以下か確認します。分割先は [vite.config.ts](vite.config.ts) で管理します。
-[艦船モデルの読み込み](src/game/rendering/ship-models.ts) は本番で大型の JSON を並列取得し、開発とテストでは直接読み込みます。モデルを変更したら、配信時のサブパスを使って 3D ドックを開き、`effects.html` では艦船 JSON が転送されないことも確認します。
+[艦船モデルの読み込み](src/game/rendering/ship-models.ts) は開発・テストでは元の JSON を使います。本番では、ゲーム内で生成する艦橋と発射台を除き、[座標などの差分](src/game/rendering/mesh-deltas.ts) を gzip 圧縮した5個の `.mesh` を先読みします。ブラウザ側で展開するため、配信サーバーではファイル自体に `Content-Encoding: gzip` を付けません。
+
+モデルを変更したら、[復元テスト](tests/unit/blender-battleship.test.ts) と Pages 用ビルドでの 3D ドック表示を確認します。`effects.html` では艦船モデルを取得しません。
 
 ## Project Structure
 

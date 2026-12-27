@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test'
 
-test('app starts and canvas is present', async ({ page }) => {
+test('title screen starts without creating the battlefield WebGL canvas', async ({ page }) => {
   await page.goto('/')
-  const canvas = page.locator('canvas#game-canvas')
-  await expect(canvas).toBeVisible()
+  await expect(page.getByRole('group', { name: '敵レベル' })).toBeVisible()
+  await expect(page.locator('#game-canvas')).toBeVisible()
+  await expect(page.locator('#three-battlefield-canvas')).toHaveCount(0)
 })
 
 test('canvas has nonzero dimensions', async ({ page }) => {
@@ -17,6 +18,7 @@ test('canvas has nonzero dimensions', async ({ page }) => {
 
 test('wheel, keys and buttons zoom the map while the viewport and HUD stay fixed', async ({ page }) => {
   await page.goto('/?debug=map')
+  await expect(page.locator('#three-battlefield-canvas')).toBeVisible()
   const zoom = page.getByRole('group', { name: '戦場ズーム' })
   const reset = zoom.getByRole('button', { name: '初期倍率に戻す' })
   await expect(reset).toHaveText('1.00×')
