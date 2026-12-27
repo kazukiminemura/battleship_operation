@@ -1,11 +1,12 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const port = 4194
+const baseURL = `http://127.0.0.1:${port}`
+
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 30000,
-  use: {
-    baseURL: 'http://127.0.0.1:5173',
-  },
+  use: { baseURL },
   projects: [
     {
       name: 'chromium',
@@ -13,8 +14,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --strictPort',
-    url: 'http://127.0.0.1:5173',
-    reuseExistingServer: !process.env['CI'],
+    command: `npm run dev -- --mode e2e --host 127.0.0.1 --port ${port} --strictPort`,
+    url: baseURL,
+    reuseExistingServer: false,
   },
 })

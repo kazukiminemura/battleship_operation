@@ -37,6 +37,7 @@ function shipMeshes(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   root: '.',
+  cacheDir: mode === 'e2e' ? 'node_modules/.vite-e2e' : undefined,
   base: mode === 'pages' ? '/battleship_operation/' : '/',
   plugins: [react(), shipMeshes()],
   build: {
@@ -64,5 +65,7 @@ export default defineConfig(({ mode }) => ({
   },
   server: {
     port: 5173,
+    // Source edits must not reload a running scenario back to the title screen.
+    ...(mode === 'e2e' ? { hmr: false, watch: null } : {}),
   },
 }))
