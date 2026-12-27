@@ -137,7 +137,7 @@ describe('optimal outfit', () => {
     expect(weapons(optimalOutfit(hull, design, parts)!.design)).not.toEqual(weapons(design))
   })
 
-  it.each([destroyer, battleship])('cycles combinations and fits the newest auxiliary once on $templateId', hull => {
+  it.each([destroyer, battleship])('cycles combinations without adding a combined sensor over installed sensors on $templateId', hull => {
     const parts = HLG_PARTS.filter(p => !neededResearch(p.partId, hull.shipType, initialProgress()) ||
       p.seriesId === 'part.aux.sonar')
     const seen = new Set<string>()
@@ -146,7 +146,7 @@ describe('optimal outfit', () => {
       design = optimalOutfit(hull, design, parts, turn)!.design
       expect(calculateHLGStats(hull, design).canDeploy).toBe(true)
       const aux = design.components.filter(c => c.category === 'aux')
-      expect(aux.map(c => c.partId).sort()).toEqual(['part.aux.acoustic', 'part.aux.radar', 'part.aux.sonar.mkgamma'])
+      expect(aux.map(c => c.partId).sort()).toEqual(['part.aux.acoustic', 'part.aux.radar'])
       seen.add(weapons(design).join())
     }
     expect(seen.size).toBe(5)

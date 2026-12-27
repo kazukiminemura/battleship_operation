@@ -2,6 +2,7 @@ import type { ProjectileEntity } from '../simulation/types'
 import { ballisticProfile, GUN_PROFILES } from '../simulation/gun-profiles'
 import { drawFlightBody } from './flight-art'
 import { specialShot } from './attack-style'
+import { galleryGuns } from '../data/yamato-aa'
 
 type Pen = CanvasRenderingContext2D
 const tau = Math.PI * 2
@@ -42,6 +43,11 @@ function streak(ctx: Pen, length: number, width: number, color: string) {
 
 export function caliberMm(id: string) {
   return GUN_PROFILES[id]?.caliber ?? Number(id.match(/(\d+)mm/)?.[1])
+}
+
+export function isMachineGun(id: string) {
+  return id.startsWith('weapon.aa.machinegun.') || id === galleryGuns.triple.id ||
+    id === 'weapon.aa.20mm.dd' || id === 'weapon.aa.ciws.bb'
 }
 
 export function isLightGun(id = '') {
@@ -282,6 +288,18 @@ export function drawMunition(ctx: Pen, proj: ProjectileEntity, length: number, d
   }
   if (proj.weaponType === 'aa') {
     ctx.globalCompositeOperation = 'lighter'
+    if (isMachineGun(id)) {
+      // Leave gaps between glints so a burst cannot read as a continuous beam.
+      const step = Math.min(12, speed * .65)
+      ctx.fillStyle = '#fff6c6'
+      ctx.fillRect(-2, -.75, 3, 1.5)
+      if (step < 2) return
+      for (let i = 0; i < Math.min(age, 3); i++) {
+        ctx.fillStyle = i === 0 ? '#fff4af' : i === 1 ? '#ffd47bb0' : '#ffb04660'
+        ctx.fillRect(-step * (i + .62), -.5, step * .52, 1)
+      }
+      return
+    }
     const tail = Math.max(4, Math.min(28, speed * 1.7))
     streak(ctx, tail, Math.max(1.25, diameter * .7), '#ff8b25')
     streak(ctx, tail * .7, Math.max(.6, diameter / 2), '#fff7ae')
@@ -320,9 +338,9 @@ export function drawMunition(ctx: Pen, proj: ProjectileEntity, length: number, d
     const kind = ballisticProfile(id)?.shellType ?? 'HE'
     if (proj.weaponType === 'gun' && caliberMm(id)) {
       const tail = length * .55 + Math.min(24, speed * 1.5) + diameter
-      streak(ctx, tail, diameter, kind === 'HE' ? '#ff4217' : '#ff7c26')
-      streak(ctx, tail * .93, diameter * .5, '#ffb52c')
-      streak(ctx, tail * .8, diameter * .29, '#fffbd2')
+      const width = Math.max(1.4, diameter * .48)
+      streak(ctx, tail, width, kind === 'HE' ? '#ff9132' : '#ffc35e')
+      streak(ctx, tail * .86, width * .54, '#fffde0')
     } else if (isLightGun(id)) {
       // Keep the tracer visible when the projectile itself is smaller than one pixel.
       const tail = Math.min(18, Math.max(6, speed * 1.45))

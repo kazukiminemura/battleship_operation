@@ -96,14 +96,15 @@ it('honors the raid deadline and the two distinct fortress objectives', () => {
   }
 })
 
-it.each([5, 6, 7, 8, 9, 17])('can clear stage %i using the deployed fleet with automatic navigation', stage => {
+// Simulation tick budgets for seed 1704. Stage 8 misses the raid and sails around the cape.
+it.each([
+  [5, 4100], [6, 4100], [7, 3 * 60 * TPS],
+  [8, 25 * 60 * TPS], [9, 4100], [17, 7 * 60 * TPS],
+] as const)('can clear stage %i using the deployed fleet with automatic navigation', (stage, approachTicks) => {
   const rng = createRngStreams(1704)
   let state = deployEscorts(createInitialState('battleship', stage, getVeteranLoadout('battleship')), ['guard', 'aa', 'torpedo'])
   // The dispersed stage 9 attackers require longer-range coverage to defend the area.
   ship(state).systems = systemRatings([{ partId: stage === 9 ? 'part.aux.radar.mk5' : 'part.aux.radar' }])
-  // At combat speed this fleet misses the 90s raid and takes the long
-  // route around the cape for the port objective (~22.6 minutes at 26 kt).
-  const approachTicks = stage === 8 ? 25 * 60 * TPS : stage === 17 ? 5 * 60 * TPS : 4100
   for (let i = 0; i < approachTicks && !state.extraction && state.missionResult === 'none'; i++) {
     state = combatStep(state, i < 2 ? [{ ...cycle, tick: i + 1 }] : [], rng, STATIC_DATA)
   }

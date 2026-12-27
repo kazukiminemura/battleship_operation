@@ -169,7 +169,7 @@ export function predictLeadPosition(
   projectileSpeed: number,
 ): Vec3 {
   let predicted = { ...target.pos }
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const dx = predicted.x - shooterPos.x
     const dy = predicted.y - shooterPos.y
     const dist = Math.sqrt(dx * dx + dy * dy)

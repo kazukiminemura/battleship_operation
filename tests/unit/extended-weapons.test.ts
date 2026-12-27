@@ -17,6 +17,17 @@ import type { ShipEntity } from '../../src/game/simulation/types'
 
 describe('expanded designer arsenal', () => {
   it.each([
+    ['100mm.l65', 1000, 4],
+    ['127mm.l50', 915, 7.5],
+    ['203mm.l50', 840, 15],
+    ['460mm.l45', 780, 40],
+  ] as const)('uses unscaled muzzle velocity and reload for %s', (gun, velocity, seconds) => {
+    const config = getWeaponConfig('weapon.gun.' + gun, 'gun')
+    expect(config.speed * TICKS_PER_SECOND).toBeCloseTo(velocity)
+    expect(config.cooldown).toBe(seconds * TICKS_PER_SECOND)
+  })
+
+  it.each([
     ['weapon.gun.100mm.l65', 19500],
     ['weapon.gun.127mm.l50', 18380],
     ['weapon.gun.155mm.l60', 27400],
@@ -54,8 +65,9 @@ describe('expanded designer arsenal', () => {
         const { speed, maxRange, muzzleMps } = getWeaponConfig(id, 'gun')
         expect(speed).toBeGreaterThan(previousSpeed)
         expect(maxRange).toBeGreaterThan(previousRange)
-        expect(muzzleMps).toBe(350 + 10 * length)
-        expect(speed * TICKS_PER_SECOND).toBeCloseTo(muzzleMps! * 2)
+        expect(muzzleMps).toBeGreaterThanOrEqual(700)
+        expect(muzzleMps).toBeLessThanOrEqual(1050)
+        expect(speed * TICKS_PER_SECOND).toBeCloseTo(muzzleMps!)
         previousSpeed = speed
         previousRange = maxRange
         if (legacy.has(key)) {
@@ -121,24 +133,36 @@ describe('expanded designer arsenal', () => {
   })
 })
 
+it('keeps machine gun speed independent of barrel count', () => {
+  for (const [mm, mps] of [[20, 925], [25, 900], [30, 875]] as const) {
+    for (const barrels of [2, 3, 4]) {
+      const config = getWeaponConfig(`weapon.aa.machinegun.${mm}mm.${barrels}`, 'aa')
+      expect(config.speed * TICKS_PER_SECOND).toBeCloseTo(mps)
+      expect(config.lifetime).toBe(Math.ceil(config.maxRange / config.speed))
+    }
+  }
+})
+
 it('uses reference ranges with matching projectile lifetimes', () => {
   for (const [id, type, speed, range] of [
-    ['weapon.gun.100mm.l30', 'gun', 1300 / TICKS_PER_SECOND, 13913],
-    ['weapon.gun.127mm.ap', 'gun', 1460 / TICKS_PER_SECOND, 14553],
-    ['weapon.secondary.127mm.dual', 'secondary', 1600 / TICKS_PER_SECOND, 14800],
-    ['weapon.secondary.152mm.twin.port', 'secondary', 60, 25740],
-    ['weapon.gun.railgun', 'gun', 560, 92600],
+    ['weapon.gun.100mm.l30', 'gun', 720 / TICKS_PER_SECOND, 13913],
+    ['weapon.gun.127mm.ap', 'gun', 843 / TICKS_PER_SECOND, 14553],
+    ['weapon.secondary.127mm.dual', 'secondary', 885 / TICKS_PER_SECOND, 14800],
+    ['weapon.secondary.152mm.twin.port', 'secondary', 920 / TICKS_PER_SECOND, 25740],
+    ['weapon.gun.railgun', 'gun', 280, 92600],
     ['weapon.gun.laser', 'gun', 4000, 4000],
     ['weapon.gun.coastal', 'gun', 20, 19660],
     ['weapon.torpedo.533mm.basic', 'torpedo', 8, 7000],
-    ['weapon.aa.20mm.dd', 'aa', 30, 910],
-    ['weapon.missile.antiship.dd', 'missile', 22, 40000],
-    ['weapon.missile.cruise.cl', 'missile', 20, 135765],
-    ['weapon.missile.hayate', 'missile', 52, 40000],
-    ['weapon.missile.vls.ship.ii', 'missile', 70, 135765],
-    ['weapon.missile.ssm.twin', 'missile', 52, 40000],
-    ['weapon.aa.sam.vls', 'aa', 110, 15000],
-    ['weapon.missile.asw.vls', 'missile', 64, 22000],
+    ['weapon.aa.20mm.dd', 'aa', 925 / TICKS_PER_SECOND, 910],
+    ['weapon.aa.yamato.25mm', 'aa', 900 / TICKS_PER_SECOND, 1500],
+    ['weapon.secondary.pulse.30mm', 'secondary', 875 / TICKS_PER_SECOND, 4000],
+    ['weapon.missile.antiship.dd', 'missile', 11, 40000],
+    ['weapon.missile.cruise.cl', 'missile', 10, 135765],
+    ['weapon.missile.hayate', 'missile', 26, 40000],
+    ['weapon.missile.vls.ship.ii', 'missile', 35, 135765],
+    ['weapon.missile.ssm.twin', 'missile', 26, 40000],
+    ['weapon.aa.sam.vls', 'aa', 55, 15000],
+    ['weapon.missile.asw.vls', 'missile', 32, 22000],
     ['weapon.missile.asw.rocket', 'missile', 32, 2800],
     ['weapon.missile.rocket.20cm', 'missile', 12, 2500],
     ['weapon.missile.rocket.28cm', 'missile', 30, 3500],

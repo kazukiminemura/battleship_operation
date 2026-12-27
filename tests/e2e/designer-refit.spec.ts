@@ -297,7 +297,7 @@ test('main gun comparison previews seven barrels and deploys the refitted ship',
   for (const row of [installed, torpedo]) {
     for (const label of ['攻撃力', '一斉射', '射程', '装填時間', '重量']) await expect(row).toContainText(label)
   }
-  await expect(installed).toContainText(/初速\s*650 m\/s/)
+  await expect(installed).toContainText(/初速\s*720 m\/s/)
   await expect(torpedo).toContainText(/弾速\s*240 m\/s/)
   const barrels = dialog.getByLabel('主砲の砲身数')
   await expect(barrels.locator('option')).toHaveCount(7)

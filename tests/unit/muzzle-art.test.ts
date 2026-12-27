@@ -9,8 +9,24 @@ it.each([
   ['weapon.aa.sam.cl', 'rocket'], ['weapon.aircraft.bomb', 'release'],
   ['weapon.torpedo.mine.timer', 'mine'], ['weapon.torpedo.533mm.basic', 'tube'],
   ['weapon.gun.406mm.he', 'gun'],
+  ['weapon.aa.20mm.dd', 'machineGun'], ['weapon.aa.machinegun.25mm.3', 'machineGun'],
+  ['weapon.aa.yamato.25mm', 'machineGun'], ['weapon.aa.yamato.127mm', 'rapid'],
+  ['weapon.aa.heavy', 'rapid'],
 ])('uses the intended launch for %s', (id, expected) => {
   expect(launchKind(id)).toBe(expected)
+})
+
+it('ends the machine gun flash after three ticks without a smoke plume', () => {
+  const fillRect = vi.fn()
+  const view: BattleLayer = {
+    ctx: { fillRect, translate() {}, rotate() {}, save() {}, restore() {}, beginPath() {}, ellipse() {}, fill() {} } as unknown as CanvasRenderingContext2D,
+    iso: { scale: 1, tiltFactor: .5 }, project: (x, y) => [x, y],
+  }
+  const shot: CombatEvent = {
+    type: 'weapon.fired', weaponId: 'weapon.aa.20mm.dd', tick: 0, position: { x: 0, y: 0, z: 0 },
+  }
+  for (const tick of [0, 1, 2, 3, 4]) renderMuzzleBursts(view, [shot], tick)
+  expect(fillRect).toHaveBeenCalledTimes(3)
 })
 
 it('aligns each barrel with the projected aim point and expires the smoke', () => {

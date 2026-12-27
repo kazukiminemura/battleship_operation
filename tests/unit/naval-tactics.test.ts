@@ -43,9 +43,9 @@ describe('mobile gunnery tactics', () => {
   })
 
   it.each([
-    ['weapon.gun.460mm', 7],
-    ['weapon.gun.406mm.twin', 9],
-  ] as const)('%s respects reload and ammunition over 30 seconds', (id, expectedVolleys) => {
+    ['weapon.gun.460mm', 3],
+    ['weapon.gun.406mm.twin', 4],
+  ] as const)('%s respects reload and ammunition over 120 seconds', (id, expectedVolleys) => {
     const loadout = id === 'weapon.gun.406mm.twin'
       ? [{ id, type: 'gun' as const, name: '40.6cm', ammo: 180, barrels: 3, mount: { x: 0, y: -.82 } }]
       : getVeteranLoadout('battleship')
@@ -58,7 +58,7 @@ describe('mobile gunnery tactics', () => {
     const rng = createRngStreams(42).combat
     let volleys = 0, shells = 0
     const firedAt: number[] = []
-    for (let tick = 0; tick < 30 * TICKS_PER_SECOND; tick++) {
+    for (let tick = 0; tick < 120 * TICKS_PER_SECOND; tick++) {
       state = { ...state, tick, eventLog: [] }
       if (tick > 0) state = stepWeaponCooldowns(state)
       state = fireWeaponAtSlot(state, player.id, 0, target, rng)

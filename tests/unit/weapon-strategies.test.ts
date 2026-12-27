@@ -43,9 +43,9 @@ describe('weapon strategies', () => {
       .toBeGreaterThan(WEAPON_CONFIGS.missile.maxRange)
   })
 
-  it('uses arcade gun reloads while preserving AA timing', () => {
-    expect(getWeaponConfig('weapon.gun.406mm.twin', 'gun').cooldown).toBe(Math.round(3.6 * TICKS_PER_SECOND))
-    expect(getWeaponConfig('weapon.gun.460mm', 'gun').cooldown).toBe(Math.round(4.5 * TICKS_PER_SECOND))
+  it('uses naval gun reloads while preserving AA timing', () => {
+    expect(getWeaponConfig('weapon.gun.406mm.twin', 'gun').cooldown).toBe(Math.round(32 * TICKS_PER_SECOND))
+    expect(getWeaponConfig('weapon.gun.460mm', 'gun').cooldown).toBe(Math.round(40 * TICKS_PER_SECOND))
     expect(getWeaponConfig('weapon.aa.ciws.bb', 'aa').cooldown).toBeLessThan(TICKS_PER_SECOND)
   })
 

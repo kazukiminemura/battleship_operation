@@ -41,8 +41,8 @@ it('leads a crossing flagship target equally under both controls and loses conta
   const { aim, player } = engagement(60, true)
   player.autoPilot = true
   const crossing = aim(3)!
-  // A perpendicular intercept requires 800 m of forward travel at twice the L/45 muzzle velocity.
-  const flight = 800 / Math.sqrt((1600 / TICKS_PER_SECOND) ** 2 - 3 ** 2)
+  // A perpendicular intercept requires 800 m of forward travel at the large L/45 muzzle velocity.
+  const flight = 800 / Math.sqrt((780 / TICKS_PER_SECOND) ** 2 - 3 ** 2)
   expect(crossing.y - aim(0)!.y).toBeCloseTo(3 * flight, 4)
   player.autoPilot = false
   expect(aim(3)).toEqual(crossing)

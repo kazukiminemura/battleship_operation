@@ -132,12 +132,13 @@ function RefitStats({ values: v, label, base }: {
   </>
 }
 
-export function RefitDialog({ title, current, count, currentBarrels, choices, onApply, onAdd, onClose }: {
+export function RefitDialog({ title, current, count, currentBarrels, choices, disabledReason, onApply, onAdd, onClose }: {
   title: string
   current: HLGPartDefinition | null
   count: number
   currentBarrels?: number
   choices: HLGPartDefinition[]
+  disabledReason?: (part: HLGPartDefinition) => string | undefined
   onApply: (part: HLGPartDefinition | null, all?: boolean, barrels?: number) => string
   onAdd?: (part: HLGPartDefinition) => void
   onClose: () => void
@@ -190,10 +191,14 @@ export function RefitDialog({ title, current, count, currentBarrels, choices, on
       </label>
       {error && <div role="alert">{error}</div>}
       <div className="sd-refit-options">
-        {refitCandidates(current, matches).map(({ part, label, kind }) => <button
-          className="sd-refit-row" data-series={kind} type="button" key={part.partId} onClick={() => apply(part)}>
-          <RefitStats base={base} label={label} values={refitValues(part, requested(part))} />
-        </button>)}
+        {refitCandidates(current, matches).map(({ part, label, kind }) => {
+          const reason = disabledReason?.(part)
+          return <button className="sd-refit-row" data-series={kind} type="button" key={part.partId}
+            disabled={!!reason} title={reason} onClick={() => apply(part)}>
+            <RefitStats base={base} label={label} values={refitValues(part, requested(part))} />
+            {reason && <span className="sd-refit-conflict">{reason}</span>}
+          </button>
+        })}
         {!matches.length && <span>候補がありません</span>}
       </div>
     </dialog>

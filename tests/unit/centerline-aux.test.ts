@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
+import { equipmentSeries } from '../../src/game/data/equipment-series'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { enlargeDesign } from '../../src/designer/data'
+import { sensorConflict } from '../../src/designer/hlg-placement'
 import {
   auxiliarySlots, calculateHLGStats, calculateVitalPartRatio, canPlaceHLGPart, defaultHLGDesign, designLayoutFromHLG,
   equipAuxiliary, findNearestValidCell, hlgGridSpec, HLG_PART_BY_ID, makeComponent, normalizeHLGDesign, validateHLGDesign,
@@ -14,25 +16,58 @@ const blank = { ...initial, components: [] }
 const radar = HLG_PART_BY_ID['part.aux.radar']!
 
 it('keeps auxiliary positions independent of weapons and fills the first free position', () => {
-  const sonar = HLG_PART_BY_ID['part.aux.sonar']
-  const upgrade = HLG_PART_BY_ID['part.aux.sonar.mkgamma']
-  if (!sonar || !upgrade) throw new Error('Missing sonar')
-  const fitted = equipAuxiliary(hull, initial, sonar, 7)
+  const acoustic = HLG_PART_BY_ID['part.aux.acoustic']!
+  const upgrade = HLG_PART_BY_ID['part.aux.acoustic.mkbeta']!
+  const fitted = equipAuxiliary(hull, initial, acoustic, 7)
   expect(auxiliarySlots(fitted)).toHaveLength(8)
-  expect(auxiliarySlots(fitted)[7]?.partId).toBe(sonar.partId)
+  expect(auxiliarySlots(fitted)[7]?.partId).toBe(acoustic.partId)
   expect(equipAuxiliary(hull, fitted, upgrade, 0)).toBe(fitted)
   for (const slot of [7, -1, 8, 0.5]) expect(equipAuxiliary(hull, fitted, radar, slot)).toBe(fitted)
   const withRadar = equipAuxiliary(hull, fitted, radar)
   expect(auxiliarySlots(withRadar)[0]?.partId).toBe(radar.partId)
   const refitted = equipAuxiliary(hull, withRadar, upgrade)
+  expect(validateHLGDesign(hull, refitted)).toEqual([])
   const saved = normalizeHLGDesign(hull, JSON.parse(JSON.stringify(refitted)))
   expect(auxiliarySlots(saved)[7]).toMatchObject({ auxSlot: 7, partId: upgrade.partId })
   expect(designLayoutFromHLG(hull, saved).weapons).toEqual(designLayoutFromHLG(hull, initial).weapons)
 })
 
+it.each(['acoustic', 'radar'])('excludes every combined sensor mark with %s in either order', key => {
+  for (const { id } of equipmentSeries('part.aux.' + key)) {
+    const basic = HLG_PART_BY_ID[id]!
+    const withBasic = equipAuxiliary(hull, initial, basic)
+    expect(withBasic).not.toBe(initial)
+    for (const model of equipmentSeries('part.aux.sonar')) {
+      const combined = HLG_PART_BY_ID[model.id]!
+      const withCombined = equipAuxiliary(hull, initial, combined)
+      expect(withCombined).not.toBe(initial)
+      expect(equipAuxiliary(hull, withBasic, combined)).toBe(withBasic)
+      expect(equipAuxiliary(hull, withCombined, basic, 1)).toBe(withCombined)
+    }
+  }
+})
+
+it('ignores only the sensor being replaced when checking a refit', () => {
+  const sonar = HLG_PART_BY_ID['part.aux.sonar']!
+  const loaded = equipAuxiliary(hull, initial, radar, 6)
+  const single = auxiliarySlots(loaded)
+  expect(sensorConflict(single, sonar, single[6])).toBeUndefined()
+  const both = auxiliarySlots(equipAuxiliary(hull, loaded, HLG_PART_BY_ID['part.aux.acoustic']!, 7))
+  expect(sensorConflict(both, sonar, both[6])).toContain('併用できません')
+})
+
+it('preserves conflicting legacy sensors for removal but blocks deployment', () => {
+  const items = ['sonar.mk2', 'radar.mk3', 'acoustic'].map(key =>
+    makeComponent(HLG_PART_BY_ID['part.aux.' + key]!, { c: 0, r: 0 }, 0))
+  const restored = normalizeHLGDesign(hull, { ...initial, components: [...initial.components, ...items] })
+  expect(auxiliarySlots(restored).slice(0, 3).map(item => item?.partId)).toEqual(items.map(item => item.partId))
+  expect(validateHLGDesign(hull, restored).join()).toContain('併用できません')
+  expect(calculateHLGStats(hull, restored).canDeploy).toBe(false)
+})
+
 it('blocks a ninth auxiliary and keeps all legacy items available for removal', () => {
   let full = initial
-  for (const key of ['acoustic', 'sonar', 'charm', 'surprise', 'bargain', 'mystery', 'drain', 'explosive']) {
+  for (const key of ['acoustic', 'acceleration', 'charm', 'surprise', 'bargain', 'mystery', 'drain', 'explosive']) {
     full = equipAuxiliary(hull, full, HLG_PART_BY_ID['part.aux.' + key]!)
   }
   expect(auxiliarySlots(full).filter(Boolean)).toHaveLength(8)

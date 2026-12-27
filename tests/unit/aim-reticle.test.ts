@@ -41,15 +41,15 @@ it('estimates flight from the working muzzle independently of reload, and suppre
   gun.mount = { x: 0, y: 0 }
   gun.muzzle = { heightM: 0, extensionM: 0 }
   const aim = (distance: number) => aimStatus(ship, gun, { ...ship.pos, x: ship.pos.x + distance }, [])
-  expect(aim(520).flight).toBe('1300 m/s · 着弾約0.40秒')
+  expect(aim(288).flight).toBe('720 m/s · 着弾約0.40秒')
   gun.cooldownTick = 10
-  expect(aim(521).flight).toBe('1300 m/s · 着弾約0.43秒')
-  expect(aim(600).flight).toBe('1300 m/s · 着弾約0.47秒')
-  expect(aim(1040).flight).toBe('1300 m/s · 着弾約0.80秒')
+  expect(aim(289).flight).toBe('720 m/s · 着弾約0.43秒')
+  expect(aim(600).flight).toBe('720 m/s · 着弾約0.83秒')
+  expect(aim(1040).flight).toBe('720 m/s · 着弾約1.47秒')
   expect(aim(13913).flight).toBeDefined()
   expect(aim(13914).flight).toBeUndefined()
   gun.id = 'weapon.gun.100mm.l55'
-  expect(aim(520).flight).toBe('1800 m/s · 着弾約0.30秒')
+  expect(aim(520).flight).toBe('920 m/s · 着弾約0.57秒')
   gun.id = 'weapon.gun.laser'
   expect(aim(520).flight).toBe('瞬着')
   gun.ammo = 0
@@ -67,5 +67,5 @@ it('shows why a loaded main gun cannot fire and hides the flight time until clea
     aimStatus(ship, gun, { x: ship.pos.x + dx, y: ship.pos.y + dy, z: 0 }, [])
   expect(aim(-600, 0)).toMatchObject({ warning: '射角外', flight: undefined })
   expect(aim(600, 0)).toMatchObject({ warning: '射線遮断', flight: undefined })
-  expect(aim(0, 600).flight).toContain('1800 m/s')
+  expect(aim(0, 600).flight).toContain('870 m/s')
 })

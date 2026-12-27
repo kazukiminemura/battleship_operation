@@ -16,7 +16,7 @@
   }
 
   #designer-root, #game-reset, #game-reset-dialog,
-  #combat-zoom, .bridge-controls, [data-testid="audio-settings"] {
+  #combat-controls, .bridge-controls, [data-testid="audio-settings"] {
     zoom: var(--menu-scale);
   }
 

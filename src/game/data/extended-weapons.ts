@@ -2,7 +2,7 @@
 // Ranges use the references in docs/weapon-ranges.md. Prices and progression are game values.
 import { weaponRange } from './weapon-range'
 import { mainGunRange } from './main-gun-range'
-import { gunSizes } from './gun-sizes'
+import { gunSizes, gunReloadSeconds, machineGunSpeed, muzzleSpeedMps } from './gun-sizes'
 import type { ShopWeapon } from './weapon-shop'
 import type { WeaponConfig } from '../simulation/weapon-strategies'
 import type { GunProfile } from '../simulation/gun-profiles'
@@ -20,38 +20,30 @@ type Specification = ShopWeapon & {
 }
 const entries: Specification[] = []
 
-type Options = ({ speed: number } | { muzzleMps: number }) & {
+type Options = (
+  | { trace: 'beam' }
+  | { trace?: 'rail'; speed: number }
+  | { trace?: never; muzzleMps: number }
+) & {
   power: number
   reload: number
   mass: number
   barrels?: number
   profile?: GunProfile
-  trace?: Specification['trace']
   usage?: string
   pricePower?: number
 }
-// Naval batteries share the same flight scale, including legacy and enemy mounts.
-const SHELL_TIME_SCALE = 2
-const MISSILE_TIME_SCALE = 2
 
-export function muzzleSpeedMps(barrelLength = 45) {
-  return 350 + 10 * barrelLength
+export function reloadTicks(seconds: number) {
+  return Math.max(1, Math.round(seconds * TICKS_PER_SECOND))
 }
 
-function projectileFlight(speed: number, maxRange: number) {
+export function projectileFlight(speed: number, maxRange: number) {
   return { speed, maxRange, lifetime: Math.ceil(maxRange / speed) }
 }
 
 export function gunFlight(muzzleMps: number, maxRange: number) {
-  return { muzzleMps, ...projectileFlight(muzzleMps * SHELL_TIME_SCALE / TICKS_PER_SECOND, maxRange) }
-}
-
-export function missileSpeed(baseSpeed: number) {
-  return baseSpeed * MISSILE_TIME_SCALE
-}
-
-export function missileFlight(baseSpeed: number, maxRange: number) {
-  return projectileFlight(missileSpeed(baseSpeed), maxRange)
+  return { muzzleMps, ...projectileFlight(muzzleMps / TICKS_PER_SECOND, maxRange) }
 }
 
 function register(type: WeaponType, family: string, key: string, name: string, options: Options) {
@@ -59,21 +51,18 @@ function register(type: WeaponType, family: string, key: string, name: string, o
   const range = options.profile ? mainGunRange(options.profile.caliber, options.profile.barrelLength) : weaponRange(id)
   if (range === undefined) throw new Error('Missing weapon range for ' + id)
   const { power, reload, mass, profile, trace, usage, barrels = 1 } = options
-  // Rockets and balloon bombs share the missile slot but keep their own flight times.
-  const missile = /^(ssm|vls|sam|asw\.vls|asw\.missile)(\.|$)/.test(key)
-  const flight = trace === 'beam' ? { speed: range, maxRange: range, lifetime: 1 }
+  const flight = options.trace === 'beam' ? projectileFlight(range, range)
     : 'muzzleMps' in options ? gunFlight(options.muzzleMps, range)
-    : type === 'gun' || type === 'secondary' ? gunFlight(options.speed * TICKS_PER_SECOND, range)
-    : missile ? missileFlight(options.speed, range)
     : projectileFlight(options.speed, range)
   const weight = Math.round(mass)
   const cost = Math.round(100 + weight * .42 + (options.pricePower ?? power) * 3 + (trace ? 850 : 0))
-  const cooldown = Math.max(1, Math.round(reload * TICKS_PER_SECOND))
+  const cooldown = reloadTicks(reload)
   entries.push({
     id, name, family, type, cost, barrels, weight, profile, trace,
     desc: [usage, '威力 ' + power, '射程 ' + range, '装填 ' + +(cooldown / TICKS_PER_SECOND).toFixed(2) + '秒'].filter(Boolean).join(' ／ '),
     minStage: Math.min(10, Math.ceil(cost / 360)),
-    ammo: Math.max(12, Math.ceil(130 / reload)) * barrels,
+    // Keep main-gun magazines tied to caliber, independent of reload tuning.
+    ammo: Math.max(12, Math.ceil(profile ? 13000 / profile.caliber : 130 / reload)) * barrels,
     config: {
       ...flight, cooldown,
       damageMin: Math.max(1, Math.round(power * .85)), damageMax: Math.round(power * 1.15),
@@ -89,11 +78,11 @@ for (const { mm, length, key, original } of gunSizes()) {
   const light = mm <= 127
   const pricePower = Math.round(mm * .32)
   register('gun', family, key, mm / 10 + 'cm ' + length + '口径砲', {
-    muzzleMps: muzzleSpeedMps(length), pricePower, power: light ? pricePower + (mm === 100 ? 4 : 3) : pricePower,
-    reload: mm / 100, mass: mm * mm * length / 6000, profile: { caliber: mm, barrelLength: length, shellType: 'AP' },
+    muzzleMps: muzzleSpeedMps(mm, length), pricePower, power: light ? pricePower + (mm === 100 ? 4 : 3) : pricePower,
+    reload: gunReloadSeconds(mm), mass: mm * mm * length / 6000, profile: { caliber: mm, barrelLength: length, shellType: 'AP' },
   })
 }
-register('secondary', '両用砲', '127mm.dual', '12.7cm 両用砲', {muzzleMps: muzzleSpeedMps(), power: 31, reload: .9, mass: 210, barrels: 2})
+register('secondary', '両用砲', '127mm.dual', '12.7cm 両用砲', {muzzleMps: muzzleSpeedMps(127), power: 31, reload: 5, mass: 210, barrels: 2})
 
 for (const mm of [324,450,483,533,560,610,680,740,800,1000]) {
   for (const kind of ['standard','oxygen','guided']) {
@@ -112,7 +101,7 @@ for (const mm of [324,450,483,533,560,610,680,740,800,1000]) {
 for (const mm of [20, 25, 30]) {
   for (const [barrels, label] of [[2, '連装'], [3, '三連装'], [4, '四連装']] as const) {
     register('aa', '機銃', `machinegun.${mm}mm.${barrels}`, `${mm}mm ${label}機銃`, {
-      speed: 34, power: 7 + mm / 5,
+      speed: machineGunSpeed(mm), power: 7 + mm / 5,
       reload: 1 / 3, mass: 15 + mm * barrels * .75, barrels,
     })
   }
@@ -120,7 +109,7 @@ for (const mm of [20, 25, 30]) {
 
 function automatic(family: string, key: string, sizes: number[], type: WeaponType, interval: number) {
   for (const mm of sizes) register(type, family, key + '.' + mm + 'mm', mm + 'mm ' + family, {
-    ...(type === 'secondary' ? { muzzleMps: muzzleSpeedMps() } : { speed: 42 }), power: Math.ceil(mm * .18),
+    ...(type === 'secondary' ? { muzzleMps: muzzleSpeedMps(mm) } : { speed: 42 }), power: Math.ceil(mm * .18),
     reload: interval + mm / 600, mass: 30 + mm * 2, barrels: mm < 90 ? 2 : 1,
   })
 }
@@ -177,7 +166,7 @@ series('gun', '光学兵装', {
   laser: laser.name, 'laser.krypton': 'クリプトンレーザー', 'laser.electron': '電子励起レーザー',
   'laser.gas': 'ガスダイナミックレーザー', 'laser.x': 'X線レーザー', 'laser.triangle': '三角照射レーザー',
   'laser.ring': 'リングレーザー', 'laser.diffuse': '拡散リングレーザー', 'laser.focus': '集束リングレーザー',
-}, {speed: 3400, power: 38, reload: 1.6, mass: 950, trace: 'beam'})
+}, {power: 38, reload: 1.6, mass: 950, trace: 'beam'})
 series('gun', '粒子兵装', {
   'beam.force': '高出力照射砲', 'beam.plasma': 'プラズマ砲', 'beam.compressed': '圧縮プラズマ砲',
   'beam.antimatter': '反物質ビーム砲', 'beam.charged': '集束荷電粒子砲',
@@ -209,10 +198,10 @@ series('aa', '防空ミサイル', {'sam.vls.ii': '対空ミサイルVLSⅡ', 's
 register('aa', '囮発射機', 'chaff.ii', 'チャフロケット発射機Ⅱ', {speed: 60, power: 8, reload: .5, mass: 95, barrels: 4, usage: '飛来弾の迎撃用'})
 register('aa', '光学兵装', 'pulse-laser.ii', '対空パルスレーザーⅡ', {speed: 110, power: 14, reload: .24, mass: 340})
 series('gun', '光学兵装', {'laser.krypton.ii': '増幅クリプトンレーザー', 'laser.ring.ii': '追尾リングレーザー'},
-  {speed: 3800, power: 76, reload: 2.4, mass: 1350, trace: 'beam'})
+  {power: 76, reload: 2.4, mass: 1350, trace: 'beam'})
 for (const [i, band] of ['α','β','γ','δ','ε'].entries()) {
   register('gun', '光学兵装', 'laser.band' + i, band + 'レーザー', {
-    speed: 2400 + i * 400, power: 24 + i * 30, reload: .6 + i * .8, mass: 320 + i * 500, trace: 'beam',
+    power: 24 + i * 30, reload: .6 + i * .8, mass: 320 + i * 500, trace: 'beam',
   })
 }
 series('gun', '粒子兵装', {'beam.force.ii': '超高出力照射砲', 'beam.plasma.ii': '強化プラズマ砲', 'beam.particle.ii': '荷電粒子砲Ⅱ', 'beam.particle.guided': '誘導荷電粒子砲'},
@@ -231,7 +220,7 @@ register('gun', '研究開発', 'research.flash', '閃光レールガン',
 register('aa', '研究開発', 'research.guard', '防空速射砲',
   {speed: 74, power: 17, reload: .35, mass: 145, barrels: 2})
 register('secondary', '研究開発', 'research.laser', '連射レーザー',
-  {speed: 2150, power: 28, reload: .52, mass: 180, trace: 'beam'})
+  {power: 28, reload: .52, mass: 180, trace: 'beam'})
 
 export const extendedWeapons: readonly Specification[] = entries
 export const specifications = new Map(entries.map(w => [w.id, w]))

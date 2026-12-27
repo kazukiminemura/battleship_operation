@@ -1,4 +1,4 @@
-import { aviationArea, layoutIssue, preparePlacement } from './hlg-placement'
+import { aviationArea, layoutIssue, preparePlacement, sensorConflict } from './hlg-placement'
 import { gallerySection } from '../game/data/yamato-aa'
 import { fitsHullClass, galleryOptions } from './hlg-parts'
 import { armamentQuote, buyArmaments } from './armament-cost'
@@ -539,6 +539,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     return groups
   }, [design])
   const auxiliaryCard = (part: HLGPartDefinition) => {
+    const conflict = sensorConflict(auxSlots, part)
     const equipped = auxiliaries.get(part) ?? []
     const last = equipped.at(-1)
     const previous = part.seriesId && !last && [...auxiliaries.keys()].find(p => p.seriesId === part.seriesId)
@@ -564,9 +565,9 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     }
     return <div className="sd-aux-card" key={part.partId}>
       <button type="button" className="sd-hlg-part" data-equip-aux={part.partId}
-        aria-label={part.name + (replacing ? 'に換装' : 'を装備')} disabled={full || !availableParts.includes(part) || !!(part.seriesId && last)} onClick={equip}>
+        aria-label={part.name + (replacing ? 'に換装' : 'を装備')} title={conflict} disabled={!!conflict || full || !availableParts.includes(part) || !!(part.seriesId && last)} onClick={equip}>
         <PartSymbol part={part} />
-        <span className="sd-hlg-part-kind"><VitalPartBadge part={part} />{full ? '補助兵装の空きなし' : replacing ? '換装' : last ? (part.seriesId ? '' : '＋ 装備　') + equipped.length + '基搭載中' : '＋ 装備　未装備'}</span>
+        <span className="sd-hlg-part-kind"><VitalPartBadge part={part} />{conflict ? '探信儀の併用不可' : full ? '補助兵装の空きなし' : replacing ? '換装' : last ? (part.seriesId ? '' : '＋ 装備　') + equipped.length + '基搭載中' : '＋ 装備　未装備'}</span>
         <span className="sd-hlg-part-name">{part.name}</span>
         <PartRatings part={part} />
         <span className="sd-hlg-part-meta">内装 ／ {part.weight}t{partSystemMeta(part)}<ArmamentPrice part={part} /></span>
@@ -963,6 +964,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const editedSlot = editing && 'slot' in editing ? weaponSlots[editing.slot] : undefined
   const auxIndex = editing && 'aux' in editing ? editing.aux : undefined
   const editedAux = auxIndex == null ? undefined : auxSlots[auxIndex]
+  const refitConflict = (part: HLGPartDefinition) => sensorConflict(auxSlots, part, editedAux)
   const targets = editedSlot?.components ?? (editedAux ? [editedAux] : [])
   const refitWeapon = (slot: WeaponSlotItem, part: HLGPartDefinition, requestedBarrels?: number, inline = false): string => {
     if (!availableParts.includes(part)) return 'この艦に搭載できない装備です'
@@ -1009,6 +1011,8 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       if (!availableParts.includes(part)) return 'この艦に搭載できない装備です'
       if (auxIndex != null && part.category === 'aux') {
         if (auxOverflow) return '補助兵装を8基まで減らしてください'
+        const conflict = refitConflict(part)
+        if (conflict) return conflict
         if (part.seriesId && base.components.some(item => HLG_PART_BY_ID[item.partId]?.seriesId === part.seriesId)) {
           return '同じ系列の補助兵装は1基までです。装備中の項目から換装してください'
         }
@@ -1494,6 +1498,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
         count={targets.length}
         currentBarrels={targets[0]?.barrels}
         choices={availableParts.filter(part => editedSlot ? !!part.type : !auxOverflow && part.category === 'aux')}
+        disabledReason={editedSlot ? undefined : refitConflict}
         onApply={applyRefit}
         onAdd={editedSlot?.part && availableParts.includes(editedSlot.part)
           ? part => startSlotPlacement(part, editedSlot.slot, editedSlot.components.at(-1)?.mountHeight)

@@ -2,7 +2,7 @@ import { loadSpriteSheet } from '../game/rendering/canvas-utils'
 import type { Attack } from '../game/data/attack-catalog'
 import targetUrl from '../assets/impact/target.png'
 import { specialShot, visualTrace } from '../game/rendering/attack-style'
-import { launchKind, muzzleTicks } from '../game/rendering/muzzle-art'
+import { flashTicks, launchKind } from '../game/rendering/muzzle-art'
 import { traceFor } from '../game/data/extended-weapons'
 import { createInitialState } from '../game/data/masterdata'
 import { galleryGuns } from '../game/data/yamato-aa'
@@ -88,7 +88,7 @@ export function paintAttack(ctx: CanvasRenderingContext2D, attack: Attack, phase
     const originX = kind === 'rocket' ? .69 : kind === 'release' || kind === 'mine' || kind === 'energy' ? .5 : .33
     view.project = (wx, wy) => [width * originX + wx * scale, height / 2 + wy * scale * .56]
     const fired: CombatEvent = { type: 'weapon.fired', weaponId: id, position: start, targetPosition: end, tick: 0 }
-    renderMuzzleBursts(view, [fired], tick(kind === 'rapid' ? 5 : muzzleTicks, 1))
+    renderMuzzleBursts(view, [fired], tick(flashTicks(kind), 1))
     renderEnergyImpacts(ctx, view.project, [fired], tick(3, 0))
     return
   }

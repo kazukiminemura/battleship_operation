@@ -189,7 +189,7 @@ export function partDrawing({ model, hull, spec, scale }: Frame, component: HLGC
   }, gallerySection(part.partId, component.factoryGallery))
 }
 
-const detailCache = new WeakMap<HLGDesign, Lines & { aviation: boolean }>()
+const detailCache = new WeakMap<HLGDesign, Lines & { aviation: boolean; aerials: string }>()
 export function deckDrawing(frame: Frame, design: HLGDesign) {
   const cached = detailCache.get(design)
   if (cached) return cached
@@ -199,12 +199,12 @@ export function deckDrawing(frame: Frame, design: HLGDesign) {
     : { plan: '', side: '' }
   const rigging = signalRigging(frame.model, structures)
   const pos = rigging.geometry.getAttribute('position')
-  let side = ''
+  let aerials = ''
   for (let i = 0; i < pos.count; i++) {
-    side += `${i % 2 ? 'L' : 'M'}${pos.getX(i) * frame.scale} ${-pos.getY(i) * frame.scale}`
+    aerials += `${i % 2 ? 'L' : 'M'}${pos.getX(i) * frame.scale} ${-pos.getY(i) * frame.scale}`
   }
   rigging.geometry.dispose()
-  const result = { aviation: !!aircraft.plan, plan: aircraft.plan, side: aircraft.side + side }
+  const result = { ...aircraft, aviation: !!aircraft.plan, aerials }
   detailCache.set(design, result)
   return result
 }

@@ -1,5 +1,6 @@
 import { aircraftDeckStart } from '../game/rendering/yamato-deck'
 import { runwayEnd } from '../game/rendering/national-fittings'
+import { starterSensors } from '../game/data/equipment-series'
 import { SHIP_SHAPES } from '../game/data/ship-dimensions'
 import { MOUNT_LENGTH_SCALE, MOUNT_BEAM_SCALE } from '../game/rendering/weapon-model'
 import { isMachinery } from './design-area'
@@ -43,11 +44,25 @@ export function auxiliarySlots(design: HLGDesign): (HLGComponentInstance | undef
   return slots
 }
 
+const combinedSensor = 'part.aux.sonar'
+function sensorWarning(series: string, installed: (id: string) => boolean) {
+  if (series === combinedSensor ? starterSensors.some(installed) : starterSensors.includes(series) && installed(combinedSensor)) {
+    return '新型探信儀は音波探信儀・電波探信儀と併用できません'
+  }
+}
+
+export function sensorConflict(slots: ReturnType<typeof auxiliarySlots>, part: HLGPartDefinition, replaced?: HLGComponentInstance) {
+  if (!part.seriesId) return
+  return sensorWarning(part.seriesId, id => slots.some(item =>
+    item && item !== replaced && HLG_PART_BY_ID[item.partId]?.seriesId === id))
+}
+
 export function equipAuxiliary(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, auxSlot?: number): HLGDesign {
   if (part.category !== 'aux' || !fitsHullClass(part, hull)) return design
+  const slots = auxiliarySlots(design)
+  if (sensorConflict(slots, part)) return design
   const previous = part.seriesId && design.components.find(c => HLG_PART_BY_ID[c.partId]?.seriesId === part.seriesId)
   if (previous && (previous.partId === part.partId || auxSlot !== undefined)) return design
-  const slots = auxiliarySlots(design)
   const slot = previous ? slots.indexOf(previous) : auxSlot ?? slots.indexOf(undefined)
   if (!Number.isInteger(slot) || slot < 0 || slot >= MAX_AUX_SLOTS || (!previous && slots[slot])) return design
   const components = previous
@@ -141,6 +156,8 @@ function inspectDesign(hull: HullCatalogEntry, design: HLGDesign, moving?: HLGCo
     if (!fitsHullClass(part, hull)) warnings.push(`${part.name}はこの艦種に搭載できません`)
     if (part.category === 'aux') {
       if (part.seriesId) {
+        const conflict = sensorWarning(part.seriesId, id => auxiliarySeries.has(id))
+        if (conflict) warnings.push(conflict)
         // Designs saved before numbered research could carry several identical originals.
         const previous = auxiliarySeries.get(part.seriesId)
         if (previous && (previous !== part.seriesId || part.partId !== part.seriesId)) {

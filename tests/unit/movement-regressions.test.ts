@@ -15,13 +15,13 @@ function state(ships: ShipEntity[]): CombatState { return { ...createInitialStat
 describe('movement regressions', () => {
   it.each([
     [1, 2.5, 1.8], [1, -0.75, 1.8], [4, 2.5, 1.5], [4, -0.75, 1.5],
-  ])('doubles travel for all ships including the transport on stage %i at unchanged engine speed %s', (stage, speed, base) => {
+  ])('uses chart scale for all ships including the transport on stage %i at unchanged engine speed %s', (stage, speed, base) => {
     const ships = ['ship.player', 'ship.escort.1', 'ship.transport', 'enemy'].map(id =>
       vessel(id, { speed, targetSpeed: speed, team: id === 'enemy' ? 'enemy' : 'player' }))
     const moved = stepMovement({ ...state(ships), opening: createInitialState('destroyer', stage).opening })
     for (const ship of ships) {
       const next = moved.entities.get(ship.id) as ShipEntity
-      const distance = speed * base * 2
+      const distance = speed * base
       expect(next.speed).toBe(speed)
       expect(next.targetSpeed).toBe(speed)
       expect(next.pos.x - ship.pos.x).toBeCloseTo(distance)
@@ -76,7 +76,7 @@ describe('movement regressions', () => {
     }
     const passage = sail(false)
     expect(sail(true)).toBeCloseTo(passage)
-    expect(passage).toBeCloseTo(270)
+    expect(passage).toBeCloseTo(135)
   })
 
   it('keeps throttle on contact, leaves the leading ship moving, and resumes after clearance', () => {

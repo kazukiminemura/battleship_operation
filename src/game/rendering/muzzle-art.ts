@@ -5,7 +5,7 @@ import { mineKind } from '../simulation/mines'
 import { specialShot, visualTrace } from './attack-style'
 import type { BattleLayer } from './battle-layer'
 import type { CombatEvent } from '../simulation/types'
-import { caliberMm } from './munition-art'
+import { caliberMm, isMachineGun } from './munition-art'
 import { drawFlightBody } from './flight-art'
 
 const { image: sheet, ready: muzzleReady } = loadSpriteSheet(muzzleUrl)
@@ -23,7 +23,12 @@ export function launchKind(id = '') {
   if (special === 'water' || special === 'foam') return 'spray'
   if (special === 'signal') return 'signal'
   if (special === 'flame') return 'flame'
+  if (isMachineGun(id)) return 'machineGun'
   return id.includes('.aa.') ? 'rapid' : 'gun'
+}
+
+export function flashTicks(kind: ReturnType<typeof launchKind>) {
+  return kind === 'machineGun' ? 3 : kind === 'rapid' ? 5 : muzzleTicks
 }
 
 type Pen = CanvasRenderingContext2D
@@ -42,8 +47,9 @@ function plume(ctx: Pen, age: number, width: number, aspect: number, cold: boole
   }
 }
 
-function ignition(ctx: Pen, width: number, t: number, seed: number) {
+function ignition(ctx: Pen, width: number, t: number, seed: number, gun: boolean) {
   if (t > .54) return
+  if (gun) ctx.translate(width * .1, 0)
   ctx.globalCompositeOperation = 'lighter'
   ctx.globalAlpha *= 1 - t / .54
   const radius = width * (.14 + .2 * t)
@@ -54,7 +60,7 @@ function ignition(ctx: Pen, width: number, t: number, seed: number) {
   halo.addColorStop(1, '#ff3d0000')
   ctx.fillStyle = halo
   ctx.fillRect(-radius, -radius, 2 * radius, 2 * radius)
-  if (width < 20) return
+  if (gun || width < 20) return
   ctx.lineWidth = Math.max(.7, width * .008)
   ctx.strokeStyle = '#ffcf74'
   ctx.beginPath()
@@ -76,12 +82,16 @@ export function renderMuzzleBursts(view: BattleLayer, events: CombatEvent[], tic
     const id = ev.weaponId ?? ''
     const kind = launchKind(id)
     if (kind === 'energy') continue // renderEnergyImpacts handles the emitter and its trace together.
-    const rapid = kind === 'rapid'
-    if (rapid && age >= 5) continue
-    const t = age / (rapid ? 5 : muzzleTicks)
+    const rapid = kind === 'rapid' || kind === 'machineGun'
+    const duration = flashTicks(kind)
+    if (age >= duration) continue
+    const t = age / duration
     const sea = kind === 'tube' || kind === 'mine'
-    const mm = caliberMm(id) || (id.includes('secondary') ? 100 : 203)
-    const size = rapid ? 64 : kind === 'gun' ? 80 + Math.min(mm, 520) * .18 : 110
+    let size = rapid ? 64 : 110
+    if (kind === 'gun') {
+      const mm = caliberMm(id) || (id.includes('secondary') ? 100 : 203)
+      size = 80 + Math.min(mm, 520) * .18
+    }
     const width = Math.max(rapid ? 8 : 14, Math.min(200, size * iso.scale))
     const target = ev.targetPosition && project(ev.targetPosition.x, ev.targetPosition.y)
     for (const pos of ev.muzzlePositions?.length ? ev.muzzlePositions : [ev.position]) {
@@ -92,7 +102,16 @@ export function renderMuzzleBursts(view: BattleLayer, events: CombatEvent[], tic
       ctx.translate(x, y - height)
       ctx.rotate(angle)
       ctx.globalAlpha = Math.min(1, (1 - t) * 1.55)
-      if (kind === 'release') {
+      if (kind === 'machineGun') {
+        const reach = Math.max(4, width * .22) * (1 - age * .28)
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.fillStyle = '#ffb53c90'
+        ctx.beginPath()
+        ctx.ellipse(reach * .35, 0, reach * .65, reach * .2, 0, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = '#fffde0'
+        ctx.fillRect(0, -.8, reach, 1.6)
+      } else if (kind === 'release') {
         // A gravity release has no propellant flash.
         ctx.translate(t * width * .23, t * width * .17)
         ctx.rotate(t * .46)
@@ -126,7 +145,10 @@ export function renderMuzzleBursts(view: BattleLayer, events: CombatEvent[], tic
         if (rocket) ctx.rotate(Math.PI)
         const frame = rapid ? age * 2 : kind === 'flame' ? Math.floor(age * .38) : age
         plume(ctx, frame, width, kind === 'spray' ? .26 : rocket ? .44 : .57, steam)
-        if (!steam) ignition(ctx, width, t, ev.tick + pos.x)
+        if (!steam) {
+          const gun = kind === 'gun'
+          ignition(ctx, width, gun ? t * 1.45 : t, ev.tick + pos.x, gun)
+        }
       }
       ctx.restore()
     }

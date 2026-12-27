@@ -55,22 +55,26 @@
 .bridge-controls button:disabled { background: #202f37; color: #bbcad1; cursor: default; }
 .bridge-controls button:focus-visible { outline: 2px solid #ffdc87; }
 @media (max-width: 999px), (max-height: 499px) {
-  .bridge-controls { top: 57px; bottom: auto; left: 166px; right: auto; margin: 0; }
+  .bridge-controls { top: 57px; bottom: auto; left: 218px; right: auto; margin: 0; }
   .bridge-controls button { height: 44px; }
-  .bridge-controls > button { display: block; padding: 0 1px 20px; min-width: 56px; }
+  .bridge-controls > button { display: block; padding: 0 1px 20px; min-width: 48px; }
   .bridge-skills button { display: grid; grid-template-columns: 22px 1fr; gap: 0 4px; font-size: 13px; }
   .bridge-skills kbd { grid-row: 1 / 3; }
   .bridge-skills span { grid-column: 2; margin: 0; font-size: 12px; }
   .bridge-controls > div {
     position: absolute;
     top: 0;
-    right: 58px;
+    right: calc(100% + 2px);
     flex-direction: column;
     padding: 4px;
     border-radius: 6px;
     background: #051824;
   }
   .bridge-controls > button[aria-expanded=false] + div { display: none; }
+}
+@media (max-width: 389px) {
+  .bridge-controls { left: 182px; }
+  .bridge-controls > button { min-width: 44px; }
 }
 .bridge-controls button:hover:enabled { background: #26535a; }
 .smoke-reload {

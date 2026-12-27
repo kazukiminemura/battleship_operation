@@ -38,7 +38,7 @@ it('selects and commands the ninth escort independently, then returns to fleet c
   expect(cycleEscort(fleet).selectedEscort).toBeUndefined()
 })
 
-it('keeps a 12 kt transport and its guard together at 108 metres per second', () => {
+it('keeps a 12 kt transport and its guard together at 54 metres per second', () => {
   const fleet = openWater()
   fleet.opening = undefined
   fleet.fleetOrder = 'guard'
@@ -50,7 +50,7 @@ it('keeps a 12 kt transport and its guard together at 108 metres per second', ()
   const next = stepMovement(fleet, TICKS_PER_SECOND)
   const moved = next.entities.get(TRANSPORT_ID) as ShipEntity
   expect(moved.speed * KNOTS_PER_UNIT).toBeCloseTo(12)
-  expect(moved.pos.x - cargo.pos.x).toBeCloseTo(108)
+  expect(moved.pos.x - cargo.pos.x).toBeCloseTo(54)
   const follow = escortCommands(next).find(c => c.actorId === guard.id && c.type === 'move')
   expect(follow?.value).toBeCloseTo(moved.speed)
 })

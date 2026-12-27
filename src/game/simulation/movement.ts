@@ -11,7 +11,6 @@ import { WORLD_SIZE } from '../data/sea-scale'
 
 export { WORLD_SIZE }
 export const KNOTS_PER_UNIT = 10  // Conversion from design speed, independent of chart travel.
-const FLEET_TRAVEL_MULTIPLIER = 2
 
 function isOpeningChart({ opening }: Pick<CombatState, 'opening'>): boolean {
   return opening === 'boats' || opening === 'destroyers' || opening === 'convoy'
@@ -19,8 +18,7 @@ function isOpeningChart({ opening }: Pick<CombatState, 'opening'>): boolean {
 
 // Keep the chart's pace constant through approach, combat and extraction.
 export function movementScale(state: Pick<CombatState, 'opening'>): number {
-  const base = isOpeningChart(state) ? 1.8 : 1.5
-  return base * FLEET_TRAVEL_MULTIPLIER
+  return isOpeningChart(state) ? 1.8 : 1.5
 }
 
 const ISLAND_COLLIDER: MapObstacle = { id: 'island.central', x: 5000, y: 5050, rx: 620, ry: 430 }

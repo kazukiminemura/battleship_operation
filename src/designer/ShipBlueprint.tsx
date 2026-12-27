@@ -45,6 +45,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
   const dragRef = useRef<{ id: string; x: number; origin: HLGCell; cell: HLGCell; copying: boolean } | null>(null)
   const suppressDropClick = useRef(false)
   const frame = drawingFrame(hull)
+  const fittings = deckDrawing(frame, design)
   const [pointerRow, setPointerRow] = useState<number | null>(null)
   const { spec, waterline, metre, pitch } = frame
   // The snowman rises above the normal mast limit. Keep the drag scale in sync with the viewBox.
@@ -164,7 +165,10 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
         <path d="M38 -13H99M223 -15H741M750 -12H932" strokeDasharray="1.1 10" strokeWidth="1.55" strokeLinecap="round" />
         <path d="M751 -22L931 -28M757 -19L932 -25M120 -4v-14m14 14v-14m14 14v-14m14 14v-14m14 14v-14m14 14v-14" opacity=".65" />
       </g>}
-      <path d={deckDrawing(frame, design).side} transform={`translate(500 ${waterline})`} fill="none" stroke="#afd3d7" strokeWidth=".55" />
+      <g transform={`translate(500 ${waterline})`} fill="none" stroke="#afd3d7">
+        <path d={fittings.side} strokeWidth=".55" />
+        <path d={fittings.aerials} strokeWidth=".26" />
+      </g>
       {refitSide && <path data-refit-view="side" d={refitSide} transform={`translate(500 ${waterline})`} fill="none" stroke="#7ce6db" strokeWidth=".85" pointerEvents="none" />}
       <path d={`M10 ${waterline}H990`} stroke="#6ed3fc" strokeDasharray="8 4" />
       {freeStations.size > 0 && <path className="sd-free-stations" pointerEvents="none" d={stationPath(freeStations)}

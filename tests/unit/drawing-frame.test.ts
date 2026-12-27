@@ -9,9 +9,9 @@ describe('metric orthographic ship drawings', () => {
     const hull = HULL_CATALOG.find(h => h.templateId === id)!
     const frame = drawingFrame(hull)
     const design = defaultHLGDesign(hull)
-    expect(deckDrawing(frame, design)).toMatchObject({ aviation: false, side: expect.stringMatching(/M.+L/) })
+    expect(deckDrawing(frame, design)).toMatchObject({ aviation: false, side: '', aerials: expect.stringMatching(/M.+L/) })
     const bare = { ...design, components: design.components.filter(c => c.category !== 'bridge') }
-    expect(deckDrawing(frame, bare).side).toBe('')
+    expect(deckDrawing(frame, bare).aerials).toBe('')
   })
 
   it('rejects stern weapons and preserves the legacy drawing fallback', () => {

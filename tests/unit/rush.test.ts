@@ -96,7 +96,8 @@ describe('一斉射撃', () => {
       // Keep the opening wave inside the small-boat radar envelope.
       player(state).systems = systemRatings([{ partId: 'part.aux.radar.mk5' }])
       const rng = createRngStreams(1234)
-      for (let i = 0; i < 900 && !state.extraction && state.missionResult === 'none'; i++) {
+      // Allow three 40-second reload cycles for the 46 cm battery.
+      for (let i = 0; i < 120 * TPS && !state.extraction && state.missionResult === 'none'; i++) {
         state = combatStep(state, i === 0 ? [order] : [], rng, STATIC_DATA)
       }
       expect(state.extraction).toBeDefined()
@@ -114,5 +115,5 @@ describe('一斉射撃', () => {
     for (const [id, hits] of Object.entries(result.metrics.hitCountByWeapon)) {
       expect(result.metrics.shotCountByWeapon[id]).toBeGreaterThanOrEqual(hits)
     }
-  })
+  }, 15000)
 })

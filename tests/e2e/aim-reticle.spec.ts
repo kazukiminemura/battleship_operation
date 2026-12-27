@@ -36,6 +36,12 @@ test('manual fire shows the combat shell speed and returns to a green sight afte
       render.call(this, state, ...args)
     }
   })
+  const speed = page.locator('#combat-speed')
+  await expect(speed).toHaveText('▶▶ 2×')
+  for (const rate of [4, 1, 2]) {
+    await speed.click()
+    await expect(speed).toHaveAccessibleName('ゲームスピード ' + rate + '倍')
+  }
   await page.keyboard.press('1')
   await canvas.evaluate(node => node.removeAttribute('data-flight'))
   // Aim abeam, where both bow and stern mounts can bear.
@@ -44,7 +50,7 @@ test('manual fire shows the combat shell speed and returns to a green sight afte
   await page.screenshot({ path: test.info().outputPath('tracking.png') })
   await page.mouse.move(715, 375)
   await expect(canvas).toHaveAttribute('data-sight', '装填完了 #4aff99')
-  await expect(canvas).toHaveAttribute('data-flight', /^1300 m\/s · 着弾約\d+\.\d{2}秒$/)
+  await expect(canvas).toHaveAttribute('data-flight', /^720 m\/s · 着弾約\d+\.\d{2}秒$/)
   await expect(canvas).toHaveCSS('cursor', 'none')
   await page.mouse.down()
   await expect(canvas).toHaveAttribute('data-sight', /^装填 \d+% #ff938a$/)

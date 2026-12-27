@@ -1,7 +1,7 @@
 import { gallerySection } from '../game/data/yamato-aa'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { bridgeShape } from '../game/data/bridge-shape'
-import { LIGHT_CRUISER_ID, STARTER_TORPEDO_TUBES, standardTorpedoReloadSeconds as torpedoReload } from '../game/data/default-armament'
+import { LIGHT_CRUISER_ID, STARTER_TORPEDO_TUBES } from '../game/data/default-armament'
 import { engineSeries } from '../game/data/propulsion'
 import { funnelShape } from '../game/data/funnel-shape'
 import { allowsSmallFunnel, exhaustParts } from '../game/data/exhaust'
@@ -19,47 +19,47 @@ import type { HLGPartDefinition, HLGFootprint } from './hlg-types'
 
 export const FOOTPRINT_SCALE = 2
 
-const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?: number; reload?: number; accuracy: number; barrels: number }> = {
-  'weapon.gun.127mm.ap': { weight: 360, firepower: 27, reload: 7.5, accuracy: 0.76, barrels: 2 },
-  'weapon.gun.152mm.twin': { weight: 520, firepower: 38, reload: 10, accuracy: 0.78, barrels: 2 },
-  'weapon.gun.203mm': { weight: 850, firepower: 65, reload: 15, accuracy: 0.75, barrels: 1 },
-  'weapon.gun.406mm.twin': { weight: 1600, firepower: 105, reload: 32, accuracy: 0.72, barrels: 2 },
-  'weapon.gun.406mm.he': { weight: 1550, firepower: 96, reload: 30, accuracy: 0.70, barrels: 2 },
-  'weapon.gun.460mm': { weight: 2400, firepower: 145, reload: 40, accuracy: 0.70, barrels: 1 },
-  'weapon.gun.508mm.long': { weight: 3200, firepower: 185, reload: 48, accuracy: 0.68, barrels: 1 },
-  'weapon.gun.610mm.long': { weight: 4200, firepower: 240, reload: 58, accuracy: 0.64, barrels: 1 },
-  'weapon.gun.800mm.super': { weight: 6800, firepower: 330, reload: 78, accuracy: 0.58, barrels: 1 },
-  'weapon.gun.1000mm.hyper': { weight: 9800, firepower: 420, reload: 95, accuracy: 0.52, barrels: 1 },
-  'weapon.gun.rail.ultimate': { weight: 2600, firepower: 185, reload: 18, accuracy: 0.96, barrels: 1 },
-  'weapon.gun.particle': { weight: 3800, firepower: 250, reload: 24, accuracy: 0.92, barrels: 1 },
-  'weapon.gun.wave': { weight: 11000, firepower: 620, reload: 120, accuracy: 0.50, barrels: 1 },
-  'weapon.secondary.127mm.twin': { weight: 200, firepower: 14, antiAir: 18, reload: 5, accuracy: 0.82, barrels: 2 },
-  'weapon.secondary.100mm.cl': { weight: 180, firepower: 11, antiAir: 32, reload: 4, accuracy: 0.85, barrels: 2 },
-  'weapon.secondary.152mm.twin': { weight: 600, firepower: 48, antiAir: 8, reload: 8, accuracy: 0.76, barrels: 2 },
-  'weapon.secondary.127mm.bb': { weight: 260, firepower: 18, antiAir: 20, reload: 5, accuracy: 0.82, barrels: 2 },
-  'weapon.secondary.pulse.30mm': { weight: 140, firepower: 10, antiAir: 44, reload: 0.7, accuracy: 0.92, barrels: 4 },
-  'weapon.secondary.gatling.203mm': { weight: 720, firepower: 38, antiAir: 16, reload: 2.4, accuracy: 0.72, barrels: 4 },
-  'weapon.secondary.vulcan.88mm': { weight: 280, firepower: 16, antiAir: 42, reload: 1.2, accuracy: 0.78, barrels: 2 },
-  'weapon.secondary.127mm.rapid': { weight: 260, firepower: 20, antiAir: 24, reload: 3.8, accuracy: 0.86, barrels: 1 },
-  'weapon.secondary.155mm.ags': { weight: 520, firepower: 48, antiAir: 12, reload: 5.5, accuracy: 0.88, barrels: 1 },
-  'weapon.secondary.neutrino': { weight: 900, firepower: 42, antiAir: 54, reload: 2.2, accuracy: 0.95, barrels: 1 },
-  'weapon.torpedo.533mm.basic': { weight: 120, firepower: 80, reload: torpedoReload.basic533, accuracy: 0.88, barrels: STARTER_TORPEDO_TUBES },
-  'weapon.torpedo.610mm.dd': { weight: 200, firepower: 135, reload: torpedoReload.destroyer610, accuracy: 0.85, barrels: 4 },
-  'weapon.torpedo.610mm.cl': { weight: 240, firepower: 145, reload: torpedoReload.cruiser610, accuracy: 0.84, barrels: 4 },
-  'weapon.torpedo.610mm.bb': { weight: 280, firepower: 160, reload: torpedoReload.battleship610, accuracy: 0.83, barrels: 4 },
-  'weapon.torpedo.1000mm.oxygen': { weight: 620, firepower: 280, reload: 120, accuracy: 0.72, barrels: 2 },
-  'weapon.torpedo.supersonic': { weight: 360, firepower: 150, reload: 65, accuracy: 0.94, barrels: 2 },
-  'weapon.torpedo.photon': { weight: 520, firepower: 240, reload: 90, accuracy: 0.92, barrels: 2 },
-  'weapon.torpedo.quantum': { weight: 700, firepower: 320, reload: 110, accuracy: 0.90, barrels: 2 },
-  'weapon.aa.20mm.dd': { weight: 30, antiAir: 10, reload: 0.4, accuracy: 0.70, barrels: 1 },
-  'weapon.aa.cruiser': { weight: 65, antiAir: 50, reload: 0.8, accuracy: 0.72, barrels: 2 },
-  'weapon.aa.heavy': { weight: 120, antiAir: 72, reload: 1.5, accuracy: 0.75, barrels: 2 },
+const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?: number; accuracy: number; barrels: number }> = {
+  'weapon.gun.127mm.ap': { weight: 360, firepower: 27, accuracy: 0.76, barrels: 2 },
+  'weapon.gun.152mm.twin': { weight: 520, firepower: 38, accuracy: 0.78, barrels: 2 },
+  'weapon.gun.203mm': { weight: 850, firepower: 65, accuracy: 0.75, barrels: 1 },
+  'weapon.gun.406mm.twin': { weight: 1600, firepower: 105, accuracy: 0.72, barrels: 2 },
+  'weapon.gun.406mm.he': { weight: 1550, firepower: 96, accuracy: 0.70, barrels: 2 },
+  'weapon.gun.460mm': { weight: 2400, firepower: 145, accuracy: 0.70, barrels: 1 },
+  'weapon.gun.508mm.long': { weight: 3200, firepower: 185, accuracy: 0.68, barrels: 1 },
+  'weapon.gun.610mm.long': { weight: 4200, firepower: 240, accuracy: 0.64, barrels: 1 },
+  'weapon.gun.800mm.super': { weight: 6800, firepower: 330, accuracy: 0.58, barrels: 1 },
+  'weapon.gun.1000mm.hyper': { weight: 9800, firepower: 420, accuracy: 0.52, barrels: 1 },
+  'weapon.gun.rail.ultimate': { weight: 2600, firepower: 185, accuracy: 0.96, barrels: 1 },
+  'weapon.gun.particle': { weight: 3800, firepower: 250, accuracy: 0.92, barrels: 1 },
+  'weapon.gun.wave': { weight: 11000, firepower: 620, accuracy: 0.50, barrels: 1 },
+  'weapon.secondary.127mm.twin': { weight: 200, firepower: 14, antiAir: 18, accuracy: 0.82, barrels: 2 },
+  'weapon.secondary.100mm.cl': { weight: 180, firepower: 11, antiAir: 32, accuracy: 0.85, barrels: 2 },
+  'weapon.secondary.152mm.twin': { weight: 600, firepower: 48, antiAir: 8, accuracy: 0.76, barrels: 2 },
+  'weapon.secondary.127mm.bb': { weight: 260, firepower: 18, antiAir: 20, accuracy: 0.82, barrels: 2 },
+  'weapon.secondary.pulse.30mm': { weight: 140, firepower: 10, antiAir: 44, accuracy: 0.92, barrels: 4 },
+  'weapon.secondary.gatling.203mm': { weight: 720, firepower: 38, antiAir: 16, accuracy: 0.72, barrels: 4 },
+  'weapon.secondary.vulcan.88mm': { weight: 280, firepower: 16, antiAir: 42, accuracy: 0.78, barrels: 2 },
+  'weapon.secondary.127mm.rapid': { weight: 260, firepower: 20, antiAir: 24, accuracy: 0.86, barrels: 1 },
+  'weapon.secondary.155mm.ags': { weight: 520, firepower: 48, antiAir: 12, accuracy: 0.88, barrels: 1 },
+  'weapon.secondary.neutrino': { weight: 900, firepower: 42, antiAir: 54, accuracy: 0.95, barrels: 1 },
+  'weapon.torpedo.533mm.basic': { weight: 120, firepower: 80, accuracy: 0.88, barrels: STARTER_TORPEDO_TUBES },
+  'weapon.torpedo.610mm.dd': { weight: 200, firepower: 135, accuracy: 0.85, barrels: 4 },
+  'weapon.torpedo.610mm.cl': { weight: 240, firepower: 145, accuracy: 0.84, barrels: 4 },
+  'weapon.torpedo.610mm.bb': { weight: 280, firepower: 160, accuracy: 0.83, barrels: 4 },
+  'weapon.torpedo.1000mm.oxygen': { weight: 620, firepower: 280, accuracy: 0.72, barrels: 2 },
+  'weapon.torpedo.supersonic': { weight: 360, firepower: 150, accuracy: 0.94, barrels: 2 },
+  'weapon.torpedo.photon': { weight: 520, firepower: 240, accuracy: 0.92, barrels: 2 },
+  'weapon.torpedo.quantum': { weight: 700, firepower: 320, accuracy: 0.90, barrels: 2 },
+  'weapon.aa.20mm.dd': { weight: 30, antiAir: 10, accuracy: 0.70, barrels: 1 },
+  'weapon.aa.cruiser': { weight: 65, antiAir: 50, accuracy: 0.72, barrels: 2 },
+  'weapon.aa.heavy': { weight: 120, antiAir: 72, accuracy: 0.75, barrels: 2 },
   'weapon.aa.sam.cl': { weight: 150, antiAir: 95, accuracy: 0.88, barrels: 2 },
-  'weapon.aa.ciws.bb': { weight: 90, antiAir: 65, reload: 0.2, accuracy: 0.68, barrels: 2 },
-  'weapon.aa.photon.ciws': { weight: 180, antiAir: 130, reload: 0.1, accuracy: 0.98, barrels: 4 },
-  'weapon.aa.allround.30mm': { weight: 95, antiAir: 78, reload: 0.45, accuracy: 0.82, barrels: 4 },
-  'weapon.aa.57mm.vulcan': { weight: 150, antiAir: 86, reload: 0.65, accuracy: 0.80, barrels: 2 },
-  'weapon.aa.pulse-laser': { weight: 260, antiAir: 155, reload: 0.18, accuracy: 0.97, barrels: 1 },
+  'weapon.aa.ciws.bb': { weight: 90, antiAir: 65, accuracy: 0.68, barrels: 2 },
+  'weapon.aa.photon.ciws': { weight: 180, antiAir: 130, accuracy: 0.98, barrels: 4 },
+  'weapon.aa.allround.30mm': { weight: 95, antiAir: 78, accuracy: 0.82, barrels: 4 },
+  'weapon.aa.57mm.vulcan': { weight: 150, antiAir: 86, accuracy: 0.80, barrels: 2 },
+  'weapon.aa.pulse-laser': { weight: 260, antiAir: 155, accuracy: 0.97, barrels: 1 },
   'weapon.missile.antiship.dd': { weight: 160, firepower: 90, accuracy: 0.92, barrels: 4 },
   'weapon.missile.sam.dd': { weight: 90, antiAir: 85, accuracy: 0.90, barrels: 4 },
   'weapon.missile.cruiser.standard': { weight: 220, firepower: 110, accuracy: 0.91, barrels: 4 },
@@ -217,11 +217,11 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
   const spec = specifications.get(weapon.id)
   const power = spec ? Math.round((spec.config.damageMin + spec.config.damageMax) / 2) : 0
   const meta = spec ? {
-    weight: spec.weight, reload: spec.config.cooldown / TICKS_PER_SECOND,
+    weight: spec.weight,
     accuracy: spec.trace ? .99 : .78, barrels: spec.barrels,
     firepower: spec.type === 'aa' ? undefined : power,
     antiAir: spec.type === 'aa' ? power : undefined,
-  } : WEAPON_META[weapon.id] ?? { weight: Math.max(60, Math.round(weapon.cost * 0.42)), reload: defaultReloadForType(weapon.type), accuracy: 0.75, barrels: defaultBarrelsForType(weapon.type) }
+  } : WEAPON_META[weapon.id] ?? { weight: Math.max(60, Math.round(weapon.cost * 0.42)), accuracy: 0.75, barrels: defaultBarrelsForType(weapon.type) }
   return {
     partId: `part.weapon.${weapon.id}`,
     name: weapon.name,
@@ -240,7 +240,7 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
     ammo: weapon.ammo * PLAYER_AMMO_MULTIPLIER,
     firepower: meta.firepower ? meta.firepower * meta.barrels : undefined,
     antiAir: meta.antiAir ? meta.antiAir * meta.barrels : undefined,
-    reload: meta.reload ?? getWeaponConfig(weapon.id, weapon.type).cooldown / TICKS_PER_SECOND,
+    reload: getWeaponConfig(weapon.id, weapon.type).cooldown / TICKS_PER_SECOND,
     accuracy: meta.accuracy,
   }
 }
@@ -297,12 +297,4 @@ function defaultBarrelsForType(type: WeaponType): number {
   if (type === 'torpedo' || type === 'missile') return 4
   if (type === 'aa' || type === 'secondary') return 2
   return 1
-}
-
-function defaultReloadForType(type: WeaponType): number {
-  if (type === 'aa') return 0.8
-  if (type === 'secondary') return 6
-  if (type === 'torpedo') return 75
-  if (type === 'missile') return 25
-  return 10
 }

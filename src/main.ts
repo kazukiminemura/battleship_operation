@@ -117,6 +117,15 @@ function main(): void {
   const unlockAudio = () => sound.unlock()
   window.addEventListener('pointerdown', unlockAudio, { capture: true })
   window.addEventListener('keydown', unlockAudio, { capture: true })
+  const speedButton = document.getElementById('combat-speed')!
+  let battleSpeed: number
+  const setBattleSpeed = (rate: number) => {
+    battleSpeed = rate
+    speedButton.textContent = `${rate === 1 ? '▶' : '▶▶'} ${rate}×`
+    speedButton.setAttribute('aria-label', `${speedButton.title} ${rate}倍`)
+  }
+  speedButton.addEventListener('click', () => setBattleSpeed(battleSpeed === 4 ? 1 : battleSpeed * 2))
+  setBattleSpeed(2)
   const zoomPanel = document.getElementById('combat-zoom')!
   const zoomReset = document.getElementById('zoom-reset')!
   const initialZoom = renderer.getZoom()
@@ -557,10 +566,12 @@ function main(): void {
   }, true)
 
   // ── Game loop ─────────────────────────────────────────────────────────────
+  const canAdvance = () => screens.mode === 'combat' && !paused && !document.hidden && !screens.transitioning
+  const battleRunning = () => canAdvance() && !sequence.active && state.missionResult === 'none'
   const ticker = new FixedTicker({
+    getSpeed: () => battleRunning() ? battleSpeed : 1,
     onTick: (tick) => {
-      if (screens.mode !== 'combat') return
-      if (paused || document.hidden || screens.transitioning) return
+      if (!canAdvance()) return
       if (sequence.active) {
         sequence.step()
         return
@@ -597,6 +608,8 @@ function main(): void {
       const aim = weapon && !paused ? input.getAimPoint() : null
       canvas.style.cursor = aim ? 'none' : ''
       bridge.render(mode === 'combat' && !paused && !sequence.active && state.missionResult === 'none' ? state : undefined)
+      const hideSpeed = !battleRunning()
+      if (speedButton.hidden !== hideSpeed) speedButton.hidden = hideSpeed
       if (zoomPanel.hidden !== hideZoom) zoomPanel.hidden = hideZoom
       if (debugMode && mode === 'combat' && !document.hidden) updateFps()
       else if (!fps.hidden) fps.hidden = true

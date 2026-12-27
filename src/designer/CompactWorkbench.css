@@ -156,6 +156,7 @@
   line-height: 1.5;
 }
 .sd-refit-row span { text-align: right; white-space: normal; overflow-wrap: anywhere; }
+.sd-refit-row .sd-refit-conflict { grid-column: 1 / -1; text-align: left; color: #ffcf88; }
 .sd-refit-delta {
   display: inline-block;
   margin-inline-start: 3px;

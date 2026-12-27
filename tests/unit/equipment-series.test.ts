@@ -153,7 +153,9 @@ describe('bridge and auxiliary equipment marks', () => {
   it('refits a single sonar in place, persists its mark and increases speed', () => {
     const sonar = HLG_PART_BY_ID['part.aux.sonar']!
     const gamma = HLG_PART_BY_ID['part.aux.sonar.mkgamma']!
-    const fitted = equipAuxiliary(destroyer, design, sonar)
+    const withoutSensors = { ...design, components: design.components.filter(c => c.category !== 'aux') }
+    const fitted = equipAuxiliary(destroyer, withoutSensors, sonar)
+    expect(fitted).not.toBe(withoutSensors)
     expect(equipAuxiliary(destroyer, fitted, sonar)).toBe(fitted)
     const legacy = { ...fitted, components: [...fitted.components, { ...fitted.components.at(-1)!, id: 'legacy-copy' }] }
     expect(calculateHLGStats(destroyer, legacy).canDeploy).toBe(true)

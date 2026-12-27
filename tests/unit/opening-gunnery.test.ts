@@ -8,19 +8,19 @@ import { TICKS_PER_SECOND } from '../../src/game/simulation/ticker'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 
-it('ramps up to 25 knots over 56 ticks and covers 270 m per second on the opening charts', () => {
+it('ramps up to 25 knots over 56 ticks and covers 135 m per second on the opening charts', () => {
   for (const stage of [1, 2, 3, 4]) {
     const state = createInitialState('destroyer', stage)
     const ship = state.entities.get('ship.player') as ShipEntity
     state.entities = new Map([[ship.id, ship]])
     state.mapObstacles = []
     Object.assign(ship, { speed: 0, targetSpeed: 2.5, maxSpeed: 2.5, angle: 0 })
-    expect(movementScale(state)).toBe(stage <= 3 ? 3.6 : 3)
+    expect(movementScale(state)).toBe(stage <= 3 ? 1.8 : 1.5)
     const first = stepMovement(state, 30).entities.get(ship.id) as ShipEntity
     expect(first.speed).toBeCloseTo(stage <= 3 ? 1.35 : 2.5)
     const full = stepMovement(state, 56)
     const end = stepMovement(full, 30).entities.get(ship.id) as ShipEntity
-    expect(end.pos.x - (full.entities.get(ship.id) as ShipEntity).pos.x).toBeCloseTo(stage <= 3 ? 270 : 225)
+    expect(end.pos.x - (full.entities.get(ship.id) as ShipEntity).pos.x).toBeCloseTo(stage <= 3 ? 135 : 112.5)
   }
 })
 
@@ -53,7 +53,7 @@ function expectLanding({ shell, fired, rng }: ReturnType<typeof practice>) {
 
 it('stops a fast patrol round at 950 m without overshooting the last partial step', () => {
   const shot = practice(950, 42, 'weapon.gun.40mm.boat')
-  expect(Math.hypot(shot.shell.vel.x, shot.shell.vel.y)).toBeCloseTo(1600 / TICKS_PER_SECOND)
+  expect(Math.hypot(shot.shell.vel.x, shot.shell.vel.y)).toBeCloseTo(840 / TICKS_PER_SECOND)
   expectLanding(shot)
 })
 
@@ -80,7 +80,7 @@ it('fans out 10 cm L/45 triple salvos at 840 m without slowing the shells', () =
     const shells = [...fired.entities.values()].filter(e => e.kind === 'projectile')
     expect(shells).toHaveLength(3)
     const ys = shells.map(shell => {
-      expect(Math.hypot(shell.vel.x, shell.vel.y)).toBeCloseTo(1600 / TICKS_PER_SECOND)
+      expect(Math.hypot(shell.vel.x, shell.vel.y)).toBeCloseTo(840 / TICKS_PER_SECOND)
       return shell.targetPos!.y
     })
     return Math.max(...ys) - Math.min(...ys)
@@ -108,11 +108,11 @@ it('spreads starter rounds on both axes, widening with range and stopping at max
 it('lands on the seeded point without overshooting on the last tick', () => {
   const shot = practice(600, 42)
   const { shell } = shot
-  expect(shell.lifetime).toBe(14)
+  expect(shell.lifetime).toBe(25)
   expect(shell.targetPos).toEqual(practice(600, 42).shell.targetPos)
   expect(shell.damage).toBeGreaterThanOrEqual(31)
   expect(shell.damage).toBeLessThanOrEqual(41)
-  expect(Math.hypot(shell.vel.x, shell.vel.y)).toBeCloseTo(1300 / TICKS_PER_SECOND)
+  expect(Math.hypot(shell.vel.x, shell.vel.y)).toBeCloseTo(720 / TICKS_PER_SECOND)
   expectLanding(shot)
 })
 
