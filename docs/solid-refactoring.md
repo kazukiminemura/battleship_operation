@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 部品検索、分類 | [part-palette](../src/designer/part-palette.ts) | [兵装検索・開発](../tests/e2e/designer-weapons.spec.ts) |
 | 換装、砲身数、搭載一覧 | [WeaponRefit](../src/designer/WeaponRefit.tsx)、[weapon-slots](../src/designer/weapon-slots.ts)、[LoadoutPanel](../src/designer/LoadoutPanel.tsx) | [換装](../tests/e2e/designer-refit.spec.ts) |
+| 選択・移動・Ctrlコピー | [ShipDesigner](../src/designer/ShipDesigner.tsx) の `handleMoveComponent`・`startCopy`・`handleCopyComponent`、[上面図](../src/designer/HLGGrid.tsx) の `gridStyle`、[側面図](../src/designer/ShipBlueprint.tsx) | [連続配置とコピー](../tests/e2e/continuous-placement.spec.ts)、[左右対称](../tests/e2e/design-area.spec.ts) |
 | 配置操作、射角表示 | [HLGGrid](../src/designer/HLGGrid.tsx)、[FiringArcOverlay](../src/designer/FiringArcOverlay.tsx) | [設計図](../tests/e2e/designer-drawings.spec.ts) |
 | 配置可否、初期装備、旧データ移行 | [hlg-placement](../src/designer/hlg-placement.ts)、[hlg-layout](../src/designer/hlg-layout.ts) | [配置](../tests/unit/hlg-system.test.ts)、[簡易設計](../tests/e2e/designer-quick.spec.ts) |
 | 性能計算、数値表示、出撃時の変換 | [hlg-stats](../src/designer/hlg-stats.ts)、[ShipStats](../src/designer/ShipStats.tsx)、[hlg-loadout](../src/designer/hlg-loadout.ts) | [設計と戦闘の一致](../tests/unit/design-combat-sync.test.ts) |

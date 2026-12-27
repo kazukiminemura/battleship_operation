@@ -36,10 +36,12 @@ export function GroupedLoadoutPanel({
 }
 
 export function WeaponSlotStrip({
+  shortcuts,
   slots,
   selectedWeaponSlot,
   onSelect,
 }: {
+  shortcuts: boolean
   slots: WeaponSlotItem[]
   selectedWeaponSlot: number | null
   onSelect: (slotIndex: number) => void
@@ -47,7 +49,8 @@ export function WeaponSlotStrip({
   const used = slots.filter(slot => !!slot.part).length
   return (
     <div className="sd-loadout-slots">
-      <div className="sd-loadout-slots-title">兵装スロット {used}/{MAX_WEAPON_SLOTS} <small>選んで換装・追加</small></div>
+      <div className="sd-loadout-slots-title">兵装スロット {used}/{MAX_WEAPON_SLOTS} <small>{shortcuts ? 'クリック・1〜8キーで換装' : '選んで換装・追加'}</small>
+      </div>
       <div className="sd-loadout-slot-grid">
         {slots.map((part, index) => {
           const selected = selectedWeaponSlot === index
@@ -58,6 +61,7 @@ export function WeaponSlotStrip({
               type="button"
               onClick={() => onSelect(index)}
               aria-pressed={selected}
+              aria-keyshortcuts={shortcuts ? String(index + 1) : undefined}
               aria-haspopup="dialog"
               title={part.part ? `${refitName(part.part, part.components[0]?.barrels)} ×${part.count}` : undefined}
               aria-label={`兵装スロット${index + 1}${part.part ? ` ${part.part.name}` : ' 空'}`}

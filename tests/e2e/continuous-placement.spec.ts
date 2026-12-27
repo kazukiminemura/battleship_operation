@@ -1,3 +1,4 @@
+import { openDesigner } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
 for (const [area, name, finishWithEscape] of [
@@ -6,9 +7,7 @@ for (const [area, name, finishWithEscape] of [
 ] as const) {
   test(`manual placement keeps ${name} active and records each placement separately`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.goto('/')
-    await page.keyboard.press('Enter')
-    await page.locator('[data-panel="design"]').click()
+    await openDesigner(page)
     const button = (label: string) => page.getByRole('button', { name: label, exact: true })
     await button('手動設計').click()
     await page.getByRole('button', { name: '一括操作' }).click()
@@ -83,10 +82,32 @@ for (const [area, name, finishWithEscape] of [
   })
 }
 
+test('tapping Ctrl after selection copies a weapon or machinery once and keeps the original', async ({ page }) => {
+  await openDesigner(page)
+  for (const name of ['10cm', '小型煙突', '小型艦橋', 'ボイラー', 'タービン']) {
+    if (name === 'ボイラー') await page.getByRole('button', { name: '機関設計' }).click()
+    const parts = page.locator(`button.sd-hlg-component[aria-label^="${name}"]`)
+    const source = parts.first()
+    await source.click()
+    const mirror = page.getByLabel('左右対称配置')
+    if (await mirror.isVisible()) await mirror.uncheck()
+    const original = await source.getAttribute('style')
+    const count = await parts.count()
+    await page.keyboard.press('Control')
+    await expect(page.locator('.sd-placing')).toContainText('コピー中')
+    await page.locator('.sd-hlg-cell--valid').first().click({ timeout: 4000 })
+    await expect(parts).toHaveCount(count + 1)
+    await expect(source).toHaveAttribute('style', original!)
+    await expect(page.locator('.sd-placing, .sd-hlg-cell--valid')).toHaveCount(0)
+    await source.click()
+    await page.keyboard.press('Control+z')
+    await expect(parts).toHaveCount(count)
+    await expect(page.locator('.sd-placing')).toHaveCount(0)
+  }
+})
+
 test('Ctrl click on the source or destination copies without moving the originals', async ({ page }) => {
-  await page.goto('/')
-  await page.keyboard.press('Enter')
-  await page.locator('[data-panel=design]').click()
+  await openDesigner(page)
   const guns = page.locator('button.sd-hlg-component[aria-label^="20mm"]')
   await expect(guns).toHaveCount(4)
   const originals = () => guns.evaluateAll(items => items.slice(0, 4).map(item => item.getAttribute('style')))
@@ -103,14 +124,17 @@ test('Ctrl click on the source or destination copies without moving the original
   await page.keyboard.up('Control')
   await expect(guns).toHaveCount(7)
   expect(await originals()).toEqual(before)
+  await expect(page.locator('.sd-placing, .sd-selection-actions')).toHaveCount(0)
+  await guns.first().click()
+  await page.keyboard.press('Control')
+  await expect(page.locator('.sd-placing')).toContainText('コピー中')
   await page.keyboard.press('Escape')
   await expect(page.locator('.sd-placing')).toHaveCount(0)
+  await expect(guns).toHaveCount(7)
 })
 
 test('Ctrl click on the elevation starts copying the same gun into the plan', async ({ page }) => {
-  await page.goto('/')
-  await page.keyboard.press('Enter')
-  await page.locator('[data-panel=design]').click()
+  await openDesigner(page)
   const guns = page.locator('button.sd-hlg-component[aria-label^="10cm"]')
   await expect(guns).toHaveCount(2)
   await page.locator('.sd-blueprint-part[aria-label^="10cm"] .sd-blueprint-hitbox').first().click({ modifiers: ['Control'] })
@@ -121,9 +145,7 @@ test('Ctrl click on the elevation starts copying the same gun into the plan', as
 
 test('a Ctrl drag starts repeated single copies with the same mount height and slot', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/')
-  await page.keyboard.press('Enter')
-  await page.locator('[data-panel=design]').click()
+  await openDesigner(page)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('手動設計').click()
   await page.getByRole('button', { name: '一括操作' }).click()
@@ -157,9 +179,7 @@ test('a Ctrl drag starts repeated single copies with the same mount height and s
 test('boiler snaps inward at the edge of the magnetic area without shifting the drawing', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/')
-  await page.keyboard.press('Enter')
-  await page.locator('[data-panel=design]').click()
+  await openDesigner(page)
   for (const name of ['手動設計', '一括操作', '全装備を外す', '機関設計']) {
     await page.getByRole('button', { name, exact: true }).click()
   }
@@ -210,9 +230,7 @@ test('copy button allows an exact opposite boiler and keeps copying until stoppe
   await page.setViewportSize({ width: 3840, height: 2160 })
   await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ shipClass: 'battleship' })))
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/')
-  await page.keyboard.press('Enter')
-  await page.locator('[data-panel=design]').click()
+  await openDesigner(page)
   await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('手動設計').click()
@@ -274,9 +292,7 @@ test('placement sound plays once for a pair, skips invalid drops and respects mu
       return set.call(this, value, time)
     }
   })
-  await page.goto('/')
-  await page.keyboard.press('Enter')
-  await page.locator('[data-panel=design]').click()
+  await openDesigner(page)
   await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('手動設計').click()
@@ -310,9 +326,7 @@ test('placement sound plays once for a pair, skips invalid drops and respects mu
 })
 
 test('quick blocks snap repeatedly and undo only the latest placement', async ({ page }) => {
-  await page.goto('/')
-  await page.keyboard.press('Enter')
-  await page.locator('[data-panel="design"]').click()
+  await openDesigner(page)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('3Dドック').click()
   const gun = button('主砲を配置')
@@ -352,9 +366,7 @@ test('quick blocks snap repeatedly and undo only the latest placement', async ({
 })
 
 test('a block can be dragged from the quick palette onto the deck', async ({ page }) => {
-  await page.goto('/')
-  await page.keyboard.press('Enter')
-  await page.locator('[data-panel="design"]').click()
+  await openDesigner(page)
   const weapons = page.locator('button.sd-hlg-component--weapon')
   await expect(weapons.first()).toBeVisible()
   const initial = await weapons.count()
@@ -371,9 +383,7 @@ test('a block can be dragged from the quick palette onto the deck', async ({ pag
 
 test('quick placement keeps the deck in view on a short landscape screen', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 })
-  await page.goto('/')
-  await page.keyboard.press('Enter')
-  await page.locator('[data-panel="design"]').click()
+  await openDesigner(page)
   await page.getByRole('button', { name: '主砲を配置', exact: true }).click()
   const cell = page.locator('.sd-hlg-cell--valid').first()
   await expect(cell).toBeInViewport({ ratio: 1 })

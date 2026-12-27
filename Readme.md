@@ -3,7 +3,7 @@
 
 Battleship Operation は、艦船設計・艦隊戦・リアルタイム海戦を Web ゲームとして実装していくプロトタイプです。
 
-現在は Vite + TypeScript + Canvas で、決定論的な戦闘シミュレーション、プレイヤー艦の移動、複数兵装、敵艦 AI、HUD、WebAudio による戦闘音、ユニットテスト用の simulation harness を備えています。
+現在は Vite + TypeScript + Canvas で、決定論的な戦闘シミュレーション、プレイヤー艦の移動、複数兵装、敵艦 AI、HUD、WebAudio による戦闘音、ヘッドレス実行用の simulation runner を備えています。
 
 ## 初めての出撃
 
@@ -265,7 +265,6 @@ src/
       hud.ts            # in-combat HUD
       ...               # other screens
   harness/
-    fixtures/     # simulation fixtures
     simulation/   # headless simulation runner
 tests/
   unit/           # Vitest unit tests

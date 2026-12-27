@@ -111,7 +111,7 @@ export function HLGGrid({
   sideLayer: SVGGElement | null
   ctrlCopyMode: boolean
   setCtrlCopyMode: (active: boolean) => void
-  onStartCopy: (component: HLGComponentInstance) => void
+  onStartCopy: (component: HLGComponentInstance, copyOnce?: boolean) => void
   design: HLGDesign
   drawingDesign: HLGDesign
   hoverCell?: HLGCell
@@ -144,10 +144,11 @@ export function HLGGrid({
   const gridRef = useRef<HTMLDivElement | null>(null)
   type DragState = { startX: number; startY: number; id: string; cell: HLGCell; moved: boolean; copying: boolean; deleteCandidate: boolean; blocked: boolean }
   const dragRef = useRef<DragState | null>(null)
-  const suppressCopyClick = useRef(false)
+  const suppressDropClick = useRef(false)
   const [drag, setDrag] = useState<DragState | null>(null)
   const [pointerTile, setPointerTile] = useState<HLGCell | null>(null)
   const mounted = design.components.find(item => item.instanceId === selectedComponentId)
+  const ctrlTap = useRef<HLGComponentInstance | null>(null)
   const activePart = selectedPart ?? (mounted && HLG_PART_BY_ID[mounted.partId])
   const orientation = selectedPart ? copyRotation : mounted?.rotation
   const targets = useMemo(() => {
@@ -189,28 +190,41 @@ export function HLGGrid({
   }
 
   useEffect(() => {
-    const handleBlur = () => { setCtrlCopyMode(false); setDragState(null) }
+    const cancelTap = () => { ctrlTap.current = null }
+    const handleBlur = () => { cancelTap(); setCtrlCopyMode(false); setDragState(null) }
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat) return
+      cancelTap()
       if (event.key === 'Escape') setDragState(null)
       if (event.key === 'Control') {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || event.metaKey ||
+            document.querySelector('.sd-root :popover-open, dialog[open]:not(.sd-campaign)') ||
+            (event.target instanceof HTMLElement && event.target.closest('input:not([type=checkbox]), textarea, [contenteditable=true]'))) return
         setCtrlCopyMode(true)
         if (dragRef.current) setDragState({ ...dragRef.current, copying: true })
-        else if (hoverCell) onMovePreview(null)
+        else {
+          ctrlTap.current = mounted ?? null
+          if (hoverCell) onMovePreview(null)
+        }
       }
     }
     const handleKeyUp = (event: KeyboardEvent) => {
-      // The active drag keeps its own copy flag until pointer-up.
-      if (event.key === 'Control') setCtrlCopyMode(false)
+      if (event.key !== 'Control') return
+      setCtrlCopyMode(false)
+      if (mounted && ctrlTap.current === mounted) onStartCopy(mounted, true)
+      cancelTap()
     }
+    window.addEventListener('pointerdown', cancelTap, true)
     window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('keyup', handleKeyUp)
     window.addEventListener('blur', handleBlur)
     return () => {
+      window.removeEventListener('pointerdown', cancelTap, true)
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('keyup', handleKeyUp)
       window.removeEventListener('blur', handleBlur)
     }
-  }, [design, hull, onMovePreview, hoverCell, setCtrlCopyMode])
+  }, [design, hull, onMovePreview, hoverCell, setCtrlCopyMode, mounted, onStartCopy])
 
   const cellFromClient = (clientX: number, clientY: number): { cell: HLGCell; outOfBounds: boolean } | null => {
     const grid = gridRef.current
@@ -258,7 +272,7 @@ export function HLGGrid({
     if (copyRotation !== undefined && !mounted && !event.ctrlKey && !ctrlCopyMode) return
     const pointerCell = cellFromPointer(event)
     if (!pointerCell) return
-    suppressCopyClick.current = false
+    suppressDropClick.current = false
     event.currentTarget.setPointerCapture(event.pointerId)
     event.preventDefault()
     event.stopPropagation()
@@ -303,14 +317,15 @@ export function HLGGrid({
     event.preventDefault()
     event.stopPropagation()
     if (current.copying && !current.moved && mounted) {
-      suppressCopyClick.current = true
+      suppressDropClick.current = true
       onStartCopy(mounted)
     } else if (current.deleteCandidate && current.moved && !current.copying) {
       onDeleteComponent(current.id)
     } else if (!current.deleteCandidate && !current.blocked && current.moved) {
-      // Captured pointers also click the source after drop. Keep the copy tool active.
-      if (current.copying) suppressCopyClick.current = onCopyComponent(current.id, current.cell)
-      else onMoveComponent(current.id, current.cell)
+      // A captured pointer also clicks the source after dropping it.
+      suppressDropClick.current = current.copying
+        ? onCopyComponent(current.id, current.cell)
+        : onMoveComponent(current.id, current.cell)
     }
     setDragState(null)
   }
@@ -415,6 +430,15 @@ export function HLGGrid({
     mountHeight: mounted?.mountHeight ?? placementHeight,
     barrels: mounted?.barrels ?? slotBarrels(design, activePart, selectedWeaponSlot ?? undefined),
   } : null)
+  const gridStyle = (component: HLGComponentInstance, part: HLGPartDefinition) => {
+    const { top, left, w, h } = componentRect(component, part)
+    const rows = Math.ceil(h)
+    return {
+      gridColumn: `${spec.rows - Math.floor(top) - rows + 1} / span ${rows}`,
+      gridRow: `${Math.floor(left) + 1} / span ${Math.ceil(w)}`,
+    }
+  }
+
   const ghost = (item: HLGComponentInstance, legal: boolean) => {
     const { x, y } = frame.origin(item)
     const lines = partDrawing(frame, item, HLG_PART_BY_ID[item.partId]!)
@@ -506,45 +530,31 @@ export function HLGGrid({
         {moving && layer === 'deck' && ghost(moving, moveValid)}
         {moving && activePart && [drag?.copying ? undefined : moving, movingMate].map(item => {
           if (!item) return null
-          const rect = componentRect(item, activePart)
-          const footprint = rotateFootprint(activePart.footprint, item.rotation)
           return <div key={item.instanceId} aria-hidden="true" className={`sd-hlg-placement-ghost sd-move-ghost sd-hlg-placement-ghost--${moveValid ? 'valid' : 'invalid'}`}
-            style={{
-              gridColumn: `${spec.rows - Math.floor(rect.top) - Math.ceil(footprint.h) + 1} / span ${Math.ceil(footprint.h)}`,
-              gridRow: `${Math.floor(rect.left) + 1} / span ${Math.ceil(footprint.w)}`,
-            }}>
+            style={gridStyle(item, activePart)}>
             {layer === 'internal' && <PartPlanDrawing part={activePart} rotation={item.rotation} />}
           </div>
         })}
         {previewComponent && selectedPart && placementPreviewCell && (() => {
           const rotation = previewComponent.rotation
-          const footprint = rotateFootprint(selectedPart.footprint, rotation)
-          const rect = componentRect(previewComponent, selectedPart)
           const valid = placementValid
           const mate = valid && mirrorPlacement && !isSharedDeckPart(selectedPart.category)
             ? placementMate(hull, design, previewComponent) : undefined
-          const mirrorPreview = mate && (mate.valid || !machinery)
-            ? { ...mate, rect: componentRect(mate.component, selectedPart) } : null
+          const mirrorPreview = mate && (mate.valid || !machinery) ? mate : null
           return (
             <>
               {layer === 'deck' && ghost(previewComponent, valid)}
               {layer === 'deck' && mirrorPreview && ghost(mirrorPreview.component, mirrorPreview.valid)}
               <div
                 className={`sd-hlg-placement-ghost sd-hlg-component--${selectedPart.category}${valid ? ' sd-hlg-placement-ghost--valid' : ' sd-hlg-placement-ghost--invalid'}`}
-                style={{
-                  gridColumn: `${spec.rows - Math.floor(rect.top) - Math.ceil(footprint.h) + 1} / span ${Math.ceil(footprint.h)}`,
-                  gridRow: `${Math.floor(rect.left) + 1} / span ${Math.ceil(footprint.w)}`,
-                }}
+                style={gridStyle(previewComponent, selectedPart)}
               >
                 {layer === 'internal' && <PartPlanDrawing part={selectedPart} rotation={rotation} />}<span className="sd-plan-part-label">{shortPartName(selectedPart)}</span>
               </div>
               {mirrorPreview && (
                 <div
                   className={`sd-hlg-placement-ghost sd-hlg-placement-ghost--mirror sd-hlg-component--${selectedPart.category}${mirrorPreview.valid ? ' sd-hlg-placement-ghost--valid' : ' sd-hlg-placement-ghost--invalid'}`}
-                  style={{
-                    gridColumn: `${spec.rows - Math.floor(mirrorPreview.rect.top) - Math.ceil(footprint.h) + 1} / span ${Math.ceil(footprint.h)}`,
-                    gridRow: `${Math.floor(mirrorPreview.rect.left) + 1} / span ${Math.ceil(footprint.w)}`,
-                  }}
+                  style={gridStyle(mirrorPreview.component, selectedPart)}
                 >
                   {layer === 'internal' && <PartPlanDrawing part={selectedPart} rotation={mirrorPreview.component.rotation} />}<span className="sd-plan-part-label">対称</span>
                 </div>
@@ -559,16 +569,11 @@ export function HLGGrid({
           const selected = selectedComponentId === component.instanceId || mateId === component.instanceId
           if (component.instanceId === mateId && moving && !movingMate) return null
           const displayedComponent = hoverCell ? component : drawingDesign.components.find(item => item.instanceId === component.instanceId) ?? component
-          const footprint = rotateFootprint(part.footprint, displayedComponent.rotation)
-          const rect = componentRect(displayedComponent, part)
           return (
             <button
               key={component.instanceId}
               className={`sd-hlg-component sd-hlg-component--${component.category}${selected ? ' sd-hlg-component--selected' : ''}${drag?.id === component.instanceId ? ' sd-hlg-component--dragging' : ''}${drag?.id === component.instanceId && drag.copying ? ' sd-hlg-component--copying' : ''}${drag?.id === component.instanceId && drag.deleteCandidate ? ' sd-hlg-component--delete' : ''}${drag?.id === component.instanceId && !dragValid && !drag.deleteCandidate ? ' sd-hlg-component--invalid' : ''}`}
-              style={{
-                gridColumn: `${spec.rows - Math.floor(rect.top) - Math.ceil(footprint.h) + 1} / span ${Math.ceil(footprint.h)}`,
-                gridRow: `${Math.floor(rect.left) + 1} / span ${Math.ceil(footprint.w)}`,
-              }}
+              style={gridStyle(displayedComponent, part)}
               onPointerDown={(event) => beginDrag(event, component)}
               onPointerMove={updateDrag}
               onPointerUp={finishDrag}
@@ -576,8 +581,8 @@ export function HLGGrid({
               onLostPointerCapture={() => setDragState(null)}
               onClick={(event) => {
                 event.stopPropagation()
-                if (event.detail && suppressCopyClick.current) {
-                  suppressCopyClick.current = false
+                if (event.detail && suppressDropClick.current) {
+                  suppressDropClick.current = false
                   return
                 }
                 if (placeSelectedPartAtPointer(event) || copyRotation !== undefined) return
@@ -598,15 +603,10 @@ export function HLGGrid({
           const part = source ? HLG_PART_BY_ID[source.partId] : undefined
           if (!source || !part) return null
           const rotation = placementRotation(spec, part, drag.cell, source.rotation)
-          const footprint = rotateFootprint(part.footprint, rotation)
-          const rect = componentRect({ ...source, cell: drag.cell, rotation }, part)
           return (
             <div
               className={`sd-hlg-copy-ghost sd-hlg-component--${source.category}${drag.deleteCandidate ? ' sd-hlg-copy-ghost--delete' : ''}${!dragValid && !drag.deleteCandidate ? ' sd-hlg-copy-ghost--invalid' : ''}`}
-              style={{
-                gridColumn: `${spec.rows - Math.floor(rect.top) - Math.ceil(footprint.h) + 1} / span ${Math.ceil(footprint.h)}`,
-                gridRow: `${Math.floor(rect.left) + 1} / span ${Math.ceil(footprint.w)}`,
-              }}
+              style={gridStyle({ ...source, cell: drag.cell, rotation }, part)}
             >
               {layer === 'internal' && <PartPlanDrawing part={part} rotation={source.rotation} barrels={source.barrels} />}<span className="sd-plan-part-label">コピー</span>
             </div>

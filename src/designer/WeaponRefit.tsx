@@ -20,7 +20,8 @@ const tubeCounts = Array.from({ length: MAX_TORPEDO_TUBES }, (_, i) => i + 1)
 
 export const adjustableMount = (part: HLGPartDefinition) => part.type === 'gun' || isTorpedoRack(part)
 
-export function BarrelPicker({ slot, part, available, onChange }: {
+export function BarrelPicker({ slot, part, available, onChange, shortcuts = false }: {
+  shortcuts?: boolean
   slot: WeaponSlotItem
   part: HLGPartDefinition
   available: HLGPartDefinition[]
@@ -34,10 +35,22 @@ export function BarrelPicker({ slot, part, available, onChange }: {
         return model?.barrels ? [{ model, count: model.barrels }] : []
       })
     : (isTorpedoRack(part) ? tubeCounts : gunCounts).map(count => ({ model: part, count }))
+  const current = slot.components[0]?.barrels ?? part.barrels ?? 1
+  if (shortcuts) return <div className="sd-barrel-shortcuts" role="group" aria-label={`スロット${slot.slot + 1} 全${slot.count}基の連装数`}>
+    連装数
+    {choices.map(({ model, count }) => {
+      const locked = !available.includes(model)
+      return <button type="button" key={count} aria-pressed={current === count} disabled={locked}
+        aria-label={barrelLabel(count)} title={barrelLabel(count) + (locked ? '（未開発）' : priceSuffix(model, count))}
+        onClick={() => { if (count !== current) onChange(model, count) }}>
+        {count === 1 ? '単' : count}<span>{count === 1 ? '装' : '連装'}</span>
+      </button>
+    })}
+    全{slot.count}基
+  </div>
   return <label className="sd-barrel-picker">
     <span>連装数</span>
-    <select aria-label={`スロット${slot.slot + 1}の連装数（全${slot.count}基）`}
-      value={slot.components[0]?.barrels ?? part.barrels ?? 1}
+    <select aria-label={`スロット${slot.slot + 1}の連装数（全${slot.count}基）`} value={current}
       onChange={event => {
         const choice = choices.find(item => item.count === Number(event.target.value))
         if (choice) onChange(choice.model, choice.count)

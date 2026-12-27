@@ -88,7 +88,6 @@
 .sd-campaign-row { padding-block: 10px; }
 .sd-campaign-row + .sd-campaign-row { border-top: 1px solid #2e454f; }
 .sd-campaign-row:last-child { padding-bottom: 2px; }
-.sd-campaign-bonus { display: inline-block; margin-left: 12px; color: #8de3c3; }
 .sd-escort-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -132,7 +131,6 @@
   .sd-campaign-body > section { padding: 9px; }
   .sd-campaign .sd-operation { padding: 10px; }
   .sd-campaign .sd-tech { padding: 6px; }
-  .sd-campaign-bonus { display: block; margin: 2px 0 0; }
   .sd-campaign-row button { min-width: 85px; font-size: 12px; padding: 7px 4px; }
 }
 .sd-archive summary { cursor: pointer; padding: 9px 0; color: #9df5d1; }

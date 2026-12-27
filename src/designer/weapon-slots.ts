@@ -18,8 +18,7 @@ export interface WeaponSlotItem {
   components: HLGComponentInstance[]
 }
 
-export function availableSlot(design: HLGDesign, part: HLGPartDefinition): number | null {
-  const slots = weaponSlotItems(design)
+export function availableSlot(slots: readonly WeaponSlotItem[], part: HLGPartDefinition): number | null {
   return slots.find(slot => slot.part?.partId === part.partId)?.slot ?? slots.find(slot => !slot.part)?.slot ?? null
 }
 

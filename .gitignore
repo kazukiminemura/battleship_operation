@@ -11,4 +11,4 @@ src/assets/audio/local/
 
 .claude/
 
-scripts/blender/__pycache__/
+__pycache__/

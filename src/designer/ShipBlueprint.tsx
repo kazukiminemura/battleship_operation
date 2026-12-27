@@ -30,7 +30,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
 }) {
   const svgRef = useRef<SVGSVGElement | null>(null)
   const dragRef = useRef<{ id: string; x: number; origin: HLGCell; cell: HLGCell; copying: boolean } | null>(null)
-  const suppressCopyClick = useRef(false)
+  const suppressDropClick = useRef(false)
   const frame = drawingFrame(hull)
   const [pointerRow, setPointerRow] = useState<number | null>(null)
   const { spec, waterline, metre, pitch } = frame
@@ -74,7 +74,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
     return () => { window.removeEventListener('blur', cancelMove); window.removeEventListener('keydown', onKey) }
   }, [cancelMove])
   const beginMove = (event: ReactPointerEvent<SVGGElement>, component: HLGComponentInstance) => {
-    suppressCopyClick.current = false
+    suppressDropClick.current = false
     if (event.button !== 0 || !onMove || (placement && !event.ctrlKey)) return
     setPointerRow(null)
     event.preventDefault()
@@ -113,10 +113,12 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
     dragRef.current = null
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
     if (drag.copying) {
-      suppressCopyClick.current = true
+      suppressDropClick.current = true
       if (drag.cell.r === drag.origin.r && source) onStartCopy(source)
       else if (stations.has(drag.cell.r)) onCopy(drag.id, drag.cell)
-    } else if (drag.cell.r !== drag.origin.r && stations.has(drag.cell.r)) onMove?.(drag.id, drag.cell)
+    } else if (drag.cell.r !== drag.origin.r && stations.has(drag.cell.r) && onMove) {
+      suppressDropClick.current = onMove(drag.id, drag.cell)
+    }
     onMovePreview?.(null)
   }
   return <section className="sd-blueprint" aria-label="艦船側面図">
@@ -160,8 +162,8 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
         const controls = active ? {
           role: 'button', tabIndex: 0, 'aria-label': `${part.name}を選択`,
           onClick: (event: React.MouseEvent) => {
-            if (suppressCopyClick.current && event.detail) {
-              suppressCopyClick.current = false
+            if (suppressDropClick.current && event.detail) {
+              suppressDropClick.current = false
               event.stopPropagation()
               return
             }
