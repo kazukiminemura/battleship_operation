@@ -1,4 +1,5 @@
-import { depthMount, type HLGComponentCategory, type HLGPartDefinition } from './hlg-system'
+import { funnelCountries, funnelShape } from '../game/data/funnel-shape'
+import { equipmentCategory, depthMount, type HLGComponentCategory, type HLGPartDefinition } from './hlg-system'
 
 export const CATEGORY_LABEL: Record<HLGComponentCategory | 'all', string> = {
   all: '全部品',
@@ -54,11 +55,21 @@ export function normalizePartSearch(value: string): string {
   return value.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
 }
 
-export function partTypeLabel(part: HLGPartDefinition): string {
+export function matchesPalette(part: HLGPartDefinition, category: HLGComponentCategory | 'all', query: string) {
+  if (category !== 'all' && equipmentCategory(part) !== category) return false
+  return !query || [part.name, part.weaponFamily, paletteKind(part)].some(value => value && normalizePartSearch(value).includes(query))
+}
+
+export function paletteKind(part: HLGPartDefinition) {
+  const funnel = part.category === 'funnel' && funnelShape(part.partId)
+  return partTypeLabel(part) + (funnel ? ' · ' + funnelCountries[funnel.country] : '')
+}
+
+function partTypeLabel(part: HLGPartDefinition): string {
   if (depthMount(part)) return '爆雷'
   if (part.weaponFamily === '機雷兵装') return '機雷'
   if (part.type) return WEAPON_TYPE_LABEL[part.type]
-  return CATEGORY_LABEL[part.category]
+  return CATEGORY_LABEL[equipmentCategory(part)]
 }
 
 function paletteGroupOrder(part: HLGPartDefinition): number {
@@ -69,7 +80,7 @@ function paletteGroupOrder(part: HLGPartDefinition): number {
   if (part.type === 'missile') return 50
   if (part.category === 'bridge') return 60
   if (part.category === 'funnel') return 70
-  if (part.category === 'boiler') return 80
+  if (equipmentCategory(part) === 'boiler') return 80
   if (part.category === 'turbine') return 90
   if (part.category === 'aux') return 100
   if (part.category === 'armor') return 110
@@ -84,7 +95,7 @@ function palettePartSort(part: HLGPartDefinition): number {
 export function shortPartName(part: HLGPartDefinition): string {
   if (part.category === 'bridge') return '艦橋'
   if (part.category === 'funnel') return '煙'
-  if (part.category === 'boiler') return '缶'
+  if (equipmentCategory(part) === 'boiler') return '缶'
   if (part.category === 'turbine') return '機'
   if (part.category === 'aux') return '補'
   if (part.category === 'armor') return '装'

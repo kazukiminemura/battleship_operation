@@ -1,3 +1,5 @@
+import { flagshipSunk } from '../simulation/mission'
+import { SeededRandom } from '../simulation/random'
 import { applyGameLevel, type GameLevel } from './game-level'
 import { approachFirepower, type Approach } from '../data/approach'
 import { balanceEnemy } from './balance'
@@ -10,7 +12,7 @@ import { deployEscorts, type EscortRole } from '../simulation/escorts'
 import { campaignStages } from '../data/campaign-stages'
 import type { CombatState, WeaponType } from '../simulation/types'
 import type { HLGDesign, HLGStats } from '../../designer/hlg-system'
-import { crewLevel, designKey, difficultyOf, payout, recordBattle, salvage, threat, type Career } from './career'
+import { crewLevel, designKey, difficultyOf, payout, recordBattle, threat, type Career } from './career'
 
 export type Research = 'guns' | 'hull' | 'reload'
 export interface CampaignProgress {
@@ -81,7 +83,6 @@ interface Relic {
   id: string
   name: string
   detail: string
-  stage?: number
   guns?: number
   warhead?: number
   damage?: number
@@ -92,17 +93,23 @@ interface Relic {
 }
 
 export const relics: Relic[] = [
-  { id: 'loader', stage: 1, name: '試製自動装填機', detail: '装填速度 ＋20%', reload: .2 },
-  { id: 'warhead', stage: 3, name: '強化弾頭', detail: '魚雷・ミサイル威力 ＋50%', warhead: .5 },
-  { id: 'bulkhead', stage: 5, name: '多層隔壁', detail: '最大耐久 ＋30%', hull: .3 },
-  { id: 'sight', stage: 7, name: '精密射撃管制盤', detail: '主砲・副砲威力 ＋25%', guns: .25 },
-  { id: 'core', stage: 10, name: '巨艦の動力炉', detail: '全兵装スロットの威力と装填速度 ＋25%', damage: .25, reload: .25 },
-  { id: 'armored-loader', stage: 20, name: '装甲給弾機', detail: '最大耐久と装填速度 ＋20%', hull: .2, reload: .2 },
-  { id: 'flagship-control', stage: 30, name: '旗艦の火器管制装置', detail: '最大耐久 ＋15%・全兵装威力 ＋30%', hull: .15, damage: .3 },
-  { id: 'storm-radar', stage: 40, name: '嵐海電探', detail: '夜間索敵範囲 ＋35%・装填速度 ＋30%', detection: .35, reload: .3 },
-  { id: 'deep-keel', stage: 50, name: '深海竜骨', detail: '最大耐久 ＋40%・旋回速度 ＋25%', hull: .4, turn: .25 },
-  { id: 'ocean-reactor', stage: 60, name: '蒼海動力炉', detail: '全兵装威力 ＋35%・装填速度 ＋30%', damage: .35, reload: .3 },
-  ...salvage,
+  { id: 'loader', name: '試製自動装填機', detail: '装填速度 ＋20%', reload: .2 },
+  { id: 'warhead', name: '強化弾頭', detail: '魚雷・ミサイル威力 ＋50%', warhead: .5 },
+  { id: 'bulkhead', name: '多層隔壁', detail: '最大耐久 ＋30%', hull: .3 },
+  { id: 'sight', name: '精密射撃管制盤', detail: '主砲・副砲威力 ＋25%', guns: .25 },
+  { id: 'core', name: '巨艦の動力炉', detail: '全兵装スロットの威力と装填速度 ＋25%', damage: .25, reload: .25 },
+  { id: 'armored-loader', name: '装甲給弾機', detail: '最大耐久と装填速度 ＋20%', hull: .2, reload: .2 },
+  { id: 'flagship-control', name: '旗艦の火器管制装置', detail: '最大耐久 ＋15%・全兵装威力 ＋30%', hull: .15, damage: .3 },
+  { id: 'storm-radar', name: '嵐海電探', detail: '夜間索敵範囲 ＋35%・装填速度 ＋30%', detection: .35, reload: .3 },
+  { id: 'deep-keel', name: '深海竜骨', detail: '最大耐久 ＋40%・旋回速度 ＋25%', hull: .4, turn: .25 },
+  { id: 'ocean-reactor', name: '蒼海動力炉', detail: '全兵装威力 ＋35%・装填速度 ＋30%', damage: .35, reload: .3 },
+  { id: 'boost', name: '高速操舵機', detail: '旋回速度 ＋25%', turn: .25 },
+  { id: 'jackets', name: '耐圧防壁', detail: '最大耐久 ＋15%・旋回速度 ＋12%', hull: .15, turn: .12 },
+  { id: 'warhead-control', name: '遠隔信管', detail: '魚雷・ミサイル威力 ＋70%', warhead: .7 },
+  { id: 'prototype', name: '試製二段徹甲弾', detail: '主砲・副砲威力 ＋45%', guns: .45 },
+  { id: 'wake-drive', name: '試製雷撃機関', detail: '魚雷・ミサイル威力 ＋60%・旋回速度 ＋35%', warhead: .6, turn: .35 },
+  { id: 'relay-array', name: '試製広域管制塔', detail: '夜間索敵範囲 ＋70%・装填速度 ＋25%', detection: .7, reload: .25 },
+  { id: 'night-sight', name: '夜光照準器', detail: '夜間索敵範囲 ＋40%・全兵装威力 ＋25%', detection: .4, damage: .25 },
 ]
 
 export function initialProgress(): CampaignProgress {
@@ -162,22 +169,20 @@ export function settleMission(p: CampaignProgress, state: CombatState, design?: 
   const credits = won
     ? Math.floor((bonus + base * routePercent / 100) * payout[difficultyOf(p)]) + mastery
     : Math.floor(bounty / 2)
-  const service = recordBattle(p, state, design, lootSeed)
+  const service = recordBattle(p, state, design)
   const stageAfter = won ? (lapComplete ? 1 : stage + 1) : stage
-  // Milestones are guaranteed and replayable without awarding duplicate parts.
-  const drop = won ? relics.find(r => r.stage === stage) : undefined
-  const fresh = drop && !p.owned.includes(drop.id) ? drop : undefined
-  const recovered = [...(fresh ? [fresh.id] : []), ...(service?.found ?? [])]
-  const firstName = relics.find(item => item.id === recovered[0])?.name
+  const pool = flagshipSunk(state) ? relics.filter(item => !p.owned.includes(item.id)) : []
+  const loot = new SeededRandom(lootSeed ^ Math.imul((p.career?.victories ?? 0) + 1, 1009))
+  const drop = pool.length ? pool[loot.nextInt(0, pool.length - 1)] : undefined
   const progress: CampaignProgress = {
     ...p, stage: stageAfter, unlocked: Math.max(stageAfter, p.unlocked),
     laps: p.laps + Number(lapComplete), bestScores, credits: p.credits + credits,
-    owned: [...p.owned, ...recovered],
+    owned: drop ? [...p.owned, drop.id] : p.owned,
     career: service?.career ?? p.career,
   }
   const reward: CampaignReward = {
     bonus: state.bonus ? bonus : undefined, credits, balance: progress.credits, best, newRecord: score > previous,
-    lapComplete, drop: recovered.length > 1 ? firstName + ' ほか' + (recovered.length - 1) + '点' : firstName, saved: false,
+    lapComplete, drop: drop?.name, saved: false,
     report: service?.report, mastery,
   }
   return { progress, reward }

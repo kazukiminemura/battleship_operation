@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
 import { createDebugState, STATIC_DATA } from '../../src/game/data/masterdata'
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { combatStep } from '../../src/game/simulation/combat'
-import { generateAutoFireCommands } from '../../src/game/simulation/player-auto-commands'
+import { generateAutoFireCommands, generateShipFireCommands } from '../../src/game/simulation/player-auto-commands'
 import { createRngStreams } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
@@ -15,6 +16,7 @@ function encounter(distances: number[]) {
   // A broadside gives all three mounts a clear sector for target allocation.
   ship.angle = Math.PI / 2
   ship.autoPilot = false
+  ship.systems = systemRatings([{ partId: 'part.aux.radar' }])
   ship.weapons = ship.weapons.slice(0, 3).map(w => ({ ...w, autoFire: true }))
   state.entities.set(ship.id, ship)
   const enemies = distances.map((d, i) => {
@@ -23,11 +25,43 @@ function encounter(distances: number[]) {
     state.detectedByPlayer.add(e.id)
     return e
   })
+  state.radarLocks = new Map(enemies.map(e => [e.id, state.tick]))
   return { state, ship, enemies }
 }
 
+it('concentrates flagship and escort fire on a locked boss before focus and distribution', () => {
+  const { state, ship, enemies } = encounter([500, 900])
+  const boss = enemies[1]!
+  boss.templateId = 'hull.enemy.boss.dreadnought'
+  const escort = { ...ship, id: 'ship.escort.1' }
+  state.entities.set(escort.id, escort)
+  for (const actor of [ship, escort]) {
+    expect(generateShipFireCommands(state, actor).map(c => c.target)).toEqual([boss.pos, boss.pos, boss.pos])
+  }
+  state.fleetOrder = 'focus'
+  expect(generateShipFireCommands(state, escort).map(c => c.target)).toEqual([boss.pos, boss.pos, boss.pos])
+  const manual = { type: 'fire.slot', actorId: ship.id, tick: state.tick, value: 0, target: enemies[0]!.pos } as const
+  expect(generateAutoFireCommands(state, true, [manual]).map(c => c.target)).toEqual([boss.pos, boss.pos])
+})
+
+it('falls back per weapon when the boss is unreachable, no longer locked or sunk', () => {
+  const { state, ship, enemies } = encounter([900, 3800])
+  const near = enemies[0]!, boss = enemies[1]!
+  boss.templateId = 'hull.enemy.boss.dreadnought'
+  ship.weapons[2]!.id = 'weapon.gun.68lb'
+  const targets = () => generateAutoFireCommands(state).map(c => c.target)
+  expect(targets()).toEqual([boss.pos, boss.pos, near.pos])
+  state.radarLocks.delete(boss.id)
+  expect(targets()).toEqual([near.pos, near.pos, near.pos])
+  state.radarLocks.set(boss.id, state.tick)
+  boss.destroyed = true
+  expect(targets()).toEqual([near.pos, near.pos, near.pos])
+})
+
 it('uses three separate targets on the same tick, reserving close targets for shorter ranges', () => {
-  const { state, ship, enemies } = encounter([900, 2800, 3800])
+  const { state, ship, enemies } = encounter([900, 3800, 6000])
+  // The 68-pounder can reach only the nearest ship, the laser the first two.
+  ship.weapons[2]!.id = 'weapon.gun.68lb'
   const next = combatStep(withTurretGeometry(state), [], createRngStreams(12), STATIC_DATA)
   const fired = next.eventLog.filter(e => e.type === 'weapon.fired' && e.sourceId === ship.id)
   expect(fired).toHaveLength(3)

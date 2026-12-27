@@ -20,11 +20,11 @@ function victory(stage = 1): CombatState {
   return s
 }
 describe('campaign settlement', () => {
-  it('pays bounty and first-clear equipment while retaining the best score on replay', () => {
+  it('pays bounty without first-clear equipment while retaining the best score on replay', () => {
     const p = initialProgress()
     const first = settleMission(p, victory())!
-    expect(first.progress).toMatchObject({ stage: 2, unlocked: 2, credits: 681, owned: ['loader'] })
-    expect(first.reward).toMatchObject({ newRecord: true, drop: '試製自動装填機' })
+    expect(first.progress).toMatchObject({ stage: 2, unlocked: 2, credits: 681, owned: [] })
+    expect(first.reward).toMatchObject({ newRecord: true, drop: undefined })
     expect(settleMission(first.progress, victory())).toBeUndefined()
     const replay = settleMission({ ...first.progress, stage: 1 }, victory())!
     expect(replay.reward.newRecord).toBe(false)
@@ -53,13 +53,13 @@ describe('campaign settlement', () => {
     expect(settle(11, 'flank')).toBe(892 + 600)
   })
   it.each([
-    { stage: 10, item: 'core', credits: 981 },
-    { stage: 30, item: 'flagship-control', credits: 981 },
-    { stage: 20, item: 'armored-loader', credits: 981 },
-  ])('continues past stage $stage without starting a new lap', ({ stage, item, credits }) => {
+    { stage: 10, credits: 981 },
+    { stage: 30, credits: 981 },
+    { stage: 20, credits: 981 },
+  ])('continues past stage $stage without starting a new lap', ({ stage, credits }) => {
     const p = { ...initialProgress(), stage, unlocked: stage }
     const next = settleMission(p, victory(stage))!
-    expect(next.progress).toMatchObject({ stage: stage + 1, unlocked: stage + 1, laps: 0, owned: [item] })
+    expect(next.progress).toMatchObject({ stage: stage + 1, unlocked: stage + 1, laps: 0, owned: [] })
     expect(next.reward).toMatchObject({ lapComplete: false, credits })
   })
   it('returns to the first area only after stage 60 and strengthens enemy hulls on the next lap', () => {
@@ -68,7 +68,7 @@ describe('campaign settlement', () => {
     expect(failed.progress).toMatchObject({ stage: 60, laps: 0, owned: ['loader'] })
     const next = settleMission(p, victory(60))!
     expect(next.reward).toMatchObject({ lapComplete: true, credits: 981 })
-    expect(next.progress).toMatchObject({ laps: 1, stage: 1, unlocked: 60, owned: ['loader', 'ocean-reactor'], equipped: 'loader' })
+    expect(next.progress).toMatchObject({ laps: 1, stage: 1, unlocked: 60, owned: ['loader'], equipped: 'loader' })
     const s = createInitialState()
     const id = 'ship.enemy.boat.01'
     const before = s.entities.get(id) as ShipEntity
@@ -185,6 +185,13 @@ describe('campaign storage', () => {
     const data = { escorts: ['guard', 'invalid', null, 'aa', 'aa', 'torpedo'] }
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(data) })
     expect(loadProgress().escorts).toEqual(['guard', 'aa', 'aa'])
+  })
+  it.each([10, 30])('does not treat random loot as a legacy victory at stage %i', unlocked => {
+    let saved = ''
+    vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } })
+    const owned = ['core', 'flagship-control']
+    expect(saveProgress({ ...initialProgress(), unlocked, owned })).toBe(true)
+    expect(loadProgress()).toMatchObject({ unlocked, owned })
   })
   it('opens stage 11 for a legacy winner without changing the selected replay or past rewards', () => {
     const legacy = {

@@ -1,6 +1,7 @@
-import { auxiliaryGroups } from '../../src/game/data/auxiliary-research'
+import { auxiliaryDifficulty, auxiliaryGroups } from '../../src/game/data/auxiliary-research'
 import { describe, expect, it, vi } from 'vitest'
-import { developEquipment, equipmentProjects, fleetProjects, hasLevel, restoreEquipment } from '../../src/game/campaign/equipment'
+import { developEquipment, equipmentPrerequisites, equipmentProjects, fleetProjects, hasLevel, restoreEquipment } from '../../src/game/campaign/equipment'
+import { equipmentSeries } from '../../src/game/data/equipment-series'
 import { researchRewards } from '../../src/game/data/research-rewards'
 import { initialProgress } from '../../src/game/campaign/progress'
 import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
@@ -30,7 +31,8 @@ describe('equipment development', () => {
     expect(hasLevel(start.equipment, 'artillery-1.1@bore')).toBe(true)
     expect(developEquipment(start, 'artillery-1.1@bore')).toBe(start)
     // Both launchers are supplied, opening heavy charges, ASW torpedoes and rockets.
-    expect(available).toHaveLength(30)
+    // The Aegis system now needs the final radar model.
+    expect(available).toHaveLength(38)
     expect(available.filter(l => l.id.includes('.machinegun.')).map(l => l.id)).toEqual([20, 25, 30].map(mm => 'part.weapon.weapon.aa.machinegun.' + mm + 'mm.2'))
     expect(available.filter(l => l.requires === 'artillery-1.1@bore')).toHaveLength(5)
     expect(available.filter(l => /^part[.]bridge[.](dd|ca|bb)[.]front[.](jp|us|uk|de)$/.test(l.id))).toHaveLength(12)
@@ -82,7 +84,7 @@ describe('equipment development', () => {
 
   it('opens the next category and its branches after the first model of the required reward', () => {
     const requires = new Map(levels.map(level => [level.id, level.requires]))
-    expect(requires.get('part.aux.sonar')).toBe('systems-1.2@1')
+    expect(requires.get('part.aux.radio-sight.mk1')).toBe('systems-1.2@1')
     expect(requires.get('part.bridge.ca.rear.uk')).toBe('part.bridge.ca.front.uk')
     expect(requires.get('part.weapon.weapon.gun.laser')).toBe('artillery-3.1@bore')
     expect(requires.get('part.weapon.weapon.gun.coil.small')).toBe('artillery-3.1@bore')
@@ -106,7 +108,8 @@ describe('equipment development', () => {
     for (const id of [front, 'part.bridge.bb.rear.de', 'part.bridge.dd.rear.uk', front + '.mk3', rear + '.mk2', 'part.aux.damage-control.mk1']) {
       expect(developEquipment(first, id)).toBe(first)
     }
-    expect(developEquipment(first, 'part.aux.sonar').credits).toBe(4870)
+    expect(developEquipment(first, 'part.aux.radio-sight.mk1').credits).toBe(4870)
+    expect(developEquipment(first, 'part.aux.sonar')).toBe(first)
     const second = developEquipment(first, rear)
     expect(developEquipment(second, 'part.aux.damage-control.mk1').credits).toBe(4780)
     expect(restoreEquipment([rear, front + '.mk2', front, rear + '.mk3']).sort()).toEqual([front, front + '.mk2', rear].sort())
@@ -122,22 +125,94 @@ describe('equipment development', () => {
     expect(hasLevel(old, 'part.bridge.bb.rear.uk.mkbeta')).toBe(true)
   })
 
+  it('supplies two sensors and keeps subsequent marks independent of legacy research', () => {
+    for (const hull of HULL_CATALOG) {
+      const sensors = defaultHLGDesign(hull).components.filter(c => c.category === 'aux')
+      expect(sensors.map(c => [c.auxSlot, c.partId])).toEqual([[0, 'part.aux.acoustic'], [1, 'part.aux.radar']])
+    }
+    const old = restoreEquipment(['systems-1.1@1', 'part.bridge.dd.front.jp'])
+    for (const id of ['part.aux.acoustic', 'part.aux.radar']) {
+      expect(hasLevel([], id)).toBe(true)
+      expect(hasLevel(old, id + '.mk2')).toBe(false)
+      const bought = developEquipment({ ...initialProgress(), credits: 60 }, id + '.mk2')
+      expect(bought.credits).toBe(0)
+      expect(restoreEquipment(bought.equipment)).toContain(id + '.mk2')
+    }
+  })
+
+  it('requires both sensor V models without a bridge and restores the purchase in any order', () => {
+    const start = { ...initialProgress(), credits: 5000 }
+    const sonar = 'part.aux.sonar'
+    const sensors = ['part.aux.acoustic', 'part.aux.radar']
+    expect(equipmentPrerequisites(sonar)).toEqual(sensors.map(id => id + '.mk5'))
+    for (const [first, second] of [sensors, [...sensors].reverse()] as const) {
+      const marks = (id: string) => equipmentSeries(id).slice(1, 5).map(m => m.id)
+      const one = marks(first!).reduce(developEquipment, start)
+      expect(developEquipment(one, sonar)).toBe(one)
+      const short = marks(second!).slice(0, 3).reduce(developEquipment, one)
+      expect(developEquipment(short, sonar)).toBe(short)
+      expect(restoreEquipment([...short.equipment, sonar])).not.toContain(sonar)
+      const both = developEquipment(short, second + '.mk5')
+      const bought = developEquipment(both, sonar)
+      expect(bought.credits).toBe(both.credits - 80)
+      expect(restoreEquipment([...bought.equipment].reverse())).toContain(sonar)
+    }
+  })
+
+  it.each([
+    ['radar', 'aegis-basic'], ['radio-sight', 'fire-director'], ['radio-sight', 'perfect-aim'],
+    ['fire-delay', 'burst-control'], ['fire-delay', 'explosive'], ['sonar', 'fantasy-radar'],
+  ])('requires the final %s model for %s while preserving previously purchased models', (key, branch) => {
+    const series = equipmentSeries('part.aux.' + key).map(m => m.id)
+    const id = 'part.aux.' + branch
+    const start = { ...initialProgress(), credits: 5000, equipment: ['part.bridge.dd.front.jp'] }
+    const legacy = restoreEquipment([...start.equipment, series[0]!, id])
+    expect(hasLevel(legacy, id)).toBe(true)
+    expect(hasLevel(legacy, series.at(-1)!)).toBe(false)
+    const before = { ...start, equipment: [...start.equipment, ...series.slice(0, -1)] }
+    expect(developEquipment(before, id)).toBe(before)
+    const complete = developEquipment(before, series.at(-1)!)
+    expect(developEquipment(complete, id).equipment).toContain(id)
+  })
+
+  it('keeps the four original upgrades under special effects and restores their research', () => {
+    const original = ['fantasy-radar', 'perfect-aim', 'gravity-stabilizer', 'auto-loader']
+    expect(auxiliaryGroups.map(group => group.name)).not.toContain('従来装備')
+    expect(auxiliaryGroups.find(group => group.name === '特殊効果')?.branches)
+      .toEqual(['fake-results', 'drain', ...original])
+    const saved = restoreEquipment(['part.bridge.dd.front.jp', 'part.aux.sonar', 'part.aux.fantasy-radar'])
+    expect(hasLevel(saved, 'part.aux.fantasy-radar')).toBe(true)
+    expect(hasLevel(saved, 'part.aux.perfect-aim')).toBe(false)
+    expect(hasLevel(saved, 'part.aux.fake-results')).toBe(false)
+  })
+
+  it('shows all 134 models with independent difficulty and Roman or Greek marks', () => {
+    const keys = new Set(auxiliaryGroups.flatMap(group => group.branches))
+    const models = equipmentTrees.flatMap(tree => tree.nodes.flatMap(node => node.parts))
+      .filter(part => keys.has((part.seriesId ?? part.partId).slice('part.aux.'.length)))
+    expect(new Set(models.map(part => part.name)).size).toBe(134)
+    expect(models.every(part => !/[0-9０-９]/.test(part.name))).toBe(true)
+    expect(models.map(part => part.name)).toEqual(expect.arrayContaining(['電波探信儀I', '音波探信儀VI', '謎の装置ζ', '防御重力場γ']))
+    expect([...'123456αβ'].map(mark => auxiliaryDifficulty('em-barrier', mark))).toEqual([8, 9, 10, 9, 9, 10, 10, 10])
+    expect([...'123456αβγ'].map(mark => auxiliaryDifficulty('radio-sight', mark))).toEqual([1, 2, 3, 4, 5, 6, 6, 6, 10])
+  })
+
   it('separates auxiliary models, keeps bundled saves and covers all equipment in the comparison', () => {
     const aux = levels.filter(l => l.id.startsWith('part.aux.'))
     const keys = auxiliaryGroups.flatMap(group => group.branches.map(key => 'part.aux.' + key))
     const parts = equipmentTrees.flatMap(tree => tree.nodes.flatMap(n => n.parts)).filter(p => p.category === 'aux')
-    expect(keys).toHaveLength(21)
+    expect(keys).toHaveLength(35)
     expect(new Set(keys)).toEqual(new Set(parts.map(p => p.seriesId ?? p.partId)))
-    expect(aux).toHaveLength(89)
+    expect(aux).toHaveLength(134)
     const bridge = 'part.bridge.dd.front.jp'
     const sonar = 'part.aux.sonar'
     const sight = 'part.aux.radio-sight.mk1'
-    const start = { ...initialProgress(), credits: 4000, equipment: [bridge] }
+    const start = { ...initialProgress(), credits: 4000, equipment: ['part.aux.acoustic.mk5', 'part.aux.radar.mk5'] }
     const one = developEquipment(start, sonar)
     expect(one.credits).toBe(3920)
     expect(developEquipment(one, 'part.aux.radio-sight.mk2')).toBe(one)
     expect(developEquipment(one, 'part.aux.perfect-aim')).toBe(one)
-    expect(developEquipment(one, 'part.aux.fantasy-radar').credits).toBe(3760)
+    expect(developEquipment(one, 'part.aux.fantasy-radar')).toBe(one)
     expect(neededResearch(sight, 'destroyer', one)).toContain('補助兵装')
     expect(neededResearch(sonar, 'destroyer', one)).toBeUndefined()
     const old = restoreEquipment(['systems-1.1@2', 'systems-1.1@1', bridge, 'systems-2.1@1'])
@@ -198,21 +273,25 @@ describe('equipment development', () => {
       .toEqual(['missile-1.2', 'missile-1.3', 'missile-3.1'])
   })
 
-  it('prices upgrades above prerequisites and uses the same totals as the purchase catalogue', () => {
+  it('keeps series pricing independent of new cross-series milestones and preserves the catalogue total', () => {
     expect(fleetProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(31000)
-    // The ASW rocket-depth launcher costs 80, the stern rack stays free.
-    expect(equipmentProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(97850)
+    // Includes the expanded auxiliary tree with two free sensor roots.
+    expect(equipmentProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(120340)
     const items = [...levels, ...fleetProjects]
     const prices = new Map(items.map(item => [item.id, item.cost]))
     for (const item of items) {
       expect(item.cost === 0, item.id).toBe(hasLevel([], item.id))
       const previous = item.requires && prices.get(item.requires)
-      if (typeof previous === 'number') expect(item.cost, item.id).toBeGreaterThan(previous)
+      if (typeof previous !== 'number') continue
+      if (item.id === 'part.aux.sonar') expect(item.cost).toBe(80)
+      else if (['aegis-basic', 'fire-director', 'perfect-aim', 'burst-control', 'explosive', 'fantasy-radar']
+        .some(key => item.id === 'part.aux.' + key)) expect(item.cost).toBe(160)
+      else expect(item.cost, item.id).toBeGreaterThan(previous)
     }
   })
 
   it('can buy every model, charges each price once and restores in any order', () => {
-    expect(rewards).toHaveLength(104)
+    expect(rewards).toHaveLength(110)
     const paid = levels.filter(l => !hasLevel([], l.id))
     const total = paid.reduce((sum, level) => sum + level.cost, 0)
     let all = { ...initialProgress(), credits: total }
@@ -220,7 +299,7 @@ describe('equipment development', () => {
     while (remaining.size) {
       const before = remaining.size
       for (const level of remaining) {
-        if (level.requires && !hasLevel(all.equipment, level.requires)) {
+        if (equipmentPrerequisites(level.id).some(id => !hasLevel(all.equipment, id))) {
           expect(developEquipment(all, level.id), level.id).toBe(all)
           continue
         }
@@ -278,7 +357,8 @@ describe('equipment development', () => {
           const marks = ['標準', ...'123456αβγ']
           const lastOld = Math.max(...reward.levels.filter(l => originals.includes(l.id)).map(l => marks.indexOf(l.mark)))
           for (const level of reward.levels) {
-            const legacy = level.mark === '標準' || marks.indexOf(level.mark) <= lastOld
+            const base = level.parts[0]!.seriesId ?? level.id
+            const legacy = level.cost === 0 || (originals.includes(base) && (level.mark === '標準' || marks.indexOf(level.mark) <= lastOld))
             for (const saved of [owned, project]) expect(hasLevel(saved.equipment, level.id), level.id).toBe(legacy)
           }
           continue
@@ -438,10 +518,10 @@ it('requires research for every former standard missile and heavy torpedo', () =
   }
 })
 
-it('develops the six propulsion and exhaust lines independently without skipping ranks', () => {
+it('develops the four propulsion and eight exhaust lines independently without skipping ranks', () => {
   const branches = equipmentProjects.filter(p => p.tree === 'engine').flatMap(p => p.rewards)
-  expect(branches.map(r => r.levels.length)).toEqual([7, 7, 5, 5, 7, 7])
-  const start = { ...initialProgress(), credits: 18600 }
+  expect(branches.map(r => r.levels.length)).toEqual([7, 7, 5, 5, ...Array(8).fill(7)])
+  const start = { ...initialProgress(), credits: 30450 }
   const supplied = ['part.boiler.light', 'part.turbine.light', 'part.funnel.small']
   for (const { levels: models } of branches) {
     let progress = start

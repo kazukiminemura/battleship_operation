@@ -7,9 +7,10 @@ import { projectBow } from './bow-profile'
 import { projectShipWaterline } from './ship-waterline'
 import type { CombatState, ShipEntity } from '../simulation/types'
 import { createShipVisual, rescaleShipVisual, useTacticalModel, shipDesignKey, type ShipVisual } from './combat-ship-visual'
-import { setShipScreenPose, type WorldToScreen } from './ship-projection'
+import { setShipScreenPose, sinkShipPose, type WorldToScreen } from './ship-projection'
 import { updateWeaponTraverse } from './ship-turret-traverse'
 import type { WeatherMode } from './visible-scene'
+import { shipContactDimensions } from '../simulation/ship-contact'
 
 interface ProjectionContext {
   scale: number
@@ -106,6 +107,7 @@ export class ThreeBattlefieldRenderer {
     iso: ProjectionContext,
     w2s: WorldToScreen,
     s2w: (x: number, y: number) => [number, number],
+    sinking: ReadonlyMap<ShipEntity, number>,
   ): void {
     this.resize(this.canvas.clientWidth || window.innerWidth, this.canvas.clientHeight || window.innerHeight, state.stage >= 90)
     this.oceanMaterial.uniforms.uDebugMap!.value = state.stage >= 90
@@ -122,7 +124,9 @@ export class ThreeBattlefieldRenderer {
     uScale!.value.set(iso.scale, iso.scale * iso.tiltFactor)
 
     const visibleIds = new Set<string>()
-    for (const ship of ships) {
+    // The sea depth hides submerged geometry. Only live ships generate wakes.
+    this.oceanMaterial.depthWrite = sinking.size > 0
+    for (const ship of sinking.size ? [...ships, ...sinking.keys()] : ships) {
       visibleIds.add(ship.id)
       let visual = this.shipVisuals.get(ship.id)
       const key = shipDesignKey(ship)
@@ -135,6 +139,11 @@ export class ThreeBattlefieldRenderer {
       }
       if (visual.scale !== iso.scale) rescaleShipVisual(visual, iso.scale)
       setShipScreenPose(visual.group, ship, w2s, iso.scale, this.width, this.height)
+      const progress = sinking.get(ship)
+      visual.shadow.visible = progress === undefined
+      if (progress !== undefined) {
+        sinkShipPose(visual.group, shipContactDimensions(ship).length * iso.scale, this.ocean.position.z, progress)
+      }
       updateWeaponTraverse(visual.weaponMounts, ship)
       for (const [index, mount] of visual.gallery.entries()) {
         const trained = ship.gallery?.[index]
@@ -159,7 +168,7 @@ export class ThreeBattlefieldRenderer {
       }
       this.foam.width = this.width
       this.foam.height = this.height
-      this.shipWakeRenderer.update(ships, state.tick, waterline)
+      this.shipWakeRenderer.update(ships, state.tick, waterline, state)
       this.shipWakeRenderer.render(this.foam, (id, direction) => this.bowProfile(id, direction), w2s, ships, state.tick, waterline)
       this.foamState = state
     }

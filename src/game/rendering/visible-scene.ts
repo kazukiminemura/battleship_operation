@@ -1,6 +1,8 @@
 import { shipInViewport } from './ship-projection'
 import type { AircraftEntity, BuildingEntity, CombatEvent, CombatState, Entity, ShipEntity, ProjectileEntity, Vec3 } from '../simulation/types'
 import { fleetObservers } from '../simulation/detection'
+import { isSubmerged } from '../simulation/anti-submarine'
+import { sinkingTicks } from './sinking'
 import type { BattleLayer } from './battle-layer'
 
 export type WeatherMode = 'clear' | 'storm'
@@ -20,6 +22,19 @@ export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[
   }
 
   const visibleEffects = effectLog.filter(canSeeEvent)
+  const sinking = new Map<ShipEntity, number>()
+  for (const ev of visibleEffects) {
+    if (ev.type !== 'entity.destroyed' || !ev.targetId || !ev.position) continue
+    const age = state.tick - ev.tick
+    if (age < 0 || age >= sinkingTicks) continue
+    const ship = state.entities.get(ev.targetId)
+    if (ship?.kind !== 'ship' || !ship.destroyed || isSubmerged(ship, {
+      tick: ev.tick, engagementTick: state.engagementTick, entryPath: state.entryPath,
+    })) continue
+    if (shipInViewport(ship, view.project(ship.pos.x, ship.pos.y), view.iso.scale, width, height)) {
+      sinking.set(ship, age / sinkingTicks)
+    }
+  }
 
   const ships: ShipEntity[] = []
   const projectiles: ProjectileEntity[] = []
@@ -44,7 +59,7 @@ export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[
   }
   ships.sort((a, b) => a.pos.y - b.pos.y)
   buildings.sort((a, b) => (a.pos.x + a.pos.y) - (b.pos.x + b.pos.y))
-  return { player, weather, ships, projectiles, buildings, aircraft, visibleEffects }
+  return { player, weather, ships, sinking, projectiles, buildings, aircraft, visibleEffects }
 }
 
 function distanceSq(a: Vec3, b: Vec3): number {

@@ -1,5 +1,7 @@
 import type { BuildingEntity, ProjectileEntity } from '../simulation/types'
 import type { ProjectionContext } from './projectile-renderer'
+import { drawFlightBody } from './flight-art'
+import { drawRocketPlume } from './munition-art'
 
 const turn = Math.PI * 2
 const entry = .8
@@ -38,11 +40,10 @@ export function drawDepthCharge(ctx: CanvasRenderingContext2D, id: string, angle
   ctx.translate(0, -height)
   ctx.rotate(angle)
   ctx.scale(unit, unit)
-  if (rocket && progress < entry) {
-    ctx.fillStyle = '#ff9927'
-    ctx.fillRect(-14, -1.5, 10, 3)
-    ctx.fillStyle = '#fff9c1'
-    ctx.fillRect(-10, -.8, 6, 1.6)
+  if (rocket && progress < entry) drawRocketPlume(ctx, progress * 30, 19, 1.8)
+  if (drawFlightBody(ctx, rocket ? 'rocket' : 'charge', rocket ? 19 : 11)) {
+    ctx.restore()
+    return
   }
   ctx.fillStyle = '#071b2b'
   ctx.fillRect(-5, -3, 10, 6)

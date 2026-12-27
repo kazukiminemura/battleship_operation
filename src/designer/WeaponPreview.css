@@ -1,0 +1,58 @@
+.sd-gun-steps .sd-direct-project { grid-template-rows: auto 1fr auto; }
+.sd-aux-research[data-weapons="true"] { --comparison-rows: 6; }
+.sd-campaign button.sd-weapon-preview {
+  grid-column: 1 / -1;
+  position: relative;
+  width: 100%;
+  height: 78px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #39657a;
+  background: radial-gradient(ellipse at 50% 70%, #345267, #102737 75%);
+  cursor: zoom-in;
+}
+.sd-campaign button.sd-weapon-preview:enabled:hover { background: #25506a; border-color: #87f2df; }
+.sd-weapon-preview canvas { display: block; height: 100%; width: 100%; object-fit: contain; }
+.sd-campaign .sd-weapon-preview span {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font: bold 11px monospace;
+  background: #061822db;
+  color: #9feadd;
+}
+.sd-weapon-viewer {
+  margin: auto;
+  inset: 0;
+  width: min(92vw, 760px);
+  max-height: 94dvh;
+  padding: 12px;
+  border: 1px solid #5e96af;
+  border-radius: 8px;
+  background: #091c2a;
+  color: #e6f4fa;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+.sd-weapon-viewer::backdrop { background: #020b14cc; }
+.sd-weapon-viewer > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sd-weapon-viewer strong { flex: 1; font-size: 18px; }
+.sd-weapon-viewer span { flex: 1 1 220px; color: #a7d3df; }
+.sd-weapon-viewer canvas {
+  display: block;
+  margin: 10px auto;
+  width: min(100%, 104dvh);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background:
+    linear-gradient(#6aaad414 1px, transparent 1px) center / 32px 32px,
+    linear-gradient(90deg, #6aaad414 1px, transparent 1px) center / 32px 32px,
+    radial-gradient(ellipse, #2f5368, #0b2435);
+  cursor: grab;
+}
+.sd-weapon-viewer canvas:active { cursor: grabbing; }
+@media (max-width: 560px) {
+  .sd-weapon-viewer span { flex-basis: 100%; font-size: 12px; }
+  .sd-weapon-viewer > div:last-child button { flex: 1; padding-inline: 3px; font-size: 12px; }
+}

@@ -1,14 +1,36 @@
 import { expect, it } from 'vitest'
 import { initialProgress, outfitFleet } from '../../src/game/campaign/progress'
-import { sortieStage } from '../../src/game/campaign/career'
+import { newCareer, sortieStage } from '../../src/game/campaign/career'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { WORLD_SIZE } from '../../src/game/simulation/movement'
-import { prepareOperation, stepOperation } from '../../src/game/simulation/operations'
+import { assignment, prepareOperation, stepOperation } from '../../src/game/simulation/operations'
 import { stepBonusMission } from '../../src/game/simulation/bonus-mission'
 import { TICKS_PER_SECOND as TPS } from '../../src/game/simulation/ticker'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
-it('places all 180 starts offshore, over 5 km from enemy ships, with consistent enemy positions', () => {
+it('moves every engagement closer to mid-map without clipping the shoreline', () => {
+  for (const stage of STATIC_DATA.stages) {
+    const kind = assignment(stage.stage)?.kind
+    const sites = stage.patrols.map(([x, y]) => ({ x, y }))
+    sites.push(stage.deployment)
+    if (stage.boss) sites.push(stage.boss)
+    if (stage.withdrawal) sites.push(stage.withdrawal)
+    if (stage.facilityGoal || kind === 'siege') sites.push(stage.mapObstacles.find(o => o.port)!)
+    if (kind === 'raid' || kind === 'siege') sites.push(stage.airfield)
+    const gap = (['x', 'y'] as const).map(axis => {
+      const values = sites.map(p => p[axis])
+      return (Math.min(...values) + Math.max(...values) - WORLD_SIZE) / 2
+    })
+    const before = Math.hypot(gap[0]! - stage.origin.x, gap[1]! - stage.origin.y)
+    expect(Math.hypot(...gap), stage.name).toBeLessThan(before)
+    expect(Math.hypot(...gap), stage.name).toBeLessThanOrEqual(WORLD_SIZE / 8)
+    for (const island of stage.mapObstacles) {
+      expect(island.points!.every(p => Math.min(p.x, p.y, WORLD_SIZE - p.x, WORLD_SIZE - p.y) >= 1000)).toBe(true)
+    }
+  }
+})
+
+it('places all 180 starts offshore, over 20 km from enemy ships, with consistent enemy positions', () => {
   for (const chart of STATIC_DATA.stages) {
     const origins = new Set<string>()
     const positions = new Set<string>()
@@ -20,17 +42,35 @@ it('places all 180 starts offshore, over 5 km from enemy ships, with consistent 
       expect(player.pos).toMatchObject({ x: stage.deployment.x, y: stage.deployment.y })
       origins.add(JSON.stringify(player.pos))
       for (const point of [player.pos, ...state.entryPath!]) {
-        expect(Math.min(point.x, point.y, WORLD_SIZE - point.x, WORLD_SIZE - point.y)).toBeGreaterThan(0)
+        expect(Math.min(point.x, point.y, WORLD_SIZE - point.x, WORLD_SIZE - point.y)).toBeGreaterThanOrEqual(1000)
       }
       const enemies = [...state.entities.values()].filter((e): e is ShipEntity => e.kind === 'ship' && e.team === 'enemy')
       positions.add(JSON.stringify(enemies.map(e => e.pos)))
       const nearest = Math.min(...enemies.map(e => Math.hypot(e.pos.x - player.pos.x, e.pos.y - player.pos.y)))
-      expect(nearest, chart.name + approach).toBeGreaterThan(5000)
+      expect(nearest, chart.name + approach).toBeGreaterThan(20_000)
+      expect(state.entryPath!.at(-1)).toEqual({ x: chart.deployment.x, y: chart.deployment.y })
       expect(enemies[0]!.weapons[0]!.damageRate).toBe({ standard: 1, flank: .8, direct: 1.2 }[approach])
     }
     expect(origins.size, chart.name).toBe(3)
     expect(positions.size).toBe(1)
   }
+})
+
+it('keeps the night channel, its patrols and offshore route on the same chart', () => {
+  const night = sortieStage({ ...initialProgress(), laps: 1, career: { ...newCareer(), difficulty: 'night' } }, 1)
+  expect(night.deployment).toMatchObject({ x: 34_240, y: 81_860 })
+  expect(night.entryPath!.at(-1)).toEqual({ x: 41_440, y: 57_860 })
+  expect(night.patrols[0]).toEqual([41_440, 52_860])
+  expect(night.mapObstacles.find(o => o.id === 'night.reef.0')).toMatchObject({
+    x: 37_040, y: 49_860, rx: 2760, ry: 4880,
+  })
+})
+
+it('directs the withdrawal after two kills to the outer sea', () => {
+  const state = prepareOperation({ ...createInitialState('destroyer', 7), tick: 1 }, [])
+  const enemies = [...state.entities.values()].filter((e): e is ShipEntity => e.kind === 'ship' && e.team === 'enemy')
+  for (const ship of enemies.slice(0, 2)) ship.destroyed = true
+  expect(stepOperation(state).operation!.target).toEqual({ x: 60_600, y: 60_800, z: 0 })
 })
 
 it('starts the convoy and optional order clocks after transit and holds the original defense station', () => {

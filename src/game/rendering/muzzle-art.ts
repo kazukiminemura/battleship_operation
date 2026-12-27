@@ -1,0 +1,134 @@
+import { loadSpriteSheet } from './canvas-utils'
+import muzzleUrl from '../../assets/muzzle/muzzle.png'
+import { isDepthCharge } from '../simulation/depth-charge'
+import { mineKind } from '../simulation/mines'
+import { specialShot, visualTrace } from './attack-style'
+import type { BattleLayer } from './battle-layer'
+import type { CombatEvent } from '../simulation/types'
+import { caliberMm } from './munition-art'
+import { drawFlightBody } from './flight-art'
+
+const { image: sheet, ready: muzzleReady } = loadSpriteSheet(muzzleUrl)
+export { muzzleReady }
+export const muzzleTicks = 12
+
+export function launchKind(id = '') {
+  if (visualTrace(id)) return 'energy'
+  const special = specialShot(id)
+  if (id === 'weapon.aircraft.bomb' || special === 'balloon') return 'release'
+  if (mineKind(id)) return 'mine'
+  if (id === 'weapon.torpedo.asw.depth' || id.includes('missile') || id.includes('.sam.') || special === 'chaff') return 'rocket'
+  if (isDepthCharge(id) || special === 'arrow') return 'eject'
+  if (id.includes('torpedo') || special === 'decoy') return 'tube'
+  if (special === 'water' || special === 'foam') return 'spray'
+  if (special === 'signal') return 'signal'
+  if (special === 'flame') return 'flame'
+  return id.includes('.aa.') ? 'rapid' : 'gun'
+}
+
+type Pen = CanvasRenderingContext2D
+
+// The bore is a quarter of the way across each Cycles frame.
+function plume(ctx: Pen, age: number, width: number, aspect: number, cold: boolean) {
+  const index = age + (cold ? muzzleTicks : 0)
+  const h = width * aspect
+  if (sheet?.complete && sheet.naturalWidth) {
+    ctx.drawImage(sheet, index % 4 * 224, Math.floor(index / 4) * 128, 224, 128, -width / 4, -h / 2, width, h)
+  } else {
+    ctx.fillStyle = cold ? '#ceefff' : '#ffd65e'
+    ctx.beginPath()
+    ctx.ellipse(width * .18, 0, width * .19, h * .06, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+}
+
+function ignition(ctx: Pen, width: number, t: number, seed: number) {
+  if (t > .54) return
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.globalAlpha *= 1 - t / .54
+  const radius = width * (.14 + .2 * t)
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, radius)
+  halo.addColorStop(0, '#fffff1')
+  halo.addColorStop(.22, '#ffcf6d')
+  halo.addColorStop(.58, '#ff68064f')
+  halo.addColorStop(1, '#ff3d0000')
+  ctx.fillStyle = halo
+  ctx.fillRect(-radius, -radius, 2 * radius, 2 * radius)
+  if (width < 20) return
+  ctx.lineWidth = Math.max(.7, width * .008)
+  ctx.strokeStyle = '#ffcf74'
+  ctx.beginPath()
+  for (let i = 0; i < 9; i++) {
+    const spread = Math.sin(seed + i * 2.4) * .39
+    const x = width * (.22 + .82 * t) * (.96 + .34 * Math.cos(i * 7 + seed))
+    ctx.moveTo(.72 * x, .72 * x * spread)
+    ctx.lineTo(x, x * spread)
+  }
+  ctx.stroke()
+}
+
+export function renderMuzzleBursts(view: BattleLayer, events: CombatEvent[], tick: number) {
+  const { ctx, project, iso } = view
+  for (const ev of events) {
+    if (ev.type !== 'weapon.fired' || !ev.position) continue
+    const age = tick - ev.tick
+    if (age < 0 || age >= muzzleTicks) continue
+    const id = ev.weaponId ?? ''
+    const kind = launchKind(id)
+    if (kind === 'energy') continue // renderEnergyImpacts handles the emitter and its trace together.
+    const rapid = kind === 'rapid'
+    if (rapid && age >= 5) continue
+    const t = age / (rapid ? 5 : muzzleTicks)
+    const sea = kind === 'tube' || kind === 'mine'
+    const mm = caliberMm(id) || (id.includes('secondary') ? 100 : 203)
+    const size = rapid ? 64 : kind === 'gun' ? 80 + Math.min(mm, 520) * .18 : 110
+    const width = Math.max(rapid ? 8 : 14, Math.min(200, size * iso.scale))
+    const target = ev.targetPosition && project(ev.targetPosition.x, ev.targetPosition.y)
+    for (const pos of ev.muzzlePositions?.length ? ev.muzzlePositions : [ev.position]) {
+      const [x, y] = project(pos.x, pos.y)
+      const height = sea ? 0 : pos.z * iso.scale
+      const angle = target ? Math.atan2(target[1] - y, target[0] - x) : 0
+      ctx.save()
+      ctx.translate(x, y - height)
+      ctx.rotate(angle)
+      ctx.globalAlpha = Math.min(1, (1 - t) * 1.55)
+      if (kind === 'release') {
+        // A gravity release has no propellant flash.
+        ctx.translate(t * width * .23, t * width * .17)
+        ctx.rotate(t * .46)
+        drawFlightBody(ctx, id.endsWith('.bomb') ? 'bomb' : 'balloon', width * .25)
+      } else if (sea) {
+        const mine = kind === 'mine'
+        ctx.strokeStyle = '#c6f7ff'
+        ctx.lineWidth = Math.max(.8, width * .012)
+        ctx.beginPath()
+        ctx.ellipse(0, 0, width * (.09 + t * .36), width * (.035 + t * .16), 0, 0, 2 * Math.PI)
+        ctx.stroke()
+        for (const side of [-1, 1]) {
+          ctx.save()
+          ctx.rotate(side * (mine ? .95 : .36))
+          ctx.globalAlpha *= .74
+          plume(ctx, age, width * (mine ? .54 : .78), .32, true)
+          ctx.restore()
+        }
+        drawFlightBody(ctx, mine ? 'mine' : 'torpedo', Math.min(40, width * (mine ? .13 : .27)))
+      } else if (kind === 'signal') {
+        ctx.strokeStyle = '#89f6ff'
+        ctx.lineWidth = 1.6
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath()
+          ctx.arc(0, 0, width * (.045 + .08 * i + .3 * t), -.58, .58)
+          ctx.stroke()
+        }
+      } else {
+        const rocket = kind === 'rocket'
+        const steam = kind === 'spray' || kind === 'eject'
+        if (rocket) ctx.rotate(Math.PI)
+        const frame = rapid ? age * 2 : kind === 'flame' ? Math.floor(age * .38) : age
+        plume(ctx, frame, width, kind === 'spray' ? .26 : rocket ? .44 : .57, steam)
+        if (!steam) ignition(ctx, width, t, ev.tick + pos.x)
+      }
+      ctx.restore()
+    }
+  }
+}

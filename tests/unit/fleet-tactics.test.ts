@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { createInitialState } from '../../src/game/data/masterdata'
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { generateAiCommands, generateAutoPilotCommands } from '../../src/game/simulation/ai'
 import { stepDetection } from '../../src/game/simulation/detection'
 import { deployEscorts, escortCommands } from '../../src/game/simulation/escorts'
@@ -46,10 +47,12 @@ it('holds a reserve until its attack wave or close contact', () => {
 })
 
 it('concentrates escort fire on the leader’s nearest contact and forms a column astern', () => {
-  const { state, enemy } = openWater()
+  const { state, player, enemy } = openWater()
+  player.systems = systemRatings([{ partId: 'part.aux.radar' }])
   enemy.pos = { x: 5650, y: 5000, z: 0 }
   const other = { ...enemy, id: 'other', pos: { x: 5600, y: 4500, z: 0 } }
   state.entities.set(other.id, other)
+  state.radarLocks.set(other.id, state.tick)
   const fleet = stepDetection(deployEscorts(state, ['guard']))
   const targets = () => escortCommands(fleet).filter(c => c.type === 'fire.slot').map(c => c.target)
   expect(targets()).toContainEqual(other.pos)

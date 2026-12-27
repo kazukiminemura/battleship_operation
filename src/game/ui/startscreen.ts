@@ -1,5 +1,4 @@
 import { hudLayout } from '../rendering/battle-viewport'
-import { localMusic } from '../audio/local-music'
 import broadside from '../../assets/title/broadside.webm'
 import fallbackFilm from '../../assets/title/broadside.mp4'
 import poster from '../../assets/title/broadside.webp'
@@ -210,7 +209,7 @@ export class StartScreen {
 
     ctx.fillStyle = '#6f94ab'
     ctx.font = `${Math.round(Math.max(12, H * 0.018))}px sans-serif`
-    ctx.fillText(localMusic ? 'Warship Gunner — Docks Theme' : '音楽制作　OpenAI Sound', cx, H * 0.93, W * 0.9)
+    ctx.fillText('音楽制作　OpenAI Sound', cx, H * 0.93, W * 0.9)
     ctx.restore()
   }
 }

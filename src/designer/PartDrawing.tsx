@@ -1,16 +1,22 @@
 import { componentGunGeometry } from './gun-clearance'
 import { barrelCount, barrelPitch } from '../game/rendering/barrel-layout'
-import { TurretPlan, TurretElevation, BridgePlan, BridgeElevation, FunnelPlan, FunnelElevation, MachineryPlan, TurbineElevation } from './naval-part-drawings'
+import { TurretPlan, TurretElevation, BridgePlan, BridgeElevation, MachineryPlan, TurbineElevation } from './naval-part-drawings'
+import { FunnelPlan, FunnelElevation } from './NationalFunnelDrawing'
 import type { HLGPartDefinition, HLGRotation } from './hlg-system'
 
-/** Illustrations stay inside the existing physical footprint; placement uses the original grid. */
-export function PartPlanDrawing({ part, rotation = part.fixedRotation ?? 0, barrels = part.barrels ?? 1, className = 'sd-part-plan' }: {
-  part: HLGPartDefinition; rotation?: HLGRotation; barrels?: number; className?: string
+export function footprintLabel({ footprint }: HLGPartDefinition) {
+  return `幅${footprint.w} × 長さ${footprint.h}`
+}
+
+/** Only a thumbnail needs letterboxing. The deck already supplies its own cell dimensions. */
+export function PartPlanDrawing({ part, rotation = part.fixedRotation ?? 0, barrels = part.barrels ?? 1, symbol = false }: {
+  part: HLGPartDefinition; rotation?: HLGRotation; barrels?: number; symbol?: boolean
 }) {
   const length = part.footprint.h, beam = part.footprint.w
   const turned = rotation === 90 || rotation === 270
   const w = turned ? beam : length, h = turned ? length : beam
-  return <svg className={className} data-category={part.category} viewBox={`${-w / 2} ${-h / 2} ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  return <svg className={symbol ? 'sd-part-symbol' : 'sd-part-plan'} data-category={part.category} viewBox={`${-w / 2} ${-h / 2} ${w} ${h}`}
+    preserveAspectRatio={symbol && (part.category === 'bridge' || part.category === 'funnel') ? 'xMidYMid meet' : 'none'} aria-hidden="true" focusable="false">
     <g transform={`rotate(${-rotation}) scale(${length / 100} ${beam / 100}) translate(-50 -50)`} stroke="currentColor" strokeWidth=".8" strokeLinejoin="round" fill="var(--part-steel, #617476)">
       <PlanBody part={part} barrels={barrelCount(part.type, barrels)} />
     </g>
@@ -19,7 +25,7 @@ export function PartPlanDrawing({ part, rotation = part.fixedRotation ?? 0, barr
 
 export function PartSymbol({ part }: { part: HLGPartDefinition }) {
   const geometry = componentGunGeometry(part)
-  if (!geometry) return <PartPlanDrawing part={part} className="sd-part-symbol" />
+  if (!geometry) return <PartPlanDrawing part={part} symbol />
   const { bodyLength: length, bodyWidth: beam, barrelRoot: root, barrelLength: tube } = geometry
   const count = barrelCount(part.type, part.barrels ?? 1)
   const spacing = barrelPitch(count, beam, geometry.barrelSpacing)
@@ -55,7 +61,7 @@ function PlanBody({ part, barrels }: { part: HLGPartDefinition; barrels: number 
   </>
   if (part.type === 'gun' || part.type === 'secondary') return <TurretPlan barrels={barrels} light={part.type === 'secondary' || /127mm|152mm/.test(part.partId)} />
   if (part.category === 'bridge') return <BridgePlan part={part} />
-  if (part.category === 'funnel') return <FunnelPlan />
+  if (part.category === 'funnel') return <FunnelPlan part={part} />
   if (part.category === 'boiler') return <MachineryPlan turbine={false} />
   if (part.category === 'turbine') return <MachineryPlan turbine />
   if (part.category === 'armor') return <>
@@ -82,7 +88,7 @@ export function PartElevation({ part }: { part: HLGPartDefinition }) {
   </>
   if (part.type === 'gun' || part.type === 'secondary') return <TurretElevation light={part.type === 'secondary' || /127mm|152mm/.test(part.partId)} />
   if (part.category === 'bridge') return <BridgeElevation part={part} />
-  if (part.category === 'funnel') return <FunnelElevation />
+  if (part.category === 'funnel') return <FunnelElevation part={part} />
   if (part.category === 'boiler') return <>
     <path d="M9 82H91V100H9Z" fill="#453e36" /><rect x="8" y="14" width="84" height="68" rx="15" fill="#8e8271" />
     <path d="M27 17V80M38 17V80M49 17V80M60 17V80M71 17V80M82 24V73" /><circle cx="20" cy="48" r="14" fill="#3e4945" /><circle cx="20" cy="48" r="8" fill="#b09d7d" /><path d="M37 14V3H74V14" fill="none" />

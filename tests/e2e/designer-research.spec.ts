@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { equipmentSeries } from '../../src/game/data/equipment-series'
 import { openPort, returnToPort, enterDesigner, purchaseAndDeploy } from './designer-helpers'
 
 const bridgeButton = (page: Page, id: string) => page.locator(`[data-develop="part.bridge.${id}"]`)
@@ -26,7 +27,8 @@ test('research branches open from guns and bridges and retain individual rewards
   await expect(reward('4.1')).not.toHaveCSS('background-color', dim)
   await expect(reward('1.1')).not.toHaveCSS('background-color', dim)
   await expect(reward('4.1')).toContainText('12.7cm 35口径砲')
-  await expect(reward('4.1')).toContainText('1301')
+  // 127/35 uses the 127/40 reference of 14,800 m, scaled by 1 - 5/120.
+  await expect(reward('4.1')).toContainText('射程14183')
   await expect(page.getByRole('combobox', { name: /直径を固定|砲身長を固定/ })).toHaveCount(0)
   await expect(reward('3.2')).toContainText('46cm 30口径砲')
   await expect(reward('4.7')).toContainText('12.7cm 65口径砲')
@@ -78,10 +80,17 @@ test('research branches open from guns and bridges and retain individual rewards
   await page.setViewportSize({ width: 375, height: 812 })
   await page.locator('button[data-family="systems"]').click()
   await page.locator('[data-bridge-tab="aux"]').click()
+  for (const id of ['acoustic', 'radar']) {
+    await expect(auxButton(page, id)).toContainText('開発済')
+    await expect(auxButton(page, id)).toBeDisabled()
+  }
   await expect(auxButton(page, 'sonar')).toBeDisabled()
   await expect(auxButton(page, 'radio-sight.mk1')).toBeDisabled()
   await page.locator('[data-reward="systems-1.2"]').click()
   const first = bridgeButton(page, 'dd.front.jp')
+  await expect(first.locator('..').locator('.sd-bridge-shape svg')).toHaveCount(2)
+  await expect(first.locator('..')).toContainText('幅5 × 長さ7')
+  await expect(bridgeButton(page, 'dd.front.jp.mkgamma').locator('..')).toContainText('幅7 × 長さ9')
   const second = bridgeButton(page, 'dd.front.jp.mk2')
   await expect(second).toBeDisabled()
   await first.click()
@@ -89,7 +98,7 @@ test('research branches open from guns and bridges and retain individual rewards
   await expect(bridgeButton(page, 'dd.front.us.mk2')).toBeDisabled()
   await second.click()
   await page.locator('[data-bridge-tab="aux"]').click()
-  await expect(auxButton(page, 'sonar')).toBeEnabled()
+  await expect(auxButton(page, 'sonar')).toBeDisabled()
   await expect(auxButton(page, 'radio-sight.mk2')).toBeDisabled()
   await auxButton(page, 'radio-sight.mk1').click()
   await expect(page.locator('.sd-campaign-summary strong')).toHaveText('100')
@@ -106,14 +115,14 @@ test('research branches open from guns and bridges and retain individual rewards
   await expect(auxButton(page, 'radio-sight.mk1')).toBeDisabled()
   await expect(auxButton(page, 'radio-sight.mk2')).toBeEnabled()
   await expect(auxButton(page, 'radio-sight.mk3')).toBeDisabled()
-  await expect(auxButton(page, 'sonar')).toBeEnabled()
+  await expect(auxButton(page, 'sonar')).toBeDisabled()
   await expect(auxButton(page, 'sonar.mk2')).toBeDisabled()
 })
 
 test('rear bridge and auxiliary marks unlock in order and allow refitting before sortie', async ({ page }) => {
   test.setTimeout(60000)
   await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 1390 })))
+  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 2590 })))
   await openPort(page)
   await page.locator('[data-panel="tech"]').click()
   await page.locator('button[data-family="systems"]').click()
@@ -171,6 +180,14 @@ test('rear bridge and auxiliary marks unlock in order and allow refitting before
     expect(next!.y).toBeGreaterThanOrEqual(base!.y + base!.height)
   }
   await expect(auxButton(page, 'sonar.mk2')).toBeDisabled()
+  // Neither a front bridge nor just one mark V unlocks the combined sensor.
+  for (const sensor of ['acoustic', 'radar']) {
+    for (const mark of [2, 3, 4, 5]) {
+      await expect(auxButton(page, 'sonar')).toBeDisabled()
+      await auxButton(page, sensor + '.mk' + mark).click()
+    }
+  }
+  await expect(auxButton(page, 'sonar')).toBeEnabled()
   await auxButton(page, 'sonar').click()
   await expect(auxButton(page, 'sonar')).toBeDisabled()
   await expect(auxButton(page, 'radio-sight.mk2')).toBeDisabled()
@@ -201,11 +218,45 @@ test('rear bridge and auxiliary marks unlock in order and allow refitting before
   await expect(totals.locator('summary')).toHaveCount(16)
   await expect(totals.locator('[data-system="dispersionArea"] summary')).toContainText('散布界縮小率0% / 66%')
   const sonarStats = totals.locator('[data-system="sonar"]')
-  await expect(sonarStats.locator('summary')).toContainText('水中索敵20 / 100')
+  await expect(sonarStats.locator('summary')).toContainText('水中索敵80 / 100')
+  await expect(totals.locator('[data-system="radar"] summary')).toContainText('レーダー性能80 / 100')
   await sonarStats.locator('summary').click()
-  await expect(sonarStats.locator('p')).toContainText('敵魚雷を600m以内で警告')
+  await expect(sonarStats.locator('p')).toContainText('敵魚雷を2,400m以内で警告')
   await purchaseAndDeploy(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
+})
+
+test('advanced auxiliary branches unlock only after the last parent model', async ({ page }) => {
+  test.setTimeout(60000)
+  await page.goto('/')
+  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 12000 })))
+  await openPort(page)
+  await page.locator('[data-panel="tech"]').click()
+  await page.locator('button[data-family="systems"]').click()
+  await bridgeButton(page, 'dd.front.jp').click()
+  await page.locator('[data-bridge-tab="aux"]').click()
+  const group = (name: string) => page.getByRole('group', { name: '補助兵装の分類' })
+    .getByRole('button', { name: new RegExp('^' + name) })
+  for (const mark of [2, 3, 4, 5]) await auxButton(page, 'acoustic.mk' + mark).click()
+  for (const [parent, branches] of [
+    ['radar', [['火力強化', 'aegis-basic']]],
+    ['radio-sight', [['索敵・照準', 'fire-director'], ['特殊効果', 'perfect-aim']]],
+    ['fire-delay', [['給弾・装填', 'burst-control'], ['給弾・装填', 'explosive']]],
+    ['sonar', [['特殊効果', 'fantasy-radar']]],
+  ] as const) {
+    const series = equipmentSeries('part.aux.' + parent)
+    for (const { id } of series.slice(parent === 'radar' ? 1 : 0, -1)) {
+      await page.locator(`[data-develop="${id}"]`).click()
+    }
+    for (const complete of [false, true]) {
+      if (complete) await page.locator(`[data-develop="${series.at(-1)!.id}"]`).click()
+      for (const [section, child] of branches) {
+        await group(section).click()
+        await expect(auxButton(page, child)).toBeEnabled({ enabled: complete })
+      }
+      await group('探知・射撃').click()
+    }
+  }
 })
 
 test('research icons keep labels and costs readable on a narrow screen', async ({ page }) => {
@@ -292,14 +343,19 @@ test('research icons keep labels and costs readable on a narrow screen', async (
       await dialog.locator('[data-bridge-tab="aux"]').click()
       await expect(dialog.locator('.sd-system-guide')).toContainText('散布界縮小率は最も高い装置だけが有効')
       const headings = dialog.getByRole('region', { name: '補助兵装の性能比較' }).getByRole('heading')
-      await expect(headings.nth(0)).toContainText(/電波照準儀.*射撃精度100で.*必中演算装置/)
-      await expect(headings.nth(1)).toContainText(/新型探信儀.*水中索敵100で.*超越照準レーダー/)
-      await expect(headings.nth(2)).toContainText(/発砲遅延装置.*散布界面積を66%縮小.*バースト射撃装置/)
+      await expect(headings.nth(0)).toContainText(/音波探信儀.*水中索敵100で/)
+      await expect(headings.nth(1)).toContainText(/電波探信儀.*レーダー性能100で/)
+      await expect(headings.nth(2)).toContainText(/電波照準儀.*射撃精度100で.*新型火器管制装置/)
+      await expect(headings.nth(3)).toContainText(/新型探信儀.*水中索敵100で.*超越照準レーダー/)
+      await expect(headings.nth(3)).toContainText('レーダー性能100で')
+      await expect(headings.nth(4)).toContainText(/発砲遅延装置.*散布界面積を66%縮小.*バースト射撃装置/)
       const delays = dialog.locator('.sd-national-row').filter({ hasText: '発砲遅延装置' })
       await expect(delays.first()).toContainText('散布界縮小率10%')
       await expect(delays.last()).toContainText('散布界縮小率66%')
       const sonarLevels = dialog.locator('.sd-national-row').filter({ hasText: '新型探信儀' })
-      await expect(sonarLevels.first()).toContainText('水中索敵+20')
+      await expect(sonarLevels.first()).toContainText('水中索敵+60')
+      await expect(sonarLevels.first()).toContainText('レーダー性能+60')
+      await expect(sonarLevels.last()).toContainText('レーダー性能+100')
       await expect(sonarLevels.last()).toContainText('水中索敵+100')
       await expect(auxButton(page, 'sonar')).toContainText('80')
       await expect(auxButton(page, 'radio-sight.mk1')).toContainText('80')

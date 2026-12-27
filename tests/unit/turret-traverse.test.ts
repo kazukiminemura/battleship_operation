@@ -1,3 +1,4 @@
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { describe, expect, it } from 'vitest'
 import { createDebugState, createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
@@ -97,7 +98,7 @@ describe('fixed tick turret traverse', () => {
     const ship = player(state)
     ship.angle = 0
     ship.autoPilot = false
-    ship.weapons = ship.weapons.slice(0, 1).map(w => ({ ...w, autoFire: false }))
+    ship.weapons = ship.weapons.slice(0, 1).map(w => ({ ...w, mounts: w.mounts?.slice(0, 1), autoFire: false }))
     ship.traverse = { mounts: [turret], orders: [] }
     const target = { ...ship.pos, y: ship.pos.y - 1000 }
     const shot = { tick: 0, actorId: ship.id, type: 'fire.slot' as const, value: 0, target }
@@ -116,7 +117,9 @@ describe('fixed tick turret traverse', () => {
       if (enemy.kind !== 'ship') throw new Error('Missing enemy')
       ship.angle = 0
       ship.autoPilot = false
-      ship.weapons = ship.weapons.map((w, i) => ({ ...w, autoFire: autoFire && i === 0 }))
+      ship.weapons = ship.weapons.map((w, i) => ({ ...w, mounts: i === 0 ? w.mounts?.slice(0, 1) : w.mounts, autoFire: autoFire && i === 0 }))
+      ship.systems = systemRatings([{ partId: 'part.aux.radar' }])
+      initial.radarLocks.set(enemy.id, initial.tick)
       enemy.pos = { ...ship.pos, x: ship.pos.x - 1000 }
       initial.entities = new Map([[ship.id, ship], [enemy.id, enemy]])
       const state = withTurretGeometry(initial)

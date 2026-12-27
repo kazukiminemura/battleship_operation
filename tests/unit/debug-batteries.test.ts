@@ -102,10 +102,10 @@ describe('debug battleship batteries', () => {
     for (let i = 0; i < 4 && !result.eventLog.length; i++) result = step(result)
     expect(result.eventLog).toHaveLength(3)
     expect(result.eventLog[0]).toMatchObject({ type: 'weapon.missed', position: point(750) })
-    const event = rangeTest(slot, 5000, []).fired.eventLog[0]!
+    const event = rangeTest(slot, 95000, []).fired.eventLog[0]!
     expect(event.type).toBe('weapon.fired')
     expect(Math.hypot(event.targetPosition!.x - event.position!.x, event.targetPosition!.y - event.position!.y))
-      .toBeCloseTo(slot === 0 ? 4400 : 3400)
+      .toBeCloseTo(slot === 0 ? 92600 : 4000)
   })
 
   it('hits a bow inside the laser segment even when the ship centre is beyond the endpoint', () => {

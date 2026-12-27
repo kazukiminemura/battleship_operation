@@ -1,3 +1,4 @@
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { describe, expect, it } from 'vitest'
 import { createInitialState, makeShipFromTemplate, STATIC_DATA } from '../../src/game/data/masterdata'
 import { combatStep } from '../../src/game/simulation/combat'
@@ -12,9 +13,10 @@ function escorts(state: CombatState) {
   return [...state.entities.values()].filter(isShip).filter(s => s.id.startsWith('ship.escort.'))
 }
 
-function openWater() {
+function openWater(radar = false) {
   const state = createInitialState('destroyer', 1, [])
   const player = state.entities.get('ship.player') as ShipEntity
+  if (radar) player.systems = systemRatings([{ partId: 'part.aux.radar' }])
   const enemy = makeShipFromTemplate({
     id: 'enemy', team: 'enemy', templateId: 'hull.destroyer.basic', x: 5960, y: 4850, angle: Math.PI,
   })
@@ -44,11 +46,12 @@ describe('escorts', () => {
 
   it('fires each role’s loadout in combat without damaging allied ships', () => {
     const rng = createRngStreams(1704)
-    let fleet = openWater()
+    let fleet = openWater(true)
     expect(escorts(fleet).map(s => s.weapons.map(w => w.type))).toEqual([
       ['gun', 'gun'], ['gun', 'aa'], ['gun', 'torpedo', 'torpedo'],
     ])
     expect(escortCommands(fleet).some(c => c.type === 'fire.slot')).toBe(false)
+    fleet.radarLocks.set('enemy', fleet.tick)
     fleet = combatStep(fleet, [], rng, STATIC_DATA)
     const shots = fleet.eventLog.filter(e => e.type === 'weapon.fired')
     expect(new Set(shots.map(e => e.sourceId))).toEqual(new Set(escorts(fleet).map(s => s.id)))
@@ -61,13 +64,14 @@ describe('escorts', () => {
   })
 
   it('directs the AA mount at a detected aircraft', () => {
-    const fleet = openWater()
+    const fleet = openWater(true)
     const aa = escorts(fleet)[1]!
     const pos = { x: aa.pos.x + 300, y: aa.pos.y, z: 80 }
     fleet.entities.set('plane', {
       kind: 'aircraft', id: 'plane', hp: 10, maxHp: 10, team: 'enemy', angle: 0, destroyed: false,
       phase: 'attack', homeId: 'runway', bornTick: 0, pos, vel: { x: 0, y: 0, z: 0 },
     })
+    fleet.radarLocks.set('plane', fleet.tick)
     const fires = escortCommands(stepDetection(fleet)).filter(c => c.type === 'fire.slot')
     expect(fires.find(c => c.actorId === aa.id && c.value === 1)?.target).toEqual(pos)
   })

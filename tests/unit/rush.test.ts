@@ -1,7 +1,6 @@
-import { specifications } from '../../src/game/data/extended-weapons'
-import { PLAYER_AMMO_MULTIPLIER } from '../../src/game/data/weapon-catalog'
 import { describe, expect, it } from 'vitest'
 import { createDebugState, createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { combatStep } from '../../src/game/simulation/combat'
 import { TICKS_PER_SECOND as TPS } from '../../src/game/simulation/ticker'
@@ -16,7 +15,14 @@ const player = (s: CombatState) => s.entities.get(order.actorId) as ShipEntity
 describe('デバッグ速射', () => {
   it.each(['destroyer', 'cruiser', 'battleship'] as const)('accelerates only the debug player on %s', hull => {
     const debug = createDebugState(hull)
-    const normal = createInitialState(hull, 1)
+    // The debug battleship is a test hull, so compare the same mounts without the debug modifiers.
+    const normal = createInitialState(hull, 1, undefined, player(debug).templateId)
+    expect(player(debug).weapons.map(w => w.id)).toEqual(player(normal).weapons.map(w => w.id))
+    if (hull === 'battleship') {
+      expect(player(debug).weapons.slice(5).map(w => w.id)).toEqual([
+        'weapon.secondary.research.laser', 'weapon.torpedo.mine.field', 'weapon.torpedo.mine.timer',
+      ])
+    }
     const rates = { gun: 4, secondary: 4, torpedo: 12, missile: 12, aa: 2 }
     for (const state of [debug, normal]) {
       for (const ship of state.entities.values()) {
@@ -28,13 +34,11 @@ describe('デバッグ速射', () => {
     const salvo = stepWeaponCooldowns({ ...debug, rush: { ...initialRush, until: 10 } })
     player(next).weapons.forEach((w, i) => {
       const rate = rates[w.type]
-      const base = player(regular).weapons[i]
-      if (base) expect(base.cooldownTick).toBe(19)
-      else expect(w.id).toBe(['weapon.secondary.research.laser', 'weapon.torpedo.mine.field', 'weapon.torpedo.mine.timer'][i - 5])
-      const stock = base?.ammo ?? specifications.get(w.id)!.ammo * PLAYER_AMMO_MULTIPLIER
+      const base = player(regular).weapons[i]!
+      expect(base.cooldownTick).toBe(19)
       expect(w.cooldownTick).toBe(20 - rate)
-      expect(w.ammo).toBe(stock * rate)
-      expect(w.maxAmmo).toBe(stock * rate)
+      expect(w.ammo).toBe(base.ammo * rate)
+      expect(w.maxAmmo).toBe(base.maxAmmo * rate)
       expect(player(salvo).weapons[i]!.cooldownTick).toBe(Math.max(0, 20 - rate * (w.type === 'aa' ? 1 : 3)))
     })
     for (const ship of next.entities.values()) {
@@ -60,6 +64,7 @@ describe('一斉射撃', () => {
     const enemy = [...s.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy') as ShipEntity
     enemy.pos = { ...player(s).pos, x: player(s).pos.x + 500 }
     s.detectedByPlayer = new Set([enemy.id])
+    s.radarLocks = new Map([[enemy.id, s.tick]])
     player(s).weapons = player(s).weapons.map(w => ({ ...w, cooldownTick: 12, autoFire: false }))
     const started = prepareRush(s, [order])
     expect(started.rush).toMatchObject({ until: RUSH_TICKS, charge: 0 })
@@ -88,6 +93,8 @@ describe('一斉射撃', () => {
   it('turns an opening order into a repeatable streak with real turret geometry', () => {
     function run() {
       let state = withTurretGeometry(createInitialState('battleship', 1))
+      // Keep the opening wave inside the small-boat radar envelope.
+      player(state).systems = systemRatings([{ partId: 'part.aux.radar.mk5' }])
       const rng = createRngStreams(1234)
       for (let i = 0; i < 900 && !state.extraction && state.missionResult === 'none'; i++) {
         state = combatStep(state, i === 0 ? [order] : [], rng, STATIC_DATA)

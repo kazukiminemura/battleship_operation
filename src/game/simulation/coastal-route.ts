@@ -1,10 +1,12 @@
 import { isOnLand, WORLD_SIZE } from './movement'
 import { firstShoreImpact } from './shore-contact'
 import type { MapObstacle, Vec3 } from './types'
+import { CHART_SCALE } from '../data/sea-scale'
 
 // A coarse flood from the nearest water cell also works for objectives on land.
 // Cache only chart geometry and a single destination field, never ship progress.
-const step = 400
+// Retain the original 60 × 60 chart and the same four-cell search radius.
+const step = 400 * CHART_SCALE
 const width = WORLD_SIZE / step
 const centre = (i: number): Vec3 => ({
   x: (i % width + .5) * step, y: (Math.floor(i / width) + .5) * step, z: 0,
@@ -28,20 +30,23 @@ function chart(islands: MapObstacle[]) {
       return neighbor && Math.abs(i % width - n % width) <= 1 && !firstShoreImpact(p, neighbor, islands)
     }))
   }
-  const next = new Map<number, number>()
-  let goal = -1
+  // Ships pursue different contacts in the same tick. Reuse their flood maps
+  // instead of invalidating every route whenever the active contact changes.
+  const paths = new Map<number, Map<number, number>>()
   function route(target: Vec3) {
     const cell = Math.floor(target.y / step) * width + Math.floor(target.x / step)
-    if (cell === goal) return
-    goal = cell
+    const cached = paths.get(cell)
+    if (cached) return cached
+    const next = new Map<number, number>()
+    if (paths.size >= 8) paths.delete(paths.keys().next().value!)
+    paths.set(cell, next)
     const destination = centre(cell)
     let end = -1, best = Infinity
     for (const [i, p] of water) {
       const d = distance(p, destination)
       if (d < best) { end = i; best = d }
     }
-    next.clear()
-    if (end < 0) return
+    if (end < 0) return next
     next.set(end, end)
     const queue = [end]
     for (const i of queue) {
@@ -51,15 +56,16 @@ function chart(islands: MapObstacle[]) {
         queue.push(n)
       }
     }
+    return next
   }
-  return { water, next, route }
+  return { water, route }
 }
 
 export function coastalWaypoint(from: Vec3, target: Vec3, islands: MapObstacle[]) {
   if (distance(from, target) < 800 ** 2 || !firstShoreImpact(from, target, islands)) return target
   const grid = charts.get(islands) ?? chart(islands)
   charts.set(islands, grid)
-  grid.route(target)
+  const next = grid.route(target)
   let start = -1, best = Infinity
   const cell = Math.floor(from.y / step) * width + Math.floor(from.x / step)
   for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) {
@@ -67,12 +73,12 @@ export function coastalWaypoint(from: Vec3, target: Vec3, islands: MapObstacle[]
     const p = grid.water.get(i)
     if (!p) continue
     const d = distance(p, from)
-    if (d < best && d <= 1600 ** 2 && grid.next.has(i) && !firstShoreImpact(from, p, islands)) { start = i; best = d }
+    if (d < best && d <= (4 * step) ** 2 && next.has(i) && !firstShoreImpact(from, p, islands)) { start = i; best = d }
   }
   // Look through several straight segments to avoid steering at every grid corner.
   let point = grid.water.get(start) ?? target
   for (let k = 0; k < 5; k++) {
-    const n = grid.next.get(start)
+    const n = next.get(start)
     if (n === undefined || n === start) break
     const p = grid.water.get(n)!
     if (firstShoreImpact(from, p, islands)) break

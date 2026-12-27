@@ -31,7 +31,8 @@ it.each([20, 25, 30])('deploys and fires each %imm machine gun with its selected
     const state = createInitialState(hull.shipType, 1, loadout)
     const ship = state.entities.get('ship.player') as ShipEntity
     const config = getWeaponConfig(id, 'aa')
-    expect(config.maxRange).toBeGreaterThan(starter.maxRange)
+    if (mm === 20) expect(config.maxRange).toBe(starter.maxRange)
+    else expect(config.maxRange).toBeGreaterThan(starter.maxRange)
     expect(config.cooldown).toBeLessThan(starter.cooldown)
     const fired = fireWeaponAtSlot(state, ship.id, slot, { ...ship.pos, y: ship.pos.y - 500 }, createRngStreams(42).combat)
     expect(fired.eventLog[0]).toMatchObject({ type: 'weapon.fired', weaponId: id, salvoCount: barrels })

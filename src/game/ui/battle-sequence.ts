@@ -1,6 +1,7 @@
 import { battleViewport, hudLayout } from '../rendering/battle-viewport'
 import type { CombatState } from '../simulation/types'
 import { missionObjective } from './battle-orders'
+import { missionBrief } from './mission-brief'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 
 const departure = 1.5 * TICKS_PER_SECOND
@@ -42,7 +43,8 @@ export class BattleSequence {
     if (!this.active) return
     const ctx = canvas.getContext('2d')!
     const { width, height, scale } = hudLayout(canvas)
-    const objective = this.ending ? missionObjective(state) : `${missionObjective(state)}　→　目標達成後に海域離脱`
+    const objective = this.ending ? missionObjective(state) : missionBrief(state)
+    const showExit = !this.ending && state.opening !== 'submarines'
     ctx.save()
     ctx.scale(scale, scale)
     ctx.textAlign = 'center'
@@ -65,7 +67,8 @@ export class BattleSequence {
     ctx.fillText(objective, width / 2, y + 14, width - 20)
     ctx.font = '11px monospace'
     ctx.fillStyle = '#a5bbc2'
-    ctx.fillText(compact ? 'タップでスキップ' : 'SPACE  /  スキップ', width / 2, y + 36)
+    const skip = compact ? 'タップでスキップ' : 'SPACE  /  スキップ'
+    ctx.fillText(showExit ? '目標達成後に海域離脱　・　' + skip : skip, width / 2, y + 36, width - 20)
     ctx.restore()
   }
 }

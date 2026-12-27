@@ -8,9 +8,10 @@ afterEach(() => { vi.unstubAllGlobals() })
 describe('clickable command controls', () => {
   it.each([320, 375, 640, 900, 1440])('keeps every button in bounds at width %i', width => {
     const layout = commandLayout(width)
-    expect(layout.buttons).toHaveLength(7)
+    expect(layout.buttons).toHaveLength(6)
+    expect(layout.buttons.map(b => b.id)).not.toContain('command:sim')
     expect(layout.buttons.map(b => b.id)).not.toContain('command:return')
-    if (width >= 630) expect(layout.buttons[6]!.x + layout.buttons[6]!.w).toBeCloseTo(width - 4)
+    if (width >= 540) expect(layout.buttons.at(-1)!.x + layout.buttons.at(-1)!.w).toBeCloseTo(width - 4)
     for (const button of layout.buttons) {
       expect(button.x).toBeGreaterThanOrEqual(0)
       expect(button.x + button.w).toBeLessThanOrEqual(width)
@@ -23,7 +24,7 @@ describe('clickable command controls', () => {
       const layout = commandLayout(width, escorts)
       expect(layout.height).toBe(38)
       expect(layout.buttons.every(b => b.y === 4 && b.y + b.h === layout.height - 4)).toBe(true)
-      const last = layout.buttons[6]!
+      const last = layout.buttons.at(-1)!
       expect(last.x + last.w).toBeCloseTo(width - (escorts ? 250 : 4))
     }
   })

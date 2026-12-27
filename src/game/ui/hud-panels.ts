@@ -38,7 +38,7 @@ export function drawSubtitle({ ctx, canvas }: HudFrame, text: string): void {
   const barH = commandLayout(canvas.width).height
   ctx.font = 'bold 17px sans-serif'
   const textW = ctx.measureText(text).width
-  const boxW = textW + pad * 2
+  const boxW = Math.min(textW + pad * 2, canvas.width - 16)
   const boxH = 34
   const bx = (canvas.width - boxW) / 2
   const by = canvas.height - barH - boxH - 8
@@ -56,7 +56,7 @@ export function drawSubtitle({ ctx, canvas }: HudFrame, text: string): void {
   ctx.fillStyle = '#e2f0ff'
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'center'
-  ctx.fillText(text, canvas.width / 2, by + boxH / 2)
+  ctx.fillText(text, canvas.width / 2, by + boxH / 2, boxW - pad * 2)
   ctx.textBaseline = 'alphabetic'
   ctx.textAlign = 'left'
 }
@@ -141,7 +141,9 @@ export function drawTopBar(
     // ammo
     ctx.font = '11px monospace'
     ctx.fillStyle = !weapon ? '#475569' : weapon.ammo === 0 ? '#ef4444' : '#e2e8f0'
+    const config = weapon && getWeaponConfig(weapon.id, weapon.type)
     let ammo = weapon ? `残弾 ${weapon.ammo}` : '---'
+    if (weapon?.type === 'gun' && config) ammo += '  ' + (config.maxRange / 1000).toFixed(1) + 'km'
     if (mine && weapon) {
       let active = 0
       for (const e of state.entities.values()) {
@@ -153,7 +155,7 @@ export function drawTopBar(
     ctx.fillText(ammo, x + 6, slotY + 44, slotW - 12)
 
     // cooldown bar
-    const cdMax = weapon ? getWeaponConfig(weapon.id, weapon.type).cooldown : 1
+    const cdMax = config?.cooldown ?? 1
     const cdRatio = weapon && weapon.cooldownTick > 0 ? weapon.cooldownTick / cdMax : 0
     ctx.fillStyle = '#1e293b'
     ctx.fillRect(x + 6, slotY + 49, slotW - 12, 4)

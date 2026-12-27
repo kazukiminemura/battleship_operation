@@ -89,7 +89,7 @@ describe('Blender fleet asset integration', () => {
       config.weapons = [{ id: 'test', name: 'custom-gun', type: 'gun', mount: { x: .35, y: .5 }, rotation: 65, barrels: 2, selected: true }]
       const ship = buildShip(config)
       expect(ship.getObjectByName('blender-hull')?.userData.hullKind).toBe(kind)
-      expect(ship.getObjectByName('blender-bridge')?.userData.hullKind).toBe(kind)
+      expect(ship.getObjectByName('national-bridge')?.userData.hullKind).toBe(kind)
       const gun = ship.getObjectByName('custom-gun')
       if (!gun) throw new Error('Missing custom gun')
       expect(gun.getObjectByName('blender-turret')?.userData.hullKind).toBe('cruiser')

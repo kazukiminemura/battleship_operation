@@ -1,5 +1,7 @@
 import type { HLGPartDefinition } from './hlg-system'
 import { barrelPitch } from '../game/rendering/barrel-layout'
+import { bridgeShape } from '../game/data/bridge-shape'
+import { NationalBridgeElevation, NationalBridgePlan } from './NationalBridgeDrawing'
 
 /** Orthographic ship fittings: left is forward, coordinates stay in their mount footprint. */
 export function TurretPlan({ barrels, light }: { barrels: number; light: boolean }) {
@@ -33,61 +35,14 @@ export function TurretElevation({ light }: { light: boolean }) {
   </>
 }
 
-function bridgeStyle(part: HLGPartDefinition) {
-  return /bb|jp/.test(part.partId) && !/us/.test(part.partId) ? 'pagoda' : /dd/.test(part.partId) ? 'destroyer' : 'tower'
-}
-
 export function BridgePlan({ part }: { part: HLGPartDefinition }) {
-  const style = bridgeStyle(part)
-  return <>
-    <path className="sd-fitting-outline" d="M5 36L17 25H38V12H72V24L94 32V68L72 76V88H38V75H17L5 64Z" />
-    <path d="M13 38L23 32H74L87 38V62L74 68H23L13 62ZM25 38L34 31H65L76 38V62L65 69H34L25 62Z" />
-    <path d="M35 38L43 32H62L69 40V60L62 68H43L35 62Z" />
-    <g className="sd-drawing-detail">
-      <path d="M17 39V44M17 47V52M17 55V60M20 35H27M20 65H27M29 33V38M29 62V67M40 15H69V23H40M40 77H69V85H40" />
-      <path d="M51 34V66M37 50H65M45 44L57 56M45 56L57 44M54 24V31M54 69V76" />
-      {style === 'pagoda' ? <path d="M62 4V18M57 6H68M61 82V96M56 94H67M76 37H82V63H76M79 40V60" /> : <path d="M42 39H61V61H42ZM44 42H59V58H44M61 50H84M82 42V58" />}
-      <path d="M30 16H35V24H30ZM30 76H35V84H30ZM85 26L92 32M85 74L92 68" />
-    </g>
-  </>
+  const shape = bridgeShape(part.partId)
+  return shape ? <NationalBridgePlan shape={shape} /> : null
 }
 
 export function BridgeElevation({ part }: { part: HLGPartDefinition }) {
-  const style = bridgeStyle(part)
-  return <>
-    <path className="sd-fitting-outline" d={style === 'pagoda'
-      ? 'M7 99V84H13V74H22V60H29V42H37V28H42V19H65V28H74V42H82V60H87V79H94V99Z'
-      : style === 'destroyer' ? 'M8 99V74H18V51L30 39H61L76 49V72H90V99Z'
-      : 'M9 99V78H20V60H25V30L34 22H64L76 34V78H91V99Z'} />
-    <path d={style === 'destroyer' ? 'M18 54H77M15 70H82M12 81H91M21 88H84' : 'M31 38H79M24 55H85M17 72H89M11 86H94'} />
-    <g className="sd-drawing-detail">
-      {(style === 'destroyer' ? [46, 63, 83] : [30, 46, 63, 79, 91]).map((y, row) => <g key={y}>
-        {Array.from({ length: 4 }, (_, i) => <path key={i} d={`M${34 + i * 9} ${y}h5v4h-5Z`} />)}
-        <path d={`M${25 - row * 2} ${y + 6}h${52 + row * 4}`} />
-      </g>)}
-      <path d="M79 62V95M82 62V95M78 68H83M78 74H83M78 80H83M78 86H83" />
-    </g>
-    <path d={style === 'destroyer' ? 'M50 38V6M42 19H63M37 38L50 13L67 39M48 8H57V14H48' : 'M54 20V1M42 10H69M48 2H63M46 20L54 5L64 20M42 17H68'} />
-  </>
-}
-
-export function FunnelPlan() {
-  return <>
-    <path className="sd-fitting-outline" d="M32 18H68C86 18 94 32 94 50S86 82 68 82H32C14 82 6 68 6 50S14 18 32 18Z" />
-    <path d="M33 25H67C80 25 87 36 87 50S80 75 67 75H33C20 75 13 64 13 50S20 25 33 25Z" />
-    <path d="M34 31H66C76 31 81 39 81 50S76 69 66 69H34C24 69 19 61 19 50S24 31 34 31Z" />
-    <g className="sd-drawing-detail"><path d="M29 33V67M40 31V69M51 31V69M62 31V69M73 34V66M20 44H80M20 56H80M8 30H18M8 70H18M83 29H93M83 71H93" /><path d="M45 14H58V19H45M45 81H58V86H45" /></g>
-  </>
-}
-
-export function FunnelElevation() {
-  return <>
-    <path d="M10 96H81V100H10Z" />
-    <path className="sd-fitting-outline" d="M17 95L40 15Q58 6 85 13L72 95Z" />
-    <path d="M38 22Q61 13 84 20M36 29Q59 21 82 27M28 59H77M21 85H73" />
-    <g className="sd-drawing-detail"><path d="M44 23L25 90M76 24L66 91M32 45H79M24 73H75M51 11V6M56 10V5M61 10V5M66 10V5M71 10V5" /></g>
-    <path d="M79 92H91V39Q91 32 86 32H82M85 90V43H81M28 84H20V94M72 84H78V94" />
-  </>
+  const shape = bridgeShape(part.partId)
+  return shape ? <NationalBridgeElevation shape={shape} /> : null
 }
 
 export function MachineryPlan({ turbine }: { turbine: boolean }) {

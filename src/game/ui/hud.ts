@@ -1,7 +1,9 @@
 import { drawRush } from './rush-hud'
 import type { CombatState, ShipEntity } from '../simulation/types'
 import { isAccessKey } from './accesskeys'
+import { getWeaponConfig } from '../simulation/weapon-strategies'
 import { battleViewport, hudLayout, screenRegion } from '../rendering/battle-viewport'
+import { sensorRanges } from '../rendering/sensor-ranges'
 import { operationTarget } from '../simulation/operations'
 import { directionLabel, enemyNavigation, type Project } from './enemy-navigation'
 import { drawOrders } from './battle-orders'
@@ -51,7 +53,8 @@ export class HUD {
     const { bar, chart } = chartLayout(layout, !!this.display)
     return x >= 0 && x <= this.canvas.width &&
       (y <= 138 * scale || y >= bar * scale ||
-        (y >= chart.y * scale && x >= chart.x * scale))
+        (y >= chart.y * scale && x >= chart.x * scale) ||
+        (y >= (chart.y - 40) * scale && x >= chart.x * scale && x <= (chart.x + chart.w) * scale))
   }
 
   checkAccessKey(e: KeyboardEvent): string | null {
@@ -83,8 +86,13 @@ export class HUD {
       return [sx / scale, sy / scale]
     })
     const nav = enemyNavigation(state, player)
+    const selected = player.weapons[weaponMode]
+    const gun = weaponMode < 0 ? player.weapons.find(weapon => weapon?.type === 'gun') : selected
+    const gunRange = gun?.type === 'gun' ? getWeaponConfig(gun.id, gun.type).maxRange : 0
     const torpedo = state.sonarContact && this.project
       ? directionLabel(player, state.sonarContact, this.project) : undefined
+    const missile = state.missileContact && this.project
+      ? directionLabel(player, state.missileContact, this.project) : undefined
     const next = state.entryPath?.[0]
     const objective = next ? { ...next, z: 0 } : operationTarget(state)
     const guidance = objective && this.project
@@ -100,16 +108,32 @@ export class HUD {
       : undefined
     const renderOrders = () => {
       if (!showOrders) return
-      drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection, torpedo)
+      drawOrders(this.ctx, state, this.clickRegions, guidance, bossDirection, torpedo, missile)
       this.guide.draw(this.ctx, state, player, this.clickRegions, project, nav.nearest, weaponMode)
     }
     if (v.compact) {
-      this.clickRegions = drawTouchHud(this.ctx, state, player, weaponMode, subtitle, weaponLabel(player.weapons[weaponMode]))
+      this.clickRegions = drawTouchHud(this.ctx, state, player, weaponMode, subtitle, weaponLabel(selected))
       renderOrders()
       const map = this.clickRegions.find(r => r.id === 'switch-map')!
       if (!display) map.id = 'chart'
-      if (!display || this.showWorld) drawGlobalMap(frame, !!display, this.unproject, map)
+      if (!display || this.showWorld) drawGlobalMap(frame, !!display, gunRange, this.unproject, map)
       else drawRadar(frame, display, this.radarContacts, map)
+      const { visual, radar } = sensorRanges(player, state.weather)
+      const y = map.y + map.h
+      const ctx = this.ctx
+      ctx.save()
+      ctx.fillStyle = 'rgba(2,14,27,.92)'
+      ctx.fillRect(map.x, y, map.w, 30)
+      ctx.font = 'bold 11px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = visual.color
+      ctx.fillText('目視(駆逐) ' + (visual.metres / 1000).toFixed(1) + 'km', map.x + map.w / 2, y + 8, map.w - 4)
+      ctx.fillStyle = radar.color
+      ctx.fillText('電探最大 ' + (radar.metres ? (radar.metres / 1000).toFixed(1) + 'km' : player.systems?.radar ? '妨害中' : '未装備'),
+        map.x + map.w / 2, y + 22, map.w - 4)
+      ctx.restore()
+      this.clickRegions.push({ id: 'sensor-key', x: map.x, y, w: map.w, h: 30 })
       return
     }
     this.clickRegions = []
@@ -120,7 +144,7 @@ export class HUD {
     drawTopBar(frame, this.clickRegions, bgmEnabled, showAccessKeys, autoPilot)
     if (state.rush && state.missionResult === 'none') this.clickRegions.push(drawRush(this.ctx, state.rush, state.tick))
     if (display) drawRadar(frame, display, this.radarContacts)
-    drawGlobalMap(frame, !!display, this.unproject)
+    drawGlobalMap(frame, !!display, gunRange, this.unproject)
     drawBottomBar(frame, this.clickRegions)
     renderOrders()
     if (subtitle) drawSubtitle(frame, subtitle)

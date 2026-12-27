@@ -3,7 +3,7 @@ import { aimStatus, drawReticle } from './aim-reticle'
 import { renderEnergyImpacts } from './energy-traces'
 import { depthChargeRadius } from '../simulation/depth-charge'
 import { drawChargeRadius } from './depth-charge-art'
-import { battleViewport } from './battle-viewport'
+import { battleViewport, maxCombatZoom, minCombatZoom } from './battle-viewport'
 import type { CombatEvent, CombatState, MapObstacle, ShipEntity, Vec3, WeaponState, WeaponType } from '../simulation/types'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
 import { renderShipExplosions } from './effects-renderer'
@@ -18,7 +18,7 @@ import { visibleScene } from './visible-scene'
 import { renderSeaBoundary, renderGrid, renderTacticalAtmosphere } from './battle-environment'
 import { BuildingRenderer } from './building-renderer'
 import { renderShipFires, renderShipStatusOverlays, renderShipSmoke } from './ship-overlays'
-import { renderWaterSplashes, renderLandDust, renderMuzzleBursts, renderProjectile } from './weapon-effects'
+import { renderWaterSplashes, renderMuzzleBursts, renderProjectile } from './weapon-effects'
 
 // Isometric projection parameters
 interface IsoParams {
@@ -67,7 +67,7 @@ export class CanvasRenderer {
   }
 
   setZoom(level: number): void {
-    this.zoomLevel = Math.max(.5, Math.min(4, level))
+    this.zoomLevel = Math.max(minCombatZoom, Math.min(maxCombatZoom, level))
     this.recalcIso()
   }
 
@@ -95,6 +95,7 @@ export class CanvasRenderer {
     this.viewport = battleViewport(W, this.canvas.height)
     const contentH = this.canvas.height - this.viewport.top - this.viewport.bottom
     const tacticalScale = this.viewport.compact ? Math.min(W / 6900, contentH / 4400) : Math.min(W / 12400, contentH / 7000)
+    // Tactical zoom is independent of the size of the playable chart.
     const scale = tacticalScale * 1.5 * this.zoomLevel * cameraScale
     this.iso = {
       scale,
@@ -145,9 +146,9 @@ export class CanvasRenderer {
     this.recordEffects(state)
 
     const view: BattleLayer = { ctx, iso: this.iso, project: this.project }
-    const { player, weather, ships, projectiles, buildings, aircraft, visibleEffects } = visibleScene(view, this.effectLog, state)
-    this.threeRenderer.render(state, ships, weather, this.iso, this.project, this.unproject)
-    if (state.stage >= 90) renderGrid(view)
+    const { player, weather, ships, sinking, projectiles, buildings, aircraft, visibleEffects } = visibleScene(view, this.effectLog, state)
+    this.threeRenderer.render(state, ships, weather, this.iso, this.project, this.unproject, sinking)
+    if (state.stage >= 90) renderGrid(view, this.zoomLevel)
     this.renderIslands(state.mapObstacles, state.tick)
     if (state.weather === 'night') {
       ctx.save()
@@ -168,8 +169,7 @@ export class CanvasRenderer {
     renderShipFires(view, ships, state.tick)
     renderShipSmoke(view, ships, state.tick, this.threeRenderer, this.damageSmoke)
     sites.renderSmoke(buildings, state.tick)
-    renderLandDust(view, visibleEffects, state.tick, state.entities, state.mapObstacles)
-    renderShipExplosions(this.ctx, this.iso, this.project, visibleEffects, state.tick, state.entities)
+    renderShipExplosions(this.ctx, this.iso, this.project, visibleEffects, state.tick, state.entities, state.mapObstacles)
     for (const p of projectiles) renderProjectile(view, p, state)
     renderShipStatusOverlays(view, ships, this.viewport.compact, this.zoomLevel, this.threeRenderer)
     // Avoid full-screen canvas copies and blend passes on the debug fleet map.

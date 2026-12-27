@@ -9,6 +9,7 @@ import { createInitialState, type StageDefinition, type WeaponTemplate } from '.
 import { displayWeaponName } from '../data/weapon-names'
 import { roundRect } from '../rendering/canvas-utils'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
+import { WORLD_SIZE } from '../simulation/movement'
 
 export class OperationChart {
   private chart?: ReturnType<typeof createInitialState>
@@ -62,7 +63,7 @@ export class OperationChart {
     ctx.textAlign = 'left'
     ctx.translate(-width / 2, 0)
     text('矢印は進入経路　' + approachLabels[stage.approachRoute ?? 'standard'], .652, .02, '#ffda85')
-    text('実線は作戦範囲、四隅の枠は目標です。', .69, .02, '#72f7e6')
+    text(`海域は一辺${WORLD_SIZE / 1000}km。実線は作戦範囲、枠は目標。`, .69, .02, '#72f7e6')
     text('破線は合流点での最大射程。島・射角は考慮外。', .723, .02)
     box(.75, .08)
     box(.85, .08)
@@ -119,12 +120,18 @@ export class OperationChart {
     }
     if (objective) positions.push(objective)
     if (stage.entryPath) positions.push(...stage.entryPath)
+    // The expanded chart keeps a constant scale when switching weapons.
+    if (range !== undefined) positions.push({ x: 0, y: 0 }, { x: WORLD_SIZE, y: WORLD_SIZE })
     const xs = positions.map(p => p.x), ys = positions.map(p => p.y)
     const west = Math.min(...xs), east = Math.max(...xs)
     const north = Math.min(...ys), south = Math.max(...ys)
     const scale = Math.min((w - 38) / (east - west), (h - 30) / (south - north))
     const left = x + w / 2 - (west + east) * scale / 2
     const top = y + h / 2 - (north + south) * scale / 2
+    if (range !== undefined) {
+      ctx.strokeStyle = '#477b92'
+      ctx.strokeRect(left, top, WORLD_SIZE * scale, WORLD_SIZE * scale)
+    }
     for (const land of this.chart.mapObstacles) {
       ctx.beginPath()
       for (const p of land.points ?? []) ctx.lineTo(left + p.x * scale, top + p.y * scale)
@@ -137,6 +144,9 @@ export class OperationChart {
       const station = stage.entryPath?.at(-1) ?? stage.deployment
       const px = left + station.x * scale, py = top + station.y * scale
       ctx.save()
+      ctx.beginPath()
+      ctx.rect(left, top, WORLD_SIZE * scale, WORLD_SIZE * scale)
+      ctx.clip()
       ctx.strokeStyle = '#65fad8'
       ctx.fillStyle = 'rgba(47, 225, 186, .09)'
       ctx.setLineDash([5, 4])

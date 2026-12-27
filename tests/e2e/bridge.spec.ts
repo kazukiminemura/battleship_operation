@@ -1,3 +1,5 @@
+import { accelerateBattle } from './battle-clock'
+import { skipOpening, selectHull } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
 test('convoy briefing, fleet commands, damage control and smoke work on a saved ship', async ({ page }, info) => {
@@ -64,16 +66,11 @@ test('convoy briefing, fleet commands, damage control and smoke work on a saved 
   await expect(bridge).toBeHidden()
 })
 
-test('night route uses its own chart, settles salvage and retains the crew on return', async ({ page }, info) => {
+test('night route uses its own chart, reports kills and retains the crew on return', async ({ page }, info) => {
   test.setTimeout(90000)
   // Render once per five simulated seconds on software WebGL. Keep every simulation
   // tick, AI decision, collision, award and screen transition intact.
-  await page.route('**/src/game/simulation/ticker.ts*', async route => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace('this.accumulator += delta', 'this.accumulator += 5')
-    expect(body).toContain('this.accumulator += 5')
-    await route.fulfill({ response, body })
-  })
+  await accelerateBattle(page, 5)
   await page.addInitScript(() => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({
       stage: 1, unlocked: 60, laps: 1, shipClass: 'cruiser', approach: 'direct', career: { difficulty: 'night' },
@@ -90,9 +87,10 @@ test('night route uses its own chart, settles salvage and retains the crew on re
   await page.keyboard.press('Enter')
   // Use a second-lap cruiser to exercise victory and salvage against all eight ships.
   await page.locator('[data-panel="design"]').click()
-  await page.getByLabel('艦船選択').selectOption('hull.cruiser.player')
+  await selectHull(page, 'hull.cruiser.player')
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await skipOpening(page)
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   const canvas = page.locator('#game-canvas')
   await expect(canvas).toHaveAttribute('data-reef', /双礁水道/)
@@ -100,7 +98,7 @@ test('night route uses its own chart, settles salvage and retains the crew on re
   await page.keyboard.press('Space')
   await expect(page.getByRole('group', { name: '艦橋指令' })).toBeVisible({ timeout: 10000 })
   await page.screenshot({ path: info.outputPath('channel.png') })
-  await expect(canvas).toHaveAttribute('data-crew', /乗員Lv.1.*部品\+8/, { timeout: 65000 })
+  await expect(canvas).toHaveAttribute('data-crew', /乗員Lv.1.*撃沈8隻/, { timeout: 65000 })
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('salvage.png') })
   await page.keyboard.press('n')

@@ -11,7 +11,7 @@ export {
 export { mainGunCount, isTorpedoRack, mountCount, mountedWeight, slotBarrels, makeComponent } from './hlg-slots'
 export { ARMOR_DEFENSE_OPTIONS, calculateVitalPartRatio } from './hlg-armor'
 export {
-  MAX_AUX_SLOTS, auxiliarySlots, equipAuxiliary,
+  MAX_AUX_SLOTS, auxiliarySlots, equipAuxiliary, equipmentCategory, modelRestriction,
   validateHLGDesign, canPlaceHLGPart, placementIssue, findNearestValidCell,
 } from './hlg-placement'
 export {

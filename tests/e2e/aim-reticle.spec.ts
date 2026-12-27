@@ -1,3 +1,4 @@
+import { skipOpening } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
 test('manual fire animates a red reload ring and returns to a green sight', async ({ page }) => {
@@ -15,6 +16,7 @@ test('manual fire animates a red reload ring and returns to a green sight', asyn
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await skipOpening(page)
   await expect(page.locator('.home-port')).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expect(page.locator('.bridge-skills')).toBeVisible({ timeout: 12000 })

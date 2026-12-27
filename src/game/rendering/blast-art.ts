@@ -1,8 +1,9 @@
+import { loadSpriteSheet } from './canvas-utils'
 import blastUrl from '../../assets/blast/blast.png'
 
 const columns = 6, rows = 4
-const sheet = typeof Image === 'undefined' ? null : new Image()
-if (sheet) sheet.src = blastUrl
+const { image: sheet, ready: blastReady } = loadSpriteSheet(blastUrl)
+export { blastReady }
 
 /** Draw one Cycles frame at a time. Apply the rise in screen space before rotating the plume. */
 export function drawBlast(

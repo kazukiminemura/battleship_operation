@@ -6,7 +6,8 @@ import { SeededRandom } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 
-const hull = HULL_CATALOG.find(h => h.templateId === 'hull.cruiser.player')!
+// The older cruiser mounts one 533 mm rack on each broadside.
+const hull = HULL_CATALOG.find(h => h.templateId === 'hull.cl.heavy')!
 
 describe('torpedo tube selection', () => {
   it.each([[1, 9], [2, 9], [3, 9], [4, 9], [5, 9], [5, 2]])(

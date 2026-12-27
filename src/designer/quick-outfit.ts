@@ -10,11 +10,15 @@ import {
   type HLGComponentInstance, type HLGDesign, type HLGPartDefinition,
 } from './hlg-system'
 
-type Role = 'gun' | 'torpedo' | 'aa' | 'mine'
-type Result = { design: HLGDesign; added: HLGComponentInstance } | { reason: string }
+export type QuickRole = 'gun' | 'torpedo' | 'aa' | 'mine'
+export type QuickOutfitResult = { design: HLGDesign; added: HLGComponentInstance } | { reason: string }
+
+export function starterPartId(role: QuickRole) {
+  return role === 'mine' ? starterMine : 'part.weapon.' + starterWeapons[role].id
+}
 
 /** Match an installed weapon group first. New groups use only starting equipment. */
-export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: Role): Result {
+export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: QuickRole, allowStarterFallback = true, available?: HLGPartDefinition[]): QuickOutfitResult {
   const stats = calculateHLGStats(hull, design)
   if (!stats.canDeploy) return { reason: stats.warnings[0] ?? '設計を確認してください' }
   const groups = new Map<string, number>()
@@ -23,6 +27,7 @@ export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: Rol
     if (component.weaponSlot == null) continue
     occupied.add(component.weaponSlot)
     const part = HLG_PART_BY_ID[component.partId]
+    if (available && (!part || !available.includes(part))) continue
     const matches = role === 'mine' ? component.partId === starterMine : part?.type === role && part.weaponFamily !== '機雷兵装' && !depthMount(part)
     if (matches && !groups.has(component.partId)) {
       groups.set(component.partId, component.weaponSlot)
@@ -30,8 +35,8 @@ export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: Rol
   }
   let free = 0
   while (occupied.has(free)) free++
-  const starter = role === 'mine' ? starterMine : 'part.weapon.' + starterWeapons[role].id
-  if (free < MAX_WEAPON_SLOTS && !groups.has(starter)) groups.set(starter, free)
+  const starter = starterPartId(role)
+  if ((allowStarterFallback || !groups.size) && free < MAX_WEAPON_SLOTS && !groups.has(starter)) groups.set(starter, free)
   if (!groups.size) return { reason: '兵装枠が満杯です。使わない兵装を外してください' }
 
   let serial = design.components.length + 1

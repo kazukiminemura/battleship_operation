@@ -1,12 +1,12 @@
 import type { BuildingEntity, ShipEntity } from '../simulation/types'
+import { drawSensorRings, sensorRanges } from '../rendering/sensor-ranges'
+import { radarDetectionRange, sonarDetectionRange, systemLimit } from '../data/system-ratings'
 import { roundRect } from '../rendering/canvas-utils'
 import { drawOperationBounds } from '../rendering/operation-bounds'
-import { observerRange } from '../simulation/detection'
+import { RADAR_CONTACT_TICKS, radarStrength, radarSweepAngle, missileRange, torpedoRange } from '../simulation/detection'
+import { isSubmerged } from '../simulation/enemy-tactics'
 import { plotOrders } from './battle-orders'
 import { chartLayout, type HudFrame, type ClickRegion } from './hud-layout'
-
-const RADAR_WORLD_RANGE = 4500
-const RADAR_CONTACT_TICKS = 120
 
 const sensorDisplays = {
   sonar: { label: '音探', color: '#6abaff', background: '#041a35' },
@@ -21,6 +21,20 @@ export function sensorDisplay({ systems }: ShipEntity): SensorDisplay | undefine
   if (sonar && radar) return sensorDisplays.both
   if (sonar) return sensorDisplays.sonar
   if (radar) return sensorDisplays.radar
+}
+
+function drawThreat(ctx: CanvasRenderingContext2D, x: number, y: number, missile: boolean, size: number) {
+  ctx.beginPath()
+  ctx.moveTo(x, y - size)
+  ctx.lineTo(x + size, missile ? y + size * .75 : y)
+  if (!missile) ctx.lineTo(x, y + size)
+  ctx.lineTo(x - size, missile ? y + size * .75 : y)
+  ctx.closePath()
+  ctx.strokeStyle = '#00111d'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.fillStyle = missile ? sensorDisplays.radar.color : sensorDisplays.sonar.color
+  ctx.fill()
 }
 
 export interface RadarContact {
@@ -52,21 +66,29 @@ export function drawRadar(
   const cX = rX + rSize / 2
   const cY = rY + rSize / 2
   const radarR = rSize / 2
-  const sweepAngle = (state.tick * 0.055) % (Math.PI * 2)
+  const ranges = sensorRanges(player, state.weather)
+  const torpedoRadius = torpedoRange(player)
+  // Keep the scale unchanged across refits, including when a jammer drops the lock.
+  const sonarMax = sonarDetectionRange(systemLimit('sonar'))
+  const worldRange = player.systems?.radar
+    ? Math.max(sonarMax, radarDetectionRange(systemLimit('radar')))
+    : sonarMax
+  const sweepMetres = ranges.radar.metres || torpedoRadius
+  const sweepR = sweepMetres * radarR / worldRange
+  const sweepAngle = radarSweepAngle(state.tick)
 
   const toRadar = (wx: number, wy: number): [number, number] => [
-    cX + ((wx - player.pos.x) / RADAR_WORLD_RANGE) * radarR,
-    cY + ((wy - player.pos.y) / RADAR_WORLD_RANGE) * radarR,
+    cX + ((wx - player.pos.x) / worldRange) * radarR,
+    cY + ((wy - player.pos.y) / worldRange) * radarR,
   ]
   const isInRadarRange = (wx: number, wy: number, margin = 0): boolean => {
     const dx = wx - player.pos.x
     const dy = wy - player.pos.y
-    return dx * dx + dy * dy <= (RADAR_WORLD_RANGE + margin) * (RADAR_WORLD_RANGE + margin)
+    return dx * dx + dy * dy <= (worldRange + margin) * (worldRange + margin)
   }
   const sweepStrength = (sx: number, sy: number): number => {
     const angle = Math.atan2(sy - cY, sx - cX)
-    const diff = angularDistance(angle, sweepAngle)
-    return Math.max(0, 1 - diff / 0.42)
+    return radarStrength(angle, sweepAngle)
   }
 
   // land masses
@@ -99,8 +121,8 @@ export function drawRadar(
       ctx.stroke()
     } else {
       const [lx, ly] = toRadar(land.x, land.y)
-      const rx = (land.rx / RADAR_WORLD_RANGE) * radarR
-      const ry = (land.ry / RADAR_WORLD_RANGE) * radarR
+      const rx = (land.rx / worldRange) * radarR
+      const ry = (land.ry / worldRange) * radarR
 
       ctx.beginPath()
       ctx.ellipse(lx, ly, rx * 1.18, ry * 1.18, 0, 0, Math.PI * 2)
@@ -151,16 +173,6 @@ export function drawRadar(
   ctx.lineTo(rX + rSize, rY + rSize / 2)
   ctx.stroke()
 
-  // detection range ring
-  const detR = (observerRange(player, state.weather) / RADAR_WORLD_RANGE) * radarR
-  ctx.beginPath()
-  ctx.arc(cX, cY, detR, 0, Math.PI * 2)
-  ctx.strokeStyle = display.color + '99'
-  ctx.lineWidth = 1
-  ctx.setLineDash([4, 3])
-  ctx.stroke()
-  ctx.setLineDash([])
-
   const liveEnemyIds = new Set<string>()
   const knownEnemyIds = new Set<string>(state.enemyContacts.keys())
   for (const entity of state.entities.values()) {
@@ -170,12 +182,12 @@ export function drawRadar(
 
     liveEnemyIds.add(ship.id)
     if (!state.detectedByPlayer.has(ship.id)) continue
+    const lock = state.radarLocks.get(ship.id)
+    if (lock === undefined) continue
     knownEnemyIds.add(ship.id)
-    if (!isInRadarRange(ship.pos.x, ship.pos.y)) continue
-    const [bx, by] = toRadar(ship.pos.x, ship.pos.y)
-    if (sweepStrength(bx, by) > 0.72) {
+    if (radarContacts.get(ship.id)?.tick !== lock) {
       radarContacts.set(ship.id, {
-        tick: state.tick,
+        tick: lock,
         stage: state.stage,
         x: ship.pos.x,
         y: ship.pos.y,
@@ -190,36 +202,52 @@ export function drawRadar(
   }
 
   // rotating radar sweep
-  ctx.save()
-  ctx.beginPath()
-  ctx.rect(rX, rY, rSize, rSize)
-  ctx.clip()
-  ctx.globalCompositeOperation = 'screen'
-  ctx.fillStyle = display.color
-  const sweepSteps = 7
-  for (let i = 0; i < sweepSteps; i++) {
-    const width = 0.12 + i * 0.055
-    const alpha = 0.18 * (1 - i / sweepSteps)
+  if (sweepR > 0) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(rX, rY, rSize, rSize)
+    ctx.clip()
+    ctx.globalCompositeOperation = 'screen'
+    ctx.fillStyle = display.color
+    const sweepSteps = 7
+    for (let i = 0; i < sweepSteps; i++) {
+      const width = 0.12 + i * 0.055
+      const alpha = 0.18 * (1 - i / sweepSteps)
+      ctx.beginPath()
+      ctx.moveTo(cX, cY)
+      ctx.arc(cX, cY, sweepR, sweepAngle - width, sweepAngle - width * 0.18)
+      ctx.closePath()
+      ctx.globalAlpha = alpha
+      ctx.fill()
+    }
+    ctx.globalAlpha = 1
+    const sx = cX + Math.cos(sweepAngle) * sweepR
+    const sy = cY + Math.sin(sweepAngle) * sweepR
+    const sweepGrad = ctx.createLinearGradient(cX, cY, sx, sy)
+    sweepGrad.addColorStop(0, display.color + '14')
+    sweepGrad.addColorStop(0.75, display.color + '90')
+    sweepGrad.addColorStop(1, display.color)
     ctx.beginPath()
     ctx.moveTo(cX, cY)
-    ctx.arc(cX, cY, radarR, sweepAngle - width, sweepAngle - width * 0.18)
-    ctx.closePath()
-    ctx.globalAlpha = alpha
-    ctx.fill()
+    ctx.lineTo(sx, sy)
+    ctx.strokeStyle = sweepGrad
+    ctx.lineWidth = 1.7
+    ctx.stroke()
+    ctx.restore()
   }
-  ctx.globalAlpha = 1
-  const sx = cX + Math.cos(sweepAngle) * radarR
-  const sy = cY + Math.sin(sweepAngle) * radarR
-  const sweepGrad = ctx.createLinearGradient(cX, cY, sx, sy)
-  sweepGrad.addColorStop(0, display.color + '14')
-  sweepGrad.addColorStop(0.75, display.color + '90')
-  sweepGrad.addColorStop(1, display.color)
-  ctx.beginPath()
-  ctx.moveTo(cX, cY)
-  ctx.lineTo(sx, sy)
-  ctx.strokeStyle = sweepGrad
-  ctx.lineWidth = 1.7
-  ctx.stroke()
+  // Use the same world-space limits as the contacts, even during radar jamming.
+  const missileRadius = missileRange(player, state.weather)
+  const ring = (metres: number, color: string, dash: number[]) => {
+    ctx.beginPath()
+    ctx.arc(cX, cY, metres * radarR / worldRange, 0, Math.PI * 2)
+    ctx.setLineDash(dash)
+    ctx.strokeStyle = color
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+  }
+  ctx.save()
+  if (player.systems?.radar) ring(missileRadius, sensorDisplays.radar.color, [])
+  if (torpedoRadius) ring(torpedoRadius, sensorDisplays.sonar.color, [4, 3])
   ctx.restore()
 
   // scanned enemy afterimages
@@ -290,7 +318,9 @@ export function drawRadar(
     const contactFade = contact && contact.stage === state.stage
       ? Math.max(0, 1 - (state.tick - contact.tick) / RADAR_CONTACT_TICKS)
       : 0
-    const signal = Math.max(pulse, contactFade * 0.55)
+    const signal = state.radarLocks.has(ship.id) ? Math.max(pulse, contactFade * 0.55)
+      : entity.kind === 'ship' && isSubmerged(entity, state) &&
+        Math.hypot(ship.pos.x - player.pos.x, ship.pos.y - player.pos.y) <= torpedoRadius ? pulse : 0
 
     // スイープ前（未探知）は描画しない
     if (signal <= 0) continue
@@ -316,6 +346,8 @@ export function drawRadar(
     ctx.fill()
   }
 
+  if (player.systems?.radar) drawSensorRings(ctx, ranges, cX, cY, radarR / worldRange)
+
   // player blip
   drawOperationBounds(ctx, state, toRadar, 'radar', radarShips)
   plotOrders(ctx, state, toRadar)
@@ -324,6 +356,12 @@ export function drawRadar(
   ctx.arc(px, py, 3, 0, Math.PI * 2)
   ctx.fillStyle = '#60a5fa'
   ctx.fill()
+  for (const id of state.detectedThreatIds ?? []) {
+    const shot = state.entities.get(id)
+    if (shot?.kind !== 'projectile' || shot.destroyed) continue
+    const [x, y] = toRadar(shot.pos.x, shot.pos.y)
+    drawThreat(ctx, x, y, shot.weaponType === 'missile', map ? 3 : 4)
+  }
   ctx.restore()
 
   // label
@@ -331,15 +369,23 @@ export function drawRadar(
   ctx.font = map ? 'bold 11px sans-serif' : 'bold 13px sans-serif'
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
-  ctx.fillText(display.label, rX + 5, rY + 14)
+  if (!map) ctx.fillText(display.label, rX + 5, rY + 14)
   ctx.font = rSize < 90 ? 'bold 10px sans-serif' : 'bold 11px sans-serif'
-  ctx.fillText(`${(RADAR_WORLD_RANGE / 1000).toFixed(1)}km`, rX + 4, rY + rSize - 5)
+  const labelY = rY + (map ? 11 : 26)
+  const labelWidth = rSize / 2 - 5
+  if (torpedoRadius) {
+    ctx.fillStyle = sensorDisplays.sonar.color
+    ctx.fillText(`◆${torpedoRadius}m`, rX + 4, labelY, labelWidth)
+  }
+  if (player.systems?.radar) {
+    ctx.textAlign = 'right'
+    ctx.fillStyle = sensorDisplays.radar.color
+    ctx.fillText(`▲${Math.round(missileRadius)}m`, rX + rSize - 4, labelY, labelWidth)
+  }
+  ctx.textAlign = 'left'
+  ctx.fillStyle = display.color
+  ctx.fillText(`${(worldRange / 1000).toFixed(1)}km`, rX + 4, rY + rSize - 5)
   ctx.textAlign = 'right'
   ctx.fillText(map ? '全図へ ›' : 'RADAR', rX + rSize - 4, rY + rSize - 5)
   ctx.textAlign = 'left'
-}
-
-function angularDistance(a: number, b: number): number {
-  const diff = Math.abs(a - b) % (Math.PI * 2)
-  return Math.min(diff, Math.PI * 2 - diff)
 }

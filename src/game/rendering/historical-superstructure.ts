@@ -1,3 +1,5 @@
+import { bridgeShape } from '../data/bridge-shape'
+import { nationalBridge } from './national-bridge'
 import { yamatoFittings } from './yamato-fittings'
 import * as THREE from 'three'
 import type { HistoricalShipProfile } from './historical-ship-profiles'
@@ -9,7 +11,7 @@ interface MountFootprint { x: number; z: number; radius: number }
 /** Builds fixed naval architecture separately from the game's traversable weapon mounts. */
 export function addHistoricalSuperstructure(
   parent: THREE.Group, profile: HistoricalShipProfile, l: number, w: number, deckY: number,
-  tower: { x: number; y: number }, materials: Palette, occupied: readonly MountFootprint[],
+  tower: { x: number; y: number; compactFunnels?: boolean }, materials: Palette, occupied: readonly MountFootprint[],
   mode: 'standard' | 'bridgeOnly' | 'yamato' = 'standard',
 ): void {
   const root = new THREE.Group()
@@ -38,15 +40,20 @@ export function addHistoricalSuperstructure(
   bridge.position.set(bx, deckY, bz)
   root.add(bridge)
 
-  bridge.add(blenderShipPart(profile.kind, 'bridge', l / BLENDER_REFERENCE_LENGTH))
+  const id = dd ? 'part.bridge.dd' : bb ? 'part.bridge.bb' : 'part.bridge.ca'
+  // The direct-start cruiser has paired 25 mm mounts just ahead of its pilot house.
+  const scale = l / BLENDER_REFERENCE_LENGTH
+  const depth = tower.compactFunnels ? .74 * scale : Infinity
+  bridge.add(nationalBridge(id, bridgeShape(id)!, materials, scale, depth))
   if (mode === 'bridgeOnly') return
   const yamato = mode === 'yamato'
-  const scale = l / BLENDER_REFERENCE_LENGTH
   if (yamato) bridge.add(yamatoFittings('bridge', materials, scale))
   const placedFunnels: { x: number; radius: number }[] = []
-  for (const [index, fraction] of profile.funnelPositions.entries()) {
+  // Keep the prototype's two small stacks between the bridge and the paired launchers.
+  const funnels = tower.compactFunnels ? [.016, -.05] : profile.funnelPositions
+  for (const [index, fraction] of funnels.entries()) {
     const fh = l * profile.funnelHeight
-    const radius = w * (bb ? 0.16 : 0.13)
+    const radius = w * (bb ? 0.16 : tower.compactFunnels ? .08 : .13)
     const x = [0, -0.03, 0.03, -0.06, 0.06].map(offset => l * ((yamato ? -.1 : fraction) + offset)).find(candidate =>
       clear(candidate, 0, radius * (bb ? 1.8 : 1.1)) && Math.abs(candidate - bx) > bw * 0.55 + radius &&
       placedFunnels.every(funnel => Math.abs(candidate - funnel.x) > funnel.radius + radius * 1.4))

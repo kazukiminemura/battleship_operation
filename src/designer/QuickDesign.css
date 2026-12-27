@@ -7,19 +7,29 @@
   border: 1px solid #486a7c; border-radius: 5px; padding: 8px; width: 100%;
 }
 .sd-quick button:hover, .sd-quick button:focus-visible { background: #20495e; border-color: #72c6de; }
-.sd-quick .sd-quick-auto {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-  gap: 2px 10px; margin-top: 10px; background: #144759; border-color: #59b5ca;
+.sd-root--design .sd-workbench[data-quick=true] {
+  grid-template: 'drawing' minmax(0, 1fr) / minmax(0, 1fr);
 }
-.sd-quick-auto b { color: #ffe29c; font-size: 16px; }
-.sd-quick-auto span { font-size: 12px; }
-.sd-quick-ready { color: #ffce8d; background: #392a1f; border-left: 3px solid; padding: 8px; margin-block: 10px; }
-.sd-quick-ready[data-ready=true] { color: #80ecca; background: #103733; }
-.sd-quick-ready strong { font-size: 15px; }
-.sd-quick p { color: #d6e4e6; margin: 4px 0 0; font-size: 12px; }
-.sd-quick h3, .sd-quick-capacity { display: flex; align-items: center; justify-content: space-between; }
-.sd-quick h3 { font-size: 15px; margin: 0 0 8px; }
-.sd-quick small, .sd-quick-capacity { font-size: 12px; color: #b6cfd6; font-weight: normal; }
+.sd-root--design .sd-drawing-toolbar .sd-quick-auto {
+  margin-left: auto; min-width: 112px; padding-inline: 18px; font-weight: bold;
+  background: #144759; color: #ffe29c; border-color: #59b5ca;
+}
+.sd-root--design .sd-drawing-toolbar .sd-quick-auto:hover { background: #20657c; }
+.sd-root--design .sd-drawing-toolbar .sd-quick-auto:has(.sd-outfit-mode) {
+  padding-inline: 8px;
+}
+.sd-outfit-mode {
+  display: inline-block; margin-left: 7px; padding: 2px 6px;
+  border-radius: 3px; background: #082e3a; color: #8ff7e0; font-size: 12px;
+}
+.sd-selection-toolbar:has(.sd-quick-ready) { font-size: 13px; }
+.sd-quick-ready { color: #ffce8d; }
+.sd-selection-toolbar .sd-quick-capacity { margin-left: auto; }
+.sd-quick-ready[data-ready=true] { color: #80ecca; }
+.sd-quick-ready button { margin-left: 8px; }
+.sd-quick-capacity { color: #b6cfd6; }
+.sd-quick h3 { display: flex; align-items: center; justify-content: space-between; font-size: 15px; margin: 0 0 8px; }
+.sd-quick small { font-size: 12px; color: #b6cfd6; font-weight: normal; }
 .sd-quick-choices { display: grid; gap: 7px; }
 .sd-quick-row { display: grid; grid-template-columns: minmax(0, 1fr) 52px; gap: 8px; }
 .sd-quick .sd-block {
@@ -34,7 +44,7 @@
   background: #12493f; border-color: #82f4c1; box-shadow: inset 4px 0 #82f4c1;
 }
 .sd-block[aria-pressed=true] b::after { content: ' 選択中'; font-size: 12px; color: #a0ffd2; }
-.sd-quick-info:not(:empty) { margin-top: 8px; }
+.sd-quick .sd-quick-info:not(:empty) { margin-top: 8px; }
 .sd-reset-trigger { anchor-name: --sd-reset; }
 #sd-spec-options:not([popover]) { display: contents; }
 .sd-spec-trigger { anchor-name: --sd-spec; }
@@ -58,7 +68,6 @@
 .sd-root--design .sd-selection-toolbar { justify-content: flex-start; }
 .sd-root--design .sd-placing button { min-height: 32px; font-size: 12px; }
 .sd-root--design .sd-selection-actions { margin-left: auto; }
-.sd-quick-capacity { border-top: 1px solid #425964; padding: 12px 0; }
 .sd-quick-capacity b { color: #fff; }
 .sd-root--design .sd-hlg-grid .sd-hlg-cell--inside {
   border: 0;
@@ -118,11 +127,7 @@
 }
 @media (max-width: 999px), (max-height: 610px) {
   .sd-quick { padding: 7px; font-size: 12px; }
-  .sd-quick-ready { padding: 5px 8px; }
-  .sd-quick-ready strong { font-size: 13px; }
-  .sd-quick p { margin: 0; }
   .sd-quick h3 { margin: 6px 0 4px; font-size: 13px; }
-  .sd-quick-capacity { margin: 4px 0; padding: 4px 0; }
   .sd-root--design .sd-mode-nav button { padding: 4px; font-size: 12px; }
   .sd-root--design .sd-selection-toolbar .sd-context { font-size: 12px; }
   .sd-quick .sd-block { min-height: 44px; }
@@ -142,14 +147,10 @@
   .sd-root--design .sd-selection-toolbar .sd-selection-actions select { padding-inline: 0; }
 }
 @media (max-height: 499px), (max-width: 760px) and (max-height: 700px) {
-  .sd-quick-ready[data-ready=true] p { display: none; }
   .sd-quick-info[data-feedback=true] { margin-block: 2px; }
   .sd-quick-choices { gap: 4px; }
 }
 
-.sd-root--design .sd-drawing-toolbar .sd-part-picker { color: #c5e5ef; font-size: 13px; }
-.sd-part-picker select { width: 268px; height: 32px; font: inherit; cursor: pointer; }
-.sd-quick .sd-quick-ready button { margin-top: 8px; border-color: #ffce8d; font-weight: bold; }
 .sd-quick-choices button:disabled { opacity: .52; cursor: not-allowed; background: #193443; border-color: #486a7c; }
 .sd-root--design :is(.sd-quick, .sd-selection-toolbar, .sd-drawing-toolbar) :focus-visible {
   outline: 2px solid #9cf2ff; outline-offset: 1px;
@@ -168,9 +169,6 @@
 @media (max-width: 1150px) {
   .sd-direction { display: none; }
 }
-@media (max-width: 1100px) {
-  .sd-part-picker select { width: 148px; }
-}
 .sd-barrel-picker { display: flex; align-items: center; gap: 5px; font-size: 13px; color: #cde5ef; }
 .sd-barrel-shortcuts {
   display: flex; align-items: center; gap: 4px; font-size: 13px; color: #cde5ef;
@@ -178,9 +176,9 @@
 .sd-selection-toolbar .sd-barrel-shortcuts button {
   min-width: 34px; min-height: 30px; padding: 2px 6px; font-size: 13px;
 }
-.sd-barrel-shortcuts button[aria-pressed=true] {
-  background: #504023; border-color: #ffda7a; color: #ffe29c;
-  box-shadow: inset 0 -3px #ffda7a; font-weight: bold;
+.sd-root--design .sd-barrel-shortcuts button[aria-pressed=true] {
+  background: #ffda88; border-color: #ffeaad; color: #16242b;
+  box-shadow: inset 0 -3px #c09241; font-weight: bold;
 }
 .sd-barrel-shortcuts button:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 1240px) {
@@ -314,9 +312,6 @@ body:has(.sd-workbench[data-quick=true] .sd-selection-actions):not(:has(.sd-hlg-
   background: #ffda88; color: #1f2426;
 }
 .sd-slot-number { margin-right: 8px; }
-.sd-root--design .sd-barrel-shortcuts button[aria-pressed=true] {
-  background: #ffda88; border-color: #ffeaad; color: #16242b; box-shadow: inset 0 -3px #c09241;
-}
 .sd-root--design .sd-selection-toolbar button:enabled:hover { border-color: #9deaff; }
 @media (min-width: 1180px) and (min-height: 611px) {
   .sd-root--design .sd-btn-deploy { min-width: 100px; min-height: 36px; font-size: 15px; }
@@ -339,9 +334,6 @@ body:has(.sd-workbench[data-quick=true] .sd-selection-actions):not(:has(.sd-hlg-
   .sd-root--design [data-quick=true] .sd-selection-actions button { padding-inline: 4px; }
 }
 @media (max-width: 760px) and (min-height: 500px) {
-  .sd-root--design .sd-workbench[data-quick=true]:has(.sd-inspector) {
-    grid-template-rows: minmax(0, 1fr) min(14dvh, 110px);
-  }
   .sd-root--design [data-quick=true] .sd-selection-toolbar {
     flex-basis: 82px; flex-wrap: wrap; align-content: center; gap: 4px; padding: 2px;
   }

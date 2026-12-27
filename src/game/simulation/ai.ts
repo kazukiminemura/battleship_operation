@@ -13,6 +13,7 @@ import { planGunRun } from './naval-tactics'
 import { predictLeadPosition } from './player-auto-commands'
 import { superweaponRange } from './superweapon'
 import { campaignStages } from '../data/campaign-stages'
+import { chartPoint } from '../data/sea-scale'
 import { TICKS_PER_SECOND as second } from './ticker'
 
 const RANGE_MARGIN = 0.85
@@ -22,7 +23,7 @@ const ENGAGEMENT_RANGES: Record<string, (enemy: ShipEntity) => number> = {
   'hull.enemy.patrol': () => 850,
   'hull.enemy.destroyer.basic': enemy => {
     const gun = enemy.weapons.find(weapon => weapon.type === 'gun')
-    return (gun ? getWeaponConfig(gun.id, gun.type).maxRange : WEAPON_CONFIGS.gun.maxRange) * .72
+    return Math.min(6000, gun ? getWeaponConfig(gun.id, gun.type).maxRange : WEAPON_CONFIGS.gun.maxRange) * .72
   },
   'hull.cruiser.basic': () => WEAPON_CONFIGS.torpedo.maxRange * RANGE_MARGIN * .7,
   'hull.enemy.boss.dreadnought': () => 1900,
@@ -97,7 +98,9 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
     } else if (anchor) maneuver = planGunRun(enemy, anchor, 540)
     else if (closestDist === Infinity) {
       // Without a contact, sweep the central shipping lane independently of the player's position.
-      maneuver = planGunRun(enemy, channel, 600 + number % 3 * 320)
+      const lane = channel(state)
+      const course = elapsed >= 25 * second ? coastalWaypoint(enemy.pos, lane, state.mapObstacles) : lane
+      maneuver = planGunRun(enemy, course, course === lane ? 600 + number % 3 * 320 : 0)
     } else if (state.stage >= 11 && number && !raider) {
       const cruiser = enemy.templateId === 'hull.cruiser.basic'
       const range = cruiser && number % 2 === 0 ? 780 : cruiser ? 1750 : preferredRange
@@ -190,7 +193,10 @@ function enemyAimTarget(
     y += player.vel.y * lead
   }
   const jamming = weapon.type === 'missile' ? player.systems?.electronic ?? 0 : 0
-  const radius = baseError * shipFactor * distanceFactor * scatter * (1 + jamming / 100)
+  // A long-range contact has additional bearing uncertainty. Keep close
+  // gunfire and guided weapons on their original targeting rules.
+  const bearingError = weapon.type === 'gun' ? Math.max(0, dist - 3000) * .015 : 0
+  const radius = (baseError * shipFactor * distanceFactor + bearingError) * scatter * (1 + jamming / 100)
   const angle = rng.nextFloat(0, Math.PI * 2)
   const offset = radius * Math.sqrt(rng.nextFloat(0, 1))
 
@@ -202,18 +208,27 @@ function enemyAimTarget(
 }
 
 // Patrols converge on the campaign's inner sea, regardless of approach distance.
-const channel: Vec3 = { x: 8000, y: 8000, z: 0 }
+const debugChannel: Vec3 = { x: 8000, y: 8000, z: 0 }
+const channels = campaignStages.map(chart => ({ ...chartPoint(chart.origin, 8000, 8000), z: 0 }))
+
+function channel(state: CombatState) {
+  return channels[state.stage - 1] ?? debugChannel
+}
 
 function searchPoint(state: CombatState): Vec3 {
   // The briefing supplies a reported starting area, never a moving enemy's coordinates.
   const chart = campaignStages[state.stage - 1]
-  if (!chart) return channel
+  if (!chart) return debugChannel
+  const campaignChannel = channel(state)
   const elapsed = state.tick - (state.engagementTick ?? 0)
   if (state.flagshipGoal && chart.boss && elapsed < 50 * second) return { ...chart.boss, z: 0 }
-  if (elapsed < 45 * second) return channel
+  if (elapsed < 45 * second) return campaignChannel
   const leg = Math.floor((elapsed - 45 * second) / (26 * second))
-  const point = chart.patrols[leg % (chart.patrols.length + 1)]
-  return point ? { x: point[0], y: point[1], z: 0 } : channel
+  // Sweep back through the shipping lane between reports in poor visibility.
+  if (state.weather === 'night' && leg % 2 === 1) return campaignChannel
+  const index = state.weather === 'night' ? leg / 2 : leg
+  const point = chart.patrols[index % (chart.patrols.length + 1)]
+  return point ? { x: point[0], y: point[1], z: 0 } : campaignChannel
 }
 
 export function generateAutoPilotCommands(state: CombatState): Command[] {

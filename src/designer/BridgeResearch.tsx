@@ -1,5 +1,7 @@
 import { bridgeMark } from '../game/data/equipment-series'
 import { ComparisonStats } from './ComparisonStats'
+import { BridgeElevation } from './naval-part-drawings'
+import { PartPlanDrawing } from './PartDrawing'
 import { systemEffect } from '../game/data/system-ratings'
 import { useState } from 'react'
 import { developEquipment, frontBridge, hasLevel } from '../game/campaign/equipment'
@@ -32,7 +34,7 @@ export function BridgeResearch({ reward, type, progress, onChange }: Props) {
     <div className="sd-system-guide">
       <strong>出撃には艦橋が必要</strong>　開発後に搭載すると、各能力が上限100まで加算されます。
       <div>指揮能力100で{systemEffect('command')}。対空管制100で{systemEffect('aaControl')}。</div>
-      <div>{front ? '前艦橋Iで同じ艦種・国の後艦橋Iと「探知・射撃」を解放。'
+      <div>{front ? '前艦橋Iで同じ艦種・国の後艦橋Iと電波照準儀・発砲遅延装置を解放。'
         : '同じ艦種・国の前艦橋Iから開発。後艦橋Iで「応急・防御」を解放。'}</div>
     </div>
     <div className="sd-bridge-legend">
@@ -55,7 +57,12 @@ export function BridgeResearch({ reward, type, progress, onChange }: Props) {
             const shortage = level.cost - progress.credits
             return <div key={level.id} className="sd-national-row" data-owned={owned}
               data-connected={mark !== '1'}>
-              <strong>{reward.name}{bridgeMark(mark)}</strong>
+              <strong>{reward.name}{bridgeMark(mark)}
+                <span className="sd-bridge-shape" aria-hidden="true">
+                  <svg viewBox="0 0 100 100"><BridgeElevation part={part} /></svg>
+                  <PartPlanDrawing part={part} symbol />
+                </span>
+              </strong>
               <ComparisonStats part={part} peers={parts} />
               <button type="button" data-develop={level.id} disabled={owned || !!prerequisite || shortage > 0}
                 aria-label={part.name + (owned ? ' 開発済' : 'を開発　' + level.cost)}

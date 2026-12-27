@@ -41,7 +41,7 @@ function restoreCareer(data: Career, p: CampaignProgress): Career {
 export function loadProgress(): CampaignProgress {
   const p = initialProgress()
   try {
-    const data = JSON.parse(localStorage.getItem(campaignKey) ?? 'null') as (Partial<CampaignProgress> & { huntReturnStage?: number }) | null
+    const data = JSON.parse(localStorage.getItem(campaignKey) ?? 'null') as (Partial<CampaignProgress> & { huntReturnStage?: number; bossDrops?: boolean }) | null
     if (!data) return p
     p.unlocked = Math.max(1, integer(data.unlocked, p.bestScores.length))
     p.stage = Math.max(1, integer(data.stage, p.unlocked))
@@ -73,11 +73,11 @@ export function loadProgress(): CampaignProgress {
     p.equipped = data.equipped && p.owned.includes(data.equipped) ? data.equipped : null
     // The old finale reset the selected stage, but both laps and the core record victory.
     // Best scores alone aren't proof of a win: defeats also earn points.
-    if (p.unlocked === 10 && (p.laps > 0 || p.owned.includes('core'))) {
+    if (!data.bossDrops && p.unlocked === 10 && (p.laps > 0 || p.owned.includes('core'))) {
       p.unlocked = Math.min(11, p.bestScores.length)
     }
     // Defeat scores do not unlock the return voyage. Retain the selected replay and night mode.
-    if (p.unlocked === 30 && p.owned.includes('flagship-control')) p.unlocked = 31
+    if (!data.bossDrops && p.unlocked === 30 && p.owned.includes('flagship-control')) p.unlocked = 31
     restoreHullLevels(p, data.hullLevels)
     p.nationalHulls = restoreNationalHulls(p, data.nationalHulls)
     p.bestScores = p.bestScores.map((_, i) => integer(data.bestScores?.[i]))
@@ -93,7 +93,7 @@ export function loadProgress(): CampaignProgress {
 
 export function saveProgress(progress: CampaignProgress) {
   try {
-    localStorage.setItem(campaignKey, JSON.stringify(progress))
+    localStorage.setItem(campaignKey, JSON.stringify({ ...progress, bossDrops: true }))
     return true
   } catch {
     return false

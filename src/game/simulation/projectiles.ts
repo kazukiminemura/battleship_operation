@@ -20,9 +20,9 @@ import { getWeaponConfig, getWeaponStrategy } from './weapon-strategies'
 
 export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatState {
   const entities = new Map(state.entities)
-  // An aircraft attack can leave dozens of short-lived tracers each second.
+  // Keep impacts for their event tick only. Long engagements otherwise revisit thousands of spent rounds.
   for (const [id, e] of entities) {
-    if (e.kind === 'projectile' && (e.aircraftOnly || traceFor(e.weaponId)) && e.destroyed) entities.delete(id)
+    if (e.kind === 'projectile' && e.destroyed) entities.delete(id)
   }
   const events: CombatEvent[] = []
   let metrics = { ...state.metrics }
@@ -299,9 +299,18 @@ function advanceProjectile(proj: ProjectileEntity, shipLaunched: boolean): Proje
   if (proj.lifetime === 1 && proj.targetPos && (navalRound || traceFor(proj.weaponId) || ballisticProfile(proj.weaponId))) {
     return { ...proj, pos: { ...proj.targetPos }, lifetime: 0 }
   }
+  // A fractional final tick must not extend a missile, AA or torpedo track.
+  // Preserve the heading of each tube in a fan rather than converging on the aim point.
+  let fraction = 1
+  if (shipLaunched && proj.lifetime === 1 && proj.launchPos && proj.weaponId && !proj.aircraftOnly) {
+    const limit = getWeaponConfig(proj.weaponId, proj.weaponType).maxRange
+    const travelled = Math.hypot(proj.pos.x - proj.launchPos.x, proj.pos.y - proj.launchPos.y)
+    const step = Math.hypot(proj.vel.x, proj.vel.y)
+    if (step > 0) fraction = Math.max(0, Math.min(1, (limit - travelled) / step))
+  }
   return {
     ...proj,
-    pos: { x: proj.pos.x + proj.vel.x, y: proj.pos.y + proj.vel.y, z: proj.aircraftOnly ? proj.pos.z + proj.vel.z : 0 },
+    pos: { x: proj.pos.x + proj.vel.x * fraction, y: proj.pos.y + proj.vel.y * fraction, z: proj.aircraftOnly ? proj.pos.z + proj.vel.z : 0 },
     lifetime: proj.lifetime - 1,
   }
 }

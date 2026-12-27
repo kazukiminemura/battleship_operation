@@ -1,40 +1,46 @@
 import { test, expect } from '@playwright/test'
-import { openDesigner, openFundedDesigner, purchaseAndDeploy } from './designer-helpers'
+import { skipOpening, openDesigner, openFundedDesigner, purchaseAndDeploy, selectHull, openPartShortcuts } from './designer-helpers'
 
-test('all prototypes start with light machinery and both developed 30-caliber guns', async ({ page }) => {
-  await openDesigner(page, 'battleship')
+test('all prototypes show their class batteries and shared machinery', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('battleship-campaign-v1', JSON.stringify({ shipClass: 'battleship', unlocked: 2 }))
+  })
+  await openDesigner(page)
   await page.getByRole('button', { name: '手動設計' }).click()
+  const battleship = [['大型煙突I', '戦艦艦橋'], [...Array(3).fill('46cm 45口径砲'),
+    ...Array(2).fill('15.5cm 60口径砲'), ...Array(6).fill('12.7cm 両用砲'), ...Array(8).fill('25mm 三連装機銃')]] as const
   const installed = () => page.locator('button.sd-hlg-component').evaluateAll(nodes =>
     nodes.map(node => node.getAttribute('aria-label')!.split('、')[0]).sort())
-  for (const [hull, torpedoes, machineguns] of [
-    ['hull.destroyer.basic', 2, 4], ['hull.cruiser.player', 2, 6], ['hull.battleship.basic', 1, 8],
+  for (const [hull, structures, weapons] of [
+    ['hull.destroyer.basic', ['小型煙突I', '小型艦橋'], ['爆雷投射機', '10cm 30口径砲', '10cm 30口径砲', '12.7cm 30口径砲',
+      ...Array(2).fill('53.3cm 魚雷'), ...Array(4).fill('20mm 機銃')]],
+    ['hull.cruiser.player', ['小型煙突VI', '小型煙突VI', '大型艦橋'], [...Array(5).fill('20.3cm 50口径砲'),
+      ...Array(4).fill('12.7cm 両用砲'), ...Array(4).fill('61cm 酸素魚雷'), ...Array(4).fill('25mm 連装機銃')]],
+    ['hull.battleship.basic', ...battleship],
+    ['hull.bb.yukimura', ...battleship],
   ] as const) {
-    await page.getByLabel('艦船選択').selectOption(hull)
+    await selectHull(page, hull)
     await page.getByRole('button', { name: '兵装設計', exact: true }).click()
-    expect(await installed(), hull).toEqual([
-      ...(hull === 'hull.destroyer.basic' ? ['爆雷投射機'] : []),
-      '小型煙突I', '小型艦橋', '10cm 30口径砲', '10cm 30口径砲', '12.7cm 30口径砲',
-      ...Array(torpedoes).fill('53.3cm 魚雷'), ...Array(machineguns).fill('20mm 機銃'),
-    ].sort())
+    expect(await installed(), hull).toEqual([...structures, ...weapons].sort())
+    await expect(page.locator('.sd-fire-status')).toContainText('射線遮蔽なし')
     await page.getByRole('button', { name: '機関設計' }).click()
     expect(await installed(), hull).toEqual(['タービンI', 'ボイラーI'])
-    await page.locator('.sd-installed-engines button', { hasText: '小型煙突I' }).click()
-    expect(await installed(), hull).toEqual(['小型煙突I', '小型艦橋'])
+    await page.locator('.sd-installed-engines button', { hasText: structures[0] }).first().click()
+    expect(await installed(), hull).toEqual([...structures].sort())
     await expect(page.locator('.sd-btn-deploy')).toHaveText('出撃')
   }
 })
 
 test('quick design separates installed machinery from deck weapon selection', async ({ page }) => {
   await openDesigner(page)
-  const picker = page.getByRole('combobox', { name: '部品選択' })
-  await expect(picker.locator('option').filter({ hasText: 'タービン' })).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: '部品選択' })).toHaveCount(0)
   await page.getByRole('button', { name: '機関設計' }).click()
   await page.locator('.sd-installed-engines button', { hasText: 'タービン' }).click()
   await expect(page.locator('.sd-hlg-component--selected')).toHaveAccessibleName(/タービン/)
   await expect(page.locator('.sd-loadout-slot-cell[aria-pressed=true]')).toHaveCount(0)
   await page.getByRole('button', { name: '兵装設計' }).click()
   await expect(page.locator('.sd-drawing-caption').last()).toContainText('上面・上部構造')
-  await picker.selectOption({ index: 1 })
+  await page.locator('button.sd-hlg-component--weapon[aria-label^="10cm"]').first().click()
   await expect(page.locator('.sd-loadout-slot-cell[aria-pressed=true]')).toHaveCount(1)
 })
 
@@ -51,10 +57,11 @@ test('old starter destroyer loads and deploys without the unresearched bow launc
     localStorage.setItem(key, JSON.stringify(saved))
   })
   await openDesigner(page)
-  await expect(page.locator('.sd-loadout-slot-cell--filled')).toHaveCount(5)
+  await expect(page.locator('.sd-loadout-slot-cell--filled[aria-label^="兵装スロット"]')).toHaveCount(5)
   await expect(page.locator('button.sd-hlg-component[aria-label^="噴進爆雷砲"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '兵装スロット5 爆雷投射機' })).toBeVisible()
   await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await skipOpening(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
 
@@ -103,6 +110,7 @@ test('quick design equips a contact mine before the submarine stage and deploys 
     }
   })
   await openFundedDesigner(page)
+  await openPartShortcuts(page)
   await page.getByRole('button', { name: '触発機雷を1基追加' }).click()
   await expect(page.getByRole('button', { name: '兵装スロット6 触発機雷敷設魚雷' })).toBeVisible()
   await purchaseAndDeploy(page)
@@ -116,8 +124,9 @@ test('quick design starts ready and a single undo removes only the added gun', a
   await openFundedDesigner(page)
   await expect(page.getByText('✓ このまま出撃できます')).toBeVisible()
   const mounts = page.locator('button.sd-hlg-component--weapon')
-  const slots = page.locator('.sd-loadout-slot-cell--filled')
+  const slots = page.locator('.sd-loadout-slot-cell--filled[aria-label^="兵装スロット"]')
   await expect(slots).toHaveCount(5)
+  await expect(page.locator('.sd-mounted-aux .sd-loadout-slot-cell--filled')).toHaveCount(2)
   for (const [index, [name, count]] of [
     ['10cm 30口径砲', 2], ['53.3cm 魚雷', 2], ['20mm 機銃', 4], ['12.7cm 30口径砲', 1],
     ['爆雷投射機', 1],
@@ -130,6 +139,7 @@ test('quick design starts ready and a single undo removes only the added gun', a
   const count = await mounts.count()
   const status = page.locator('.sd-design-status')
   const original = await status.innerText()
+  await openPartShortcuts(page)
   await page.getByRole('button', { name: '主砲を1基追加' }).click()
   await expect(mounts).toHaveCount(count + 1)
   await expect(page.locator('.sd-quick-info')).toContainText('1基追加')
@@ -143,12 +153,58 @@ test('quick design starts ready and a single undo removes only the added gun', a
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
 
+test('quick design shows only automatic placement and gives the drawing the panel width', async ({ page }) => {
+  await openDesigner(page)
+  const auto = page.getByRole('button', { name: 'おまかせ', exact: true })
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const area of ['兵装設計', '機関設計']) {
+      await page.getByRole('button', { name: area, exact: true }).click()
+      await expect(auto).toBeInViewport()
+      await expect(page.locator('.sd-quick-ready')).toBeVisible()
+      await expect(page.locator('.sd-inspector, .sd-quick-choices')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /を1基追加$/ })).toHaveCount(0)
+      expect((await page.locator('.sd-center').boundingBox())!.width).toBeGreaterThan(width * .95)
+    }
+  }
+  await openPartShortcuts(page)
+  await expect(page.getByRole('button', { name: 'ボイラーIを1基追加' })).toBeVisible()
+  await expect(auto).toHaveCount(0)
+})
+
+test('おまかせ cycles weapon combinations, equips radar and undoes the last layout', async ({ page }) => {
+  await openFundedDesigner(page)
+  const auto = page.getByRole('button', { name: 'おまかせ', exact: true })
+  const slots = page.getByRole('button', { name: /^兵装スロット/ })
+  const aux = page.getByRole('list', { name: '補助兵装一覧' })
+  const layouts: string[] = []
+  const modes = ['均衡', '機雷重視', '主砲重視', '対空重視', '魚雷重視']
+  const mode = auto.locator('.sd-outfit-mode')
+  await expect(mode).toHaveCount(0)
+  for (let turn = 0; turn < 5; turn++) {
+    await auto.click()
+    await expect(mode).toHaveText(modes[turn]!)
+    await expect(page.locator('.sd-quick-info')).toContainText(modes[turn]!)
+    await expect(aux).toContainText('電波探信儀I')
+    await expect(page.locator('.sd-quick-ready')).toHaveAttribute('data-ready', 'true')
+    layouts.push((await slots.allTextContents()).join())
+  }
+  expect(new Set(layouts).size).toBe(5)
+  await page.getByRole('button', { name: /取り消し/ }).click()
+  expect((await slots.allTextContents()).join()).toBe(layouts[3])
+  await expect(mode).toHaveText('対空重視')
+  await page.getByRole('button', { name: /やり直し/ }).click()
+  await expect(mode).toHaveText('魚雷重視')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(mode).toBeInViewport({ ratio: 1 })
+})
+
 test('おまかせ restores propulsion on the selected hull in one undoable edit', async ({ page }, testInfo) => {
   // Reuse the same module instance even when Vite adds an HMR timestamp.
   const hudModule = page.waitForResponse(r => new URL(r.url()).pathname === '/src/game/ui/hud.ts')
   await openFundedDesigner(page, 'battleship')
   const picker = page.getByLabel('艦船選択')
-  await picker.selectOption('hull.battleship.basic')
+  await selectHull(page, 'hull.battleship.basic')
   await page.getByRole('button', { name: '手動設計' }).click()
   await page.getByRole('button', { name: '機関設計' }).click()
   await page.locator('button.sd-hlg-component--turbine').click()
@@ -157,7 +213,7 @@ test('おまかせ restores propulsion on the selected hull in one undoable edit
   await expect(page.locator('.sd-quick-ready')).toContainText('主機がありません')
   const auto = page.getByRole('button', { name: 'おまかせ', exact: true })
   await auto.click()
-  await expect(picker).toHaveValue('hull.battleship.basic')
+  await expect(picker).toHaveAttribute('value', 'hull.battleship.basic')
   await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
   await expect(page.locator('.sd-quick-ready')).toHaveAttribute('data-ready', 'true')
   await page.screenshot({ path: testInfo.outputPath('auto.png') })
@@ -192,7 +248,7 @@ test('おまかせ staggers mirrored pulse guns on battleship III', async ({ pag
   })))
   await page.setViewportSize({ width: 1800, height: 960 })
   await openDesigner(page)
-  await page.getByLabel('艦船選択').selectOption('hull.bb.super')
+  await selectHull(page, 'hull.bb.super')
   await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
   await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
   await expect(page.locator('button.sd-hlg-component[aria-label*="パルス機銃"]')).toHaveCount(4)

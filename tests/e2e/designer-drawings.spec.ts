@@ -1,10 +1,14 @@
 import { test, expect } from '@playwright/test'
-import { openDesigner, openFundedDesigner, purchaseAndDeploy, openBattleshipWithGallery } from './designer-helpers'
+import { skipOpening, openDesigner, openFundedDesigner, purchaseAndDeploy, openBattleshipWithGallery, selectHull } from './designer-helpers'
 
-for (const name of ['駆逐艦 原型', '巡洋艦 原型', '戦艦 原型']) {
+for (const [name, hull, shipClass] of [
+  ['駆逐艦 原型', 'hull.destroyer.basic', undefined],
+  ['巡洋艦 原型', 'hull.cruiser.player', 'cruiser'],
+  ['戦艦 原型', 'hull.battleship.basic', 'battleship'],
+] as const) {
   test(`${name} elevation has a raised stern and a continuous underwater bow`, async ({ page }) => {
-    await openDesigner(page, name === '駆逐艦 原型' ? undefined : name === '巡洋艦 原型' ? 'cruiser' : 'battleship')
-    await page.getByLabel('艦船選択').selectOption({ label: name })
+    await openDesigner(page, shipClass)
+    await selectHull(page, hull)
     const margins = await page.locator('.sd-blueprint svg').evaluate(svg => {
       const top = svg.getBoundingClientRect().top
       const dimensions = svg.querySelector(':scope > path:last-of-type')
@@ -57,22 +61,9 @@ test('battleship rejects a new turret between the two forward guns', async ({ pa
     shipClass: 'battleship', equipment: ['artillery-1', 'artillery-2', 'artillery-3', 'artillery-4'],
   })))
   await openDesigner(page)
-  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
-  await page.getByRole('button', { name: '設計図管理', exact: true }).click()
-  await page.getByRole('button', { name: '保存', exact: true }).click()
-  await page.evaluate(() => {
-    const key = 'battleship-freeform-designer-v1'
-    const saved = JSON.parse(localStorage.getItem(key)!)
-    for (const part of saved.design.components) {
-      if (part.partId.includes('.gun.')) part.partId = 'part.weapon.weapon.gun.460mm'
-    }
-    localStorage.setItem(key, JSON.stringify(saved))
-  })
-  await page.getByRole('button', { name: '設計図管理', exact: true }).click()
-  await page.getByRole('button', { name: '読込', exact: true }).click()
-  await expect(page.getByRole('combobox', { name: '艦船選択' })).toHaveValue('hull.battleship.basic')
+  await selectHull(page, 'hull.battleship.basic')
   const mounts = page.locator('button.sd-hlg-component--weapon')
-  await expect(mounts).toHaveCount(12)
+  await expect(mounts).toHaveCount(19)
   // Empty plan cell between the two icons, within the 46 cm gun housings.
   const forward = mounts.first()
   const forwardBox = await forward.boundingBox()
@@ -84,12 +75,12 @@ test('battleship rejects a new turret between the two forward guns', async ({ pa
   await page.getByRole('button', { name: '手動設計' }).click()
   await page.getByRole('searchbox').fill('46cm 超重砲')
   await page.locator('button.sd-hlg-part', { hasText: '46cm 超重砲' }).first().click()
-  const gap = page.locator('.sd-hlg-cell[aria-label="15,58"]')
+  const gap = page.locator('.sd-hlg-cell[aria-label="15,44"]')
   await gap.focus()
   await expect(page.locator('.sd-hlg-placement-ghost--invalid')).toBeVisible()
   await gap.press('Enter')
   await expect(page.locator('#sd-toast')).toContainText('干渉')
-  await expect(mounts).toHaveCount(12)
+  await expect(mounts).toHaveCount(19)
   await page.getByRole('button', { name: '配置を終了' }).click()
   await forward.click()
   // The manual toolbar changes the drawing scale. Compare at the same scale.
@@ -122,6 +113,8 @@ test('selected weapon snaps on hover, cancels with Escape and moves on click', a
 
 test('off-centre structures and auxiliary equipment without grid placement', async ({ page }) => {
   await openDesigner(page)
+  await page.getByRole('button', { name: /補助兵装スロット2 電波探信儀I/ }).click()
+  await page.getByRole('dialog').getByText('1基外す').click()
   await page.getByRole('button', { name: '手動設計' }).click()
   const search = page.getByRole('searchbox')
   const status = page.locator('.sd-design-status')
@@ -137,13 +130,13 @@ test('off-centre structures and auxiliary equipment without grid placement', asy
       [...new Set(cells.map(cell => (cell as HTMLElement).style.gridRow))])
     expect(rows.length).toBeGreaterThan(1)
   }
-  await search.fill('射撃管制レーダー')
+  await search.fill('電波探信儀')
   const radar = page.locator('[data-equip-aux="part.aux.radar"]')
   await radar.click()
   await expect(page.locator('.sd-context')).toContainText('配置は不要')
   await expect(radar).toContainText('1基')
   const mountedAux = page.getByRole('list', { name: '補助兵装一覧' })
-  await expect(mountedAux).toContainText('射撃管制レーダー')
+  await expect(mountedAux).toContainText('電波探信儀I')
   await expect(status).not.toHaveText(original)
   await expect(mounted).toHaveCount(count)
   await expect(page.locator('.sd-hlg-cell--valid')).toHaveCount(0)
@@ -152,13 +145,13 @@ test('off-centre structures and auxiliary equipment without grid placement', asy
   await page.getByRole('button', { name: /やり直し/ }).click()
   await page.getByRole('button', { name: '搭載', exact: true }).click()
   await page.locator('[data-remove-aux="part.aux.radar"]').click()
-  await expect(mountedAux.getByRole('button', { name: / 空$/ })).toHaveCount(8)
+  await expect(mountedAux.getByRole('button', { name: / 空$/ })).toHaveCount(7)
   expect(await status.innerText()).toBe(original)
 })
 
 test('higher power batteries occupy more deck space', async ({ page }, testInfo) => {
   await openDesigner(page, 'battleship')
-  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
+  await selectHull(page, 'hull.battleship.basic')
   await page.getByRole('button', { name: '設計図管理', exact: true }).click()
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.evaluate(() => {
@@ -188,7 +181,7 @@ test('pulse gun sectors point outboard on both sides of the design', async ({ pa
   await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1',
     JSON.stringify({ credits: 50000, shipClass: 'cruiser', equipment: ['defense-1', 'defense-2'] })))
   await openDesigner(page)
-  await page.getByLabel('艦船選択').selectOption('hull.cruiser.player')
+  await selectHull(page, 'hull.cruiser.player')
   await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
   await page.getByRole('button', { name: '設計図管理', exact: true }).click()
   await page.getByRole('button', { name: '保存', exact: true }).click()
@@ -291,6 +284,7 @@ test('a weapon moved off centre can be mirrored automatically or on demand', asy
   await expect(guns).toHaveCount(4)
   await expect(mirror).toHaveCount(0)
   await page.locator('.sd-btn-deploy').click()
+  await skipOpening(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design)
   const mounts = saved.components.filter(c => c.partId.endsWith('aa.20mm.dd'))
@@ -299,7 +293,7 @@ test('a weapon moved off centre can be mirrored automatically or on demand', asy
 
 test('gun warnings keep both drawings stationary when selecting and changing height', async ({ page }, testInfo) => {
   await openFundedDesigner(page, 'cruiser')
-  await page.getByLabel('艦船選択').selectOption('hull.cruiser.player')
+  await selectHull(page, 'hull.cruiser.player')
   await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
   await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
   const drawings = () => page.locator('.sd-blueprint, .sd-hlg-grid-wrap').evaluateAll(nodes =>

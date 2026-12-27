@@ -27,11 +27,11 @@ export function renderSeaBoundary(view: BattleLayer): void {
   ctx.restore()
 }
 
-export function renderGrid(view: BattleLayer): void {
+export function renderGrid(view: BattleLayer, zoomLevel: number): void {
   const { ctx } = view
   ctx.strokeStyle = 'rgba(120,210,255,0.11)'
   ctx.lineWidth = 0.45
-  const step = 500
+  const step = zoomLevel < .125 ? 10000 : zoomLevel < 1 ? 2000 : 500
   for (let i = 0; i <= WORLD_SIZE; i += step) {
     const [ax, ay] = view.project(i, 0)
     const [bx, by] = view.project(i, WORLD_SIZE)

@@ -1,8 +1,8 @@
 import { MAX_TORPEDO_TUBES } from '../game/data/default-armament'
 import { MAX_MAIN_GUN_BARRELS, MAX_WEAPON_SLOTS } from '../game/simulation/types'
-import type { HLGRotation, HLGCell, HLGPartDefinition, HLGComponentInstance, HLGDesign } from './hlg-types'
+import type { HLGPartDefinition, HLGDesign, HLGCell, HLGRotation, HLGComponentInstance } from './hlg-types'
+import { clamp, depthMount } from './hlg-grid'
 import { HLG_PART_BY_ID } from './hlg-parts'
-import { depthMount, clamp } from './hlg-grid'
 
 export function mainGunCount(part: HLGPartDefinition, barrels = part.barrels): number {
   return clamp(Math.round(Number.isFinite(barrels) ? barrels! : part.barrels ?? 1), 1, MAX_MAIN_GUN_BARRELS)

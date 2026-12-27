@@ -2,7 +2,7 @@ import { useImperativeHandle, useRef, useState, type RefObject } from 'react'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { hullById } from '../game/data/hull-catalog'
 import { DESIGN_SAVE_SLOTS, inspectDesignSlot, saveDesign, type DesignSaveSlot, type DesignSlotInfo } from './data'
-import { neededResearch } from './equipment-access'
+import { designResearchLocks } from './equipment-access'
 import type { HLGDesign } from './hlg-system'
 import type { armamentQuote } from './armament-cost'
 import './DesignSaves.css'
@@ -74,7 +74,7 @@ export function DesignSaves({ design, progress, quote, slot, onSlot, onLoad, onD
     if (item.raw === null) return write(item, true)
     if (unchanged) return depart()
     const old = item.design
-    if (old?.components.some(c => neededResearch(c.partId, old.shipClass, progress))) {
+    if (old && designResearchLocks(old, progress).length) {
       item.blocked = '未開発の部品を含む設計図を保護しています'
     }
     open('deploy', [item])

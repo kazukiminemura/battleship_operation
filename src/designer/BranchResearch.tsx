@@ -1,13 +1,17 @@
 import { firstGun } from '../game/data/gun-research'
+import { funnelShape } from '../game/data/funnel-shape'
+import { FunnelElevation } from './NationalFunnelDrawing'
+import { PartPlanDrawing } from './PartDrawing'
 import { isWeaponFamily, missileRoot, specialRoot, starterMine, torpedoRoot, weaponFamilies } from '../game/data/weapon-branches'
 import { ComparisonStats } from './ComparisonStats'
-import { partRatings } from '../game/data/system-ratings'
+import { WeaponPreview } from './WeaponPreview'
+import { partRatings, radarDetectionRange, sonarDetectionRange } from '../game/data/system-ratings'
 import { systemRows } from './research-stats'
 import { useRef, useState } from 'react'
-import { developEquipment, frontBridge, hasLevel, rearBridge } from '../game/campaign/equipment'
+import { developEquipment, equipmentPrerequisites, frontBridge, hasLevel, rearBridge } from '../game/campaign/equipment'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { shipProjects } from '../game/campaign/ship-research'
-import { auxiliaryGroups } from '../game/data/auxiliary-research'
+import { auxiliaryDifficulty, auxiliaryGroups } from '../game/data/auxiliary-research'
 import type { PlayerShipType } from '../game/data/masterdata'
 import { equipmentTrees } from './equipment-catalog'
 import { HLG_PART_BY_ID } from './hlg-system'
@@ -40,10 +44,28 @@ const auxiliaryColumns = auxiliary.flatMap(group => group.columns)
 function AuxiliaryPurpose({ column }: { column: typeof auxiliaryColumns[number] }) {
   const first = column.models[0]!
   const ratings = partRatings(first.parts[0]!.partId)
-  const next = auxiliaryColumns.find(c => c.models[0]!.requires === first.id)
+  const unlocks = new Map<string, string[]>()
+  for (const child of auxiliaryColumns) {
+    const gates = equipmentPrerequisites(child.models[0]!.id)
+    const model = column.models.find(m => gates.includes(m.id))
+    if (!model) continue
+    const condition = gates.length > 1 ? gates.map(prerequisiteName).join('・')
+      : model === first ? '初型' : 'コンプリート（' + model.mark + '）'
+    const names = unlocks.get(condition) ?? []
+    names.push(child.name)
+    unlocks.set(condition, names)
+  }
   return <>
-    {systemRows(ratings).map(row => <span className="sd-system-effect" key={row.key}>{row.label}{row.key === 'dispersionArea' && '　'}{row.maximum}</span>)}
-    <span className="sd-system-unlock">{next ? '初型で解放 → ' + next.name : '他系列への分岐なし'}</span>
+    {systemRows(ratings).map(row => <span className="sd-system-effect" key={row.key}>
+      {row.label}{row.key === 'dispersionArea' && '　'}
+      {row.key === 'radar' ? `${row.limit}で晴天・夜間最大${radarDetectionRange(row.limit) / 1000}km。捕捉で自動射撃`
+        : row.key === 'sonar' ? `${row.limit}で潜水艦・魚雷を最大${sonarDetectionRange(row.limit).toLocaleString('ja-JP')}mまで探知`
+          : row.maximum}
+    </span>)}
+    {[...unlocks].map(([condition, names]) => <span className="sd-system-unlock" key={condition}>
+      {condition}で解放 → {names.join('・')}
+    </span>)}
+    {!unlocks.size && <span className="sd-system-unlock">他系列への分岐なし</span>}
   </>
 }
 
@@ -91,6 +113,10 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
   const title = family === 'funnel' ? '煙突' : family === 'systems' ? '補助兵装' : equipmentTrees.find(tree => tree.id === family)!.name
   const root = isWeaponFamily(family) ? weaponFamilies[family].root : null
   const [selected, setSelected] = useState(groups[0]!)
+  const [size, setSize] = useState<'small' | 'large'>('small')
+  const funnels = selected === branches.funnel[0]
+  const columns = funnels ? selected.columns.filter(column =>
+    funnelShape(column.models[0]!.parts[0]!.partId)?.size === size) : selected.columns
   const [message, setMessage] = useState('')
   const comparison = useRef<HTMLDivElement>(null)
   function reveal(id: string) {
@@ -101,18 +127,30 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
     })
   }
   const owned = (level: typeof levels[number]) => hasLevel(progress.equipment, level.id)
-  const marks = [...new Set(selected.levels.map(level => level.mark))]
-  return <section className="sd-bridge-research sd-aux-research" aria-label={title + 'の開発'}>
+  const systems = family === 'systems'
+  // Greek-only and numbered branches start on the same row.
+  const marks = systems
+    ? selected.columns.reduce((longest, column) => column.models.length > longest.length
+      ? column.models.map(model => model.mark) : longest, [] as string[])
+    : [...new Set(selected.levels.map(level => level.mark))]
+  return <section className="sd-bridge-research sd-aux-research" data-weapons={ranked} aria-label={title + 'の開発'}>
     {groups.length > 1 && <div className="sd-aux-tabs" data-count={groups.length} role="group" aria-label={title + 'の分類'}>
       {groups.map(group => <button type="button" key={group.name} aria-pressed={selected === group}
         onClick={() => { setSelected(group); setMessage('') }}>
         {group.name}<small>{group.levels.filter(owned).length} / {group.levels.length}</small>
       </button>)}
     </div>}
+    {funnels && <div className="sd-aux-tabs" data-count="2" role="group" aria-label="煙突の大きさ">
+      {(['small', 'large'] as const).map(option =>
+        <button key={option} type="button" aria-pressed={size === option}
+          onClick={() => { setSize(option); setMessage('') }}>
+          {option === 'small' ? '小型煙突' : '大型煙突'}
+        </button>)}
+    </div>}
     {engine ? <p className="sd-lab-guide">
       {selected === engines[0]
-        ? 'ボイラーとタービンはセットで搭載。ガスタービンと原子力は単独で使えます。'
-        : '煙突の排煙能力の合計が、機関の排煙要求以上になるように搭載してください。原子力に煙突は不要です。'}
+        ? '原子力はボイラーと同じ枠で、併用できません。原子力とガスタービンは単独でも使えます。'
+        : '煙突は同じ型式で統一し、必要な排煙能力を確保してください。原子力に煙突は不要です。'}
     </p> : family === 'machinegun' ? <p className="sd-lab-guide">
       <strong>✓ 20mm 機銃　開発済</strong>　各口径を連装 → 三連装 → 四連装の順に開発できます。
     </p> : family === 'asw' ? <p className="sd-lab-guide">
@@ -139,28 +177,38 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
         {column.name}
       </button>)}
     </div>}
-    <div ref={comparison} className="sd-country-scroll" data-systems={family === 'systems'} key={selected.name} role="region" aria-label={title + 'の性能比較'} tabIndex={0}>
-      <div className="sd-country-grid" data-columns={selected.columns.length}>
-        {selected.columns.map(column => <h4 key={column.key}>{column.name}
+    <div ref={comparison} className="sd-country-scroll" data-systems={family === 'systems'} key={selected.name + size} role="region" aria-label={title + 'の性能比較'} tabIndex={0}>
+      <div className="sd-country-grid" data-columns={columns.length}>
+        {columns.map(column => <h4 key={column.key}>{column.name}
           {family === 'systems' && <AuxiliaryPurpose column={column} />}
         </h4>)}
-        {marks.map(mark => {
-          const row = selected.columns.map(column => column.models.find(l => l.mark === mark))
+        {marks.map((mark, rowIndex) => {
+          const row = columns.map(column => systems ? column.models[rowIndex] : column.models.find(l => l.mark === mark))
           const parts = row.flatMap(l => l?.parts ?? [])
           return row.map((level, index) => {
+            if (!level && systems) return <div key={index} className="sd-hull-gap" />
             if (!level) return <div key={mark + index} className="sd-hull-gap">{mark}　該当なし</div>
             const part = level.parts[0]!
             const displayName = ranked && part.name.endsWith(mark) ? part.name.slice(0, -1) : part.name
             const done = owned(level)
-            const missing = !done && level.requires && !hasLevel(progress.equipment, level.requires) ? level.requires : null
+            const pending = done ? [] : equipmentPrerequisites(level.id).filter(id => !hasLevel(progress.equipment, id))
+            const missing = pending[0]
             const short = level.cost - progress.credits
             const compatible = part.allowedShipClasses.includes(shipType)
             const parent = groups.find(g => g.levels.some(l => l.id === missing))
             return <div key={level.id} tabIndex={-1} data-model={level.id} className="sd-national-row" data-owned={done}
-              data-connected={mark !== '1' && mark !== '標準' && mark !== 'Ⅰ'}>
-              <strong>{ranked && <span className="sd-model-mark">{mark}</span>}{displayName}</strong>
+              data-connected={systems ? rowIndex > 0 : mark !== '1' && mark !== '標準' && mark !== 'Ⅰ'}>
+              <strong>{ranked && <span className="sd-model-mark">{mark}</span>}{displayName}
+                {funnels && <span className="sd-bridge-shape" aria-hidden="true">
+                  <svg viewBox="0 0 100 100"><FunnelElevation part={part} /></svg>
+                  <PartPlanDrawing part={part} symbol />
+                </span>}
+              </strong>
+              {ranked && <WeaponPreview part={part} />}
               <ComparisonStats part={part} peers={parts} />
-              <div className="sd-aux-classes">{part.allowedShipClasses.length === 3 ? '全艦種' :
+              <div className="sd-aux-classes">
+                {systems && <div>{level.cost === 0 ? '初期装備　' : ''}入手難易度 {auxiliaryDifficulty(selected.columns[index]!.key, level.mark)}</div>}
+                {part.allowedShipClasses.length === 3 ? '全艦種' :
                 part.allowedShipClasses.map(type => shipProjects[type].name).join('・')}{!compatible && '（他艦種用）'}</div>
               <button type="button" data-develop={level.id} disabled={done || !!missing || short > 0}
                 aria-label={(ranked ? mark + ' ' : '') + displayName + (done ? ' 開発済' : 'を開発　' + level.cost)}
@@ -178,7 +226,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
                   setMessage('')
                 }}>
                   先に{prerequisiteName(missing)}へ
-                </button> : <small>先に{prerequisiteName(missing)}</small>
+                </button> : <small>先に{pending.map(prerequisiteName).join('・')}</small>
                 : !done && short > 0 && <small>資金があと {short} 必要</small>}
             </div>
           })

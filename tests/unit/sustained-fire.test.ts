@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { InputAdapter } from '../../src/game/input/adapter'
 import type { CanvasRenderer } from '../../src/game/rendering/canvas'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { combatStep } from '../../src/game/simulation/combat'
 import { createRngStreams } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
@@ -141,7 +142,8 @@ describe('maneuvering while firing', () => {
     const player = initial.entities.get('ship.player') as ShipEntity
     const enemy = [...initial.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy') as ShipEntity
     const state = { ...initial, mapObstacles: [], entities: new Map(initial.entities) }
-    state.entities.set(player.id, { ...player, pos: { x: 1000, y: 1000, z: 0 }, autoPilot: false })
+    state.entities.set(player.id, { ...player, pos: { x: 1000, y: 1000, z: 0 }, autoPilot: false,
+      systems: systemRatings([{ partId: 'part.aux.radar' }]) })
     state.entities.set(enemy.id, { ...enemy, pos: { x: 1600, y: 1000, z: 0 } })
     const normal = combatStep(state, [], createRngStreams(42), STATIC_DATA)
     expect(normal.eventLog.some(e => e.type === 'weapon.fired' && e.sourceId === player.id && e.weaponId === player.weapons[0]!.id)).toBe(true)

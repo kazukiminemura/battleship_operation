@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { deployEscorts, deployTransport, escortCommands, TRANSPORT_ID } from '../../src/game/simulation/escorts'
+import { KNOTS_PER_UNIT, stepMovement } from '../../src/game/simulation/movement'
+import { TICKS_PER_SECOND } from '../../src/game/simulation/ticker'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
 function openWater() {
@@ -11,6 +13,23 @@ function openWater() {
   state.entities = new Map([[leader.id, leader]])
   return deployEscorts(deployTransport(state, leader), ['guard', 'aa'])
 }
+
+it('keeps a 12 kt transport and its guard together at 108 metres per second', () => {
+  const fleet = openWater()
+  fleet.opening = undefined
+  fleet.fleetOrder = 'guard'
+  const cargo = fleet.entities.get(TRANSPORT_ID) as ShipEntity
+  cargo.speed = cargo.targetSpeed
+  const guard = fleet.entities.get('ship.escort.1') as ShipEntity
+  guard.pos = { ...cargo.pos, x: cargo.pos.x + 200, y: cargo.pos.y - 352 }
+  guard.speed = guard.targetSpeed = cargo.speed
+  const next = stepMovement(fleet, TICKS_PER_SECOND)
+  const moved = next.entities.get(TRANSPORT_ID) as ShipEntity
+  expect(moved.speed * KNOTS_PER_UNIT).toBeCloseTo(12)
+  expect(moved.pos.x - cargo.pos.x).toBeCloseTo(108)
+  const follow = escortCommands(next).find(c => c.actorId === guard.id && c.type === 'move')
+  expect(follow?.value).toBeCloseTo(moved.speed)
+})
 
 it('guards the transport astern, then turns toward the flagship if the transport sinks', () => {
   const fleet = openWater()

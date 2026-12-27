@@ -12,3 +12,11 @@ src/assets/audio/local/
 .claude/
 
 __pycache__/
+
+# Reproducible Blender scenes containing workstation-specific paths
+/assets/blender/flight.blend
+/assets/blender/ground.blend
+/assets/blender/impact.blend
+/assets/blender/movie-ferry.blend
+/assets/blender/muzzle.blend
+/assets/blender/water.blend

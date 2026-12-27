@@ -1,18 +1,69 @@
 .sd-root--design .sd-drawing-toolbar .sd-ship-picker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
   color: #bfe6f0;
   font-size: 12px;
-  white-space: nowrap;
+  background: #102b33;
+  border-color: #5a7e80;
 }
-.sd-ship-picker select {
-  width: 120px;
-  min-height: 30px;
-  font: bold 13px sans-serif;
+.sd-ship-picker strong { color: #f4dda0; font-size: 13px; }
+.sd-hull-tree {
+  width: min(590px, 94vw);
+  margin: auto;
+  max-height: 90dvh;
+  max-width: 94vw;
+  padding: 0;
+  border: 1px solid #517988;
+  border-radius: 8px;
+  background: #0a1b29;
+  color: #e3f2f9;
+  font: 15px/1.45 sans-serif;
+  box-shadow: 0 18px 60px #0009;
+}
+.sd-hull-tree[open] { display: flex; flex-direction: column; }
+.sd-hull-tree:has(.sd-hull-branches > details:nth-child(4)) { height: min(670px, 90dvh); }
+.sd-hull-tree::backdrop { background: #020c18b8; }
+.sd-hull-tree header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #365568;
+  background: #122e42;
+}
+.sd-hull-tree h2 { margin: 0 0 3px; font-size: 18px; }
+.sd-hull-tree header span { color: #f4dda0; font-size: 13px; }
+.sd-hull-branches { padding: 10px; overflow-y: auto; overscroll-behavior: contain; }
+.sd-hull-tree :is(summary, button) {
+  box-sizing: border-box;
+  min-height: 42px;
+  padding: 10px 13px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  background: #152f42;
   cursor: pointer;
 }
+.sd-hull-tree button { display: block; width: 100%; }
+.sd-hull-tree header button { width: auto; border-color: #618493; font-size: 13px; white-space: nowrap; }
+.sd-hull-tree summary { margin-block: 3px; font-weight: bold; }
+.sd-hull-tree summary::marker { color: #71d7ef; }
+.sd-hull-tree small { float: right; color: #a7c4d4; font-weight: normal; }
+.sd-hull-tree details details { margin-left: 20px; padding-left: 10px; border-left: 1px solid #45647b; }
+.sd-hull-tree details details summary { background: #102638; color: #bfe6f0; font-size: 14px; }
+.sd-hull-tree details button { position: relative; background: transparent; padding-left: 36px; }
+.sd-hull-tree details button::before { content: ''; position: absolute; left: 10px; top: 50%; width: 15px; border-top: 1px solid #56748b; }
+.sd-hull-tree button:disabled { margin-top: 4px; background: #101f2b; color: #9aafbf; cursor: default; }
+.sd-hull-tree :is(button:enabled, summary):hover { background: #204b60; }
+.sd-hull-tree button[aria-pressed="true"] { color: #ffe39a; background: #393424; border-color: #bd9957; }
+.sd-hull-tree button[aria-pressed="true"] small { color: inherit; }
+.sd-hull-tree :focus-visible { outline: 2px solid #70e1ff; outline-offset: -2px; }
 @media (max-width: 1000px), (pointer: coarse) {
-  .sd-ship-picker select { min-height: 34px; width: 118px; font-size: 14px; }
-}
-@media (max-width: 360px) {
-  .sd-root--design .sd-drawing-toolbar .sd-ship-picker { font-size: 11px; gap: 3px; }
-  .sd-ship-picker select { width: 105px; font-size: 12px; }
+  .sd-root--design .sd-drawing-toolbar .sd-ship-picker { min-height: 34px; gap: 4px; }
+  .sd-hull-tree :is(summary, button) { min-height: 44px; }
 }

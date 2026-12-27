@@ -96,7 +96,8 @@ describe('escort screening', () => {
   it.each([
     [1000, 750, false, 'escort'],
     [1000, 800, false, 'flagship'],
-    [2400, 2000, false, 'escort'],
+    [2400, 2000, false, 'flagship'], // Both ships now lie inside the 46 cm battery's range.
+    [12000, 11000, false, 'escort'], // Only the escort is within the destroyer recognition limit.
     [1000, 500, true, 'flagship'],
   ] as const)('selects a reachable %s / %s (escort sunk = %s) → %s', (flagRange, escortRange, destroyed, expected) => {
     const s = createInitialState('destroyer', 21)

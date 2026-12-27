@@ -1,3 +1,5 @@
+import type { WeatherCondition } from '../simulation/types'
+import { commandDelaySeconds } from '../simulation/command-delay'
 import { bridgeModels, equipmentSeries } from './equipment-series'
 
 export const systemLabels = {
@@ -18,15 +20,26 @@ export function systemLimit(key: SystemKey) {
   return key === 'dispersionArea' ? Math.max(...fireDelayRates) : 100
 }
 
+export const missileDetectionRange = (radar: number) => 600 + 24 * radar
+export const sonarDetectionRange = (sonar: number) => sonar * 30
+// Interpolate combined ratings between I (10 km), β (31 km) and γ (35 km).
+export function radarDetectionRange(radar: number, weather: WeatherCondition = 'clear') {
+  const points = Math.max(0, Math.min(systemLimit('radar'), radar))
+  const metres = points <= 20 ? points * 500
+    : points <= 90 ? 10_000 + (points - 20) * 300 : 31_000 + (points - 90) * 400
+  return weather === 'rain' ? metres * 0.8 : metres
+}
+export const radarSpreadReduction = (radar: number) => .4 * radar / 100
+
 export function systemEffect(key: SystemKey, points = systemLimit(key)): string {
   const half = points / 2
   switch (key) {
-    case 'command': return `僚艦の隊形修正時間と砲の散布角を${half}%縮小`
+    case 'command': return `僚艦の隊形修正時間と砲の散布角を${half}%縮小。自艦の装填後の自動射撃待ち ${commandDelaySeconds(points).toFixed(2)}秒`
     case 'accuracy': return `砲の散布角を${half}%縮小`
     case 'concentration': return `連装・複数砲座の散布角をさらに${half}%縮小`
     case 'dispersionArea': return `砲の散布界面積を${points}%縮小（最高値のみ有効）`
-    case 'sonar': return `潜航中の敵艦を探知し、接近する敵魚雷を${(points * 30).toLocaleString('ja-JP')}m以内で警告`
-    case 'radar': return `索敵距離+${half}%（妨害中を除く）`
+    case 'sonar': return `潜航中の敵艦を探知。接近する敵魚雷を${sonarDetectionRange(points).toLocaleString('ja-JP')}m以内で警告`
+    case 'radar': return `晴天・夜間は最大${radarDetectionRange(points) / 1000}km、雨天は最大${radarDetectionRange(points, 'rain') / 1000}km。小型艇40%、駆逐艦70%、巡洋艦85%、戦艦・空母100%。捕捉で自動射撃。敵ミサイルを最大${missileDetectionRange(points).toLocaleString('ja-JP')}mで探知。遠距離の砲の散布角を最大${Math.round(radarSpreadReduction(points) * 100)}%縮小（妨害中を除く）`
     case 'electronic': return `自艦を狙う敵ミサイルの照準誤差+${points}%`
     case 'aaControl': return `対空迎撃の命中判定半径+${half}%`
     case 'fireControl': return `消火速度+${points}%`
@@ -68,9 +81,23 @@ for (const bridge of bridgeModels) {
   register(bridge.partId, { command, aaControl }, { command: command + 20, aaControl: aaControl + 10 })
 }
 
-register('part.aux.radar', { radar: 20, aaControl: 5 })
+register('part.aux.acoustic', { sonar: 20 }, { sonar: 90 })
+register('part.aux.radar', { radar: 20, aaControl: 5 }, { radar: 90, aaControl: 12 })
+register('part.aux.gravity-field', { barrier: 40, electronic: 10 }, { barrier: 100, electronic: 50 })
+register('part.aux.mystery', { command: 15, stealth: 10 }, { command: 65, stealth: 60 })
+register('part.aux.mystery-drive', { acceleration: 70, steering: 25 }, { acceleration: 100, steering: 50 })
+register('part.aux.aegis-basic', { aaControl: 35, radar: 10 }, { aaControl: 65, radar: 25 })
+register('part.aux.charm', { barrier: 50 })
+register('part.aux.surprise', { stealth: 30, reload: 20 })
+register('part.aux.bargain', { ammunition: 30 }, { ammunition: 60 })
+register('part.aux.fake-results', { command: 50 })
+register('part.aux.drain', { electronic: 75 })
+register('part.aux.acceleration', { acceleration: 90 })
+register('part.aux.fire-director', { accuracy: 50, aaControl: 30 })
+register('part.aux.explosive', { concentration: 50 })
 register('part.aux.radio-sight', { accuracy: 20, aaControl: 5 }, { accuracy: 60, aaControl: 15 })
-register('part.aux.sonar', { sonar: 20 }, { sonar: 100 })
+// One combined unit replaces both mark V sensors without losing detection range.
+register('part.aux.sonar', { sonar: 60, radar: 60 }, { sonar: 100, radar: 100 })
 equipmentSeries('part.aux.fire-delay').forEach((model, index) => {
   ratings.set(model.id, { dispersionArea: fireDelayRates[index] })
 })

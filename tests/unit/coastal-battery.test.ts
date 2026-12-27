@@ -1,3 +1,4 @@
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { assert, expect, it } from 'vitest'
 import { batterySpec, stageBatteries } from '../../src/game/data/coastal-battery'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
@@ -49,6 +50,7 @@ it('lets automatic AA engage incoming missiles even after the launcher is destro
   assert(gun && aa)
   player.weapons = [{ ...aa, autoFire: true }]
   state.detectedByPlayer.clear()
+  player.systems = systemRatings([{ partId: 'part.aux.radar' }])
   gun.destroyed = true
   state.entities.set('incoming', {
     kind: 'projectile', id: 'incoming', weaponType: 'missile', ownerId: gun.id,

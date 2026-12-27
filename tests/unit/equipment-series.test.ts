@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bridgeSeries, equipmentSeries } from '../../src/game/data/equipment-series'
+import { bridgeShape } from '../../src/game/data/bridge-shape'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import {
   blankDesign, calculateHLGStats, canPlaceHLGPart, defaultHLGDesign, designLayoutFromHLG, equipAuxiliary,
@@ -39,8 +40,9 @@ describe('bridge and auxiliary equipment marks', () => {
       if (base.category === 'bridge') {
         const numeral = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][Number(model.mark) - 1]
         expect(part.name).toContain('艦橋' + (numeral ?? model.mark) + '（')
-      } else expect(part.name.endsWith(model.mark)).toBe(true)
-      expect(part).toEqual({ ...base, partId: model.id, name: part.name, weight: part.weight })
+      } else expect(part.name.endsWith(['I', 'II', 'III', 'IV', 'V', 'VI'][Number(model.mark) - 1] ?? model.mark)).toBe(true)
+      const footprint = base.category === 'bridge' ? bridgeShape(model.id)!.footprint : base.footprint
+      expect(part).toEqual({ ...base, partId: model.id, name: part.name, weight: part.weight, footprint })
       expect(part.weight).toBeGreaterThan(0)
       expect(part.weight).toBeLessThan(previous)
       previous = part.weight
@@ -55,22 +57,41 @@ describe('bridge and auxiliary equipment marks', () => {
     expect(HLG_PARTS.filter(p => p.category === 'bridge' && p.seriesId).map(p => p.partId)).toEqual(ids)
   })
 
-  it('fits both bridges for each nation on its corresponding basic hull', () => {
+  it('keeps all deck plans on the centreline and offers more than one size per series', () => {
+    for (const series of bridgeSeries) {
+      const sizes = new Set<string>()
+      for (const { id } of equipmentSeries(series)) {
+        const part = HLG_PART_BY_ID[id]!
+        const hull = HULL_CATALOG.find(h => h.shipType === part.allowedShipClasses[0])!
+        const { centerC, rows } = hlgGridSpec(hull)
+        const { w, h } = part.footprint
+        expect(w % 2).toBe(1)
+        expect(h % 2).toBe(1)
+        sizes.add(w + 'x' + h)
+        expect(canPlaceHLGPart(hull, blankDesign(hull), part, { c: centerC, r: Math.floor(rows / 2) }, 0), id).toBe(true)
+      }
+      expect(sizes.size, series).toBeGreaterThan(1)
+    }
+  })
+
+  it('fits either bridge on its corresponding basic hull but not two different models together', () => {
     for (const id of bridgeSeries.filter(key => key.includes('.front.'))) {
       const front = HLG_PART_BY_ID[id]!
       const rear = HLG_PART_BY_ID[id.replace('.front.', '.rear.')]!
       const hull = HULL_CATALOG.find(h => h.shipType === front.allowedShipClasses[0] && h.minStage === 1)!
-      const layout = blankDesign(hull)
       const { centerC, topR, lengthCells } = hlgGridSpec(hull)
       // Both bridge types must fit inside the central zone, including their edges.
       for (const [part, fraction, outside] of [[front, .4, .3], [rear, .6, .7]] as const) {
+        const layout = blankDesign(hull)
         const excluded = { c: centerC, r: topR + Math.round(lengthCells * outside) }
         expect(canPlaceHLGPart(hull, layout, part, excluded, 0), part.partId).toBe(false)
         const cell = { c: centerC, r: topR + Math.round(lengthCells * fraction) }
         expect(canPlaceHLGPart(hull, layout, part, cell, 0), part.partId).toBe(true)
         layout.components.push(makeComponent(part, cell, 0))
+        expect(designLayoutFromHLG(hull, layout).structures.map(s => s.partId)).toEqual([part.partId])
+        const opposite = { c: centerC, r: topR + Math.round(lengthCells * (1 - fraction)) }
+        expect(canPlaceHLGPart(hull, layout, part === front ? rear : front, opposite, 0)).toBe(false)
       }
-      expect(designLayoutFromHLG(hull, layout).structures.map(s => s.partId)).toEqual([front.partId, rear.partId])
     }
   })
 
@@ -105,26 +126,26 @@ describe('bridge and auxiliary equipment marks', () => {
   })
 
   it.each([
-    ['dd.front.jp', 5, 5, 520, 1, 1],
+    ['dd.front.jp', 5, 7, 520, 1, 1],
     ['dd.rear.us', 5, 3, 460, 1, 0],
-    ['ca.front.uk', 7, 7, 980, 2, 2],
-    ['ca.rear.de', 7, 5, 820, 1, 1],
-    ['bb.front.jp', 9, 9, 1600, 3, 2],
-    ['bb.front.us', 9, 7, 1550, 3, 3],
-    ['bb.rear.uk', 7, 7, 1200, 2, 1],
-  ] as const)('preserves the existing %s bridge specifications', (id, w, h, cost, command, aaControl) => {
+    ['ca.front.uk', 11, 9, 980, 2, 2],
+    ['ca.rear.de', 5, 9, 820, 1, 1],
+    ['bb.front.jp', 13, 15, 1600, 3, 2],
+    ['bb.front.us', 13, 13, 1550, 3, 3],
+    ['bb.rear.uk', 11, 7, 1200, 2, 1],
+  ] as const)('sizes %s by deck plan while retaining cost and ratings', (id, w, h, cost, command, aaControl) => {
     const part = HLG_PART_BY_ID['part.bridge.' + id]!
     expect(part.footprint).toEqual({ w, h })
     expect(part.cost).toBe(cost)
     expect(part.provides).toEqual(aaControl ? { command, aaControl } : { command })
   })
 
-  it('keeps standard equipment unchanged and every part ID unique', () => {
+  it('keeps the original radar ID and weight and every part ID unique', () => {
     expect(Object.keys(HLG_PART_BY_ID)).toHaveLength(HLG_PARTS.length)
-    for (const id of ['part.bridge.dd', 'part.bridge.ca', 'part.bridge.bb', 'part.aux.radar', 'unknown']) {
+    for (const id of ['part.bridge.dd', 'part.bridge.ca', 'part.bridge.bb', 'unknown']) {
       expect(equipmentSeries(id)).toEqual([])
     }
-    expect(HLG_PART_BY_ID['part.aux.radar']).toMatchObject({ name: '射撃管制レーダー', weight: 80 })
+    expect(HLG_PART_BY_ID['part.aux.radar']).toMatchObject({ name: '電波探信儀I', weight: 80 })
   })
 
   it('refits a single sonar in place, persists its mark and increases speed', () => {
@@ -152,7 +173,9 @@ describe('bridge and auxiliary equipment marks', () => {
 
   it('transfers a lighter bridge into the sortie without moving its mount', () => {
     const withBridge = (partId: string) => ({
-      ...design, components: design.components.map(c => c.category === 'bridge' ? { ...c, partId } : c),
+      // Allow the deeper late bridge to clear the funnel on the same mount.
+      ...design, components: design.components.map(c => c.category === 'bridge'
+        ? { ...c, partId, cell: { ...c.cell, r: c.cell.r - 1 } } : c),
     })
     const first = withBridge('part.bridge.dd.front.jp')
     const last = withBridge('part.bridge.dd.front.jp.mkgamma')

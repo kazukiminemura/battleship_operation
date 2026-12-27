@@ -1,3 +1,5 @@
+import { systemRatings } from './system-ratings'
+import { PROTOTYPE_HULLS, YUKIMURA_ID } from './default-armament'
 import { coastalBatteries } from './coastal-battery'
 import { enemyClasses, gradePatrol } from './enemy-classes'
 import { enemyFormation, type Opening } from './enemy-formation'
@@ -10,10 +12,11 @@ import { equipSuperweapon } from '../simulation/superweapon'
 import { buildingScale, buildingSite } from './facilities'
 import { isPortSite, portSites } from './port'
 import { campaignStages } from './campaign-stages'
+import { CHART_SCALE, chartPoint } from './sea-scale'
 import { airfield } from './airfield'
 import { MAX_WEAPON_SLOTS, type BuildingEntity, type ShipEntity, type CombatState, type Entity, type MapObstacle, type Metrics, type WeaponState, type WeaponType, type WeatherCondition } from '../simulation/types'
 import { naturalCoastline } from './coastlines'
-import { NATIONAL_HULLS } from './hull-catalog'
+import { hullById, NATIONAL_HULLS } from './hull-catalog'
 import shipTemplates from './ships.json'
 import { getDefaultLoadout, mountedWeapon } from './weapon-catalog'
 import { specifications } from './extended-weapons'
@@ -54,6 +57,7 @@ export const STATIC_DATA: StaticData = {
 }
 
 export interface StageDefinition {
+  origin: import('./sea-scale').ChartOrigin
   approachRoute?: import('./approach').Approach
   entryPath?: { x: number; y: number }[]
   stage: number
@@ -70,6 +74,7 @@ export interface StageDefinition {
   patrols: [number, number][]
   deployment: { x: number; y: number; angle: number }
   boss?: { x: number; y: number }
+  withdrawal?: { x: number; y: number }
   weather?: WeatherCondition
 }
 
@@ -102,14 +107,8 @@ const DEBUG_MAP_OBSTACLES: MapObstacle[] = [
   { id: 'debug.island.far-west-reef', x: 1450, y: 8800, rx: 620, ry: 1180 },
 ]
 
-const PLAYER_TEMPLATE_BY_TYPE: Record<PlayerShipType, string> = {
-  destroyer: 'hull.destroyer.basic',
-  cruiser: 'hull.cruiser.player',
-  battleship: 'hull.battleship.basic',
-}
-
 function testShipWeapons(): WeaponTemplate[] {
-  const weapons = getDefaultLoadout('battleship').map((weapon, slot) => ({ ...weapon, ...debugBatteries[slot] }))
+  const weapons = getDefaultLoadout('battleship', TEST_SHIP_ID).map((weapon, slot) => ({ ...weapon, ...debugBatteries[slot] }))
   // Keep the first five keys and clear the funnel and its AA gallery.
   const rapid = specifications.get('weapon.secondary.research.laser')!
   const mounts = [{ x: 0, y: .38, barrels: 1, mountHeight: 6 }]
@@ -132,12 +131,19 @@ STATIC_DATA.ships[HAYATE_ID] = {
   detectionRange: 2600, weapons: HAYATE_WEAPONS,
 }
 
+const yukimura = hullById.get(YUKIMURA_ID)!
+STATIC_DATA.ships[YUKIMURA_ID] = {
+  id: YUKIMURA_ID, hp: yukimura.hp, armor: yukimura.armor,
+  maxSpeed: yukimura.maxSpeed, turnRate: yukimura.turnRate,
+  detectionRange: 3600, weapons: getDefaultLoadout('battleship', YUKIMURA_ID),
+}
+
 for (const { templateId, template } of enemyClasses) {
   STATIC_DATA.ships[templateId] = { id: templateId, ...template }
 }
 
 for (const { templateId, shipType, hp, armor, maxSpeed, turnRate } of NATIONAL_HULLS) {
-  const base = STATIC_DATA.ships[PLAYER_TEMPLATE_BY_TYPE[shipType]]!
+  const base = STATIC_DATA.ships[PROTOTYPE_HULLS[shipType]]!
   STATIC_DATA.ships[templateId] = { ...base, id: templateId, hp, armor, maxSpeed, turnRate }
 }
 
@@ -154,12 +160,12 @@ function makePlayerShip(type: PlayerShipType, deployment: StageDefinition['deplo
   return {
     ...makeShipFromTemplate({
     id: 'ship.player',
-    templateId: customTemplateId ?? PLAYER_TEMPLATE_BY_TYPE[type],
+    templateId: customTemplateId ?? PROTOTYPE_HULLS[type],
     ...deployment,
     team: 'player',
     }),
     ...(customTemplateId === HAYATE_ID || customTemplateId === TEST_SHIP_ID
-      ? {} : { weapons: getDefaultLoadout(type).map(makeWeaponState) }),
+      ? {} : { weapons: getDefaultLoadout(type, customTemplateId).map(makeWeaponState) }),
     autoPilot: true,
   }
 }
@@ -304,6 +310,7 @@ export function createDebugState(playerType: PlayerShipType = 'battleship', cust
   const player = makePlayerShip(playerType, { x: 8000, y: 15000, angle: -Math.PI / 2 }, templateId)
   entities.set('ship.player', {
     ...player,
+    systems: systemRatings([{ partId: 'part.aux.radar' }]),
     speed: DEBUG_PLAYER_SPEED,
     targetSpeed: DEBUG_PLAYER_SPEED,
     speedLevel: 'full',
@@ -351,7 +358,7 @@ export function createDebugState(playerType: PlayerShipType = 'battleship', cust
 type BuildingSpawn = Parameters<typeof makeBuilding>
 
 function initialBattle(entities: Map<string, Entity>, islands: MapObstacle[], buildings: BuildingSpawn[]):
-  Pick<CombatState, 'tick' | 'mapObstacles' | 'entities' | 'eventLog' | 'missionResult' | 'metrics' | 'detectedByPlayer' | 'enemyContacts'> {
+  Pick<CombatState, 'tick' | 'mapObstacles' | 'entities' | 'eventLog' | 'missionResult' | 'metrics' | 'detectedByPlayer' | 'radarLocks' | 'enemyContacts'> {
   for (const ship of entities.values()) {
     if (ship.kind === 'ship') ship.pos = clearShore(ship, islands, WORLD_SIZE)
   }
@@ -370,6 +377,7 @@ function initialBattle(entities: Map<string, Entity>, islands: MapObstacle[], bu
     missionResult: 'none',
     metrics,
     detectedByPlayer: new Set<string>(),
+    radarLocks: new Map(),
     enemyContacts: new Map(),
   }
 }
@@ -404,7 +412,8 @@ function makeStageBuildings(stage: StageDefinition): BuildingSpawn[] {
   const port = stage.mapObstacles.find(o => o.port)!
   const buildings: BuildingSpawn[] = []
   if (stage.opening === 'submarines') {
-    buildings.push(['building.stage4.seabed', 8150, 10100, 200, 48, 'building.enemy.seabed'])
+    const base = chartPoint(stage.origin, 8150, 10100)
+    buildings.push(['building.stage4.seabed', base.x, base.y, 200, 48, 'building.enemy.seabed'])
   }
   for (let i = 0; i < Math.min(stage.buildings, templates.length); i++) {
     const obstacle = i === 0 ? port : stage.mapObstacles[i - 1]!
@@ -454,7 +463,7 @@ function makeEnemyFormation(stage: StageDefinition, start: number, count: number
     const slot = start + i
     const [x, y] = stage.patrols[slot % stage.patrols.length]!
     const rank = Math.floor(slot / stage.patrols.length)
-    const offset = Math.ceil(rank / 2) * (rank % 2 ? -390 : 390)
+    const offset = Math.ceil(rank / 2) * (rank % 2 ? -390 : 390) * CHART_SCALE
     const station = stage.entryPath?.[stage.entryPath.length - 1] ?? stage.deployment
     const heading = Math.atan2(station.y - y, station.x - x)
     const aft = Math.abs(offset) * .55

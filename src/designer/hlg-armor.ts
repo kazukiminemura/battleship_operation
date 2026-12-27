@@ -1,7 +1,7 @@
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import type { ArmorDefenseKey, HLGPartDefinition, HLGDesign, HLGStats, ArmorDefenseOption } from './hlg-types'
-import { HLG_PART_BY_ID } from './hlg-parts'
+import type { ArmorDefenseOption, ArmorDefenseKey, HLGDesign, HLGStats, HLGPartDefinition } from './hlg-types'
 import { hlgGridSpec, componentRect } from './hlg-grid'
+import { HLG_PART_BY_ID } from './hlg-parts'
 import { mountedWeight } from './hlg-slots'
 
 export const ARMOR_DEFENSE_OPTIONS: ArmorDefenseOption[] = [

@@ -99,13 +99,14 @@ function RefitStats({ part, barrels }: { part: HLGPartDefinition; barrels?: numb
   </>
 }
 
-export function RefitDialog({ title, current, count, currentBarrels, choices, onApply, onClose }: {
+export function RefitDialog({ title, current, count, currentBarrels, choices, onApply, onAdd, onClose }: {
   title: string
   current: HLGPartDefinition | null
   count: number
   currentBarrels?: number
   choices: HLGPartDefinition[]
   onApply: (part: HLGPartDefinition | null, all?: boolean, barrels?: number) => string
+  onAdd?: (part: HLGPartDefinition) => void
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -123,13 +124,15 @@ export function RefitDialog({ title, current, count, currentBarrels, choices, on
     if (message) setError(message)
     else dialog.current?.close()
   }
-  const matches = choices.filter(part => part !== current && normalizePartSearch(part.name).includes(normalizePartSearch(search)))
+  const query = normalizePartSearch(search)
+  const matches = choices.filter(part => part !== current && normalizePartSearch(part.name).includes(query))
   const changeCount = current && installed && barrels && barrels !== installed
   return (
     <dialog ref={dialog} className="sd-refit" aria-label={title} onClose={onClose}>
       <header><strong>{title}</strong><button type="button" onClick={() => dialog.current?.close()}>閉じる</button></header>
       {current && <div className="sd-refit-current">
         <strong>現在の装備 · {count}基</strong>
+        {onAdd && <button type="button" className="sd-refit-add" onClick={() => { onAdd(current); dialog.current?.close() }}>同じ兵装を追加</button>}
         <button type="button" onClick={() => apply(null)}>1基外す</button>
         {count > 1 && <button type="button" onClick={() => apply(null, true)}>全{count}基外す</button>}
       </div>}
@@ -146,7 +149,7 @@ export function RefitDialog({ title, current, count, currentBarrels, choices, on
         {changeCount && <button type="button" onClick={() => apply(current)}>現在の{rack ? '魚雷発射管' : '主砲'}を{barrelLabel(barrels)}に変更</button>}
       </div>}
       {changeCount && <div className="sd-refit-row sd-refit-preview"><RefitStats part={current} barrels={barrels} /></div>}
-      <label>{current ? current.type ? `同じ位置で${count}基を換装` : '1基を換装' : '1基を追加'}
+      <label>{current ? current.type ? `同じ位置で${count}基を換装` : '1基を換装' : choices.some(part => part.type) ? '1基目は自動配置、続けて緑のマスに追加' : '1基を追加'}
         <input type="search" placeholder="装備名で検索" value={search} onChange={e => setSearch(e.target.value)} />
       </label>
       {error && <div role="alert">{error}</div>}

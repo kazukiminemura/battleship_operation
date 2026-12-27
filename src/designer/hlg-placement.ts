@@ -1,30 +1,19 @@
 import { isMachinery } from './design-area'
 import { designHullSize } from '../game/data/hull-size'
 import {
-  barrelsInterfere,
-  bodiesInterfere,
-  gunClearance,
-  cellToMount,
-  weaponFitsHull,
-  obstructsLaunch,
+  gunClearance, weaponFitsHull, cellToMount, obstructsLaunch, barrelsInterfere, bodiesInterfere,
 } from './gun-clearance'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { MAX_WEAPON_SLOTS } from '../game/simulation/types'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
-import type { HLGRotation, HLGCell, HLGPartDefinition, HLGComponentInstance, HLGDesign } from './hlg-types'
-import { HLG_PART_BY_ID } from './hlg-parts'
+import type { HLGDesign, HLGComponentInstance, HLGPartDefinition, HLGCell, HLGRotation } from './hlg-types'
 import {
-  hlgGridSpec,
-  depthMount,
-  placementRotation,
-  hlgCellIsInsideHull,
-  hlgCellZones,
-  componentRect,
-  turretRing,
-  clamp,
+  hlgGridSpec, componentRect, turretRing, depthMount, hlgCellZones, placementRotation,
+  hlgCellIsInsideHull, clamp,
 } from './hlg-grid'
-import { slotBarrels, makeComponent, nextAvailableWeaponSlot } from './hlg-slots'
+import { HLG_PART_BY_ID } from './hlg-parts'
 import { calculateWeight } from './hlg-armor'
+import { makeComponent, slotBarrels, nextAvailableWeaponSlot } from './hlg-slots'
 
 export const MAX_AUX_SLOTS = 8
 
@@ -63,6 +52,28 @@ export function equipAuxiliary(hull: HullCatalogEntry, design: HLGDesign, part: 
   return calculateWeight(hull, next) <= designHullSize(hull.templateId).maxWeight ? next : design
 }
 
+// Nuclear units supply steam while retaining their standalone drive and drawing layer.
+export function equipmentCategory(part: HLGPartDefinition) {
+  return part.engineType === 'nuclear' ? 'boiler' : part.category
+}
+
+function modelGroup(part: HLGPartDefinition) {
+  const category = equipmentCategory(part)
+  if (category === 'bridge' || category === 'funnel' || category === 'boiler') return category
+  return part.engineType
+}
+
+export function modelRestriction(design: HLGDesign, candidate: HLGPartDefinition) {
+  const group = modelGroup(candidate)
+  if (!group) return
+  for (const item of design.components) {
+    const installed = HLG_PART_BY_ID[item.partId]
+    if (installed && modelGroup(installed) === group && installed.partId !== candidate.partId) {
+      return `${installed.name}と併用できません。先に${installed.name}を外してください`
+    }
+  }
+}
+
 export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): string[] {
   const warnings: string[] = []
   const spec = hlgGridSpec(hull)
@@ -70,7 +81,14 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
     .map(component => ({ component, part: HLG_PART_BY_ID[component.partId] }))
     .filter((item): item is { component: HLGComponentInstance; part: HLGPartDefinition } => !!item.part)
   const weaponSlots = new Map<number, string>()
+  const installedModels = new Map<string, HLGPartDefinition>()
   for (const { component, part } of placements) {
+    const group = modelGroup(part)
+    if (group) {
+      const previous = installedModels.get(group)
+      if (!previous) installedModels.set(group, part)
+      else if (part.partId !== previous.partId) warnings.push(`${previous.name}と${part.name}は併用できません。型式を統一してください`)
+    }
     if (!part.type) continue
     const slot = component.weaponSlot
     if (slot == null || slot < 0 || slot >= MAX_WEAPON_SLOTS) {

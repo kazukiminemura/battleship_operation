@@ -101,7 +101,8 @@ export function stepOperation(state: CombatState): CombatState {
           if (e.kind === 'ship' && e.team === 'enemy' && e.destroyed) sunk++
         }
         if (sunk >= 2) {
-          op.target = state.stage === 7 ? { x: 13200, y: 12400, z: 0 } : forwardStation(state.stage)
+          const withdrawal = campaignStages[state.stage - 1]!.withdrawal
+          op.target = withdrawal ? { ...withdrawal, z: 0 } : forwardStation(state.stage)
         }
       }
       if (op.target && distance(player.pos, op.target) <= operationRadius.withdraw) op.outcome = 'completed'

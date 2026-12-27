@@ -1,5 +1,6 @@
 import { campaignStory } from '../../src/game/data/campaign-story'
 import coasts from '../../src/game/data/campaign-coasts.json'
+import { CHART_SCALE, chartPoint } from '../../src/game/data/sea-scale'
 import { shipContact } from '../../src/game/simulation/ship-contact'
 import { hullTouchesLand } from '../../src/game/simulation/shore-contact'
 import { isOnLand } from '../../src/game/simulation/movement'
@@ -45,8 +46,14 @@ describe('createInitialState', () => {
     const heavy = 'weapon.gun.127mm.l30'
     const support = ['weapon.torpedo.533mm.basic', 'weapon.aa.20mm.dd']
     expect(destroyer.weapons.map(w => w.id)).toEqual([light, ...support, heavy, 'weapon.torpedo.depth'])
-    expect(cruiser.weapons.map(w => w.id)).toEqual([light, heavy, ...support])
-    expect(battleship.weapons.map(w => w.id)).toEqual([light, light, heavy, ...support])
+    expect(cruiser.weapons.map(w => w.id)).toEqual([
+      'weapon.gun.203mm.l50', 'weapon.secondary.127mm.dual', 'weapon.torpedo.610mm.oxygen', 'weapon.aa.machinegun.25mm.2',
+    ])
+    expect(battleship.weapons.map(w => w.id)).toEqual([
+      'weapon.gun.460mm.l45', 'weapon.gun.155mm.l60', 'weapon.secondary.127mm.dual', 'weapon.aa.machinegun.25mm.3',
+    ])
+    expect(cruiser.weapons[0]!.mounts?.map(m => m.barrels)).toEqual([2, 2, 2, 2, 2])
+    expect(battleship.weapons[0]!.mounts?.map(m => m.barrels)).toEqual([3, 3, 3])
   })
 
   it('places stage one enemies for arcade-style combat', () => {
@@ -58,7 +65,20 @@ describe('createInitialState', () => {
     expect(state.stage).toBe(1)
     expect(state.maxStage).toBe(60)
     expect(enemies).toHaveLength(5)
-    expect(enemies.every(e => e.pos.y >= 6000 && e.pos.y < 8200)).toBe(true)
+    const ys = enemies.map(e => e.pos.y - STATIC_DATA.stages[0]!.origin.y)
+    expect(ys.every(y => y >= 6000 * CHART_SCALE && y < 8200 * CHART_SCALE)).toBe(true)
+  })
+
+  it('scales both voyages and the seabed objective without moving the debug fleet', () => {
+    expect(WORLD_SIZE).toBe(96_000)
+    const first = createInitialState()
+    expect(first.entities.get('ship.player')).toMatchObject({ pos: { x: 48_640, y: 54_260 } })
+    expect(first.mapObstacles.find(o => o.port)).toMatchObject({ x: 56_640, y: 47_860, rx: 900, ry: 610 })
+    expect(createInitialState('destroyer', 4).entities.get('building.stage4.seabed'))
+      .toMatchObject({ pos: { x: 47_700, y: 49_400 } })
+    expect(STATIC_DATA.stages[37]!.deployment).toMatchObject({ x: 67_400, y: 46_200 })
+    expect(STATIC_DATA.stages[59]!.boss).toEqual({ x: 60_400, y: 28_600 })
+    expect(createDebugState().entities.get('ship.player')).toMatchObject({ pos: { x: 8000, y: 15000 } })
   })
 
   it('places destructible buildings on the airfield and naval station', () => {
@@ -102,7 +122,7 @@ describe('createInitialState', () => {
 
     expect(template).toBeDefined()
     if (!template) throw new Error('Snowmura template missing')
-    expect(template.weapons).toHaveLength(MAX_WEAPON_SLOTS)
+    expect(template.weapons.map(w => w.id)).toEqual(playerOf('battleship').weapons.map(w => w.id))
     expect(template.hp).toBe(1800)
     expect(catalog?.name).toBe('雪村')
     expect(catalog?.shipType).toBe('battleship')
@@ -157,7 +177,7 @@ describe('createInitialState', () => {
     const player = state.entities.get('ship.player') as ShipEntity
     expect(player.pos).toMatchObject({ x: stage.deployment.x, y: stage.deployment.y })
     expect(player.angle).toBe(stage.deployment.angle)
-    for (let d = 100; d <= 1000; d += 100) {
+    for (let d = 100; d <= 1000 * CHART_SCALE; d += 100) {
       const x = player.pos.x + Math.cos(player.angle) * d
       const y = player.pos.y + Math.sin(player.angle) * d
       expect(hullTouchesLand(player, x, y, islands), 'initial course').toBe(false)
@@ -179,7 +199,7 @@ describe('createInitialState', () => {
       const [x, y] = route[i - 1]!, [x2, y2] = route[i]!
       const ship = { ...player, angle: Math.atan2(y2 - y, x2 - x) }
       for (let j = 0; j <= 20; j++) {
-        const px = x + (x2 - x) * j / 20, py = y + (y2 - y) * j / 20
+        const { x: px, y: py } = chartPoint(STATIC_DATA.stages[7]!.origin, x + (x2 - x) * j / 20, y + (y2 - y) * j / 20)
         expect(hullTouchesLand(ship, px, py, state.mapObstacles), `at ${px},${py}`).toBe(false)
       }
     }
@@ -191,7 +211,7 @@ describe('createInitialState', () => {
     const sides = new Set<number>()
     for (const e of ambush.entities.values()) {
       if (e.kind !== 'ship' || e.team !== 'enemy') continue
-      if (Math.abs(e.pos.y - own.pos.y) < 800 && Math.abs(e.pos.x - own.pos.x) < 3000) {
+      if (Math.abs(e.pos.y - own.pos.y) < 800 * CHART_SCALE && Math.abs(e.pos.x - own.pos.x) < 3000 * CHART_SCALE) {
         sides.add(Math.sign(e.pos.x - own.pos.x))
       }
     }
@@ -199,7 +219,8 @@ describe('createInitialState', () => {
     const sea = createInitialState('destroyer', 7)
     for (let x = 6000; x <= 11000; x += 100) {
       for (let y = 6000; y <= 11000; y += 100) {
-        if (isOnLand(x, y, sea.mapObstacles)) throw new Error(`Blocked open water at ${x},${y}`)
+        const point = chartPoint(STATIC_DATA.stages[6]!.origin, x, y)
+        if (isOnLand(point.x, point.y, sea.mapObstacles)) throw new Error(`Blocked open water at chart point ${x},${y}`)
       }
     }
   })

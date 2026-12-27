@@ -1,11 +1,15 @@
 import * as THREE from 'three'
 import { yamatoFittings } from './yamato-fittings'
 import { gallerySection } from '../data/yamato-aa'
+import { bridgeShape } from '../data/bridge-shape'
+import { nationalBridge } from './national-bridge'
+import { funnelShape } from '../data/funnel-shape'
+import { nationalFunnel } from './national-funnel'
 import type { DesignedStructure } from '../data/ship-design-layout'
-import { historicalProfile, type HistoricalShipProfile } from './historical-ship-profiles'
+import type { HistoricalShipProfile } from './historical-ship-profiles'
 import { addHistoricalSuperstructure } from './historical-superstructure'
 import { bowSheer } from './naval-geometry'
-import { blenderShipPart, BLENDER_REFERENCE_LENGTH } from './blender-battleship'
+import { BLENDER_REFERENCE_LENGTH } from './blender-battleship'
 
 type Palette = Record<'hull' | 'metal' | 'dark' | 'armor' | 'glass', THREE.Material>
 
@@ -31,30 +35,18 @@ export function addDesignedStructures(parent: THREE.Group, parts: readonly Desig
     // Combat derives the actual AA mounts from these meshes.
     const gallery = profile.kind === 'battleship' && gallerySection(part.partId)
     if (part.category === 'bridge') {
-      const bridge = part.partId === 'part.bridge.dd' ? historicalProfile('destroyer')
-        : part.partId === 'part.bridge.ca' ? historicalProfile('cruiser') : profile
-      addHistoricalSuperstructure(group, bridge, length, beam, 0, { x: 0, y: 0 }, materials, [], 'bridgeOnly')
-      if (gallery === 'bridge') {
-        group.add(yamatoFittings('bridge', materials, scale))
-        continue
-      }
-      // Keep the base inside the design footprint. Upper galleries may overhang.
-      const base = bridge.kind === 'destroyer' ? .84 : bridge.kind === 'cruiser' ? 1.08 : 1.04
-      const fit = Math.min(1, depth / (length * base / BLENDER_REFERENCE_LENGTH))
-      group.scale.x = fit
-      group.scale.z = fit
-      if (part.partId.includes('.rear.')) group.scale.y = 0.72
+      const shape = bridgeShape(part.partId)
+      // AA galleries have their own fixed mount positions and clearance boxes.
+      if (shape) group.add(nationalBridge(part.partId, shape, materials, scale, { part, length, beam }))
+      else addHistoricalSuperstructure(group, profile, length, beam, 0, { x: 0, y: 0 }, materials, [], 'bridgeOnly')
+      if (gallery === 'bridge') group.add(yamatoFittings('bridge', materials, scale))
     } else if (part.category === 'funnel') {
-      const small = part.partId.startsWith('part.funnel.small')
-      const stack = small ? historicalProfile('destroyer') : profile
-      const h = length * stack.funnelHeight * (small ? 0.8 : 1)
-      const funnel = blenderShipPart(stack.kind, 'funnel')
+      const shape = funnelShape(part.partId)
+      if (!shape) continue
+      const funnel = nationalFunnel(part, shape, materials, length, beam)
       if (gallery === 'funnel') {
-        funnel.scale.setScalar(scale)
         funnel.position.y = .256 * scale
         group.add(yamatoFittings('funnel', materials, scale))
-      } else {
-        funnel.scale.set(depth / .88, h / .955, width / .61)
       }
       group.add(funnel)
     } else {

@@ -1,3 +1,4 @@
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { getVeteranLoadout } from './veteran-loadout'
 import { describe, expect, it } from 'vitest'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
@@ -15,6 +16,7 @@ describe('combatStep', () => {
     }
 
     const player = entities.get('ship.player') as ShipEntity
+    player.systems = systemRatings([{ partId: 'part.aux.radar' }])
     // Approach the actual quay from open water, independent of island placement.
     const port = state.mapObstacles.find(o => o.port)!
     entities.set('ship.player', {
@@ -23,7 +25,7 @@ describe('combatStep', () => {
       weapons: player.weapons.map(w => w.type === 'gun' ? { ...w, autoFire: true } : w),
     })
 
-    const next = combatStep({ ...state, entities }, [], createRngStreams(12345), STATIC_DATA)
+    const next = combatStep({ ...state, entities, radarLocks: new Map([...entities.keys()].map(id => [id, 0])) }, [], createRngStreams(12345), STATIC_DATA)
 
     expect(next.eventLog.some(e =>
       e.type === 'weapon.fired' &&
@@ -326,6 +328,7 @@ describe('combatStep', () => {
     const state = createInitialState('battleship', 1, getVeteranLoadout('battleship'))
     const entities = new Map(state.entities)
     const player = entities.get('ship.player') as ShipEntity
+    player.systems = systemRatings([{ partId: 'part.aux.radar' }])
     const weapons = player.weapons.map((w, i) => ({ ...w, autoFire: i === 4 }))
     const enemy = entities.get('ship.enemy.boat.01') as ShipEntity
 
@@ -344,7 +347,7 @@ describe('combatStep', () => {
       pos: { x: player.pos.x, y: player.pos.y + 700, z: 0 },
     })
 
-    const next = combatStep({ ...state, entities }, [], createRngStreams(12345), STATIC_DATA)
+    const next = combatStep({ ...state, entities, radarLocks: new Map([...entities.keys()].map(id => [id, 0])) }, [], createRngStreams(12345), STATIC_DATA)
 
     expect(next.eventLog.some(e =>
       e.type === 'weapon.fired' &&

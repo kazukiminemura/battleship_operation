@@ -1,24 +1,42 @@
 import { calcStats } from './data'
+import type { HullCatalogEntry } from '../game/data/hull-catalog'
+import { HullStats } from './HullStats'
 import { ARMOR_DEFENSE_OPTIONS, type HLGDesign, type ArmorDefenseKey } from './hlg-system'
 import { systemRows } from './research-stats'
 import { systemEffect } from '../game/data/system-ratings'
+import { commandDelaySeconds } from '../game/simulation/command-delay'
 
-export function HLGStatsPanel({ stats }: { stats: ReturnType<typeof calcStats> }) {
+const defenseNote = '舷側は基本装甲に加算。甲板・水中の参考値は被害軽減に直接使われません。'
+
+export function HLGStatsPanel({ hull, stats }: { hull: HullCatalogEntry; stats: ReturnType<typeof calcStats> }) {
   return (
     <div className="sd-stats">
-      <div className="sd-section-title">性能パラメータ</div>
+      <div className="sd-section-title">船体の基準値</div>
+      <HullStats hull={hull} />
+      <div className="sd-section-title">兵装・射撃</div>
       <div className="sd-stats-grid">
+        <StatRow label={`自動射撃待ち（指揮 ${stats.command}）`} value={`${commandDelaySeconds(stats.command).toFixed(2)} 秒`} color="#7dd3fc" />
         <StatRow label="総火力" value={stats.totalFirepower.toFixed(0)} color="#f97316" />
         <StatRow label="対空力" value={stats.totalAntiAir.toFixed(0)} color="#4ade80" />
         {stats.galleryPower > 0 && <StatRow label="うち自動対空" value={String(stats.galleryPower)} color="#4ade80" />}
         <StatRow label="砲の散布角縮小" value={`${stats.systems.accuracy / 2}%`} color="#38bdf8" />
+      </div>
+      <div className="sd-armor-note">装填後の待ち時間です。初弾と手動射撃は待ちません。</div>
+      <div className="sd-section-title">機関・機動</div>
+      <div className="sd-stats-grid">
         <StatRow label="推定速力" value={`${stats.speed.toFixed(1)} kt`} color="#a78bfa" />
         <StatRow label="旋回性能" value={stats.turnRate.toFixed(1)} color="#fb923c" />
         <StatRow label="機関出力" value={`${stats.powerProvided}/${stats.powerRequired}`} color="#22c55e" />
         <StatRow label="排煙能力" value={`${stats.smokeProvided}/${stats.smokeRequired}`} color="#eab308" />
-        <StatRow label="装甲防御" value={`${stats.armorDefense}%`} color="#facc15" />
-        <StatRow label="水中防御" value={`${stats.underwaterDefense}%`} color="#38bdf8" />
       </div>
+      <div className="sd-section-title">防御・重量</div>
+      <div className="sd-stats-grid">
+        <StatRow label="装甲合計" value={`${hull.armor + stats.armorDefense}（舷側 +${stats.armorDefense}）`} color="#facc15" />
+        <StatRow label="甲板 / 水中（参考）" value={`${stats.deckDefense} / ${stats.underwaterDefense}`} color="#38bdf8" />
+        <StatRow label="装甲重量" value={`${stats.armorWeight.toLocaleString('ja-JP')} t`} color="#facc15" />
+        <StatRow label="VP" value={`${stats.vitalPartRatio.toFixed(1)}% · ${stats.defenseScheme}`} color="#facc15" />
+      </div>
+      <div className="sd-armor-note">{defenseNote}</div>
 
       <section className="sd-system-totals" aria-label="艦船設備の合計">
         <div className="sd-section-title">艦船設備の合計</div>
@@ -80,9 +98,12 @@ export function ArmorPlanPanel({
         <div><span>VP</span><strong>{stats.vitalPartRatio.toFixed(1)}%</strong></div>
         <div><span>形式</span><strong>{stats.defenseScheme}</strong></div>
         <div><span>装甲重量</span><strong>{stats.armorWeight.toLocaleString()}t</strong></div>
-        <div><span>甲板</span><strong>{stats.deckDefense}%</strong></div>
+        <div><span>舷側加算</span><strong>+{stats.armorDefense}</strong></div>
+        <div><span>甲板（参考）</span><strong>{stats.deckDefense}</strong></div>
+        <div><span>水中（参考）</span><strong>{stats.underwaterDefense}</strong></div>
       </div>
       <div className="sd-armor-note">
+        {defenseNote}<br />
         VPは重要部品の最前端から最後端まで。54%未満なら集中防御になります。
       </div>
     </div>
@@ -136,7 +157,7 @@ export function EngineBalancePanel({ stats }: { stats: ReturnType<typeof calcSta
         ratio={stats.smokeProvided / smokeDemand}
       />
       <div className="sd-engine-note">
-        蒸気タービンにはボイラーが必要です。ガスタービンと原子力は主缶・主機を兼ねます。
+        蒸気タービンにはボイラーか原子力のどちらかを搭載します。原子力とガスタービンは単独でも使えます。
       </div>
     </div>
   )

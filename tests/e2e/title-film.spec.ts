@@ -1,3 +1,4 @@
+import { skipOpening } from './designer-helpers'
 import { expect, test, type Page } from '@playwright/test'
 
 test('title renders a muted loop, pauses in design and respects reduced motion', async ({ page }) => {
@@ -152,6 +153,7 @@ test('each port facility opens under the doors and returns through them', async 
     if (name !== '艦船設計局') await expect(station).toBeFocused()
   }
   await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await skipOpening(page)
   await expect(gate.locator('strong')).toHaveText('作戦説明')
   await page.keyboard.press('Enter')
   await expect(gate).toHaveCount(0)

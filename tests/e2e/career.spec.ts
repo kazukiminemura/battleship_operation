@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
 
-test('choose night difficulty and develop, equip and retain prototype shells in technology development', async ({ page }) => {
+test('choose night difficulty and equip and retain legacy prototype shells in technology development', async ({ page }, info) => {
   await page.addInitScript(() => {
     if (!localStorage.getItem('battleship-campaign-v1')) localStorage.setItem('battleship-campaign-v1', JSON.stringify({
-      laps: 1, unlocked: 30, career: { scrap: 12, plans: 2, weapons: ['weapon.gun.127mm.twin'] },
+      laps: 1, unlocked: 30, owned: ['prototype'], career: { scrap: 12, plans: 2, weapons: ['weapon.gun.127mm.twin'] },
     }))
   })
   for (const first of [true, false]) {
@@ -27,12 +27,14 @@ test('choose night difficulty and develop, equip and retain prototype shells in 
     await facilities.getByRole('button', { name: '技術開発' }).click()
     await page.getByRole('button', { name: 'レア装備', exact: true }).click()
     if (first) {
-      await expect(page.getByRole('button', { name: '試製雷撃機関を試作する' })).toBeDisabled()
-      await page.getByRole('button', { name: '試製二段徹甲弾を試作する' }).click()
+      await expect(page.getByRole('heading', { name: 'ボス撃沈報酬' })).toBeVisible()
+      await expect(page.getByRole('button', { name: /試作する/ })).toHaveCount(0)
+      await expect(page.locator('.sd-relic-grid [data-owned="false"]')).toHaveCount(16)
       await page.locator('[data-relic="prototype"]').click()
     }
     await expect(page.locator('[data-relic="prototype"]')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByRole('dialog', { name: '技術開発', exact: true })).toContainText('部品 0　設計図 0')
+    await expect(page.locator('.sd-relic-slot')).toContainText('所持 1 / 17')
+    if (first) await page.screenshot({ path: info.outputPath('boss-loot.png') })
     await facilities.getByRole('button', { name: '艦隊編成' }).click()
     await expect(page.locator('.dock-transition')).toHaveCount(0)
     await expect(page.getByRole('dialog', { name: '艦隊編成', exact: true })).toContainText('試製二段徹甲弾を搭載中')

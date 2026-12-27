@@ -7,8 +7,7 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     const withRadar = width === 844
     await page.setViewportSize({ width, height })
     // Watch labels actually drawn by the canvas HUD without exposing app state.
-    await page.addInitScript(ownsRadar => {
-      if (ownsRadar) localStorage.setItem('battleship-campaign-v1', JSON.stringify({ armaments: { 'part.aux.radar': 1 } }))
+    await page.addInitScript(() => {
       const draw = CanvasRenderingContext2D.prototype.fillText
       CanvasRenderingContext2D.prototype.fillText = function (label, x, y, maxWidth) {
         if (this.canvas.id === 'game-canvas') {
@@ -23,7 +22,7 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
         }
         draw.call(this, label, x, y, maxWidth)
       }
-    }, withRadar)
+    })
     await page.goto('/')
     const canvas = page.locator('#game-canvas')
     const tap = (x: number, y: number) => page.touchscreen.tap(x, y)
@@ -33,11 +32,12 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     await expect(page.locator('.home-port')).toBeVisible()
     await page.getByRole('button', { name: '艦船設計局', exact: true }).tap()
     await expect(page.locator('.sd-root--design')).toBeVisible()
-    if (withRadar) {
-      await page.getByRole('button', { name: '補助兵装スロット1 空', exact: true }).tap()
-      await page.getByRole('dialog').getByRole('button', { name: /射撃管制レーダー/ }).tap()
+    for (const slot of withRadar ? [] : ['補助兵装スロット2 電波探信儀I', '補助兵装スロット1 音波探信儀I']) {
+      await page.getByRole('button', { name: slot, exact: true }).tap()
+      await page.getByRole('dialog').getByText('1基外す').tap()
     }
     await page.getByRole('button', { name: '出撃', exact: true }).tap()
+    await page.locator('dialog[data-campaign-movie="1"]').getByRole('button', { name: 'スキップ' }).tap()
     await expect(page.locator('.dock-transition')).toHaveCount(0)
     await expect(canvas).toHaveAttribute('data-action', '出撃')
     await tap(width * .78, height - 48)

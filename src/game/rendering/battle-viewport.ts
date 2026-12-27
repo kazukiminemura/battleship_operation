@@ -1,3 +1,15 @@
+// Keep the full chart and closest view accessible around the tactical 1× view.
+export const minCombatZoom = .01
+export const maxCombatZoom = 4
+const combatZoomSteps = [minCombatZoom, .02, .04, .06, .1, .15, .2, .25, .3, .4, .5, .6, .7, .8, .9, 1, 1.1, 1.2, 1.5, 2, 3, maxCombatZoom]
+const zoomOutSteps = [...combatZoomSteps].reverse()
+
+export function nextCombatZoom(current: number, direction: 1 | -1) {
+  return direction === 1
+    ? combatZoomSteps.find(step => step > current) ?? maxCombatZoom
+    : zoomOutSteps.find(step => step < current) ?? minCombatZoom
+}
+
 /** Logical HUD pixels. Keep the battlefield canvas at native resolution. */
 export function hudLayout({ width, height }: { width: number; height: number }) {
   const scale = Math.max(1, Math.min(width / 1600, height / 900, 3))

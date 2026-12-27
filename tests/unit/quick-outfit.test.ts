@@ -3,6 +3,7 @@ import { calculateHLGStats, defaultHLGDesign, HLG_PART_BY_ID, hlgDesignToLoadout
 import { quickOutfit } from '../../src/designer/quick-outfit'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState } from '../../src/game/data/masterdata'
+import { isMetricLauncher } from '../../src/game/rendering/metric-armament'
 import { SeededRandom } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
@@ -40,16 +41,22 @@ describe('quick outfit', () => {
       expect(design).toEqual(snapshot)
       expect(quickOutfit(hull, design, role)).toEqual(result)
       expect(result.design.components).toEqual([...snapshot.components, result.added])
-      if (role === 'torpedo') expect(result.added.barrels).toBe(3)
-      expect(design.components.some(c =>
-        c.partId === result.added.partId && c.weaponSlot === result.added.weaponSlot)).toBe(true)
+      if (role === 'torpedo' && hull.shipType === 'battleship') {
+        // The battleship prototype carries no torpedoes. Use a fresh starter rack.
+        expect(result.added).toMatchObject({ partId: 'part.weapon.weapon.torpedo.533mm.basic', barrels: 3 })
+        expect(design.components.some(c => c.weaponSlot === result.added.weaponSlot)).toBe(false)
+      } else {
+        const existing = design.components.find(c => c.partId === result.added.partId && c.weaponSlot === result.added.weaponSlot)
+        expect(existing).toBeDefined()
+        if (role === 'torpedo') expect(result.added.barrels).toBe(existing!.barrels)
+      }
       expect(calculateHLGStats(hull, result.design).canDeploy).toBe(true)
 
       // Fire the new mount in isolation so a neighbour cannot mask a broken mount.
       const group = hlgDesignToLoadout(hull, result.design).find(w => w.instanceId === `slot.${result.added.weaponSlot}`)!
       expect(group.type).toBe(role)
       const mount = group.mounts!.find(m => m.instanceId === result.added.instanceId)!
-      const forward = role === 'torpedo' ? 90 : 0
+      const forward = isMetricLauncher(group.id) ? 90 : 0
       expect(result.added.rotation).toBe(forward + (mount.mount!.y > 0 ? 180 : 0))
       const state = createInitialState(hull.shipType, 1, [{ ...group, mounts: [mount] }])
       const player = state.entities.get('ship.player') as ShipEntity
@@ -72,7 +79,7 @@ describe('quick outfit', () => {
   })
 
   it('does not replace another weapon when there is no free group', () => {
-    const hull = basic.find(h => h.shipType === 'battleship')!
+    const hull = HULL_CATALOG.find(h => h.templateId === 'hull.bb.fast')!
     const design = defaultHLGDesign(hull)
     // Fill all eight groups with separate mounts before requesting a new weapon type.
     design.components = design.components.filter(c => HLG_PART_BY_ID[c.partId]?.type !== 'torpedo')
@@ -84,7 +91,7 @@ describe('quick outfit', () => {
   it('rejects excess weight without touching the original design', () => {
     const design = defaultHLGDesign(destroyer)
     // Leave less than one 50 t starter mount available.
-    design.components = design.components.filter(c => !c.partId.includes('depth'))
+    design.components = design.components.filter(c => c.category !== 'aux' && !c.partId.includes('depth'))
     design.components.find(c => c.partId.endsWith('127mm.l30'))!.barrels = 2
     design.armorPlan = { belt: '31cm', deck: '25cm', bulkhead: 4 }
     const stats = calculateHLGStats(destroyer, design)

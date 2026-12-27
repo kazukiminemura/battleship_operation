@@ -1,4 +1,6 @@
 import { roundRect } from './canvas-utils'
+import { specialShot, visualTrace } from './attack-style'
+import { drawProjectedTrace } from './energy-traces'
 import { isAnchoredMine, mineKind } from '../simulation/mines'
 import { drawMine } from './mine-art'
 import { isDepthCharge } from '../simulation/depth-charge'
@@ -78,6 +80,13 @@ export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionC
   const next = projectileVisualPoint(iso, w2s, proj, (age + 1) / life)
   const angle = Math.atan2(next.hy - prev.hy, next.hx - prev.hx)
   const id = proj.weaponId ?? ''
+  const trace = visualTrace(id)
+  if (trace) {
+    // Preserve height and the actual head position of older travelling energy rounds.
+    const tail = projectileVisualPoint(iso, w2s, proj, (age - 6) / life)
+    drawProjectedTrace(ctx, tail.hx, tail.hy, hx, hy, trace === 'beam', 1)
+    return
+  }
   if (isDepthCharge(id)) {
     ctx.save()
     ctx.translate(sx, sy)
@@ -115,7 +124,7 @@ export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionC
   const caliber = proj.weaponType === 'gun' ? caliberMm(id) : 0
   const { length, diameter } = caliber
     ? shellDisplaySize(caliber, physical.length, physical.diameter) : physical
-  if (proj.weaponType === 'missile' || id.includes('.sam.')) {
+  if ((proj.weaponType === 'missile' && specialShot(id) !== 'balloon') || id.includes('.sam.')) {
     drawExhaust(ctx, age, Math.max(.8, diameter / 2), (tick) => projectileVisualPoint(iso, w2s, proj, tick / life))
   }
   ctx.save()

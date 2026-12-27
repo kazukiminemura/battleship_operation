@@ -1,7 +1,7 @@
 import type { PlayerShipType, WeaponTemplate } from './masterdata'
 import { specifications } from './extended-weapons'
 import { WEAPON_SHOP } from './weapon-shop'
-import { DEFAULT_ARMAMENT, type StandardMount } from './default-armament'
+import { DEFAULT_ARMAMENT, PROTOTYPE_HULLS, prototypeBatteries, type StandardMount } from './default-armament'
 import { firingArcForWeapon } from '../simulation/firing-arcs'
 
 export const retiredGunId = 'weapon.gun.127mm.twin'
@@ -18,7 +18,18 @@ export const starterWeapons = {
 
 export const PLAYER_AMMO_MULTIPLIER = 3
 
-export function getDefaultLoadout(shipType: PlayerShipType): WeaponTemplate[] {
+export function getDefaultLoadout(shipType: PlayerShipType, templateId = PROTOTYPE_HULLS[shipType]): WeaponTemplate[] {
+  const batteries = prototypeBatteries[templateId]
+  if (batteries) return batteries.map(({ id, positions }, index) => {
+    const weapon = specifications.get(id)
+    if (!weapon) throw new Error('Unknown prototype weapon: ' + id)
+    return mountedWeapon(weapon, positions, index)
+  })
+  return starterLoadout(shipType)
+}
+
+// Common basic equipment for auto-design and legacy ships.
+export function starterLoadout(shipType: PlayerShipType): WeaponTemplate[] {
   return DEFAULT_ARMAMENT[shipType].map(({ role, positions }, index) => {
     const opt = starterWeapons[role]
     return mountedWeapon(opt, positions, index)
@@ -31,6 +42,7 @@ export function mountedWeapon(opt: WeaponTemplate, positions: StandardMount[], i
     mount: { x: position.x, y: position.y },
     barrels: position.barrels,
     mountHeight: position.mountHeight,
+    rotation: position.rotation,
     firingArc: firingArcForWeapon(opt.type, position),
   }))
   return { id: opt.id, name: opt.name,

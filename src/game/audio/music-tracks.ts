@@ -1,4 +1,3 @@
-import { localMusic } from './local-music'
 import titleBgmUrl from '../../assets/audio/patrol/dawn-fleet.mp3?url'
 import prepBgmUrl from '../../assets/audio/patrol/dockyard.mp3?url'
 import prepAltBgmUrl from '../../assets/audio/patrol/chart-room.mp3?url'
@@ -28,7 +27,7 @@ import whiteout from '../../assets/audio/patrol/whiteout.mp3?url'
 import blackOrbit from '../../assets/audio/patrol/black-orbit.mp3?url'
 import lastMeridian from '../../assets/audio/patrol/last-meridian.mp3?url'
 
-export type BgmMode = 'title' | 'prep' | 'intro' | 'cruise' | 'normal' | 'boss' | 'bossBattle' | 'results' | 'defeat'
+export type BgmMode = 'title' | 'prep' | 'movie' | 'intro' | 'cruise' | 'normal' | 'boss' | 'bossBattle' | 'results' | 'defeat'
 
 interface MusicSelection {
   urls: string[]
@@ -45,17 +44,16 @@ export function bossTrackIndex(stage: number): number {
   return (stage - 1) % 4
 }
 
-const approach = localMusic?.approach ?? [introBgmUrl, glassSea, silentBearing, northbound]
+const approach = [introBgmUrl, glassSea, silentBearing, northbound]
 
 export const BGM_TRACKS: Record<BgmMode, MusicSelection> = {
-  title: { urls: [localMusic?.docks ?? titleBgmUrl], volume: 0.42 },
-  prep: localMusic
-    ? { urls: [localMusic.docks], volume: 0.30 }
-    : { urls: [drydock, prepBgmUrl, blueprint, prepAltBgmUrl], volume: 0.30, playlist: true },
+  title: { urls: [titleBgmUrl], volume: 0.42 },
+  movie: { urls: [introBgmUrl, northbound, thinLine, silentBearing, undertowUrl, daybreakUrl], volume: 0.5 },
+  prep: { urls: [drydock, prepBgmUrl, blueprint, prepAltBgmUrl], volume: 0.30, playlist: true },
   intro: { urls: approach, volume: 0.36 },
   cruise: { urls: approach, volume: 0.24 },
   normal: {
-    urls: localMusic?.battle ?? [
+    urls: [
       undertowUrl, redShift, vector, firstSalvoUrl, ironRain, breakwaterUrl,
       ripCurrent, crosscurrentUrl, thinLine, skyfire, daybreakUrl,
     ],
@@ -64,7 +62,7 @@ export const BGM_TRACKS: Record<BgmMode, MusicSelection> = {
   },
   boss: { urls: [bossBgmUrl], volume: 0.52 },
   bossBattle: {
-    urls: localMusic?.bosses ?? [bossBattleBgmUrl, leviathan, whiteout, blackOrbit, lastMeridian],
+    urls: [bossBattleBgmUrl, leviathan, whiteout, blackOrbit, lastMeridian],
     volume: 0.52,
   },
   defeat: { urls: [defeatBgmUrl], volume: 0.24 },

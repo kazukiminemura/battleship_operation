@@ -28,6 +28,7 @@ interface Props {
   onChange: (next: CampaignProgress) => void
   saveFailed: boolean
   guide: ReactNode
+  deployButton: ReactNode
 }
 
 const baseEscortOptions = [
@@ -38,7 +39,7 @@ const baseEscortOptions = [
 const escortStations = ['左後方', '右後方', '後方']
 const escortName = (label: string) => label.endsWith('艦') ? label : label + '艦'
 
-export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed, shipType, design, guide }: Props) {
+export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed, shipType, design, guide, deployButton }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const element = dialog.current!
@@ -55,6 +56,7 @@ export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed,
         {panel === 'fleet' && <>僚艦 {progress.escorts.length} / {escortStations.length}</>}
         {panel === 'tech' && <>資金 <strong>{progress.credits.toLocaleString('ja-JP')}</strong></>}
       </span>
+      {deployButton}
     </header>
     {guide}
     {saveFailed && <p role="alert">進行状況を保存できませんでした。再読み込みすると今回の変更が失われる場合があります。</p>}

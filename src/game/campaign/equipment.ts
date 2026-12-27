@@ -1,7 +1,7 @@
 import { engineSeries } from '../data/propulsion'
 import { exhaustSeries } from '../data/exhaust'
 import { isWeaponFamily, machinegunGroup, rocketDepth, starterDepth, starterMine, weaponModels } from '../data/weapon-branches'
-import { auxiliaryRequirement } from '../data/auxiliary-research'
+import { auxiliaryGroups, auxiliaryEntry, auxiliaryMilestones } from '../data/auxiliary-research'
 import { firstGun, gunRewards } from '../data/gun-research'
 import { bridgeSeries, equipmentSeries } from '../data/equipment-series'
 import { researchRewards } from '../data/research-rewards'
@@ -115,22 +115,23 @@ function nationalBridges(reward: typeof oldBridges[number]) {
 const oldAuxiliary = originalProjects.filter(p => p.tree === 'systems')
   .flatMap(p => p.rewards.filter(r => !oldBridges.includes(r)).flatMap(r => r.levels))
 
+// Keep historical bundles frozen so loading one never grants newly added models.
+const newAuxiliary = auxiliaryGroups.flatMap(group => group.branches.map(key => 'part.aux.' + key))
+  .filter(base => !oldAuxiliary.some(level => level.partIds.includes(base)))
+
 function auxiliaryLevels(reward: typeof oldBridges[number], slot: number) {
   const bases = researchRewards[reward.projectId]![slot]![1].split(' ')
+  if (reward.id === 'systems-1.1') bases.push(...newAuxiliary)
   const levels = bases.flatMap(base => {
-    const gate = auxiliaryRequirement(base)
-    // New branches cost more than another mark in an existing series.
-    const cost = gate === 'systems-1.2@1' ? 80 : gate === 'systems-1.3@1' ? 100 :
-      base === 'part.aux.infinite-loader' ? 320 :
-      base === 'part.aux.auto-loader' || base === 'part.aux.satellite-vision' ? 240 : 160
+    const { gate, cost } = auxiliaryEntry(base)
     const variants = equipmentSeries(base)
     const series = variants.length ? variants : [{ id: base, mark: '標準' }]
     return series.map(({ id, mark }, index) => {
-      const old = reward.levels.find(l => l.partIds.includes(id))!
+      const old = reward.levels.find(l => l.partIds.includes(id))
       return {
-        id, mark, cost: cost + 20 * index, partIds: [id],
-        requires: index ? series[index - 1]!.id : gate,
-        legacy: [old.id, ...old.legacy],
+        id, mark, cost: gate === null ? 60 * index : cost + 20 * index, partIds: [id],
+        requires: index ? series[index - 1]!.id : auxiliaryMilestones.get(id)?.[0] ?? gate,
+        legacy: old ? [old.id, ...old.legacy] : [],
       }
     })
   })
@@ -183,7 +184,8 @@ const engineProjects = [engineSeries, exhaustSeries].map((series, group) => {
   const projectId = 'engine-' + (group + 1)
   const rewards = series.map(({ key, name, models }, column) => {
     const levels = models.map(({ partId }, index) => ({
-      id: partId, mark: 'ⅠⅡⅢⅣⅤⅥⅦ'[index]!, cost: enginePrices[key][index]!,
+      id: partId, mark: 'ⅠⅡⅢⅣⅤⅥⅦ'[index]!,
+      cost: key === 'small' && !index && partId !== 'part.funnel.small' ? 50 : enginePrices[key][index]!,
       requires: models[index - 1]?.partId ?? null, partIds: [partId], legacy: [] as string[],
     }))
     return { id: projectId + '.' + (column + 1), projectId, name, cost: levels[0]!.cost,
@@ -214,6 +216,13 @@ export const equipmentProjects = [...originalProjects.map(project => {
 export const fleetProjects = projectsFor(fleetFamilies)
 const levels = equipmentProjects.flatMap(project => project.rewards.flatMap(r => r.levels))
 const byId = new Map(levels.map(level => [level.id, level]))
+
+export function equipmentPrerequisites(id: string): readonly string[] {
+  const milestones = auxiliaryMilestones.get(id)
+  if (milestones) return milestones
+  const item = byId.get(id) ?? fleetProjects.find(project => project.id === id)
+  return item?.requires ? [item.requires] : []
+}
 
 export function hasLevel(ids: readonly string[], id: string): boolean {
   if (id === firstGun || byId.get(id)?.cost === 0 || ids.includes(id)) return true
@@ -279,7 +288,12 @@ export function restoreEquipment(value: unknown): string[] {
         pending.delete(level)
         continue
       }
-      if (level.requires && !hasLevel(valid, level.requires)) {
+      const milestones = auxiliaryMilestones.get(level.id)
+      if (milestones) {
+        // Older saves only needed the original branch's first model.
+        const oldGate = auxiliaryEntry(level.id).gate
+        if (!milestones.every(id => hasLevel(valid, id)) && !(oldGate && hasLevel(valid, oldGate))) continue
+      } else if (level.requires && !hasLevel(valid, level.requires)) {
         const prior = oldBundles.find(old => old.id === level.requires)
         if (!prior?.legacy.some(old => valid.includes(old))) continue
       }
@@ -296,6 +310,6 @@ export function restoreEquipment(value: unknown): string[] {
 export function developEquipment(p: CampaignProgress, id: string): CampaignProgress {
   const purchase = byId.get(id) ?? fleetProjects.find(item => item.id === id)
   if (!purchase || hasLevel(p.equipment, id) || p.credits < purchase.cost ||
-    (purchase.requires && !hasLevel(p.equipment, purchase.requires))) return p
+    !equipmentPrerequisites(id).every(required => hasLevel(p.equipment, required))) return p
   return { ...p, credits: p.credits - purchase.cost, equipment: [...p.equipment, id] }
 }

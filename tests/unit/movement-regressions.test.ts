@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { createInitialState } from '../../src/game/data/masterdata'
-import { stepCollisions, stepMovement, stepMovementAndCollisions } from '../../src/game/simulation/movement'
+import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
+import { combatStep } from '../../src/game/simulation/combat'
+import { movementScale, stepCollisions, stepMovement, stepMovementAndCollisions, WORLD_SIZE } from '../../src/game/simulation/movement'
 import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
 import { generateAiCommands } from '../../src/game/simulation/ai'
 import { createRngStreams } from '../../src/game/simulation/random'
@@ -12,6 +13,72 @@ function vessel(id: string, overrides: Partial<ShipEntity> = {}): ShipEntity {
 function state(ships: ShipEntity[]): CombatState { return { ...createInitialState(), mapObstacles: [], entities: new Map(ships.map(s => [s.id, s])) } }
 
 describe('movement regressions', () => {
+  it.each([
+    [1, 2.5, 1.8], [1, -0.75, 1.8], [4, 2.5, 1.5], [4, -0.75, 1.5],
+  ])('doubles travel for all ships including the transport on stage %i at unchanged engine speed %s', (stage, speed, base) => {
+    const ships = ['ship.player', 'ship.escort.1', 'ship.transport', 'enemy'].map(id =>
+      vessel(id, { speed, targetSpeed: speed, team: id === 'enemy' ? 'enemy' : 'player' }))
+    const moved = stepMovement({ ...state(ships), opening: createInitialState('destroyer', stage).opening })
+    for (const ship of ships) {
+      const next = moved.entities.get(ship.id) as ShipEntity
+      const distance = speed * base * 2
+      expect(next.speed).toBe(speed)
+      expect(next.targetSpeed).toBe(speed)
+      expect(next.pos.x - ship.pos.x).toBeCloseTo(distance)
+      expect(next.vel.x).toBeCloseTo(distance)
+    }
+  })
+
+  it('keeps the same movement scale near and far from contacts, buoys and objectives', () => {
+    const player = vessel('ship.player')
+    const enemy = vessel('enemy', { team: 'enemy', pos: { x: 1900, y: 1000, z: 0 } })
+    const s = state([player, enemy])
+    const base = movementScale(s)
+    expect(WORLD_SIZE).toBe(96000)
+    s.entryPath = [{ x: 33000, y: 1000 }]
+    expect(movementScale(s)).toBe(base)
+    const moved = stepMovementAndCollisions(s).entities.get(player.id) as ShipEntity
+    expect(moved.speed).toBe(player.speed)
+    expect(moved.pos.x - player.pos.x).toBeCloseTo(player.speed * base)
+    s.detectedByPlayer.add(enemy.id)
+    expect(movementScale(s)).toBe(base)
+    s.detectedByPlayer.clear()
+    s.entryPath = [{ x: 1600, y: 1000 }]
+    expect(movementScale(s)).toBe(base)
+    s.entryPath = []
+    s.engagementTick = 0
+    expect(movementScale(s)).toBe(base)
+    s.operation = { kind: 'defend', target: player.pos, ticks: 0 }
+    expect(movementScale(s)).toBe(base)
+  })
+
+  it('covers the same distance in one second of passage and close-range gunfire', () => {
+    function sail(fire: boolean) {
+      const player = vessel('ship.player', { autoPilot: false, speed: 2.5, targetSpeed: 2.5 })
+      for (const weapon of player.weapons) weapon.autoFire = false
+      const enemy = vessel('enemy', {
+        team: 'enemy', pos: { x: fire ? 1900 : 33000, y: 1000, z: 0 }, weapons: [],
+      })
+      let s = state([player, enemy])
+      s.entryPath = [{ x: 33000, y: 1000 }]
+      const rng = createRngStreams(12345)
+      let fired = false
+      for (let tick = 1; tick <= 30; tick++) {
+        s = combatStep(s, fire ? [{
+          tick, actorId: player.id, type: 'fire.slot', value: 0, target: enemy.pos,
+        }] : [], rng, STATIC_DATA)
+        fired ||= s.eventLog.some(e => e.type === 'weapon.fired' && e.sourceId === player.id)
+      }
+      expect(fired).toBe(fire)
+      const end = s.entities.get(player.id) as ShipEntity
+      expect(end.speed).toBe(player.speed)
+      return end.pos.x - player.pos.x
+    }
+    const passage = sail(false)
+    expect(sail(true)).toBeCloseTo(passage)
+    expect(passage).toBeCloseTo(270)
+  })
+
   it('keeps throttle on contact, leaves the leading ship moving, and resumes after clearance', () => {
     const follower = vessel('a')
     const leader = vessel('b', { pos: { x: 1000 + shipContactDimensions(follower).length - 1, y: 1000, z: 0 }, speed: 1, targetSpeed: 1, vel: { x: 1.5, y: 0, z: 0 } })

@@ -1,4 +1,5 @@
 import { traceFor } from '../data/extended-weapons'
+import { visualTrace } from './attack-style'
 import type { CombatEvent, Vec3 } from '../simulation/types'
 import type { WorldToScreen } from './projectile-renderer'
 
@@ -9,14 +10,36 @@ export function renderEnergyImpacts(ctx: CanvasRenderingContext2D, w2s: WorldToS
   for (const event of events) {
     const age = tick - event.tick
     if (age < 0 || age >= pulseTravelTicks + 4 || !event.position) continue
+    if (event.type === 'weapon.fired' && age < 3) {
+      const style = visualTrace(event.weaponId)
+      if (!style) continue
+      const red = style === 'beam'
+      const [x, y] = w2s(event.position.x, event.position.y)
+      const target = event.targetPosition
+      const [tx, ty] = target ? w2s(target.x, target.y) : [x + 1, y]
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(Math.atan2(ty - y, tx - x))
+      ctx.globalCompositeOperation = 'lighter'
+      glow(ctx, 0, 0, red, 24 - age * 4, .93 - age * .28)
+      ctx.strokeStyle = red ? '#ff679b' : '#83f3ff'
+      ctx.globalAlpha = .94 - age * .33
+      ctx.lineWidth = 1.4
+      ctx.beginPath()
+      ctx.ellipse(4 + age * 7, 0, 5 + age, 11 + age * 4, 0, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.fillStyle = red ? '#ffacc6' : '#96eeff'
+      ctx.beginPath()
+      ctx.ellipse(8, 0, 25 + age * 4, 1.35, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+      continue
+    }
+    if (!event.launchPosition) continue
+    // Flash colour is visual only. Only instantaneous laser events need synthetic travel.
     const trace = traceFor(event.weaponId)
     if (!trace) continue
     const beam = trace === 'beam'
-    if (event.type === 'weapon.fired' && age < 3) {
-      const [x, y] = w2s(event.position.x, event.position.y)
-      glow(ctx, x, y, beam, 17 - age * 4, .85 - age * .3)
-    }
-    if (!event.launchPosition) continue
     const start = event.launchPosition
     const end = event.position
     if (beam && age < pulseTravelTicks) {
@@ -49,6 +72,11 @@ function glow(ctx: CanvasRenderingContext2D, x: number, y: number, beam: boolean
 export function drawEnergyTrace(ctx: CanvasRenderingContext2D, w2s: WorldToScreen, start: Vec3, end: Vec3, beam: boolean, strength: number) {
   const [x, y] = w2s(start.x, start.y)
   const [tx, ty] = w2s(end.x, end.y)
+  drawProjectedTrace(ctx, x, y, tx, ty, beam, strength)
+}
+
+export function drawProjectedTrace(ctx: CanvasRenderingContext2D, x: number, y: number, tx: number, ty: number,
+  beam: boolean, strength: number) {
   const length = Math.min(beam ? 42 : 64, Math.hypot(tx - x, ty - y))
   const radius = beam ? 3 : 4.5
   ctx.save()
@@ -67,6 +95,19 @@ export function drawEnergyTrace(ctx: CanvasRenderingContext2D, w2s: WorldToScree
     ctx.lineTo(0, -radius)
     ctx.lineTo(0, radius)
     ctx.fill()
+    ctx.strokeStyle = beam ? '#ffbdcd' : '#acfaff'
+    ctx.lineWidth = beam ? 1.25 : 1.8
+    ctx.beginPath()
+    ctx.moveTo(-length * .81, 0)
+    ctx.lineTo(0, 0)
+    ctx.stroke()
+    if (length > 20) {
+      ctx.strokeStyle = beam ? '#ff376fba' : '#6be1ffbe'
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.ellipse(-length * .33, 0, radius * .6, radius * 1.82, 0, 0, Math.PI * 2)
+      ctx.stroke()
+    }
     if (!beam) {
       ctx.strokeStyle = '#439aff99'
       ctx.lineWidth = 1.5

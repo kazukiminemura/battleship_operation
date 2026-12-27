@@ -4,6 +4,7 @@ import { combatModelScale } from '../data/ship-dimensions'
 import { predictLeadPosition } from './player-auto-commands'
 import type { SeededRandom } from './random'
 import { TICKS_PER_SECOND } from './ticker'
+import { commandDelayTicks } from './command-delay'
 import type { AircraftEntity, CombatState, Vec3 } from './types'
 
 export interface GalleryMount {
@@ -25,7 +26,8 @@ export function stepGalleryDefense(state: CombatState, rng: SeededRandom): Comba
   const ship = state.entities.get('ship.player')
   if (ship?.kind !== 'ship' || ship.destroyed || !ship.gallery?.length || state.missionResult !== 'none') return state
   const planes: AircraftEntity[] = []
-  for (const id of state.detectedByPlayer) {
+  for (const id of state.radarLocks.keys()) {
+    if (!state.detectedByPlayer.has(id)) continue
     const target = state.entities.get(id)
     if (target?.kind === 'aircraft' && !target.destroyed && target.team !== ship.team &&
         target.phase !== 'crashing' && target.phase !== 'crashed' && target.pos.z > 0) planes.push(target)
@@ -36,6 +38,7 @@ export function stepGalleryDefense(state: CombatState, rng: SeededRandom): Comba
   const entities = new Map(state.entities)
   const eventLog = [...state.eventLog]
   let shots = 0
+  const delay = commandDelayTicks(ship.systems?.command ?? 0)
   const gallery = ship.gallery.map((g, index) => {
     const gun = galleryGuns[g.type]
     const pivot = {
@@ -66,7 +69,8 @@ export function stepGalleryDefense(state: CombatState, rng: SeededRandom): Comba
     const yaw = approach(g.yaw, azimuth, slew)
     const pitch = approach(g.pitch, elevation, slew)
     const trained = { ...g, yaw, pitch }
-    if (!target || state.tick < g.ready || Math.abs(yaw - azimuth) > .001 || Math.abs(pitch - elevation) > .001) return trained
+    const fireTick = g.ready + (g.spent > 0 ? delay : 0)
+    if (!target || state.tick < fireTick || Math.abs(yaw - azimuth) > .001 || Math.abs(pitch - elevation) > .001) return trained
 
     const direction = home + yaw
     const reach = (g.forward + g.length * Math.cos(pitch)) * scale

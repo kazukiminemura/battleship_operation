@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { crewLevel, designKey, difficultyOf, enemies, medals, newCareer,
-  nightTarget, salvage, type Difficulty, type ServiceRecord } from '../game/campaign/career'
+  type Difficulty, type ServiceRecord } from '../game/campaign/career'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { hullById } from '../game/data/hull-catalog'
 import { WEAPON_SHOP } from '../game/data/weapon-shop'
@@ -27,9 +27,8 @@ export function DifficultyPicker({ progress, onChange }: Props) {
       <option value="elite">精鋭　敵艦火力 +25% ／ 勝利資金 +30%</option>
       <option value="night" disabled={!progress.laps}>周回夜戦　敵艦火力 +40% ／ 勝利資金 +60%</option>
     </select>
-    <p>単艦挑戦・精鋭・周回夜戦ではレア回収率が2倍。難度は次回も引き継ぎます。</p>
-    <p>{progress.laps ? '周回では勝利ごとに追加任務を再抽選。周回夜戦は夜間固定。第1海域は専用マップ「双礁水道」に変わります。' : '第60海域をクリアすると周回夜戦を解禁。'}
-      異なる{nightTarget}海域の夜戦勝利で夜光照準器を入手します。</p>
+    <p>難度は次回も引き継ぎます。</p>
+    <p>{progress.laps ? '周回では勝利ごとに追加任務を再抽選。周回夜戦は夜間固定。第1海域は専用マップ「双礁水道」に変わります。' : '第60海域をクリアすると周回夜戦を解禁。'}</p>
     {c.nightWins.length > 0 && <p>夜戦制覇済み　{c.nightWins.join('・')} 海域</p>}
   </section>
 }
@@ -66,9 +65,9 @@ export function CareerPanel({ progress, design }: Pick<Props, 'progress'> & { de
       <div className="sd-campaign-label"><h3>図鑑</h3>
         <span>達成率 {Math.floor(100 * (c.enemies.length + used.size) / (enemies.length + WEAPON_SHOP.length))}%</span></div>
       <details><summary>撃沈した敵艦　{c.enemies.length} / {enemies.length}</summary>
-        <p>勝利時、撃沈1隻につき通常4%、精鋭・周回夜戦8%でレア装備を回収します。</p>
+        <p>ボスを撃沈すると未所持のレア装備を1つ獲得します。</p>
         {enemies.map(enemy => <p key={enemy.id}>
-          {c.enemies.includes(enemy.id) ? '撃沈済' : '未撃沈'}　{enemy.name}{'debut' in enemy && <>（第{enemy.debut}海域〜）</>} ／ {salvage.find(s => s.id === enemy.loot)?.name}
+          {c.enemies.includes(enemy.id) ? '撃沈済' : '未撃沈'}　{enemy.name}{'debut' in enemy && <>（第{enemy.debut}海域〜）</>}{'boss' in enemy && ' ／ ボス'}
         </p>)}
       </details>
       <details onToggle={event => setExpanded(event.currentTarget.open)}>

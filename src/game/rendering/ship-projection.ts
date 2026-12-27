@@ -36,6 +36,16 @@ export function setShipScreenPose(
   group.matrixWorldNeedsUpdate = true
 }
 
+// Apply in ship-local coordinates after setShipScreenPose resets the basis.
+// Local vertical changes screen height and depth together at the waterline.
+export function sinkShipPose(group: THREE.Group, length: number, seaDepth: number, progress: number) {
+  group.matrix.elements[14] = seaDepth
+  const drop = length * (.032 * progress + .22 * progress ** 3.2)
+  group.matrix.multiply(new THREE.Matrix4().makeTranslation(0, 0, -drop))
+  group.matrix.multiply(new THREE.Matrix4().makeRotationY(-.4 * (.15 * progress + .85 * progress ** 1.65)))
+  group.matrix.multiply(new THREE.Matrix4().makeRotationX(.31 * progress))
+}
+
 // Include bow, mast, contact label and a margin for the stern wash. This only
 // filters world rendering, never detection, minimap or combat simulation.
 export function shipInViewport(ship: ShipEntity, [x, y]: [number, number], scale: number, width: number, height: number) {

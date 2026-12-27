@@ -4,6 +4,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { ShipDesigner } from '../../designer/ShipDesigner'
 import type { PrepResult } from '../../designer/types'
 import { enterDock, type Destination } from './dock-transition'
+import { playCampaignMovie } from './campaign-movie'
+import type { CampaignMovie } from '../data/campaign-movies'
 import type { StartScreen } from './startscreen'
 import type { StageIntroScreen } from './stageintroscreen'
 import type { ResultsScreen } from './resultsscreen'
@@ -43,11 +45,25 @@ export class ScreenManager {
   get mode(): GameMode { return this._mode }
   get transitioning(): boolean { return this.moving }
 
-  readonly move = (destination: Destination, changeScreen: () => void): void => {
+  readonly move = (destination: Destination, changeScreen: () => void, movie?: CampaignMovie): void => {
     if (this.moving) return
     this.moving = true
-    void enterDock(destination, changeScreen, action => this.d.sound.playDockDoor(action), this.mode !== 'start')
-      .finally(() => { this.moving = false })
+    const enter = () => enterDock(destination, changeScreen, action => this.d.sound.playDockDoor(action), this.mode !== 'start')
+    const transition = movie ? this.showMovie(movie).then(enter) : enter()
+    void transition.finally(() => { this.moving = false })
+  }
+
+  private async showMovie(movie: CampaignMovie): Promise<void> {
+    const { sound, navigator, briefingVoice } = this.d
+    navigator.reset()
+    try {
+      await playCampaignMovie(movie, () => {
+        sound.beginMovie(movie.phase.number)
+        briefingVoice.playMovie(movie.phase.number)
+      })
+    } finally {
+      briefingVoice.stop()
+    }
   }
 
   toStart(bgmEnabled: boolean): void {
@@ -70,7 +86,7 @@ export class ScreenManager {
     this.d.sound.beginBriefing(stage, bgmEnabled)
   }
 
-  toCombat(bgmEnabled: boolean, stage: number): void {
+  toCombat(bgmEnabled: boolean, stage: number, objective?: string): void {
     this._mode = 'combat'
     this.d.input.setSuspended(false)
     this.d.start.detach()
@@ -80,7 +96,7 @@ export class ScreenManager {
     this.d.sound.reset()
     this.d.sound.beginSortie(stage, bgmEnabled)
     this.d.navigator.reset()
-    this.d.navigator.announceCombatStart()
+    this.d.navigator.announceCombatStart(objective)
   }
 
   toResults(bgmEnabled: boolean, won: boolean): void {

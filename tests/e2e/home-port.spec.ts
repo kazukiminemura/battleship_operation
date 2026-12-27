@@ -1,3 +1,4 @@
+import { skipOpening, selectHull, openPartShortcuts } from './designer-helpers'
 import { test, expect, type Page } from '@playwright/test'
 import { starterGunPart } from '../../src/game/data/weapon-catalog'
 
@@ -13,14 +14,15 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('briefing returns to port by button or Esc and allows another sortie', async ({ page }, info) => {
-  const deploy = async () => {
+  const deploy = async (firstSortie = false) => {
     await button(page, '出撃').click()
+    if (firstSortie) await skipOpening(page)
     await expect(page.locator('.sd-root')).toHaveCount(0)
     await expect(page.locator('.dock-transition')).toHaveCount(0)
   }
   const port = page.locator('.home-port')
   await page.setViewportSize({ width: 1280, height: 720 })
-  await deploy()
+  await deploy(true)
   await page.screenshot({ path: info.outputPath('briefing.png') })
   await page.mouse.click(170, 595)
   await expect(port).toBeVisible()
@@ -53,6 +55,7 @@ async function editSecondSlot(page: Page) {
   const original = await saved(page)
   expect(original).toBeTruthy()
   await click('艦船設計局')
+  await openPartShortcuts(page)
   await click('主砲を1基追加')
   const edited = await page.locator('.sd-design-status').innerText()
   await click('母港へ')
@@ -82,6 +85,7 @@ test('manual overwrite and sortie share the selected slot and preserve cancellat
   expect(await saved(page)).toBe(original)
   await click('出撃')
   await click('保存せず出撃')
+  await skipOpening(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
   expect(await saved(page)).toBe(original)
   await page.keyboard.press('Escape')
@@ -118,6 +122,7 @@ test('a blueprint can be overwritten and loaded in port on a narrow screen', asy
   expect(await page.locator('.sd-design-status').innerText()).toBe(edited)
   await click('母港へ')
   await click('出撃')
+  await skipOpening(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
 
@@ -132,12 +137,13 @@ test('port shows the current hull and armament, including unsaved edits and rest
   await click('設計図管理')
   await click('保存')
   await click('艦船設計局')
+  await openPartShortcuts(page)
   await click('主砲を1基追加')
   await click('母港へ')
   expect((await pixels()) !== original).toBe(true)
   for (const [id, name] of [['hull.cruiser.player', '巡洋艦 原型'], ['hull.battleship.basic', '戦艦 原型']] as const) {
     await click('艦船設計局')
-    await page.getByRole('combobox', { name: '艦船選択' }).selectOption(id)
+    await selectHull(page, id)
     await click('母港へ')
     await expect(page.getByRole('img', { name: '旗艦 ' + name })).toBeVisible()
     await expect(image).toBeVisible()
@@ -178,6 +184,7 @@ test('all four facilities link directly to one another and preserve the active d
   const nav = page.getByRole('navigation', { name: '施設移動' })
   const design = '艦船設計局', fleet = '艦隊編成', tech = '技術開発', sea = '作戦海図'
   await button(page, design).click()
+  await openPartShortcuts(page)
   await button(page, '主砲を1基追加').click()
   const status = page.locator('.sd-design-status span')
   const edited = await status.allTextContents()
@@ -227,14 +234,19 @@ test('4K menus keep navigation, equipment and dialogs proportional', async ({ pa
   expect(await design.evaluate(node => node.getBoundingClientRect().width / innerWidth)).toBeGreaterThan(.18)
   await design.click()
   const inspector = page.locator('.sd-inspector')
+  await expect(inspector).toHaveCount(0)
+  await button(page, '手動設計').click()
   const ratio = await inspector.evaluate(node => node.getBoundingClientRect().width / innerWidth)
   expect(ratio).toBeGreaterThan(.18)
   expect(ratio).toBeLessThan(.28)
-  await button(page, '補助兵装スロット8 空').click()
+  await button(page, 'かんたん設計').click()
   const dialog = page.locator('dialog.sd-refit')
+  await button(page, '補助兵装スロット2 電波探信儀I').click()
+  await dialog.getByText('1基外す').click()
+  await button(page, '補助兵装スロット8 空').click()
   await expect(dialog).toBeInViewport({ ratio: .99 })
-  await dialog.getByRole('button', { name: /射撃管制レーダー/ }).click()
-  await expect(page.locator('.sd-mounted-aux button').last()).toContainText('射撃管制レーダー')
+  await dialog.getByRole('button', { name: /電波探信儀I/ }).click()
+  await expect(page.locator('.sd-mounted-aux button').last()).toContainText('電波探信儀I')
   await page.locator('button.sd-hlg-component[aria-label^="10cm"]').first().click()
   await button(page, '兵装設定').click()
   await expect(page.locator('.sd-barrel-picker select')).toBeInViewport({ ratio: 1 })

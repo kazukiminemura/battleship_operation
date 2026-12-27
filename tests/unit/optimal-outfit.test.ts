@@ -11,6 +11,10 @@ import { calculateHLGStats, defaultHLGDesign, equipAuxiliary, HLG_PARTS, HLG_PAR
 import { optimalOutfit } from '../../src/designer/optimal-outfit'
 import { gunObstructions } from '../../src/designer/gun-obstructions'
 
+function weapons(design: HLGDesign) {
+  return design.components.filter(c => c.category === 'weapon').map(c => c.partId).sort()
+}
+
 function expectOrganized(hull: typeof HULL_CATALOG[number], design: HLGDesign) {
   const flat = { ...design, components: design.components.map(c => ({ ...c, mountHeight: 0 })) }
   const blockedCount = (layout: HLGDesign) => [...gunObstructions(hull, layout).values()].flatMap(g => g.blockers).length
@@ -43,12 +47,39 @@ function expectOrganized(hull: typeof HULL_CATALOG[number], design: HLGDesign) {
 
 describe('optimal outfit', () => {
   const battleship = HULL_CATALOG.find(h => h.shipType === 'battleship')!
+  const destroyer = HULL_CATALOG.find(h => h.shipType === 'destroyer')!
+
+  it('uses the latest available bridge, exhaust and steam models as one deployable set', () => {
+    const progress = initialProgress()
+    const upgrades = ['part.bridge.dd.front.jp.mkalpha', 'part.funnel.small.7', 'part.boiler.7', 'part.turbine.7']
+    const parts = HLG_PARTS.filter(p => !neededResearch(p.partId, destroyer.shipType, progress) ||
+      upgrades.includes(p.partId) || p.partId === 'part.boiler.heavy' || p.partId === 'part.turbine.heavy')
+    const design = optimalOutfit(destroyer, defaultHLGDesign(destroyer), parts)!.design
+    expect(calculateHLGStats(destroyer, design).canDeploy).toBe(true)
+    const systems = design.components.filter(c => c.category !== 'weapon' && c.category !== 'aux').map(c => c.partId)
+    expect(new Set(systems)).toEqual(new Set(upgrades))
+    expect(systems.filter(id => id === 'part.funnel.small.7')).toHaveLength(2)
+    const { design: alternative, mode } = optimalOutfit(destroyer, design, parts)!
+    // Turn zero repeats the balanced outfit, so the planner skips to the mine plan.
+    expect(mode).toBe('mine')
+    expect(weapons(alternative)).not.toEqual(weapons(design))
+    expect(alternative.components.map(c => c.partId)).toEqual(expect.arrayContaining(upgrades))
+  })
+
+  it.each(['gas', 'nuclear'])('fits the latest researched %s engine without redundant steam equipment', type => {
+    const progress = initialProgress()
+    const parts = HLG_PARTS.filter(p => !neededResearch(p.partId, battleship.shipType, progress) || p.engineType === type)
+    const design = optimalOutfit(battleship, defaultHLGDesign(battleship), parts)!.design
+    expect(calculateHLGStats(battleship, design).canDeploy).toBe(true)
+    expect(design.components.filter(c => HLG_PART_BY_ID[c.partId]?.engineType).map(c => c.partId)).toEqual(['part.' + type + '.5'])
+    expect(design.components.filter(c => c.category === 'funnel')).toHaveLength(type === 'gas' ? 1 : 0)
+  })
 
   it.each(HULL_CATALOG.filter(h => h.shipType === 'battleship'))('staggers mirrored pulse batteries on $templateId', hull => {
     const progress = initialProgress()
     progress.equipment = ['defense-1', 'defense-2']
     const parts = HLG_PARTS.filter(p => !neededResearch(p.partId, hull.shipType, progress))
-    const design = optimalOutfit(hull, defaultHLGDesign(hull), parts)!
+    const design = optimalOutfit(hull, defaultHLGDesign(hull), parts)!.design
     const mounts = design.components.filter(c => c.partId.endsWith('.pulse.30mm'))
     const { centerC } = hlgGridSpec(hull)
     expect(mounts).toHaveLength(4)
@@ -57,7 +88,22 @@ describe('optimal outfit', () => {
     expectOrganized(hull, design)
     expect(gunObstructions(hull, design).size).toBe(0)
     expect(calculateHLGStats(hull, design).canDeploy).toBe(true)
-    expect(optimalOutfit(hull, design, parts)).toEqual(design)
+    expect(weapons(optimalOutfit(hull, design, parts)!.design)).not.toEqual(weapons(design))
+  })
+
+  it.each([destroyer, battleship])('cycles combinations and fits the newest auxiliary once on $templateId', hull => {
+    const parts = HLG_PARTS.filter(p => !neededResearch(p.partId, hull.shipType, initialProgress()) ||
+      p.seriesId === 'part.aux.sonar')
+    const seen = new Set<string>()
+    let design = defaultHLGDesign(hull)
+    for (let turn = 0; turn < 5; turn++) {
+      design = optimalOutfit(hull, design, parts, turn)!.design
+      expect(calculateHLGStats(hull, design).canDeploy).toBe(true)
+      const aux = design.components.filter(c => c.category === 'aux')
+      expect(aux.map(c => c.partId).sort()).toEqual(['part.aux.acoustic', 'part.aux.radar', 'part.aux.sonar.mkgamma'])
+      seen.add(weapons(design).join())
+    }
+    expect(seen.size).toBe(5)
   })
 
   it('uses researched weapons and keeps armor and auxiliary equipment', () => {
@@ -67,7 +113,7 @@ describe('optimal outfit', () => {
     const current = equipAuxiliary(battleship, defaultHLGDesign(battleship), HLG_PART_BY_ID['part.aux.radar']!)
     current.armorPlan.belt = '10cm'
     const snapshot = structuredClone(current)
-    const next = optimalOutfit(battleship, current, parts)!
+    const next = optimalOutfit(battleship, current, parts)!.design
     expectOrganized(battleship, next)
     expect(current).toEqual(snapshot)
     expect(next.armorPlan).toEqual(current.armorPlan)
@@ -99,10 +145,10 @@ describe('optimal outfit', () => {
     it(hull.templateId, () => {
       const progress = initialProgress()
       const parts = HLG_PARTS.filter(p => !neededResearch(p.partId, hull.shipType, progress))
-      const standard = defaultHLGDesign(hull)
+      const standard = defaultHLGDesign(hull, 'starter')
       const before = calculateHLGStats(hull, standard)
       const empty = { ...standard, components: [] }
-      const design = optimalOutfit(hull, empty, parts)!
+      const design = optimalOutfit(hull, empty, parts)!.design
       expectOrganized(hull, design)
       expect(empty.components).toEqual([])
       expect(design.hullTemplateId).toBe(hull.templateId)
@@ -115,7 +161,7 @@ describe('optimal outfit', () => {
       expect(design.components.every(c => parts.some(p => p.partId === c.partId))).toBe(true)
       expect(hlgDesignToLoadout(hull, design).flatMap(w => w.mounts)).toHaveLength(
         design.components.filter(c => c.category === 'weapon').length)
-      expect(optimalOutfit(hull, design, parts)).toEqual(design)
+      expect(weapons(optimalOutfit(hull, design, parts)!.design)).not.toEqual(weapons(design))
     })
   }
 })

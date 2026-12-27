@@ -28,8 +28,16 @@ describe('battle navigation', () => {
   })
 
   it('prefers live contacts, then uses only the last fix until expiry', () => {
-    const state = stepDetection(createInitialState())
-    const player = state.entities.get('ship.player') as ShipEntity
+    const start = createInitialState()
+    const player = start.entities.get('ship.player') as ShipEntity
+    let distance = 500
+    for (const e of start.entities.values()) {
+      if (e.kind === 'ship' && e.team === 'enemy') {
+        e.pos = { ...player.pos, x: player.pos.x + distance }
+        distance += 500
+      }
+    }
+    const state = stepDetection(start)
     const first = enemyNavigation(state, player).nearest!
     const ship = [...state.entities.values()].find(e => e.kind === 'ship' && e.pos === first.pos) as ShipEntity
     state.detectedByPlayer.delete(ship.id)

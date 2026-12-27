@@ -43,6 +43,7 @@ function makeState(ships: ShipEntity[]): CombatState {
     missionResult: 'none',
     metrics,
     detectedByPlayer: new Set<string>(),
+    radarLocks: new Map(),
     enemyContacts: new Map(),
   }
 }

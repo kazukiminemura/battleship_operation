@@ -1,6 +1,7 @@
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { expect, it } from 'vitest'
 import { masteryGoal, masteryReward } from '../../src/game/campaign/mastery'
-import { initialProgress, outfitFleet, settleMission } from '../../src/game/campaign/progress'
+import { initialProgress, outfitFleet, relics, settleMission } from '../../src/game/campaign/progress'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { stepBonusMission } from '../../src/game/simulation/bonus-mission'
 import { combatStep } from '../../src/game/simulation/combat'
@@ -15,20 +16,22 @@ it('counts each ready torpedo slot once per tick and distinguishes range, arc an
   const rng = createRngStreams(42)
   const start = createInitialState()
   const player = start.entities.get('ship.player') as ShipEntity
+  // Track a large ship beyond the torpedo's 15 km limit.
+  player.systems = systemRatings([{ partId: 'part.aux.radar.mk5' }])
   player.autoPilot = false
   player.angle = 0
   player.weapons = [{
     id: 'weapon.torpedo.610mm.dd', type: 'torpedo', name: '重魚雷', ammo: 2, maxAmmo: 2,
     cooldownTick: 0, autoFire: true, firingArc: { center: Math.PI, width: 1 },
   }]
-  for (const enemy of start.entities.values()) {
-    if (enemy.kind !== 'ship' || enemy.team !== 'enemy') continue
-    enemy.pos = { ...player.pos, x: player.pos.x + 2000 }
-  }
+  const target = start.entities.get('ship.enemy.boat.01') as ShipEntity
+  target.templateId = 'hull.enemy.battleship'
+  target.pos = { ...player.pos, x: player.pos.x + 16000 }
+  start.entities = new Map([[player.id, player], [target.id, target]])
   const far = combatStep(start, [], rng, STATIC_DATA)
   expect(far.metrics.fireSurvey?.[0]).toEqual({ range: 1, arc: 0 })
   expect(start.metrics.fireSurvey).toBeUndefined()
-  const enemy = far.entities.get('ship.enemy.boat.01') as ShipEntity
+  const enemy = far.entities.get(target.id) as ShipEntity
   enemy.pos = { ...player.pos, x: player.pos.x + 800 }
   let near = far
   for (let i = 0; i < TICKS_PER_SECOND; i++) near = combatStep(near, [], rng, STATIC_DATA)
@@ -65,9 +68,12 @@ it('publishes 60 mastery conditions and issues optional orders on the return voy
 })
 
 it.each([[40, 'storm-radar'], [50, 'deep-keel'], [60, 'ocean-reactor']] as const)(
-  'equips the unique milestone drop at stage %i', (stage, item) => {
-    const p = { ...initialProgress(), stage, unlocked: stage }
+  'equips the last missing boss reward at stage %i', (stage, item) => {
+    const owned = relics.map(r => r.id).filter(id => id !== item)
+    const p = { ...initialProgress(), stage, unlocked: stage, owned }
     const state = createInitialState('battleship', stage)
+    const boss = state.entities.get('ship.enemy.boss.dreadnought') as ShipEntity
+    boss.destroyed = true
     const { progress } = settleMission(p, { ...state, missionResult: 'completed' })!
     expect(progress.owned).toContain(item)
     const next = createInitialState('battleship', progress.stage)

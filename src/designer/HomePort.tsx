@@ -17,7 +17,7 @@ interface Props {
   ready: boolean
   saves: ReactNode
   onSelect: (station: Station) => void
-  onDeploy: () => void
+  onDeploy?: () => void
   onTitle?: () => void
 }
 
@@ -48,7 +48,7 @@ export function HomePort({ progress, ship, flagship, guide, recommended, speed, 
       <div><small>第{progress.stage}海域　{mission.area}</small><strong>{nightRoute ? '双礁水道' : mission.title}</strong>
         <span>敵レベル {gameLevels[progress.gameLevel ?? 'normal'].label}　進入 {approachLabels[progress.approach ?? 'standard']}　{difficultyLabel}</span>
       </div>
-      <button type="button" onClick={onDeploy}>{ready ? '出撃' : '設計を修正'}</button>
+      {onDeploy && <button type="button" onClick={onDeploy}>{ready ? '出撃' : '設計を修正'}</button>}
     </footer>
   </main>
 }

@@ -1,12 +1,14 @@
 import { test, expect } from '@playwright/test'
-import { openDesigner, openFundedDesigner, purchaseAndDeploy } from './designer-helpers'
+import { openDesigner, openFundedDesigner, purchaseAndDeploy, selectHull } from './designer-helpers'
 
 test('mounted weapons and auxiliaries stay in view across design modes and tabs', async ({ page }) => {
   await openDesigner(page)
   const slots = page.getByRole('button', { name: /^兵装スロット/ })
   const aux = page.getByRole('list', { name: '補助兵装一覧' })
   await expect(slots).toHaveCount(8)
-  await expect(aux.getByRole('button', { name: /^補助兵装スロット[1-8] 空$/ })).toHaveCount(8)
+  await expect(aux.getByRole('button').nth(0)).toHaveAccessibleName('補助兵装スロット1 音波探信儀I')
+  await expect(aux.getByRole('button').nth(1)).toHaveAccessibleName('補助兵装スロット2 電波探信儀I')
+  await expect(aux.getByRole('button', { name: /^補助兵装スロット[3-8] 空$/ })).toHaveCount(6)
   await slots.first().click()
   await page.keyboard.press('Escape')
   await expect(slots.first()).toHaveAttribute('aria-pressed', 'true')
@@ -24,11 +26,11 @@ test('mounted weapons and auxiliaries stay in view across design modes and tabs'
 
 test('caliber changes retain main gun count and switch secondary models before deployment', async ({ page }, testInfo) => {
   await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
-    shipClass: 'cruiser', credits: 50000,
+    shipClass: 'cruiser', credits: 50000, hullLevels: { cruiser: 2 },
     equipment: ['artillery-4.1@length', 'part.weapon.weapon.secondary.100mm.cl', 'part.weapon.weapon.secondary.127mm.twin'],
   })))
   await openDesigner(page)
-  await page.getByLabel('艦船選択').selectOption('hull.cruiser.player')
+  await selectHull(page, 'hull.cl.heavy')
   await page.getByRole('button', { name: '一括操作' }).click()
   await page.getByRole('button', { name: '初期化', exact: true }).click()
   const mounts = page.locator('button.sd-hlg-component--weapon')
@@ -210,6 +212,33 @@ test('main gun comparison previews seven barrels and deploys the refitted ship',
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
 
+test('weapon slot keeps placing the chosen weapon and resumes in the same slot', async ({ page }) => {
+  await openDesigner(page)
+  const slot = page.locator('.sd-loadout-slot-cell').nth(5)
+  const dialog = page.locator('dialog.sd-refit')
+  await slot.click()
+  await dialog.getByRole('button', { name: /20mm/ }).click()
+  await expect(slot).toContainText('×1')
+  await expect(page.locator('.sd-placing')).toContainText('連続配置')
+  await page.getByLabel('左右対称配置').uncheck()
+  const cell = page.locator('.sd-hlg-cell--valid').first()
+  await cell.click()
+  await expect(slot).toContainText('×2')
+  await cell.click()
+  await expect(slot).toContainText('×3')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.sd-placing')).toHaveCount(0)
+  await page.getByRole('button', { name: '手動設計' }).click()
+  await page.getByRole('button', { name: '3Dドック' }).click()
+  await slot.click()
+  await dialog.getByRole('button', { name: '同じ兵装を追加' }).click()
+  await cell.click()
+  await expect(slot).toContainText('×4')
+  await page.getByRole('button', { name: /取り消し/ }).click()
+  await expect(slot).toContainText('×3')
+  await expect(page.locator('.sd-loadout-slot-cell').nth(2)).toContainText('×4')
+})
+
 test('refit from the mounted strip replaces and removes weapons and auxiliaries directly', async ({ page }) => {
   await openDesigner(page)
   const strip = page.getByRole('region', { name: '搭載状況' })
@@ -235,19 +264,22 @@ test('refit from the mounted strip replaces and removes weapons and auxiliaries 
   await expect(first).toContainText('×1')
   await page.getByRole('button', { name: /取り消し/ }).click()
   await expect(first).toContainText('空')
+  const second = aux.getByRole('button').nth(1)
+  await second.click()
+  await dialog.getByText('1基外す').click()
   const eighth = aux.getByRole('button').nth(7)
   await eighth.click()
   await expect(dialog).toHaveAccessibleName('補助兵装スロット8')
-  await dialog.getByRole('button', { name: /射撃管制レーダー/ }).click()
-  await expect(eighth).toHaveAccessibleName(/スロット8 射撃管制レーダー/)
-  await expect(aux.getByRole('button').first()).toHaveAccessibleName('補助兵装スロット1 空')
+  await dialog.getByRole('button', { name: /電波探信儀I/ }).click()
+  await expect(eighth).toHaveAccessibleName(/スロット8 電波探信儀I/)
+  await expect(second).toHaveAccessibleName('補助兵装スロット2 空')
   await eighth.click()
   await dialog.getByText('1基外す').click()
-  await expect(aux.getByRole('button', { name: /^補助兵装スロット[1-8] 空$/ })).toHaveCount(8)
+  await expect(aux.getByRole('button', { name: /^補助兵装スロット[2-8] 空$/ })).toHaveCount(7)
   await page.getByRole('button', { name: '取り消し' }).click()
-  await expect(eighth).toHaveAccessibleName(/スロット8 射撃管制レーダー/)
+  await expect(eighth).toHaveAccessibleName(/スロット8 電波探信儀I/)
   await page.getByRole('button', { name: '設計図管理' }).click()
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await openDesigner(page)
-  await expect(eighth).toHaveAccessibleName(/スロット8 射撃管制レーダー/)
+  await expect(eighth).toHaveAccessibleName(/スロット8 電波探信儀I/)
 })

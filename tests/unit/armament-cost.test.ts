@@ -67,3 +67,11 @@ it('charges for all weapon and auxiliary models but excludes machinery and bridg
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ armaments: { ...stock, bad: 3, 'part.aux.invalid': -2 } }) })
   expect(loadProgress().armaments).toEqual(stock)
 })
+
+it.each(['hull.cruiser.player', 'hull.battleship.basic'])('retains the previously issued outfit on %s', id => {
+  const prototype = HULL_CATALOG.find(h => h.templateId === id)!
+  const factory = defaultHLGDesign(prototype)
+  const old = defaultHLGDesign(prototype, 'starter')
+  expect(armamentQuote(old, factory, undefined).total).toBe(0)
+  expect(armamentQuote(factory, factory, undefined).total).toBe(0)
+})

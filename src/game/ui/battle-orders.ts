@@ -42,7 +42,7 @@ export function missionObjective(state: CombatState) {
       : `敵艦撃沈   ${p.sunk} / ${p.ships}`
 }
 
-export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, regions: ClickRegion[], guidance?: string, bossDirection?: string, torpedo?: string) {
+export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, regions: ClickRegion[], guidance?: string, bossDirection?: string, torpedo?: string, missile?: string) {
   const { width, height } = hudLayout(ctx.canvas)
   const { compact, radar } = battleViewport(width, height)
   const rush = regions.find(r => r.id === 'command:rush')
@@ -74,6 +74,7 @@ export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, re
   }
   const player = state.entities.get('ship.player')
   if (player?.kind === 'ship') {
+    if (missile) line('⚠ ミサイル接近　' + missile, '#fff4a1', '#88222b')
     if (torpedo) line('⚠ 魚雷接近　' + torpedo, '#fff4a1', '#88222b')
     if (player.systems?.barrier) line('防壁　' + Math.ceil(player.barrier ?? 0) + ' / ' + player.systems.barrier, '#8aebff')
     const damage = damageStatus(player)

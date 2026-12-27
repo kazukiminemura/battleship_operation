@@ -1,5 +1,6 @@
 import { battleViewport } from '../rendering/battle-viewport'
 import { roundRect } from '../rendering/canvas-utils'
+import { drawSensorRings, sensorRanges } from '../rendering/sensor-ranges'
 import { drawOperationBounds } from '../rendering/operation-bounds'
 import { commandLayout } from './command-layout'
 import { directionLabel, type Project } from './enemy-navigation'
@@ -8,6 +9,7 @@ import { chartLayout, type HudFrame, type ClickRegion } from './hud-layout'
 export function drawGlobalMap(
   { ctx, canvas, player, state, worldSize }: HudFrame,
   hasSensors: boolean,
+  gunRange: number,
   unproject?: Project,
   map?: ClickRegion,
 ): void {
@@ -95,8 +97,30 @@ export function drawGlobalMap(
     ctx.restore()
   }
 
-  drawOperationBounds(ctx, state, toMap, 'map')
   const [px, py] = toMap(player.pos.x, player.pos.y)
+  const ranges = sensorRanges(player, state.weather)
+  drawSensorRings(ctx, ranges, px, py, scale)
+  // The nearby sensor panel keeps its own scale. Distant surface contacts
+  // belong on the full chart, with the same detection rule as the battle view.
+  if (gunRange > 0) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(px, py, gunRange * scale, 0, Math.PI * 2)
+    ctx.strokeStyle = '#ffcf67'
+    ctx.lineWidth = 1.25
+    ctx.setLineDash([4, 3])
+    ctx.stroke()
+    ctx.restore()
+  }
+  for (const entity of state.entities.values()) {
+    if (entity.kind !== 'ship' || entity.destroyed || entity.id === player.id) continue
+    const friendly = entity.team === 'player'
+    if (!friendly && !state.detectedByPlayer.has(entity.id)) continue
+    const [x, y] = toMap(entity.pos.x, entity.pos.y)
+    ctx.fillStyle = friendly ? '#85beff' : '#ff856f'
+    ctx.fillRect(x - 2, y - 2, 4, 4)
+  }
+  drawOperationBounds(ctx, state, toMap, 'map')
   ctx.beginPath()
   ctx.arc(px, py, 3.5, 0, Math.PI * 2)
   ctx.fillStyle = '#60a5fa'
@@ -113,11 +137,42 @@ export function drawGlobalMap(
 
   ctx.restore()
 
+  if (!map) {
+    ctx.save()
+    ctx.fillStyle = 'rgba(2,14,27,.92)'
+    ctx.fillRect(mX, mY - 40, mSize, 37)
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'bold 12px sans-serif'
+    const line = (ring: typeof ranges.visual, y: number, name: string, distance: string) => {
+      ctx.strokeStyle = ctx.fillStyle = ring.color
+      ctx.setLineDash(ring.dash)
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(mX + 6, y)
+      ctx.lineTo(mX + 22, y)
+      ctx.stroke()
+      ctx.textAlign = 'left'
+      ctx.fillText(name, mX + 27, y)
+      ctx.textAlign = 'right'
+      ctx.fillText(distance, mX + mSize - 6, y)
+    }
+    line(ranges.visual, mY - 30, '目視・駆逐艦', (ranges.visual.metres / 1000).toFixed(1) + 'km')
+    line(ranges.radar, mY - 13, 'レーダー最大', ranges.radar.metres
+      ? (ranges.radar.metres / 1000).toFixed(1) + 'km' : player.systems?.radar ? '妨害中' : '未装備')
+    ctx.restore()
+  }
+
   ctx.fillStyle = 'rgba(0,200,80,0.6)'
   ctx.font = map ? 'bold 11px sans-serif' : '9px monospace'
   ctx.textAlign = 'right'
   ctx.fillText(map && hasSensors ? '索敵へ ›' : 'MAP', mX + mSize - 4, mY + 12)
   ctx.textAlign = 'left'
+  if (gunRange && !map) {
+    ctx.fillStyle = '#ffcf67'
+    ctx.font = 'bold 11px sans-serif'
+    ctx.fillText('主砲 ' + (gunRange / 1000).toFixed(1) + 'km', mX + 4, mY + 12)
+  }
   const next = state.extraction?.target ?? state.entryPath?.[0]
   if (next && state.missionResult === 'none') {
     const distance = Math.hypot(next.x - player.pos.x, next.y - player.pos.y)

@@ -9,6 +9,10 @@ import stage08VoiceUrl from '../../assets/audio/aivis-briefing/stage-08.wav?url'
 import stage09VoiceUrl from '../../assets/audio/aivis-briefing/stage-09.wav?url'
 import stage10VoiceUrl from '../../assets/audio/aivis-briefing/stage-10.wav?url'
 
+const MOVIE_CLIPS = import.meta.glob<string>('../../assets/audio/aivis-movies/movie-*.mp3', {
+  query: '?url', import: 'default', eager: true,
+})
+
 const BRIEFING_CLIPS: Record<number, string> = {
   1: stage01VoiceUrl,
   2: stage02VoiceUrl,
@@ -24,7 +28,7 @@ const BRIEFING_CLIPS: Record<number, string> = {
 
 export class StageBriefingVoice {
   private currentAudio: HTMLAudioElement | null = null
-  private currentStage: number | null = null
+  private currentUrl: string | null = null
   private volume = 0.9
   private paused = false
 
@@ -49,49 +53,43 @@ export class StageBriefingVoice {
   }
 
   play(stage: number): void {
+    this.playClip(BRIEFING_CLIPS[stage])
+  }
+
+  playMovie(phase: number): void {
+    this.playClip(MOVIE_CLIPS[`../../assets/audio/aivis-movies/movie-${phase}.mp3`])
+  }
+
+  private playClip(url: string | undefined): void {
     if (this.volume === 0) return
-    if (this.currentStage === stage && this.currentAudio && !this.currentAudio.ended) return
+    if (this.currentUrl === url && this.currentAudio && !this.currentAudio.ended) return
 
     this.stop()
-    const url = BRIEFING_CLIPS[stage]
     if (!url) return
 
     const audio = new Audio(url)
     audio.volume = this.volume
-    audio.onended = () => {
-      if (this.currentAudio === audio) {
-        this.currentAudio = null
-        this.currentStage = null
-      }
-    }
-    audio.onerror = () => {
-      if (this.currentAudio === audio) {
-        this.currentAudio = null
-        this.currentStage = null
-      }
+    audio.onended = audio.onerror = () => {
+      if (this.currentAudio === audio) this.stop()
     }
 
     this.currentAudio = audio
-    this.currentStage = stage
+    this.currentUrl = url
     if (this.paused) return
     void audio.play().catch(() => {
       if (!this.paused && this.currentAudio === audio) {
-        this.currentAudio = null
-        this.currentStage = null
+        this.stop()
       }
     })
   }
 
   stop(): void {
-    if (!this.currentAudio) {
-      this.currentStage = null
-      return
-    }
+    if (!this.currentAudio) return
     this.currentAudio.onended = null
     this.currentAudio.onerror = null
     this.currentAudio.pause()
     this.currentAudio.currentTime = 0
     this.currentAudio = null
-    this.currentStage = null
+    this.currentUrl = null
   }
 }

@@ -14,7 +14,9 @@
 | 性能計算、数値表示、出撃時の変換 | [hlg-stats](../src/designer/hlg-stats.ts)、[ShipStats](../src/designer/ShipStats.tsx)、[hlg-loadout](../src/designer/hlg-loadout.ts) | [設計と戦闘の一致](../tests/unit/design-combat-sync.test.ts) |
 | レーダー、全体図、上下パネル | [hud-radar](../src/game/ui/hud-radar.ts)、[hud-chart](../src/game/ui/hud-chart.ts)、[hud-panels](../src/game/ui/hud-panels.ts) | [HUD](../tests/unit/combat-hud-panels.test.ts)、[画面操作](../tests/e2e/smoke.spec.ts) |
 | 視界、施設、艦の状態表示 | [visible-scene](../src/game/rendering/visible-scene.ts)、[building-renderer](../src/game/rendering/building-renderer.ts)、[ship-overlays](../src/game/rendering/ship-overlays.ts) | [艦隊の接触](../tests/unit/fleet-contact.test.ts) |
-| 発射、飛翔、着弾 | [weapon-effects](../src/game/rendering/weapon-effects.ts) | [戦場エフェクト](../tests/unit/battlefield-effects.test.ts) |
+| 兵装の射程・弾道・攻撃対象 | [weapon-range](../src/game/data/weapon-range.ts)、[gun-profiles](../src/game/simulation/gun-profiles.ts)、[weapon-strategies](../src/game/simulation/weapon-strategies.ts) | [兵装別の挙動](../tests/unit/weapon-strategies.test.ts) |
+| 発射・飛翔・着弾・沈没の描画 | [weapon-effects](../src/game/rendering/weapon-effects.ts)、[canvas-utils](../src/game/rendering/canvas-utils.ts) の `loadSpriteSheet`、[プレビュー](../src/harness/attack-preview.ts) | [戦場エフェクト](../tests/unit/battlefield-effects.test.ts)、[描画一覧](../tests/e2e/attack-gallery.spec.ts) |
+| 作戦説明と戦果画面 | [共通のボタン判定](../src/game/ui/mission-screen.ts)、[作戦説明](../src/game/ui/stageintroscreen.ts)、[戦果](../src/game/ui/resultsscreen.ts) | [出撃](../tests/e2e/designer-deploy.spec.ts)、[エンディング](../tests/e2e/ending.spec.ts) |
 
 ### 砲塔の旋回と射撃
 
@@ -60,13 +62,13 @@
 
 | 変更したいこと | 最初に読む実装 | 関連テスト |
 | --- | --- | --- |
-| 戦況による選曲、曲の割り当て | [combat-music](../src/game/audio/combat-music.ts)、[music-tracks](../src/game/audio/music-tracks.ts) | [戦況と選曲](../tests/unit/naval-soundscape.test.ts)、[ローカル曲](../tests/unit/local-music.test.ts) |
+| 戦況による選曲、曲の割り当て | [combat-music](../src/game/audio/combat-music.ts)、[music-tracks](../src/game/audio/music-tracks.ts) | [戦況と選曲](../tests/unit/naval-soundscape.test.ts)、[再生順](../tests/unit/sound-system.test.ts) |
 | BGM の切り替え、フェード、一時停止、音声中の減音 | [bgm-player](../src/game/audio/bgm-player.ts) | [再生と停止](../tests/unit/sound-system.test.ts) |
 | 発射音・爆発音の読み込みと再生、合成音の波形 | [combat-samples](../src/game/audio/combat-samples.ts)、[sound-synthesis](../src/game/audio/sound-synthesis.ts) | [音源と再生回数](../tests/unit/sound-system.test.ts) |
 | 兵装の音の分類、同時発音数、距離と定位 | [weapon-audio](../src/game/audio/weapon-audio.ts)、[sounds](../src/game/audio/sounds.ts) の `processEvents` | [兵装分類](../tests/unit/weapon-audio.test.ts)、[戦闘音](../tests/unit/sound-system.test.ts) |
 | ミュート、音量設定、ボタン音 | [audio-settings](../src/game/audio/audio-settings.ts)、[button-feedback](../src/game/audio/button-feedback.ts) | [設定](../tests/unit/audio-settings.test.ts)、[ブラウザ操作](../tests/e2e/audio.spec.ts) |
 
-音声の単体テストは `npm test -- sound-system naval-soundscape weapon-audio audio-settings local-music`、ブラウザ確認は `npm run test:e2e -- audio.spec.ts` で実行する。
+音声の単体テストは `npm test -- sound-system naval-soundscape weapon-audio audio-settings`、ブラウザ確認は `npm run test:e2e -- audio.spec.ts` で実行する。
 
 ### 設計画面の検証
 

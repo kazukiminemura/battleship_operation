@@ -1,20 +1,22 @@
+import { PROTOTYPE_HULLS, YUKIMURA_ID } from '../game/data/default-armament'
 import { isMachinery, isSharedDeckPart } from './design-area'
+import { starterSensors } from '../game/data/equipment-series'
 import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import type { PlayerShipType } from '../game/data/masterdata'
-import { getDefaultLoadout, retiredGunId, starterGun, starterGunPart } from '../game/data/weapon-catalog'
-import type { HLGCell, HLGComponentInstance, HLGDesign, HLGGridSpec } from './hlg-types'
-import { FOOTPRINT_SCALE, HLG_PART_BY_ID } from './hlg-parts'
-import { hlgGridSpec, depthMount, placementRotation, componentRect, clamp } from './hlg-grid'
-import { mainGunCount, makeComponent, normalizeWeaponSlots, nextAvailableWeaponSlot } from './hlg-slots'
-import { auxiliarySlots, findNearestValidCell, isPlacementInsideHull, isZoneAllowed, rectsOverlap } from './hlg-placement'
+import type { WeaponTemplate, PlayerShipType } from '../game/data/masterdata'
+import { starterLoadout, getDefaultLoadout, retiredGunId, starterGunPart, starterGun } from '../game/data/weapon-catalog'
+import type { HLGDesign, HLGComponentInstance, HLGGridSpec, HLGCell } from './hlg-types'
+import { hlgGridSpec, clamp, componentRect, depthMount, placementRotation } from './hlg-grid'
+import { HLG_PART_BY_ID, FOOTPRINT_SCALE } from './hlg-parts'
 import { normalizeArmorPlan } from './hlg-armor'
+import { makeComponent, nextAvailableWeaponSlot, mainGunCount, normalizeWeaponSlots } from './hlg-slots'
+import { findNearestValidCell, auxiliarySlots, isZoneAllowed, isPlacementInsideHull, rectsOverlap, validateHLGDesign } from './hlg-placement'
 
 const HLG_GRID_VERSION = 3
 
-export function defaultHLGDesign(hull: HullCatalogEntry): HLGDesign {
+export function defaultHLGDesign(hull: HullCatalogEntry, preset: 'factory' | 'starter' = 'factory'): HLGDesign {
   const spec = hlgGridSpec(hull)
-  const parts = defaultPartsForClass(hull.shipType)
+  const parts = defaultPartsForHull(hull.shipType, preset === 'factory' ? hull.templateId : undefined)
   const components: HLGComponentInstance[] = []
   for (const item of parts) {
     const part = HLG_PART_BY_ID[item.partId]
@@ -25,7 +27,10 @@ export function defaultHLGDesign(hull: HullCatalogEntry): HLGDesign {
     if (!cell) continue
     components.push(makeComponent(part, cell, rotation, nextAvailableWeaponSlot(components)))
   }
-  addStandardWeapons(hull, spec, components)
+  addStandardWeapons(hull, spec, components, preset === 'starter' ? starterLoadout(hull.shipType) : getDefaultLoadout(hull.shipType, hull.templateId))
+  starterSensors.forEach((id, auxSlot) => {
+    components.push({ ...makeComponent(HLG_PART_BY_ID[id]!, { c: 0, r: 0 }, 0), auxSlot })
+  })
   return { ...blankDesign(hull), components }
 }
 
@@ -72,6 +77,7 @@ function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
     if (item) item.auxSlot = slot
   })
   const components = normalizeWeaponSlots(design.components)
+  const weapons = components.filter(c => c.category === 'weapon')
   const deckStructures: ReturnType<typeof componentRect>[] = []
   const shifted = components.filter(c => {
     const part = HLG_PART_BY_ID[c.partId]
@@ -83,6 +89,11 @@ function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
     }
     if (!part || (!isMachinery(part.category) && part.category !== 'bridge')) return false
     if (!isZoneAllowed(hull, c, part) || !isPlacementInsideHull(hull, c, part)) return true
+    // Saved cells predate grade-specific deck fittings. Respect gun positions
+    // without moving structures for unrelated weapon warnings.
+    if (isSharedDeckPart(part.category) && weapons.length &&
+      validateHLGDesign(hull, { ...design, components: [...weapons, c] }).length &&
+      !validateHLGDesign(hull, { ...design, components: weapons }).length) return true
     // Preserve the first fitting structure if an old save stacks a bridge and funnel.
     if (isSharedDeckPart(part.category)) {
       const rect = componentRect(c, part)
@@ -95,7 +106,14 @@ function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
   const fixed = components.filter(c => !shifted.includes(c))
   for (const component of shifted) {
     const part = HLG_PART_BY_ID[component.partId]!
-    const cell = findNearestValidCell(hull, { ...design, components: fixed }, part, component.cell, component.rotation)
+    const layout = { ...design, components: fixed }
+    let cell = findNearestValidCell(hull, layout, part, component.cell, component.rotation)
+    // A wider refit can exceed the beam at every row in the saved orientation.
+    if (!cell && part.category === 'bridge' && part.fixedRotation == null && part.footprint.w !== part.footprint.h) {
+      const turned = ({ 0: 90, 90: 0, 180: 270, 270: 180 } as const)[component.rotation]
+      cell = findNearestValidCell(hull, layout, part, component.cell, turned)
+      if (cell) component.rotation = turned
+    }
     // Keep an unplaceable part and its warning for manual repair instead of losing it.
     if (cell) {
       component.cell = cell
@@ -105,10 +123,10 @@ function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
   return { ...design, components }
 }
 
-function addStandardWeapons(hull: HullCatalogEntry, spec: HLGGridSpec, components: HLGComponentInstance[]): void {
+function addStandardWeapons(hull: HullCatalogEntry, spec: HLGGridSpec, components: HLGComponentInstance[], weapons: WeaponTemplate[]): void {
   // Reserve space for large launchers before fitting the smaller AA batteries.
   const start = components.length
-  const slots = [...getDefaultLoadout(hull.shipType).entries()]
+  const slots = [...weapons.entries()]
   slots.sort(([, a], [, b]) => Number(a.type === 'aa') - Number(b.type === 'aa'))
   for (const [slot, weapon] of slots) {
     const part = HLG_PART_BY_ID[`part.weapon.${weapon.id}`]
@@ -117,9 +135,10 @@ function addStandardWeapons(hull: HullCatalogEntry, spec: HLGGridSpec, component
       const mount = entry.mount
       if (!mount) throw new Error(`Missing standard mount: ${weapon.id}`)
       const preferred = { c: Math.round(spec.centerC + mount.x * spec.beamCells / 2), r: Math.round(spec.topR - .5 + (mount.y + 1) * (spec.lengthCells - 1) / 2) }
-      const cell = findNearestValidCell(hull, { ...blankDesign(hull), components }, part, preferred, undefined, slot, entry.mountHeight, entry.barrels)
+      const facing = entry.rotation
+      const cell = findNearestValidCell(hull, { ...blankDesign(hull), components }, part, preferred, facing, slot, entry.mountHeight, entry.barrels)
       if (!cell) throw new Error(`Standard armament does not fit ${hull.templateId}: ${part.name}`)
-      components.push({ ...makeComponent(part, cell, placementRotation(spec, part, cell), slot), barrels: entry.barrels, mountHeight: entry.mountHeight })
+      components.push({ ...makeComponent(part, cell, facing ?? placementRotation(spec, part, cell), slot), barrels: entry.barrels, mountHeight: entry.mountHeight })
     }
   }
   components.push(...components.splice(start).sort((a, b) => a.weaponSlot! - b.weaponSlot!))
@@ -147,12 +166,26 @@ export function migrateLegacyDesignerState(hull: HullCatalogEntry, legacy: unkno
   return design
 }
 
-function defaultPartsForClass(shipClass: PlayerShipType): Array<{ partId: string; y: number }> {
+function defaultPartsForHull(shipClass: PlayerShipType, templateId?: string): Array<{ partId: string; y: number }> {
+  const machinery = [
+    { partId: 'part.boiler.light', y: .13 },
+    { partId: 'part.turbine.light', y: .30 },
+  ]
+  if (templateId === PROTOTYPE_HULLS.cruiser) return [
+    { partId: 'part.bridge.ca', y: -.16 },
+    { partId: 'part.funnel.small.6', y: -.03 },
+    { partId: 'part.funnel.small.6', y: .15 },
+    ...machinery,
+  ]
+  if (templateId === PROTOTYPE_HULLS.battleship || templateId === YUKIMURA_ID) return [
+    { partId: 'part.bridge.bb', y: -.08 },
+    { partId: 'part.funnel.large', y: .2 },
+    ...machinery,
+  ]
   return [
     { partId: 'part.bridge.dd', y: shipClass === 'battleship' ? -.035 : -.12 },
     { partId: 'part.funnel.small', y: shipClass === 'destroyer' ? -.05 : shipClass === 'battleship' ? .235 : .15 },
-    { partId: 'part.boiler.light', y: .13 },
-    { partId: 'part.turbine.light', y: .30 },
+    ...machinery,
   ]
 }
 

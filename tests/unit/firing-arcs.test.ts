@@ -31,7 +31,9 @@ describe('firing arcs', () => {
     const enemy = state.entities.get('ship.enemy.boat.01') as ShipEntity
     const target = { ...player.pos, y: player.pos.y + side * 400 }
     state.entities.set(enemy.id, { ...enemy, pos: target, vel: { x: 0, y: 0, z: 0 } })
-    const commands = generateAutoFireCommands({ ...state, detectedByPlayer: new Set([enemy.id]) })
+    const commands = generateAutoFireCommands({
+      ...state, detectedByPlayer: new Set([enemy.id]), radarLocks: new Map([[enemy.id, state.tick]]),
+    })
     expect(commands).toContainEqual(expect.objectContaining({ type: 'fire.slot', value: 0, target }))
     const measured = withTurretGeometry(state)
     const ship = measured.entities.get(player.id) as ShipEntity
@@ -52,7 +54,7 @@ describe('firing arcs', () => {
     }
   })
 
-  it.each([-1, 1])('fires only the outward cruiser launcher on side %i', side => {
+  it.each([-1, 1])('fires only the two outward cruiser launchers on side %i', side => {
     const arc = firingArcForWeapon('torpedo', { x: side * .65, y: 0 })
     expect(firingArcLabel(arc)).toBe(side < 0 ? '左舷 86°' : '右舷 86°')
     expect(isDirectionWithinFiringArc(side * Math.PI / 2, arc)).toBe(true)
@@ -66,11 +68,13 @@ describe('firing arcs', () => {
     state.entities.set(player.id, { ...player, angle: 0,
       weapons: player.weapons.map((w, i) => ({ ...w, autoFire: i === slot })) })
     state.entities.set(enemy.id, { ...enemy, pos: target, vel: { x: 0, y: 0, z: 0 } })
-    const commands = generateAutoFireCommands({ ...state, detectedByPlayer: new Set([enemy.id]) })
+    const commands = generateAutoFireCommands({
+      ...state, detectedByPlayer: new Set([enemy.id]), radarLocks: new Map([[enemy.id, state.tick]]),
+    })
     expect(commands).toContainEqual(expect.objectContaining({ type: 'fire.slot', value: slot, target }))
     const fired = fireWeaponAtSlot(state, player.id, slot, target, new SeededRandom(42))
     const shots = [...fired.entities.values()].filter(e => e.kind === 'projectile')
-    expect(shots).toHaveLength(3)
+    expect(shots).toHaveLength(8)
     for (const shot of shots) {
       expect((shot.pos.y - player.pos.y) * side).toBeGreaterThan(0)
       expect(shot.vel.y * side).toBeGreaterThan(0)

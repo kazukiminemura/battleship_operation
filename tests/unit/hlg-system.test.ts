@@ -108,16 +108,22 @@ describe('freeform ship design system', () => {
     expect(validateHLGDesign(battleship, design).some(warning => warning.includes('配置区画'))).toBe(true)
   })
 
-  it.each(HULL_CATALOG)('fits the small bridge and light propulsion on $templateId', hull => {
+  it.each(HULL_CATALOG)('fits the specified upperworks and light propulsion on $templateId', hull => {
     const design = defaultHLGDesign(hull)
+    const battleshipOutfit = ['hull.battleship.basic', 'hull.bb.yukimura'].includes(hull.templateId)
+    const upperworks = hull.templateId === 'hull.cruiser.player'
+      ? ['part.bridge.ca', 'part.funnel.small.6', 'part.funnel.small.6']
+      : battleshipOutfit
+        ? ['part.bridge.bb', 'part.funnel.large']
+        : ['part.bridge.dd', 'part.funnel.small']
     expect(design.components.filter(c => c.category !== 'weapon').map(c => c.partId).sort()).toEqual([
-      'part.boiler.light', 'part.bridge.dd', 'part.funnel.small', 'part.turbine.light',
+      'part.aux.acoustic', 'part.aux.radar', 'part.boiler.light', ...upperworks, 'part.turbine.light',
     ])
     const stats = calculateHLGStats(hull, design)
     expect(stats.totalWeight).toBeGreaterThan(0)
     expect(stats.powerProvided).toBeGreaterThan(stats.powerRequired)
     expect(stats.smokeProvided).toBeGreaterThanOrEqual(stats.smokeRequired)
-    expect(stats.galleryPower).toBe(0)
+    expect(stats.galleryPower).toBe(battleshipOutfit ? 180 : 0)
     expect(stats.canDeploy).toBe(true)
   })
 

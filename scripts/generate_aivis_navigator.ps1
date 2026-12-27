@@ -1,3 +1,5 @@
+﻿param([string]$ClipId)
+
 $ErrorActionPreference = 'Stop'
 
 $BaseUrl = $env:AIVIS_ENGINE_URL
@@ -18,10 +20,12 @@ $Lines = @(
   @{ id='hp-medium';         text='中破。損傷を確認してください。'; speaker=1310138976; speed=1.02; pitch=-0.02; intonation=1.05; volume=0.95 },
   @{ id='boss-alert';        text='ボス艦隊発見。最大警戒態勢。'; speaker=1310138981; speed=1.06; pitch=-0.03; intonation=1.20; volume=1.0  },
   @{ id='enemy-close';       text='敵艦接近。';                   speaker=1310138981; speed=1.06; pitch=-0.02; intonation=1.14; volume=1.0  },
+  @{ id='enemy-spotted-us';  text='敵に見つかりました。';         speaker=1310138981; speed=1.06; pitch=-0.02; intonation=1.14; volume=1.0  },
   @{ id='ammo-empty';        text='弾薬切れです。';               speaker=1310138976; speed=1.03; pitch=-0.02; intonation=1.04; volume=0.92 }
 )
 
 foreach ($Line in $Lines) {
+  if ($ClipId -and $Line.id -ne $ClipId) { continue }
   $QueryUri = "$BaseUrl/audio_query?text=$([uri]::EscapeDataString($Line.text))&speaker=$($Line.speaker)"
   $Query = Invoke-RestMethod -Method Post -Uri $QueryUri -TimeoutSec 30
   $Query.speedScale = $Line.speed

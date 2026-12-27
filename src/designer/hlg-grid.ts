@@ -7,17 +7,11 @@ import type { PlayerShipType } from '../game/data/masterdata'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
 import { isDepthCharge } from '../game/simulation/depth-charge'
 import type {
-  HLGZone,
-  HLGRotation,
-  HLGCell,
-  HLGFootprint,
-  HLGPartDefinition,
+  HLGGridSpec, HLGPartDefinition, HLGCell, HLGRotation, HLGFootprint, HLGZone,
   HLGComponentInstance,
-  HLGGridSpec,
 } from './hlg-types'
 
 const GRID_CELL_METERS = DESIGN_CELL_METERS
-
 const GRID_MARGIN_CELLS = 2
 
 export function hlgGridSpec(hull: HullCatalogEntry): HLGGridSpec {
@@ -52,6 +46,16 @@ export function placementRotation(spec: HLGGridSpec, part: HLGPartDefinition, ce
 
 export function rotateFootprint(footprint: HLGFootprint, rotation: HLGRotation): HLGFootprint {
   return rotation === 90 || rotation === 270 ? { w: footprint.h, h: footprint.w } : footprint
+}
+
+// Deck fittings use the actual deck pitches. Rotate in cells first because
+// pitch along the keel and pitch across the beam differ on the same hull.
+export function structureFootprint(part: HLGPartDefinition, rotation: HLGRotation, spec: HLGGridSpec) {
+  if (part.category === 'bridge' || part.category === 'funnel') {
+    const size = rotateFootprint(part.footprint, part.fixedRotation ?? rotation)
+    return { length: size.h / (spec.lengthCells - 1), beam: size.w / spec.beamCells }
+  }
+  return { length: part.footprint.h / spec.lengthCells, beam: part.footprint.w / spec.beamCells }
 }
 
 export function hlgCellIsInsideHull(hull: HullCatalogEntry, cell: HLGCell): boolean {

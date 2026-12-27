@@ -1,4 +1,6 @@
+import orders from '../../assets/audio/aivis-orders/orders.json'
 import type { CombatState, ShipEntity } from '../simulation/types'
+import { CONTACT_PERSIST_TICKS, enemyCanDetectPlayer } from '../simulation/detection'
 import combatStartVoiceUrl from '../../assets/audio/aivis-navigator/combat-start.wav?url'
 import enemySunkVoiceUrl from '../../assets/audio/aivis-navigator/enemy-sunk.wav?url'
 import missionCompletedVoiceUrl from '../../assets/audio/aivis-navigator/mission-completed.wav?url'
@@ -8,9 +10,10 @@ import hpHeavyVoiceUrl from '../../assets/audio/aivis-navigator/hp-heavy.wav?url
 import hpMediumVoiceUrl from '../../assets/audio/aivis-navigator/hp-medium.wav?url'
 import bossAlertVoiceUrl from '../../assets/audio/aivis-navigator/boss-alert.wav?url'
 import enemyCloseVoiceUrl from '../../assets/audio/aivis-navigator/enemy-close.wav?url'
+import spottedVoiceUrl from '../../assets/audio/aivis-navigator/enemy-spotted-us.wav?url'
 import ammoEmptyVoiceUrl from '../../assets/audio/aivis-navigator/ammo-empty.wav?url'
 
-type Priority = 'high' | 'normal' | 'low'
+type Priority = 'high' | 'warning' | 'normal' | 'low'
 type VoiceClipId =
   | 'combat-start'
   | 'enemy-sunk'
@@ -21,12 +24,20 @@ type VoiceClipId =
   | 'hp-medium'
   | 'boss-alert'
   | 'enemy-close'
+  | 'enemy-spotted-us'
   | 'ammo-empty'
+
+const files = import.meta.glob<string>(
+  '../../assets/audio/aivis-orders/*.mp3', { eager: true, query: '?url', import: 'default' },
+)
+const missionOrders = new Map(orders.map(order => [
+  order.objective, { text: order.text, url: files[`../../assets/audio/aivis-orders/${order.id}.mp3`] },
+]))
 
 interface QueuedLine {
   text: string
   priority: Priority
-  clip?: VoiceClipId
+  url?: string
 }
 
 const VOICE_CLIPS: Record<VoiceClipId, string> = {
@@ -39,6 +50,7 @@ const VOICE_CLIPS: Record<VoiceClipId, string> = {
   'hp-medium': hpMediumVoiceUrl,
   'boss-alert': bossAlertVoiceUrl,
   'enemy-close': enemyCloseVoiceUrl,
+  'enemy-spotted-us': spottedVoiceUrl,
   'ammo-empty': ammoEmptyVoiceUrl,
 }
 
@@ -60,7 +72,10 @@ export class NavigatorVoice {
   private bossAlerted = false
   private enemySunkCount = 0
   private enemyApproachNextTick = 0
+  private lastSpottedTick = -Infinity
   private ammoAlerted = new Set<string>()
+
+  constructor(private readonly onSpotted?: () => void) {}
 
   reset(): void {
     this.queue = []
@@ -73,6 +88,7 @@ export class NavigatorVoice {
     this.bossAlerted = false
     this.enemySunkCount = 0
     this.enemyApproachNextTick = 0
+    this.lastSpottedTick = -Infinity
     this.ammoAlerted.clear()
   }
 
@@ -109,8 +125,11 @@ export class NavigatorVoice {
     }
   }
 
-  announceCombatStart(): void {
+  announceCombatStart(objective?: string): void {
     this.enqueue('出撃！戦闘を開始します', 'high', 'combat-start')
+    if (!objective) return
+    const order = missionOrders.get(objective)
+    this.enqueue(order?.text ?? objective, 'normal', order, objective)
   }
 
   update(state: CombatState): void {
@@ -146,7 +165,7 @@ export class NavigatorVoice {
 
   private checkPlayerState(state: CombatState): void {
     const player = state.entities.get('ship.player') as ShipEntity | undefined
-    if (!player || player.destroyed) return
+    if (!player || player.destroyed || player.hp <= 0) return
 
     const ratio = player.hp / player.maxHp
 
@@ -175,6 +194,20 @@ export class NavigatorVoice {
       }
     }
 
+    // Like enemy AI, ignore the entry route and unarmed convoy transports.
+    // Brief gaps at the edge of sight still belong to the same encounter.
+    let spotted = false
+    if (!state.entryPath?.length) {
+      for (const enemy of state.entities.values()) {
+        if (enemy.kind !== 'ship' || enemy.team !== 'enemy' || enemy.destroyed || enemy.hp <= 0 ||
+            enemy.templateId === 'hull.enemy.transport' || !enemyCanDetectPlayer(enemy, player, state.weather)) continue
+        spotted = state.tick - this.lastSpottedTick > CONTACT_PERSIST_TICKS
+        this.lastSpottedTick = state.tick
+        break
+      }
+    }
+    if (spotted) this.enemyApproachNextTick = state.tick + 300
+
     // enemy close approach (cooldown 10 sec = 300 ticks)
     if (state.tick >= this.enemyApproachNextTick) {
       const CLOSE = 1200
@@ -198,20 +231,29 @@ export class NavigatorVoice {
         this.enqueue(`${w.name}、弾薬切れ`, 'low', 'ammo-empty')
       }
     }
+
+    if (spotted) {
+      this.onSpotted?.()
+      this.enqueue('敵に見つかりました', 'warning', 'enemy-spotted-us')
+    }
   }
 
-  private enqueue(text: string, priority: Priority, clip?: VoiceClipId): void {
-    this.subtitleText = text
+  private enqueue(text: string, priority: Priority, clip?: VoiceClipId | { url?: string }, subtitle = text): void {
+    this.subtitleText = subtitle
     this.subtitleExpiry = Date.now() + Math.max(2500, text.length * 120)
 
     if (this.volume === 0) return
 
+    const url = typeof clip === 'string' ? VOICE_CLIPS[clip] : clip?.url
     if (priority === 'high') {
-      this.queue = [{ text, priority, clip }]
+      this.queue = [{ text, priority, url }]
       this.stopCurrentAudio()
       this.speaking = false
+    } else if (priority === 'warning') {
+      // Sound the alarm immediately, then speak at the next gap in current orders.
+      this.queue.unshift({ text, priority, url })
     } else if (this.queue.length < 3) {
-      this.queue.push({ text, priority, clip })
+      this.queue.push({ text, priority, url })
     }
 
     this.trySpeakNext()
@@ -222,21 +264,11 @@ export class NavigatorVoice {
     const msg = this.queue.shift()!
     this.speaking = true
 
-    if (msg.clip) {
-      this.playVoiceClip(msg)
-      return
-    }
-
-    this.speakWithBrowser(msg.text)
+    if (msg.url) this.playVoiceClip(msg.url, msg.text)
+    else this.speakWithBrowser(msg.text)
   }
 
-  private playVoiceClip(msg: QueuedLine): void {
-    const url = msg.clip ? VOICE_CLIPS[msg.clip] : null
-    if (!url) {
-      this.speakWithBrowser(msg.text)
-      return
-    }
-
+  private playVoiceClip(url: string, text: string): void {
     const audio = new Audio(url)
     const generation = ++this.generation
     audio.volume = this.volume
@@ -248,7 +280,7 @@ export class NavigatorVoice {
       audio.onerror = null
       audio.pause()
       this.currentAudio = null
-      this.speakWithBrowser(msg.text)
+      this.speakWithBrowser(text)
     }
     audio.onended = () => this.finishSpeaking(generation)
     audio.onerror = fallback
@@ -259,7 +291,10 @@ export class NavigatorVoice {
   private speakWithBrowser(text: string): void {
     const generation = ++this.generation
     const synth = window.speechSynthesis
-    if (!synth || this.volume === 0) { this.finishSpeaking(generation); return }
+    if (!synth || typeof SpeechSynthesisUtterance === 'undefined' || this.volume === 0) {
+      this.finishSpeaking(generation)
+      return
+    }
 
     const utt = new SpeechSynthesisUtterance(text)
     utt.lang = 'ja-JP'
@@ -269,8 +304,12 @@ export class NavigatorVoice {
     this.utterance = utt
     utt.onend = () => this.finishSpeaking(generation)
     utt.onerror = () => this.finishSpeaking(generation)
-    synth.speak(utt)
-    if (this.paused) synth.pause()
+    try {
+      synth.speak(utt)
+      if (this.paused) synth.pause()
+    } catch {
+      this.finishSpeaking(generation)
+    }
   }
 
   private finishSpeaking(generation: number): void {

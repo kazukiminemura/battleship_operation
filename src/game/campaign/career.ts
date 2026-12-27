@@ -3,9 +3,9 @@ import { approachStage } from '../data/approach'
 import type { HLGDesign } from '../../designer/hlg-system'
 import { naturalCoastline } from '../data/coastlines'
 import { campaignStages } from '../data/campaign-stages'
+import { CHART_SCALE, chartPatrols, chartPoint } from '../data/sea-scale'
 import type { StageDefinition } from '../data/masterdata'
 import { WEAPON_SHOP } from '../data/weapon-shop'
-import { SeededRandom } from '../simulation/random'
 import type { CombatState, ShipEntity } from '../simulation/types'
 import type { CampaignProgress } from './progress'
 
@@ -33,40 +33,17 @@ export const newCareer = (): Career => ({
   difficulty: 'normal', victories: 0, scrap: 0, plans: 0, nightWins: [], records: [], weapons: [], enemies: [],
 })
 export const enemies = [
-  { id: 'hull.enemy.boat', name: '高速ボート', loot: 'boost' },
-  { id: 'hull.enemy.patrol', name: '哨戒艇', loot: 'boost' },
-  { id: 'hull.enemy.transport', name: '輸送船', loot: 'jackets' },
-  { id: 'hull.enemy.destroyer.basic', name: '駆逐艦', loot: 'boost' },
-  { id: 'hull.cruiser.basic', name: '巡洋艦', loot: 'jackets' },
-  ...enemyClasses.map(({ templateId, label, debut, group }) => ({
+  { id: 'hull.enemy.boat', name: '高速ボート' },
+  { id: 'hull.enemy.patrol', name: '哨戒艇' },
+  { id: 'hull.enemy.transport', name: '輸送船' },
+  { id: 'hull.enemy.destroyer.basic', name: '駆逐艦' },
+  { id: 'hull.cruiser.basic', name: '巡洋艦' },
+  ...enemyClasses.map(({ templateId, label, debut }) => ({
     id: templateId, name: label, debut,
-    loot: group === 'screen' ? 'boost' : 'jackets',
   })),
-  { id: 'hull.enemy.boss.dreadnought', name: '弩級旗艦', loot: 'warhead-control' },
-  ...['疾風', '天蓋', '大和城'].map(id => ({ id, name: id, loot: 'warhead-control' })),
+  { id: 'hull.enemy.boss.dreadnought', name: '弩級旗艦', boss: true },
+  ...['疾風', '天蓋', '大和城'].map(id => ({ id, name: id, boss: true })),
 ]
-export const prototypes = [
-  { id: 'prototype', name: '試製二段徹甲弾', detail: '主砲・副砲威力 ＋45%', guns: .45, scrap: 12, plans: 2 },
-  { id: 'wake-drive', name: '試製雷撃機関', detail: '魚雷・ミサイル威力 ＋60%・旋回速度 ＋35%', warhead: .6, turn: .35, scrap: 24, plans: 1 },
-  { id: 'relay-array', name: '試製広域管制塔', detail: '夜間索敵範囲 ＋70%・装填速度 ＋25%', detection: .7, reload: .25, scrap: 36, plans: 3 },
-]
-export const salvage = [
-  { id: 'boost', name: '高速操舵機', detail: '旋回速度 ＋25%', turn: .25 },
-  { id: 'jackets', name: '耐圧防壁', detail: '最大耐久 ＋15%・旋回速度 ＋12%', hull: .15, turn: .12 },
-  { id: 'warhead-control', name: '遠隔信管', detail: '魚雷・ミサイル威力 ＋70%', warhead: .7 },
-  ...prototypes,
-  { id: 'night-sight', name: '夜光照準器', detail: '夜間索敵範囲 ＋40%・全兵装威力 ＋25%', detection: .4, damage: .25 },
-]
-export const nightTarget = 3
-
-export function developPrototype(p: CampaignProgress, id = 'prototype'): CampaignProgress {
-  const c = p.career
-  const part = prototypes.find(item => item.id === id)
-  if (!c || !part || c.scrap < part.scrap || c.plans < part.plans || p.owned.includes(id)) return p
-  return { ...p, owned: [...p.owned, id], career: {
-    ...c, scrap: c.scrap - part.scrap, plans: c.plans - part.plans,
-  } }
-}
 
 export function difficultyOf(p: CampaignProgress) {
   const mode = p.career?.difficulty
@@ -76,15 +53,15 @@ export function difficultyOf(p: CampaignProgress) {
 const nightStages = campaignStages.map((stage): StageDefinition => {
   if (stage.stage !== 1) return { ...stage, weather: 'night' }
   const reefs = [2100, 4400].map((x, index) => {
-    const land = { id: 'night.reef.' + index, x, y: 8100, rx: 690, ry: 1220 }
+    const land = { id: 'night.reef.' + index, ...chartPoint(stage.origin, x, 8100), rx: 690 * CHART_SCALE, ry: 1220 * CHART_SCALE }
     return { ...land, points: naturalCoastline(land, index, .56) }
   })
   return {
     ...stage, opening: undefined, weather: 'night', name: '双礁水道', destroyers: 6, cruisers: 2,
     approach: '双礁水道。狭い水道を抜け、北の巡洋艦を叩け。',
-    deployment: { x: 3200, y: 10100, angle: -Math.PI / 2 },
-    patrols: [[3200, 8850], [3300, 7350], [2780, 6520], [3900, 6280],
-      [1460, 6440], [4700, 5810], [2660, 5740], [3550, 5100]],
+    deployment: { ...chartPoint(stage.origin, 3200, 10100), angle: -Math.PI / 2 },
+    patrols: chartPatrols(stage.origin, [[3200, 8850], [3300, 7350], [2780, 6520], [3900, 6280],
+      [1460, 6440], [4700, 5810], [2660, 5740], [3550, 5100]]),
     mapObstacles: [...stage.mapObstacles, ...reefs],
   }
 })
@@ -117,7 +94,7 @@ export function medals(record: ServiceRecord) {
     record.victories >= 12 && '歴戦の艦'].filter(Boolean).join('・')
 }
 
-export function recordBattle(p: CampaignProgress, state: CombatState, design: HLGDesign | null | undefined, seed: number) {
+export function recordBattle(p: CampaignProgress, state: CombatState, design: HLGDesign | null | undefined) {
   const player = state.entities.get('ship.player')
   if (player?.kind !== 'ship') return
   const c = p.career ?? newCareer()
@@ -132,27 +109,19 @@ export function recordBattle(p: CampaignProgress, state: CombatState, design: HL
     bosses: (old?.bosses ?? 0) + bosses, escapes: (old?.escapes ?? 0) + Number(won && player.hp > 0 && player.hp <= player.maxHp * .2),
   }
   const mode = difficultyOf(p)
-  const loot = new SeededRandom(seed ^ Math.imul(c.victories + 1, 1009))
-  const found = new Set<string>()
   const discovered = new Set(c.enemies)
   for (const ship of wrecks) {
     const entry = enemies.find(e => e.id === (ship.superweapon ?? ship.templateId))
     if (!entry) continue
     discovered.add(entry.id)
-    if (won && !p.owned.includes(entry.loot) && loot.next() < (mode === 'normal' ? .04 : .08)) found.add(entry.loot)
   }
-  const scrap = won ? wrecks.length : 0
-  const plans = won ? bosses : 0
   const nightWins = new Set(c.nightWins)
   if (won && mode === 'night') nightWins.add(state.stage)
-  if (nightWins.size >= nightTarget && !p.owned.includes('night-sight')) found.add('night-sight')
   const used = new Set([...c.weapons, ...player.weapons.map(w => w.id)])
   const career: Career = {
-    ...c, victories: c.victories + Number(won), scrap: c.scrap + scrap, plans: c.plans + plans,
+    ...c, victories: c.victories + Number(won),
     nightWins: [...nightWins], enemies: [...discovered], weapons: WEAPON_SHOP.filter(w => used.has(w.id)).map(w => w.id),
     records: [record, ...c.records.filter(r => r.key !== key)],
   }
-  const report = ['乗員Lv.' + crewLevel(record), scrap && '部品+' + scrap, plans && '設計図+' + plans,
-    found.size && 'レア+' + found.size].filter(Boolean).join('　')
-  return { career, found: [...found], report }
+  return { career, report: '乗員Lv.' + crewLevel(record) + '　撃沈' + wrecks.length + '隻' }
 }

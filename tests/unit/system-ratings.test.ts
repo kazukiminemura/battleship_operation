@@ -5,8 +5,9 @@ import { initialProgress, outfitFleet } from '../../src/game/campaign/progress'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { partRatings, systemKeys, systemRatings } from '../../src/game/data/system-ratings'
-import { enemyCanDetectPlayer, observerRange, stepDetection } from '../../src/game/simulation/detection'
+import { enemyCanDetectPlayer, observerRange, radarRange, stepDetection, torpedoRange } from '../../src/game/simulation/detection'
 import { stepWeaponCooldowns } from '../../src/game/simulation/weapons'
+import { generateAutoFireCommands } from '../../src/game/simulation/player-auto-commands'
 import type { CombatState, ProjectileEntity, ShipEntity } from '../../src/game/simulation/types'
 
 const player = (state: CombatState) => state.entities.get('ship.player') as ShipEntity
@@ -15,7 +16,7 @@ const base = defaultHLGDesign(hull)
 
 it('assigns every research model a combat effect, caps each independent stat and ignores unrelated parts', () => {
   const parts = [...equipmentByPart].filter(([, data]) => data.tree === 'systems').map(([partId]) => ({ partId }))
-  expect(parts).toHaveLength(264)
+  expect(parts).toHaveLength(309)
   for (const { partId } of parts) {
     const scores = Object.values(partRatings(partId))
     expect(scores.length, partId).toBeGreaterThan(0)
@@ -50,6 +51,39 @@ it('applies only fitted models once and carries actual design steering, ammuniti
   expect(player(outfitFleet(mission, p, base)).systems?.reload).toBe(0)
 })
 
+it.each([
+  ['sonar', 60, 1800, 22000],
+  ['sonar.mk2', 65, 1950, 23500],
+  ['sonar.mkgamma', 100, 3000, 35000],
+] as const)('fits %s alone and detects both above and below water to its rated limits', (model, points, water, surface) => {
+  const bare = { ...base, components: base.components.filter(c => !['part.aux.acoustic', 'part.aux.radar'].includes(c.partId)) }
+  const design = equipAuxiliary(hull, bare, HLG_PART_BY_ID['part.aux.' + model]!)
+  const stats = calculateHLGStats(hull, design)
+  expect(stats.canDeploy).toBe(true)
+  const state = outfitFleet(createInitialState('battleship'), initialProgress(), design, stats)
+  const own = player(state)
+  expect(own.systems).toMatchObject({ sonar: points, radar: points })
+  expect(torpedoRange(own)).toBe(water)
+  expect(radarRange(own, 'clear')).toBe(surface)
+  expect(radarRange(own, 'rain')).toBe(surface * .8)
+  const target = state.entities.get('ship.enemy.boat.01') as ShipEntity
+  target.templateId = 'hull.enemy.battleship'
+  const sub = { ...target, id: 'sub', templateId: 'hull.enemy.submarine' }
+  state.entities = new Map([[own.id, own], [target.id, target], [sub.id, sub]])
+  state.weather = 'clear'
+  state.entryPath = []
+  state.tick = 342 // Sweep east during the dive phase.
+  state.engagementTick = 0
+  target.pos = { ...own.pos, x: own.pos.x + surface }
+  sub.pos = { ...own.pos, x: own.pos.x + water }
+  const seen = stepDetection(state)
+  expect([...seen.radarLocks.keys()]).toEqual([target.id])
+  expect(seen.detectedByPlayer.has(sub.id)).toBe(true)
+  target.pos.x++
+  sub.pos.x++
+  expect(stepDetection(seen).detectedByPlayer.size).toBe(0)
+})
+
 it('extends radar coverage and hides the flagship at the same night distance', () => {
   const state = createInitialState()
   state.weather = 'night'
@@ -60,11 +94,69 @@ it('extends radar coverage and hides the flagship at the same night distance', (
   expect(stepDetection(state).detectedByPlayer.has(target.id)).toBe(false)
   own.systems = systemRatings([{ partId: 'part.aux.fantasy-radar' }, { partId: 'part.aux.optical-camo' }])
   expect(stepDetection(state).detectedByPlayer.has(target.id)).toBe(true)
-  expect(observerRange(own, 'rain')).toBe(13000)
+  expect(observerRange(own, 'rain')).toBe(17600)
   target.pos.x = own.pos.x + 501
   expect(enemyCanDetectPlayer(target, own, 'night')).toBe(false)
   target.pos.x--
   expect(enemyCanDetectPlayer(target, own, 'night')).toBe(true)
+})
+
+it('uses radar range for missile alerts and automatic interception, clearing departing or friendly contacts', () => {
+  const state = createInitialState()
+  state.weather = 'clear'
+  state.entryPath = []
+  const own = player(state)
+  own.weapons = [{ ...own.weapons.find(w => w.type === 'aa')!, id: 'weapon.aa.sam.cl', autoFire: true }]
+  const shot: ProjectileEntity = {
+    kind: 'projectile', weaponType: 'missile', ownerId: 'ship.enemy.boat.01', id: 'incoming',
+    pos: { ...own.pos, x: own.pos.x + 1080 }, vel: { x: -22, y: 0, z: 0 }, destroyed: false,
+    lifetime: 50, initialLifetime: 50, maxHeight: 380, damage: 60,
+  }
+  state.entities.set(shot.id, shot)
+  state.detectedByPlayer.clear()
+  expect(stepDetection(state).missileContact).toBeUndefined()
+  expect(generateAutoFireCommands(state)).toHaveLength(0)
+  own.systems = systemRatings([{ partId: 'part.aux.radar' }])
+  expect(stepDetection(state).missileContact?.distance).toBe(1080)
+  expect(generateAutoFireCommands(state)).toHaveLength(1)
+  shot.pos.x++
+  expect(stepDetection(state).missileContact).toBeUndefined()
+  own.systems.radar = 100
+  shot.pos.x = own.pos.x + 3000
+  const warned = stepDetection(state)
+  expect(warned.missileContact?.distance).toBe(3000)
+  shot.vel.x = 22
+  expect(stepDetection(warned).missileContact).toBeUndefined()
+  shot.vel.x = -22
+  shot.ownerId = own.id
+  expect(stepDetection(state).missileContact).toBeUndefined()
+})
+
+it('plots every in-range hostile round but warns only for the closest approaching one of each kind', () => {
+  const state = createInitialState()
+  const own = player(state)
+  own.systems = systemRatings([{ partId: 'part.aux.radar' }, { partId: 'part.aux.acoustic' }])
+  const add = (id: string, weaponType: 'missile' | 'torpedo', distance: number, extra: Partial<ProjectileEntity> = {}) =>
+    state.entities.set(id, {
+      id, kind: 'projectile', weaponType, ownerId: 'ship.enemy.boat.01',
+      pos: { ...own.pos, x: own.pos.x + distance }, vel: { x: -22, y: 0, z: 0 },
+      lifetime: 60, initialLifetime: 60, maxHeight: 0, damage: 60, destroyed: false, ...extra,
+    })
+  add('outer', 'missile', 1080)
+  add('near', 'missile', 820)
+  add('passed', 'torpedo', -100)
+  add('closing', 'torpedo', 600)
+  add('far', 'missile', 1081)
+  add('outside', 'torpedo', 601)
+  add('ally', 'missile', 200, { ownerId: own.id })
+  add('gone', 'torpedo', 150, { destroyed: true })
+  add('mine', 'torpedo', 200, { weaponId: 'weapon.torpedo.mine.contact' })
+  const result = stepDetection(state)
+  expect(result.detectedThreatIds).toEqual(['outer', 'near', 'passed', 'closing'])
+  expect(result.missileContact?.distance).toBe(820)
+  expect(result.sonarContact?.distance).toBe(600)
+  own.destroyed = true
+  expect(stepDetection(result).detectedThreatIds).toEqual([])
 })
 
 it('warns only for closing enemy torpedoes and clears stale contacts after refitting or passing', () => {
@@ -76,7 +168,7 @@ it('warns only for closing enemy torpedoes and clears stale contacts after refit
     lifetime: 120, initialLifetime: 120, maxHeight: 0, damage: 100,
   }
   state.entities.set(shot.id, shot)
-  own.systems = systemRatings([{ partId: 'part.aux.sonar' }])
+  own.systems = systemRatings([{ partId: 'part.aux.acoustic' }])
   expect(stepDetection(state).sonarContact).toBeUndefined()
   shot.pos.x--
   const warned = stepDetection(state)

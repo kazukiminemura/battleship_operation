@@ -53,6 +53,7 @@ it('skips a nearer obstructed target and picks an open broadside', () => {
   state.entities.set(enemy.id, { ...enemy, pos: ahead })
   state.entities.set('enemy.side', { ...enemy, id: 'enemy.side', pos: side })
   state.detectedByPlayer = new Set([enemy.id, 'enemy.side'])
+  state.radarLocks = new Map([[enemy.id, state.tick], ['enemy.side', state.tick]])
   expect(slotAim(player, 0, ahead).obstruction).toBe('射線遮断')
   expect(generateAutoFireCommands(state)).toMatchObject([{ value: 0, target: side }])
 })

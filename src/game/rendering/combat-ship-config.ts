@@ -1,4 +1,5 @@
 import { TEST_SHIP_ID, TEST_SHIP } from '../data/debug-batteries'
+import { PROTOTYPE_HULLS } from '../data/default-armament'
 import { gunMountGeometry, DESIGN_CELL_METERS } from '../data/gun-mount-geometry'
 import { HAYATE_HULL, HAYATE_ID } from '../data/hayate'
 import * as THREE from 'three'
@@ -22,6 +23,7 @@ export function combatShipPreviewConfig(ship: ShipEntity): ShipDesignerPreviewCo
       type: weapon.type,
       mount: mount.mount ?? combatVisualMount(ship, weapon, index),
       barrels: mount.barrels ?? weapon.barrels,
+      rotation: mount.rotation,
       // Direct starts lack the designer blueprint. Avoid oversized AA tubes
       // pointing into the aft main battery in the standard formations.
       ...(weapon.type === 'aa' ? {
@@ -69,7 +71,8 @@ function hullEntryForShip(ship: ShipEntity): HullCatalogEntry {
   }
 }
 
-function bridgeMountForHull(hull: HullCatalogEntry): { x: number; y: number } {
+function bridgeMountForHull(hull: HullCatalogEntry) {
+  if (hull.templateId === PROTOTYPE_HULLS.cruiser) return { x: 0, y: -.16, compactFunnels: true }
   if (hull.shipType === 'destroyer') return { x: 0, y: -0.20 }
   if (hull.shipType === 'cruiser') return { x: 0, y: -.102 }
   return { x: 0, y: hull.templateId === 'hull.enemy.boss.dreadnought' ? -.103 : -.04 }

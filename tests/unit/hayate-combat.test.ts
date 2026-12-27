@@ -27,6 +27,7 @@ function scenario(distance = 600) {
   state.entities.set(boat.id, boat)
   state.entities.set(enemy.id, enemy)
   state.detectedByPlayer.add(enemy.id)
+  state.radarLocks = new Map([[enemy.id, state.tick]])
   return { state, boat, enemy }
 }
 

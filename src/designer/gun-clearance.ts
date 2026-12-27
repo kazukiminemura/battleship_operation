@@ -79,7 +79,7 @@ function cellCenter(index: number): number {
   return index + 0.5
 }
 
-export function previewWeapon(component: HLGComponentInstance, part: HLGPartDefinition, spec: HLGGridSpec): DesignedWeapon {
+export function weaponFromPart(part: HLGPartDefinition): DesignedWeapon {
   if (!part.type) throw new Error('Missing weapon type')
   // Generic launchers use one mesh per family. Grow it 20% per two extra cells.
   const launcherScale = part.type === 'torpedo' || part.type === 'missile'
@@ -88,15 +88,23 @@ export function previewWeapon(component: HLGComponentInstance, part: HLGPartDefi
     id: part.partId.replace('part.weapon.', ''),
     name: part.name,
     type: part.type,
+    mount: { x: 0, y: 0 },
+    gunGeometry: componentGunGeometry(part),
+    launcherScale,
+    barrels: part.barrels,
+    selected: false,
+  }
+}
+
+export function previewWeapon(component: HLGComponentInstance, part: HLGPartDefinition, spec: HLGGridSpec): DesignedWeapon {
+  return {
+    ...weaponFromPart(part),
     mount: cellToMount(component.cell.c, component.cell.r, spec),
     instanceId: component.instanceId,
     rotation: component.rotation,
     mountHeight: normalizedMountHeight(component.mountHeight),
-    gunGeometry: componentGunGeometry(part),
-    launcherScale,
     designDimensions: { length: spec.lengthM, beam: spec.beamM },
     barrels: component.barrels ?? part.barrels,
-    selected: false,
   }
 }
 
@@ -145,7 +153,7 @@ export function gunClearance(component: HLGComponentInstance, part: HLGPartDefin
     const l = rotated ? part.footprint.w : part.footprint.h
     const h = part.category === 'bridge' ? 12 : part.category === 'funnel' ? 10 : 3
     const clearance: GunClearance = { body: { x: x - w / 2, y: y - l / 2, z, w, l, h }, barrels: [] }
-    const section = part.category === 'bridge' && !part.partId.includes('.rear.') ? 'bridge' : gallerySection(part.partId)
+    const section = gallerySection(part.partId)
     if (frame.profile.kind === 'battleship' && section) {
       const scale = frame.l / BLENDER_REFERENCE_LENGTH
       const across = scale * spec.beamCells / (2 * frame.w * MOUNT_BEAM_SCALE)

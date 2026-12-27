@@ -1,14 +1,13 @@
 import { designHullSize } from '../game/data/hull-size'
 import { systemRatings } from '../game/data/system-ratings'
-import { galleryRating, gallerySection } from '../game/data/yamato-aa'
-import { SHIP_SHAPES } from '../game/data/ship-dimensions'
+import { gallerySection, galleryRating } from '../game/data/yamato-aa'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { PlayerShipType } from '../game/data/masterdata'
 import type { HLGDesign, HLGStats } from './hlg-types'
 import { HLG_PART_BY_ID } from './hlg-parts'
-import { isTorpedoRack, mountCount, mountedWeight } from './hlg-slots'
-import { validateHLGDesign } from './hlg-placement'
 import { calculateArmorStats } from './hlg-armor'
+import { mountedWeight, isTorpedoRack, mountCount } from './hlg-slots'
+import { validateHLGDesign, equipmentCategory } from './hlg-placement'
 
 export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HLGStats {
   const warnings = validateHLGDesign(hull, design)
@@ -21,6 +20,7 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
   let weaponCount = 0
   let powerProvided = 0
   let powerRequired = 0
+  let hasBoiler = false
   let boilerPowerProvided = 0
   let turbinePowerRequired = 0
   let turbinePowerProvided = 0
@@ -32,7 +32,7 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
   for (const component of design.components) {
     const part = HLG_PART_BY_ID[component.partId]
     if (!part) continue
-    const section = SHIP_SHAPES[hull.templateId] === 'battleship' && gallerySection(part.partId)
+    const section = hull.shipType === 'battleship' && gallerySection(part.partId)
     if (section) galleryPower += galleryRating(section)
     totalWeight += mountedWeight(part, component.barrels)
     const multiplier = part.type === 'gun' || isTorpedoRack(part) ? mountCount(part, component.barrels) / mountCount(part) : 1
@@ -51,6 +51,7 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
       turbinePowerRequired += part.requires?.power ?? 0
       turbinePowerProvided += part.provides?.power ?? 0
     } else {
+      if (equipmentCategory(part) === 'boiler') hasBoiler = true
       if (part.engineType) boilerPowerProvided += part.provides?.power ?? 0
       auxPowerRequired += part.requires?.power ?? 0
     }
@@ -61,7 +62,6 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
   const propulsion = Math.max(0, powerProvided - powerRequired)
   const propulsionRatio = Math.min(1.25, propulsion / propulsionTarget(hull.shipType))
   const needsSteam = turbinePowerRequired > 0
-  const hasBoiler = design.components.some(c => c.category === 'boiler')
   const hasPowerSource = hasBoiler || (!needsSteam && boilerPowerProvided > 0)
   const hasTurbine = design.components.some(c => c.category === 'turbine')
   const speed = hasPowerSource && hasTurbine

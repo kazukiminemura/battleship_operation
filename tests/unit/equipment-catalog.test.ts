@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { equipmentByPart, equipmentTrees, isStarterPart } from '../../src/designer/equipment-catalog'
 import { calculateHLGStats, defaultHLGDesign, HLG_PARTS } from '../../src/designer/hlg-system'
 import { equipmentProjects } from '../../src/game/campaign/equipment'
-import { researchTracks } from '../../src/game/campaign/progress'
+import { designResearchLocks, neededResearch } from '../../src/designer/equipment-access'
+import { initialProgress, researchTracks } from '../../src/game/campaign/progress'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { rocketDepth, starterDepth, starterMine } from '../../src/game/data/weapon-branches'
 
@@ -16,7 +17,7 @@ describe('equipment development catalog', () => {
       for (const node of tree.nodes) {
         const legacyIds = node.id === 'missile-3' ? ['missile-3.1', 'missile-3.2', 'missile-3.3', 'missile-5.2']
           : node.id === 'missile-5' ? ['missile-5.1', 'missile-5.3'] : null
-        expect(node.rewards).toHaveLength(legacyIds?.length ?? (node.id === 'artillery-4' ? 8 : node.id === 'engine-1' ? 4 : node.id === 'engine-2' ? 2 : 3))
+        expect(node.rewards).toHaveLength(legacyIds?.length ?? (node.id === 'artillery-4' ? 8 : node.id === 'engine-1' ? 4 : node.id === 'engine-2' ? 8 : 3))
         expect(node.rewards.map(r => r.id)).toEqual(legacyIds ?? node.rewards.map((_, i) => node.id + '.' + (i + 1)))
         expect(node.parts).toEqual(node.rewards.flatMap(r => r.parts))
         for (const reward of node.rewards) {
@@ -40,7 +41,9 @@ describe('equipment development catalog', () => {
               else expect(level.requires).toBeTruthy()
             } else if (bridge && level.mark === '1') {
               expect(level.requires).toBe(reward.id === 'systems-1.2' ? null : level.id.replace('.rear.', '.front.'))
-            } else if (tree.id === 'systems' && (level.mark === '1' || level.mark === '標準')) {
+            } else if (tree.id === 'systems' && level.cost === 0) {
+              expect(level.requires).toBeNull()
+            } else if (tree.id === 'systems' && (level.mark === '1' || level.mark === '標準' || level.id === 'part.aux.mystery')) {
               expect(level.requires).toBeTruthy()
             } else if (index > 0) expect(level.requires).toBe(reward.levels[index - 1]!.id)
             for (const partId of level.partIds) {
@@ -56,6 +59,11 @@ describe('equipment development catalog', () => {
     const basic = ['part.bridge.dd', 'part.bridge.ca', 'part.bridge.bb', 'part.aux.radar']
     for (const part of HLG_PARTS) {
       const id = part.partId
+      if (id === 'part.aux.acoustic' || id === 'part.aux.radar') {
+        expect(equipmentByPart.has(id)).toBe(true)
+        expect(isStarterPart(id, 'destroyer')).toBe(true)
+        continue
+      }
       if (id === starterDepth) {
         expect(equipmentByPart.get(id)?.tree).toBe('asw')
         continue
@@ -83,8 +91,22 @@ describe('equipment development catalog', () => {
   it.each(HULL_CATALOG.filter(h => h.minStage === 1))('keeps $name deployable with no projects', hull => {
     const design = defaultHLGDesign(hull)
     expect(calculateHLGStats(hull, design).canDeploy).toBe(true)
-    for (const { partId } of design.components) {
-      expect(!equipmentByPart.has(partId) || isStarterPart(partId, hull.shipType), partId).toBe(true)
+    const progress = initialProgress()
+    expect(designResearchLocks(design, progress)).toEqual([])
+    const main = design.components.find(c => c.partId.startsWith('part.weapon.weapon.gun.'))!
+    if (hull.shipType === 'destroyer') {
+      for (const { partId } of design.components) {
+        expect(!equipmentByPart.has(partId) || isStarterPart(partId, hull.shipType), partId).toBe(true)
+      }
+    } else {
+      expect(isStarterPart(main.partId, hull.shipType)).toBe(false)
+      expect(neededResearch(main.partId, hull.shipType, progress)).toBeDefined()
+      const extra = { ...main, instanceId: 'extra' }
+      const duplicate = { ...design, components: [...design.components, extra] }
+      expect(designResearchLocks(duplicate, progress, design).map(lock => lock.id)).toEqual([main.partId])
+      const expanded = structuredClone(design)
+      expanded.components.find(c => c.instanceId === main.instanceId)!.barrels = main.barrels! + 1
+      expect(designResearchLocks(expanded, progress, design).map(lock => lock.id)).toEqual([main.partId])
     }
     for (const id of ['gun.100mm.l30', 'gun.127mm.l30', 'aa.20mm.dd', 'torpedo.533mm.basic']) {
       expect(isStarterPart('part.weapon.weapon.' + id, hull.shipType)).toBe(true)

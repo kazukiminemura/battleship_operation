@@ -1,13 +1,10 @@
+import { accelerateBattle } from './battle-clock'
 import { expect, test } from '@playwright/test'
 
 test('hunts submarines on the fourth campaign chart and unlocks the fifth after extraction', async ({ page }, info) => {
   test.setTimeout(100000)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.route('**/src/game/simulation/ticker.ts*', async route => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace('this.accumulator += delta', 'this.accumulator += 0.6')
-    await route.fulfill({ response, body })
-  })
+  await accelerateBattle(page, 0.6)
   await page.addInitScript(() => {
     const key = 'battleship-campaign-v1'
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ stage: 4, unlocked: 4 }))

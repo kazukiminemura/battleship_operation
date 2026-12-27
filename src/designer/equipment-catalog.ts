@@ -1,3 +1,4 @@
+import { starterSensors } from '../game/data/equipment-series'
 import { equipmentProjects, equipmentTreeIds } from '../game/campaign/equipment'
 import type { PlayerShipType } from '../game/data/masterdata'
 import { starterWeapons } from '../game/data/weapon-catalog'
@@ -19,7 +20,7 @@ const titles: Record<TreeId, [string, ...string[]]> = {
 
 const starterParts = new Set([
   ...Object.values(starterWeapons).map(w => 'part.weapon.' + w.id),
-  starterMine,
+  starterMine, ...starterSensors,
   'part.bridge.dd', 'part.boiler.light', 'part.turbine.light', 'part.funnel.small',
 ])
 

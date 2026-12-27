@@ -1,3 +1,4 @@
+import { skipOpening, openPartShortcuts } from './designer-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { starterGun } from '../../src/game/data/weapon-catalog'
 
@@ -22,6 +23,7 @@ async function saveExtraGun(page: Page, funds: number) {
   await enterDesigner(page)
   const weapons = page.locator('button.sd-hlg-component--weapon')
   await expect(weapons).toHaveCount(10)
+  await openPartShortcuts(page)
   await page.getByRole('button', { name: '主砲を1基追加' }).click()
   await expect(weapons).toHaveCount(11)
   await page.getByRole('button', { name: '設計図管理', exact: true }).click()
@@ -51,6 +53,7 @@ test('only the extra gun is charged on confirmation and it remains owned after r
   await expect(purchase.getByRole('listitem')).toContainText(starterGun.cost.toLocaleString('ja-JP'))
   expect(await credits(page)).toBe(funds)
   await purchase.getByRole('button', { name: '購入して出撃' }).click()
+  await skipOpening(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
   expect(await credits(page)).toBe(17)
 
@@ -58,6 +61,7 @@ test('only the extra gun is charged on confirmation and it remains owned after r
   await enterDesigner(page)
   await expect(page.locator('button.sd-hlg-component--weapon')).toHaveCount(11)
   await deploy.click()
+  await skipOpening(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
   expect(await credits(page)).toBe(17)
 })

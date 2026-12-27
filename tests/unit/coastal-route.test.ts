@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { createInitialState } from '../../src/game/data/masterdata'
+import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
+import { CHART_SCALE, chartPoint } from '../../src/game/data/sea-scale'
 import { generateAutoPilotCommands } from '../../src/game/simulation/ai'
 import { coastalWaypoint } from '../../src/game/simulation/coastal-route'
 import { applyMoveCommand, applyRotateCommand, applyStopCommand, stepMovementAndCollisions } from '../../src/game/simulation/movement'
@@ -20,11 +21,14 @@ it('chooses the same water waypoint after another destination and leaves open ch
 it('sails around the eastern cape to the stage 54 defense station with time to hold it', () => {
   let s = createInitialState('battleship', 54)
   let ship = s.entities.get('ship.player') as ShipEntity
-  ship = { ...ship, pos: { x: 16280, y: 7120, z: 0 }, speed: 1.789, maxSpeed: 1.789, angle: 2.36 }
+  const { origin } = STATIC_DATA.stages[53]!
+  ship = { ...ship, pos: { ...chartPoint(origin, 16280, 7120), z: 0 }, speed: 1.789, maxSpeed: 1.789, angle: 2.36 }
   s.entities = new Map([[ship.id, ship]])
-  const target = { x: 8000, y: 4000, z: 0 }
+  const target = { ...chartPoint(origin, 8000, 4000), z: 0 }
   s.operation = { kind: 'defend', target, ticks: 0 }
-  for (s.tick = 1; s.tick <= 185 * 30; s.tick++) {
+  // A 35 km direct leg alone takes 440 seconds without passage acceleration.
+  // Keep the original detour allowance at the uncompressed chart scale.
+  for (s.tick = 1; s.tick <= 185 * CHART_SCALE * 30; s.tick++) {
     for (const cmd of generateAutoPilotCommands(s)) {
       ship = cmd.type === 'stop' ? applyStopCommand(ship) : applyMoveCommand(applyRotateCommand(ship, cmd), cmd)
     }

@@ -18,3 +18,10 @@ export function roundRect(
   ctx.quadraticCurveTo(x, y, x + r, y)
   ctx.closePath()
 }
+
+/** Keep drawing modules importable in headless simulations. Missing art uses the renderer's fallback. */
+export function loadSpriteSheet(url: string) {
+  const image = typeof Image === 'undefined' ? null : new Image()
+  if (image) image.src = url
+  return { image, ready: image?.decode().catch(() => undefined) ?? Promise.resolve() }
+}

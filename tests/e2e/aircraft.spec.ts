@@ -10,7 +10,6 @@ test('detected strike aircraft appear over the battlefield and disappear after i
     const canvas = document.createElement('canvas')
     document.body.replaceChildren(canvas)
     const renderer = new CanvasRenderer(canvas)
-    renderer.setZoom(4)
     const ctx = canvas.getContext('2d')!
     const results: Record<string, number> = {}
     const base = createInitialState('destroyer', 31)

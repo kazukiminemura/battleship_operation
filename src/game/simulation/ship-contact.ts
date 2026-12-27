@@ -7,9 +7,11 @@ export function shipContactDimensions(ship: ShipEntity): { length: number; beam:
   return { length, beam: length / shipLengthToBeam(shape, ship.templateId) }
 }
 
-export function contactEnvelope(ship: ShipEntity) {
+export function contactEnvelope(ship: ShipEntity, padding = 0) {
   const dimensions = shipContactDimensions(ship)
-  return { ...dimensions, diagonal: Math.hypot(dimensions.length, dimensions.beam) }
+  const length = dimensions.length + 2 * padding
+  const beam = dimensions.beam + 2 * padding
+  return { length, beam, diagonal: Math.hypot(length, beam) }
 }
 
 /** Minimum translation between the two oriented hull envelopes, or no contact. */

@@ -1,9 +1,9 @@
 import type { BuildingEntity, CombatState, Command, Entity, ShipEntity, Vec3, ProjectileEntity } from './types'
-import { canAttackSubmarine, isSubmarine, isSubmerged } from './anti-submarine'
-import { isDepthCharge, isSeabedBase } from './depth-charge'
+import { canAttackSubmarine, isSubmarine } from './anti-submarine'
+import { isDepthCharge } from './depth-charge'
 import { isInterceptableProjectile } from './interception'
 import { getWeaponConfig } from './weapon-strategies'
-import { observerRange } from './detection'
+import { activeRadar, missileRange, observerRange } from './detection'
 import { slotAim } from './weapons'
 
 type Blocked = (slot: number, reason: 'range' | 'arc') => void
@@ -15,8 +15,7 @@ export function generateAutoFireCommands(state: CombatState, salvo = state.tick 
 
 export function generateShipFireCommands(state: CombatState, player: ShipEntity, salvo = false, manual: readonly Command[] = [], blocked?: Blocked): Command[] {
   const cmds: Command[] = []
-  // Spot contacts during approach without starting automatic fire before engagement.
-  if (state.entryPath?.length || player.destroyed || player.team !== 'player') return cmds
+  if (player.destroyed || player.team !== 'player') return cmds
 
   const enabled = (w: ShipEntity['weapons'][number], slot: number) => {
     if (w.ammo <= 0 || !(w.autoFire || (salvo && w.type !== 'aa'))) return false
@@ -24,11 +23,13 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     const mounts = w.mounts?.length ? w.mounts : [w]
     return mounts.some((_, index) => !player.damageControl?.guns[`${slot}:${index}`])
   }
-  if (!player.weapons.some((w, slot) => enabled(w, slot) && w.cooldownTick <= 0)) return cmds
+  const ready = (w: ShipEntity['weapons'][number]) =>
+    w.cooldownTick <= 0 && ((salvo && w.type !== 'aa') || !w.autoFireDelayTicks)
+  if (!player.weapons.some((w, slot) => enabled(w, slot) && ready(w))) return cmds
 
   const enemies = [...state.entities.values()].filter(
     e => e.kind === 'ship' && !(e as ShipEntity).destroyed && (e as ShipEntity).team === 'enemy' &&
-         state.detectedByPlayer.has(e.id)
+         state.detectedByPlayer.has(e.id) && state.radarLocks.has(e.id)
   ) as ShipEntity[]
 
   // Rally on the same visible ship, even if another escort is closer to a different target.
@@ -41,32 +42,31 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     : undefined
   const buildings = [...state.entities.values()].filter(
     e => e.kind === 'building' && !(e as BuildingEntity).destroyed && (e as BuildingEntity).team === 'enemy' &&
-         state.detectedByPlayer.has(e.id)
+         state.detectedByPlayer.has(e.id) && state.radarLocks.has(e.id)
   ) as BuildingEntity[]
 
   const surfaceTargets = [
     ...enemies.map(e => ({ pos: e.pos, vel: e.vel, kind: 'ship' as const,
-      submerged: isSubmerged(e, state), submarine: isSubmarine(e) })),
-    ...buildings.map(b => ({ pos: b.pos, vel: { x: 0, y: 0, z: 0 }, kind: 'building' as const,
-      seabed: isSeabedBase(b.templateId) })),
+      boss: e.templateId === 'hull.enemy.boss.dreadnought', submarine: isSubmarine(e) })),
+    ...buildings.map(b => ({ pos: b.pos, vel: { x: 0, y: 0, z: 0 }, kind: 'building' as const })),
   ]
 
+  const radar = leader?.kind === 'ship' && activeRadar(leader) ? leader : undefined
   const projectileTargets: { pos: Vec3; vel: Vec3; kind: 'projectile' }[] = [...state.entities.values()]
     .filter(e => e.kind === 'projectile')
     .map(e => e as ProjectileEntity)
-    .filter(p => isIncomingThreat(p, player, state.entities, state.weather))
+    .filter(p => radar && isIncomingThreat(p, radar, state.entities, state.weather))
     .map(p => ({ pos: p.pos, vel: p.vel, kind: 'projectile' as const }))
 
   const aircraftTargets = [...state.entities.values()]
-    .filter(e => e.kind === 'aircraft' && !e.destroyed && state.detectedByPlayer.has(e.id))
+    .filter(e => e.kind === 'aircraft' && !e.destroyed && state.detectedByPlayer.has(e.id) && state.radarLocks.has(e.id))
     .map(e => { const plane = e as import('./types').AircraftEntity; return { pos: plane.pos, vel: plane.vel, kind: 'aircraft' as const } })
 
   if (surfaceTargets.length === 0 && projectileTargets.length === 0 && aircraftTargets.length === 0) return cmds
 
   type Target = (typeof surfaceTargets | typeof projectileTargets | typeof aircraftTargets)[number]
-  const diving = (target: Target) => target.kind === 'ship' && target.submerged === true
-  const underwater = (target: Target) => (target.kind === 'ship' && target.submarine) ||
-    (target.kind === 'building' && target.seabed)
+  const boss = (target: Target) => target.kind === 'ship' && target.boss
+  const submarine = (target: Target) => target.kind === 'ship' && target.submarine
   const assigned = new Map<Target, number>()
   const manualSlots = new Set<number>()
   for (const cmd of manual) {
@@ -101,14 +101,14 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     const { maxRange, speed } = getWeaponConfig(weapon.id, weapon.type)
     let inRange = false
     for (const target of candidates) {
-      if (target.kind === 'building' && target.seabed !== charge) continue
-      if (diving(target) && !canAttackSubmarine(weapon.id)) continue
+      if (target.kind === 'building' && charge) continue
       const dx = target.pos.x - player.pos.x
       const dy = target.pos.y - player.pos.y
       const d = Math.sqrt(dx * dx + dy * dy)
       if (!charge && d > maxRange) continue
       const aim = target.kind === 'aircraft' || ((weapon.type !== 'aa' || canAttackSubmarine(weapon.id)) && target.kind === 'ship')
-        ? predictLeadPosition(player.pos, target, speed) : { ...target.pos }
+        ? predictLeadPosition(player.pos, target, speed)
+        : { ...target.pos }
       const solution = slotAim(player, weaponSlot, aim)
       if ((charge || weapon.type === 'gun' || weapon.type === 'secondary') && solution.distance > maxRange) continue
       inRange = true
@@ -116,7 +116,7 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
       options.push({ target, distance: d, aim })
     }
     if (options.length) plans.push({ slot: weaponSlot, options })
-    else if (weapon.cooldownTick <= 0 && weapon.type !== 'aa') blocked?.(weaponSlot, inRange ? 'arc' : 'range')
+    else if (ready(weapon) && weapon.type !== 'aa') blocked?.(weaponSlot, inRange ? 'arc' : 'range')
   }
 
   // Give constrained weapons first choice. Break ties by distance, then entity order.
@@ -124,11 +124,10 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
   for (const { slot: weaponSlot, options } of plans) {
     const weapon = player.weapons[weaponSlot]!
     const { target: selected, aim: aimPos } = options.reduce((best, option) => {
-      // Reserve suitable weapons for submerged contacts when the sonar sees one.
-      if (diving(option.target) !== diving(best.target)) return diving(option.target) ? option : best
-      if (isDepthCharge(weapon.id) && underwater(option.target) !== underwater(best.target)) {
-        return underwater(option.target) ? option : best
+      if (isDepthCharge(weapon.id) && submarine(option.target) !== submarine(best.target)) {
+        return submarine(option.target) ? option : best
       }
+      if (boss(option.target) !== boss(best.target)) return boss(option.target) ? option : best
       if (focus) {
         if (option.target.pos === focus.pos) return option
         if (best.target.pos === focus.pos) return best
@@ -137,7 +136,7 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
       return diff < 0 || (diff === 0 && option.distance < best.distance) ? option : best
     })
     assigned.set(selected, (assigned.get(selected) ?? 0) + 1)
-    if (weapon.cooldownTick > 0) continue
+    if (!ready(weapon)) continue
     cmds.push({
       tick: state.tick,
       actorId: player.id,
@@ -162,7 +161,7 @@ function isIncomingThreat(
   if (ownerTeam !== 'enemy') return false
   const dx = projectile.pos.x - player.pos.x
   const dy = projectile.pos.y - player.pos.y
-  const detectionRange = observerRange(player, weather)
+  const detectionRange = projectile.weaponType === 'missile' ? missileRange(player, weather) : observerRange(player, weather)
   return dx * dx + dy * dy <= detectionRange * detectionRange
 }
 

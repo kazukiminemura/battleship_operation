@@ -264,14 +264,15 @@ export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
   ship.userData.designInspiration = profile.inspiration
   if (shape === 'yukimura') {
     ship.userData.designInspiration = 'Green-hat plush snowman with red-green scarf'
-  } else if (config.structures !== undefined) {
+  }
+  if (config.structures !== undefined) {
     addDesignedStructures(ship, config.structures, profile, l, w, h, MATERIALS)
   } else if (layout !== 'carrier' && layout !== 'submarine') addHistoricalSuperstructure(ship, profile, l, w, h * 0.44, config.towerMount, MATERIALS,
     config.weapons.map(weapon => ({
       x: -weapon.mount.y * l * MOUNT_LENGTH_SCALE,
       z: weapon.mount.x * w * MOUNT_BEAM_SCALE,
       radius: weapon.type === 'gun' ? profile.gunScale * 0.43 : 0.13,
-    })), layout === 'hybrid' ? 'bridgeOnly' : shape === 'battleship' ? 'yamato' : 'standard')
+    })), layout === 'hybrid' ? 'bridgeOnly' : shape === 'battleship' || shape === 'yukimura' ? 'yamato' : 'standard')
 
   if (shape === 'battleship') {
     if (!hasFlightDeck(config.hull) && hasAircraftStations(frame, config.weapons, config.structures ?? [])) ship.add(yamatoStern(l))

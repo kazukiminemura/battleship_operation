@@ -50,10 +50,10 @@ it.each(engineSeries.filter(s => s.key === 'gas' || s.key === 'nuclear'))(
     const steam = design.components.find(c => c.category === 'turbine')!
     const mixed = { ...design, components: design.components.map(c => c === boiler
       ? { ...c, category: steam.category, partId: models[0]!.partId } : c) }
-    const invalid = calculateHLGStats(battleship, mixed)
-    expect(invalid.warnings).toEqual(['蒸気タービンにはボイラーが必要です'])
-    expect(invalid.canDeploy).toBe(false)
-    expect(invalid.speed).toBe(0)
+    const replacement = calculateHLGStats(battleship, mixed)
+    expect(replacement.warnings).toEqual(key === 'nuclear' ? [] : ['蒸気タービンにはボイラーが必要です'])
+    expect(replacement.canDeploy).toBe(key === 'nuclear')
+    expect(replacement.speed > 0).toBe(key === 'nuclear')
     design.components = design.components.filter(c => c.category !== 'boiler' && (key === 'gas' || c.category !== 'funnel'))
     const engine = design.components.find(c => c.category === 'turbine')!
     let previous = 0

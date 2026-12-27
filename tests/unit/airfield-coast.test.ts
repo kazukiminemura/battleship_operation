@@ -45,7 +45,7 @@ describe('airfield sorties and irregular coast', () => {
     const entities = new Map(state.entities)
     entities.set(plane.id, plane)
     entities.set(player.id, { ...player, weapons: [{ id: 'aa', name: 'AA', type: 'aa', autoFire: true, cooldownTick: 0, ammo: 20, maxAmmo: 20, firingArc: { center: 0, width: Math.PI * 2 } }] })
-    const flying = { ...state, tick: 100, entities, detectedByPlayer: new Set([plane.id]) }
+    const flying = { ...state, tick: 100, entities, detectedByPlayer: new Set([plane.id]), radarLocks: new Map([[plane.id, 100]]) }
     expect(generateAutoFireCommands(flying)).toHaveLength(1)
     const bombed = stepAircraft(flying)
     expect((bombed.entities.get(plane.id) as AircraftEntity).phase).toBe('return')

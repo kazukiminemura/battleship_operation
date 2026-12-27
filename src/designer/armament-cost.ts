@@ -1,3 +1,5 @@
+import { prototypeBatteries } from '../game/data/default-armament'
+import { starterLoadout } from '../game/data/weapon-catalog'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { HLG_PART_BY_ID, isTorpedoRack, mountCount, type HLGDesign, type HLGPartDefinition } from './hlg-system'
 
@@ -14,7 +16,7 @@ export function armamentPrice(part: HLGPartDefinition, barrels?: number) {
 
 interface Item { id: string; name: string; count: number; price: number }
 
-function inventory(design: HLGDesign, stock?: CampaignProgress['armaments']) {
+function inventory(design: HLGDesign, stock?: CampaignProgress['armaments'], includeLegacy = false) {
   const items = new Map<string, Item>()
   function add(id: string, name: string, count: number, price: number) {
     if (count > 0 && price > 0) items.set(id, { id, name, count: (items.get(id)?.count ?? 0) + count, price })
@@ -31,6 +33,14 @@ function inventory(design: HLGDesign, stock?: CampaignProgress['armaments']) {
     const part = HLG_PART_BY_ID[component.partId]
     if (part) addMount(part, 1, component.barrels)
   }
+  // Previously supplied guns and tubes remain in the hull's inventory after
+  // refitting the factory preset, including those in old saved blueprints.
+  if (includeLegacy && prototypeBatteries[design.hullTemplateId]) {
+    for (const weapon of starterLoadout(design.shipClass)) {
+      const part = HLG_PART_BY_ID['part.weapon.' + weapon.id]!
+      for (const mount of weapon.mounts ?? []) addMount(part, 1, mount.barrels)
+    }
+  }
   // Older saves paid for whole racks under the original equipment ID.
   for (const [id, count] of Object.entries(stock ?? {})) {
     const part = HLG_PART_BY_ID[id]
@@ -40,7 +50,7 @@ function inventory(design: HLGDesign, stock?: CampaignProgress['armaments']) {
 }
 
 export function armamentQuote(design: HLGDesign, standard: HLGDesign, stock: CampaignProgress['armaments']) {
-  const included = inventory(standard, stock)
+  const included = inventory(standard, stock, true)
   const items: Item[] = []
   let total = 0
   for (const item of inventory(design).values()) {

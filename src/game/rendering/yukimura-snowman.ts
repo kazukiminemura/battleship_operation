@@ -17,17 +17,28 @@ export function buildYukimuraSnowman(length: number): THREE.Group {
   const snow = cloth(0xfff3de), green = cloth(0x075b37), red = cloth(0xb70f24)
   const orange = cloth(0xff870c)
   const black = new THREE.MeshStandardMaterial({ color: 0x090b0d, roughness: .13, metalness: .12 })
-  function ball(name: string, at: number[], size: number[], material: THREE.Material) {
+  // Leave the bridge galleries and funnel clear below the scarf.
+  const mascot = new THREE.Group()
+  mascot.position.set(.19, 1.38, 0)
+  mascot.scale.setScalar(.69)
+  root.add(mascot)
+  function ball(name: string, at: number[], size: number[], material: THREE.Material, parent = mascot) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), material)
     m.name = name
     m.position.set(at[0]!, at[1]!, at[2]!)
     m.scale.set(size[0]!, size[1]!, size[2]!)
     m.castShadow = true; m.receiveShadow = true
-    root.add(m)
+    parent.add(m)
     return m
   }
-  // A soft elongated snow hull carries the user's deck-mounted armament.
-  ball('snow-hull', [0, -.12, 0], [6.25, .65, 1.02], snow)
+  // A flat snow deck seats the guns. The snow column supports the mascot even
+  // on a custom design with a relocated bridge.
+  const hull = ball('snow-hull', [0, -.12, 0], [6.25, .8, 1.02], snow, root)
+  ball('snow-column', [.19, .8, 0], [.32, .77, .30], snow, root)
+  const vertices = hull.geometry.attributes.position!
+  const deck = (.35 - hull.position.y) / hull.scale.y
+  for (let i = 0; i < vertices.count; i++) vertices.setY(i, Math.min(deck, vertices.getY(i)))
+  hull.geometry.computeVertexNormals()
   ball('plush-body', [0, 1.05, 0], [1.25, 1.35, 1.18], snow)
   ball('plush-head', [.03, 2.95, 0], [1.20, 1.13, 1.24], snow)
   for (const side of [-1, 1]) {
@@ -42,13 +53,13 @@ export function buildYukimuraSnowman(length: number): THREE.Group {
     const z = -.64 + i / 24 * 1.28
     smile.push(new THREE.Vector3(1.07 - Math.abs(z) * .18, 2.48 + .4 * z * z, z))
   }
-  root.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smile), 32, .025, 6, false), black))
+  mascot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smile), 32, .025, 6, false), black))
   ball('green-hat-crown', [-.13, 3.9, 0], [1.23, .83, 1.33], green)
   ball('hat-soft-tip', [-.42, 4.48, .10], [.48, .5, .48], green)
   const brim = new THREE.Mesh(new THREE.TorusGeometry(1.12, .25, 16, 64), green)
   brim.name = 'rolled-hat-brim'; brim.rotation.x = Math.PI / 2
   brim.position.set(0, 3.67, 0); brim.scale.set(1, 1.12, 1)
-  root.add(brim)
+  mascot.add(brim)
   // Alternating knitted segments wrap the neck, including its back.
   for (let i = 0; i < 16; i++) {
     const a = i / 16 * Math.PI * 2

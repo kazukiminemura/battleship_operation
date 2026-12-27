@@ -6,11 +6,13 @@ import { loadProgress, saveProgress } from './game/campaign/storage'
 import { resetGameData } from './game/storage/reset-game-data'
 import { createResetControl } from './game/ui/reset-control'
 import { showEnding } from './game/ui/ending'
+import { campaignMovies, movieAfterVictory } from './game/data/campaign-movies'
 import { BossAlert } from './game/ui/boss-alert'
 import { BattleSequence } from './game/ui/battle-sequence'
+import { missionBrief } from './game/ui/mission-brief'
 import { CanvasRenderer } from './game/rendering/canvas'
 import { HUD } from './game/ui/hud'
-import { battleViewport } from './game/rendering/battle-viewport'
+import { battleViewport, nextCombatZoom } from './game/rendering/battle-viewport'
 import { InputAdapter } from './game/input/adapter'
 import { FixedTicker } from './game/simulation/ticker'
 import { combatStep } from './game/simulation/combat'
@@ -91,7 +93,7 @@ function main(): void {
   const stageIntro   = new StageIntroScreen(canvas)
   const results      = new ResultsScreen(canvas)
   const sound        = new SoundSystem()
-  const navigator    = new NavigatorVoice()
+  const navigator    = new NavigatorVoice(() => sound.playSpottedWarning())
   const briefingVoice = new StageBriefingVoice()
   const musicDirector = new CombatMusicDirector()
   const audioSettings = createAudioSettings({
@@ -118,11 +120,11 @@ function main(): void {
   const zoomReset = document.getElementById('zoom-reset')!
   const initialZoom = renderer.getZoom()
   const setCombatZoom = (level: number) => {
-    renderer.setZoom(Math.round(level * 10) / 10)
+    renderer.setZoom(level)
     zoomReset.textContent = `${renderer.getZoom().toFixed(2)}×`
   }
-  const onZoomIn = () => setCombatZoom(renderer.getZoom() + .1)
-  const onZoomOut = () => setCombatZoom(renderer.getZoom() - .1)
+  const onZoomIn = () => setCombatZoom(nextCombatZoom(renderer.getZoom(), 1))
+  const onZoomOut = () => setCombatZoom(nextCombatZoom(renderer.getZoom(), -1))
   document.getElementById('zoom-in')!.addEventListener('click', onZoomIn)
   document.getElementById('zoom-out')!.addEventListener('click', onZoomOut)
   zoomReset.addEventListener('click', () => setCombatZoom(initialZoom))
@@ -163,6 +165,7 @@ function main(): void {
   let campaign = loadProgress()
   let reward: CampaignReward | undefined
   let currentStage = campaign.stage
+  let openingLap: number | undefined
   const updateCampaign = (next: CampaignProgress) => {
     const saved = saveProgress(next)
     // Keep payment and ownership together if the browser refuses the purchase.
@@ -212,11 +215,15 @@ function main(): void {
     navigator.reset()
     const showDesigner = () => screens.openDesigner(
       () => screens.move('title', () => screens.closeDesigner(true)),
-      (result) => screens.move('briefing', () => {
-        screens.closeDesigner(false)
-        applyPrepResult(result)
-        screens.toStageIntro(currentStage, bgmEnabled, STATIC_DATA.stages[currentStage - 1]?.opening !== 'submarines')
-      }),
+      (result) => {
+        const opening = currentStage === 1 && openingLap !== campaign.laps
+        screens.move('briefing', () => {
+          if (opening) openingLap = campaign.laps
+          screens.closeDesigner(false)
+          applyPrepResult(result)
+          screens.toStageIntro(currentStage, bgmEnabled, STATIC_DATA.stages[currentStage - 1]?.opening !== 'submarines')
+        }, opening ? campaignMovies[0] : undefined)
+      },
       continueCurrentDesign ? currentPrepResult() : null,
       currentStage, campaign, updateCampaign, destination === 'port',
     )
@@ -240,7 +247,7 @@ function main(): void {
     musicDirector.reset()
     bossAlert.reset()
     setCombatZoom(initialZoom)
-    screens.toCombat(bgmEnabled, currentStage)
+    screens.toCombat(bgmEnabled, currentStage, debugMode ? undefined : missionBrief(state))
     sequence.start(debugMode)
     input.setSuspended(sequence.active)
   }
@@ -339,7 +346,6 @@ function main(): void {
     if (id.startsWith('command:')) {
       const action = id.slice(8)
       if (action === 'pause') togglePause()
-      else if (action === 'sim') toggleDebugMap()
       else input.performControl(action)
       return true
     }
@@ -445,7 +451,7 @@ function main(): void {
       }
     }
 
-    if (e.code === 'KeyD' && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && screens.mode !== 'designer') {
+    if (e.code === 'KeyD' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && screens.mode !== 'designer') {
       e.preventDefault()
       if (!e.repeat) toggleDebugMap()
       return
@@ -600,7 +606,13 @@ function main(): void {
       if (mode === 'results') { results.render(state, accessKeysVisible, reward); return }
 
       // combat
-      if (sequence.resultsReady) { screens.move('results', enterResults); return }
+      if (sequence.resultsReady) {
+        if (!screens.transitioning) {
+          const movie = reward && state.missionResult === 'completed' ? movieAfterVictory(state.stage) : undefined
+          screens.move('results', enterResults, movie)
+        }
+        return
+      }
       if (!sequence.active && !paused && !document.hidden) input.setSuspended(false)
 
       const player = state.entities.get('ship.player')

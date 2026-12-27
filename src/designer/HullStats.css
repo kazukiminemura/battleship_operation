@@ -1,0 +1,20 @@
+.sd-hull-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 14px;
+  margin: 5px 0 10px;
+  font: 12px/1.5 sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.sd-hull-stats > span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 4px;
+  color: #aecad6;
+}
+.sd-hull-stats b { color: #eff8ff; white-space: nowrap; }
+.sd-hull-tree .sd-hull-stats { margin-bottom: 0; }
+@media (min-width: 640px) {
+  .sd-hull-tree .sd-hull-stats { grid-template-columns: repeat(3, 1fr); }
+}

@@ -1,3 +1,5 @@
+import { accelerateBattle } from './battle-clock'
+import { skipOpening } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
 test('first visit connects all four stations and allows replay or skip', async ({ page }) => {
@@ -21,11 +23,7 @@ test('first visit connects all four stations and allows replay or skip', async (
 test('first battle guides the player through reservation, combat and smoke reload', async ({ page }, info) => {
   test.setTimeout(90000)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.route('**/src/game/simulation/ticker.ts*', async route => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace('this.accumulator += delta', 'this.accumulator += (window.fast ? 2 : delta)')
-    await route.fulfill({ response, body })
-  })
+  await accelerateBattle(page, 'toggle')
   await page.addInitScript(() => {
     const draw = CanvasRenderingContext2D.prototype.fillText
     CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
@@ -39,6 +37,7 @@ test('first battle guides the player through reservation, combat and smoke reloa
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await skipOpening(page)
   await expect(page.locator('.home-port')).toHaveCount(0)
   await page.keyboard.press('Enter')
   const canvas = page.locator('#game-canvas')

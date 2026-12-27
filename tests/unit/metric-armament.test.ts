@@ -145,7 +145,9 @@ describe('Blender armament at hull scale', () => {
         expect(tubes).toHaveLength(weapon.barrels ?? 0)
         if (weapon.type === 'torpedo') {
           const size = new THREE.Box3().setFromObject(mount.clone(), true).getSize(new THREE.Vector3())
-          expect(size.x / MODEL_UNITS_PER_METRE).toBeCloseTo(9.6 * .533 / .61, 3)
+          // The cruiser's 61 cm banks point outboard, the destroyer's 53.3 cm tubes fore and aft.
+          if (kind === 'cruiser') expect(size.z / MODEL_UNITS_PER_METRE).toBeCloseTo(9.6, 3)
+          else expect(size.x / MODEL_UNITS_PER_METRE).toBeCloseTo(9.6 * .533 / .61, 3)
         }
       }
     }

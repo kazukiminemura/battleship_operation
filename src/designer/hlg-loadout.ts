@@ -5,8 +5,8 @@ import type { WeaponTemplate } from '../game/data/masterdata'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
 import type { DesignedWeapon, ShipDesignLayout } from '../game/data/ship-design-layout'
 import type { HLGDesign } from './hlg-types'
+import { hlgGridSpec, structureFootprint } from './hlg-grid'
 import { HLG_PART_BY_ID } from './hlg-parts'
-import { hlgGridSpec } from './hlg-grid'
 import { weaponSlotGroups } from './hlg-slots'
 
 export function hlgDesignToLoadout(hull: HullCatalogEntry, design: HLGDesign): WeaponTemplate[] {
@@ -61,7 +61,7 @@ export function designLayoutFromHLG(hull: HullCatalogEntry, design: HLGDesign): 
         instanceId: component.instanceId, partId: part.partId, name: part.name,
         category: component.category, mount: part.category === 'aux' ? { x: 0, y: 0 } : cellToMount(component.cell.c, component.cell.r, spec),
         rotation: component.rotation,
-        footprint: { length: part.footprint.h / spec.lengthCells, beam: part.footprint.w / spec.beamCells },
+        footprint: structureFootprint(part, component.rotation, spec),
         internal: part.category === 'aux' || part.category === 'boiler' || part.category === 'turbine' || part.category === 'armor' || part.allowedZones.includes('internal'),
       }]
     }),

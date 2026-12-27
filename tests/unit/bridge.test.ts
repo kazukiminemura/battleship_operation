@@ -1,3 +1,4 @@
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { getVeteranLoadout } from './veteran-loadout'
 import { expect, it, vi } from 'vitest'
 import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
@@ -20,9 +21,13 @@ it('unlocks the reef channel after one lap and allows a fleet to clear it', () =
   const sea = sortieStage(p, 1)
   expect(sea.mapObstacles.filter(o => o.id.startsWith('night.reef.'))).toHaveLength(2)
   let state = outfitFleet(createInitialState('battleship', sea, getVeteranLoadout('battleship')), p)
+  const flagship = state.entities.get('ship.player')
+  if (flagship?.kind !== 'ship') throw new Error('missing flagship')
+  flagship.systems = systemRatings([{ partId: 'part.aux.radar' }])
   expect(state.weather).toBe('night')
   const rng = createRngStreams(1704)
-  for (let n = 0; n < 4100 && !state.extraction && state.missionResult === 'none'; n++) {
+  // Keep the night search with the starter radar separate from the extraction budget.
+  for (let n = 0; n < 900 * TPS && !state.extraction && state.missionResult === 'none'; n++) {
     state = combatStep(state, [], rng, STATIC_DATA)
   }
   expect(state.extraction).toBeDefined()
@@ -31,7 +36,7 @@ it('unlocks the reef channel after one lap and allows a fleet to clear it', () =
     state = combatStep(state, [], rng, STATIC_DATA)
   }
   expect(state.missionResult).toBe('completed')
-}, 20000)
+}, 40000)
 
 it('distinguishes disabled and partially operational mounts from jamming', () => {
   const ship = createInitialState().entities.get('ship.player')
@@ -65,7 +70,7 @@ it('restores the selected entry route and defaults old or invalid saves to stand
       const stage = sortieStage(restored, 1)
       expect(stage.approachRoute).toBe(approach)
       expect(stage.weather).toBe('night')
-      expect(stage.entryPath?.at(-1)).toEqual({ x: 3200, y: 10100 })
+      expect(stage.entryPath?.at(-1)).toEqual({ x: 41_440, y: 57_860 })
     }
   } finally {
     vi.unstubAllGlobals()

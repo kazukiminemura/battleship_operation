@@ -1,9 +1,24 @@
 import { expect, it } from 'vitest'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { campaignPhases, phaseFor } from '../../src/game/data/campaign-phases'
+import { campaignMovies, movieAfterVictory } from '../../src/game/data/campaign-movies'
 import { beginExtraction, evaluateMission, evaluateObjective, FLAGSHIP_ID } from '../../src/game/simulation/mission'
 import { prepareOperation, requiresOperation, stepOperation } from '../../src/game/simulation/operations'
 import { initialProgress, settleMission } from '../../src/game/campaign/progress'
+
+it('connects each phase finale to the next opening chapter and leaves the ending to stage 60', () => {
+  expect(campaignMovies.map(movie => movie.phase.first)).toEqual([1, 11, 21, 31, 41, 51])
+  expect(campaignMovies.map(movie => movie.chapter.title)).toEqual([
+    '途切れた定時便', '白紙の時刻表', '十隻の影', '四分遅れの朝', '波間の息', '帰港船団',
+  ])
+  for (const { stage } of STATIC_DATA.stages) {
+    const movie = movieAfterVictory(stage)
+    if ([10, 20, 30, 40, 50].includes(stage)) {
+      expect(movie?.phase).toBe(phaseFor(stage + 1))
+      expect(movie?.captions).toHaveLength(3)
+    } else expect(movie).toBeUndefined()
+  }
+})
 
 function sink(state: ReturnType<typeof createInitialState>, id: string) {
   const ship = state.entities.get(id)

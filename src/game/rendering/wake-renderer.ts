@@ -1,6 +1,6 @@
 import { FoamBatch, FOAM_VARIANTS } from './foam-batch'
-import { MOVEMENT_SCALE } from '../simulation/movement'
-import type { ShipEntity } from '../simulation/types'
+import { movementScale } from '../simulation/movement'
+import type { CombatState, ShipEntity } from '../simulation/types'
 import type { BowProfile } from './bow-profile'
 
 type WorldToScreen = (wx: number, wy: number) => [number, number]
@@ -22,7 +22,7 @@ export class ShipWakeRenderer {
   private trails = new Map<string, SternTrailPoint[]>()
   private lastRecordedTick = -1
 
-  update(ships: readonly ShipEntity[], tick: number, waterline: WaterlinePoint): void {
+  update(ships: readonly ShipEntity[], tick: number, waterline: WaterlinePoint, state: Pick<CombatState, 'opening'> = {}): void {
     if (tick === this.lastRecordedTick) return
     if (tick < this.lastRecordedTick) this.trails.clear()
     this.lastRecordedTick = tick
@@ -38,7 +38,7 @@ export class ShipWakeRenderer {
         // A collision correction or sudden change of heading is not propulsion.
         // Let the old foam dissipate without drawing across the displacement.
         const distance = last ? Math.hypot(stern.x - last.x, stern.y - last.y) : 0
-        const expected = last ? (tick - last.tick) * MOVEMENT_SCALE * Math.max(Math.abs(ship.speed), Math.abs(last.speed)) : 0
+        const expected = last ? (tick - last.tick) * movementScale(state) * Math.max(Math.abs(ship.speed), Math.abs(last.speed)) : 0
         const gap = !last || last.speed * ship.speed < 0 || distance > expected * 2 + 5 ||
           Math.cos(ship.angle - last.heading) < .9
         if (gap || tick - last.tick >= TRAIL_RECORD_INTERVAL) {

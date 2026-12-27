@@ -4,12 +4,14 @@ import { MAX_TORPEDO_TUBES } from '../data/default-armament'
 import { onTarget, turretPivot, type Turret } from './turret-traverse'
 import { blockedByGun } from './gun-line-of-fire'
 import { mineKind } from './mines'
+import { commandDelayTicks } from './command-delay'
 import { isDepthCharge } from './depth-charge'
 import { MAX_MAIN_GUN_BARRELS } from './types'
 import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent, Vec3, WeaponMount } from './types'
 import type { SeededRandom } from './random'
 import { getWeaponConfig, projectileFlightTicks } from './weapon-strategies'
 import { ballisticProfile, calcDispersionHalfAngle } from './gun-profiles'
+import { radarSpreadReduction } from '../data/system-ratings'
 import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
 export { WEAPON_CONFIGS } from './weapon-strategies'
 
@@ -23,9 +25,16 @@ export function stepWeaponCooldowns(state: CombatState): CombatState {
     const ship = entity as ShipEntity
     const rushing = id === 'ship.player' && state.tick < (state.rush?.until ?? 0)
     const weapons = ship.weapons.map(w => {
-      if (w.cooldownTick <= 0) return w
+      if (w.cooldownTick <= 0) {
+        return w.autoFireDelayTicks ? { ...w, autoFireDelayTicks: w.autoFireDelayTicks - 1 } : w
+      }
       const rate = (w.reloadRate ?? 1) * (rushing && w.type !== 'aa' ? 3 : 1)
-      return { ...w, cooldownTick: Math.max(0, Math.round((w.cooldownTick - rate) * 100) / 100) }
+      const cooldownTick = Math.max(0, Math.round((w.cooldownTick - rate) * 100) / 100)
+      // Start the wait on reload completion, even when auto-fire is toggled off.
+      if (cooldownTick === 0 && id === 'ship.player') {
+        return { ...w, cooldownTick, autoFireDelayTicks: commandDelayTicks(ship.systems?.command ?? 0) }
+      }
+      return { ...w, cooldownTick }
     })
     entities.set(id, { ...ship, weapons })
   }
@@ -108,8 +117,10 @@ export function fireWeaponAtSlot(
     const grouped = weapon.ammo > 1 && (mountEntries.length > 1 || barrelOffsets.length > 1)
     const concentration = grouped ? ship.systems?.concentration ?? 0 : 0
     const interference = 1 + .12 * (barrelOffsets.length - 1)
+    const longRange = Math.max(0, 2 * dist / cfg.maxRange - 1)
+    const radarFactor = ship.damageControl?.jam ? 1 : 1 - radarSpreadReduction(ship.systems?.radar ?? 0) * longRange
     const spread = profile ? calcDispersionHalfAngle(profile, dist, cfg.maxRange)
-      * dispersion * (1 - concentration / 200) * areaFactor * interference : 0
+      * dispersion * (1 - concentration / 200) * areaFactor * interference * radarFactor : 0
     const flightTicks = projectileFlightTicks(dist, cfg)
     const speed = cfg.speed
 
@@ -168,7 +179,7 @@ export function fireWeaponAtSlot(
   if (totalShots === 0 || !firstMuzzle) return state
 
   const updatedWeapons = ship.weapons.map((w, i) =>
-    i === weaponIdx ? { ...w, cooldownTick: cfg.cooldown, ammo: ammoRemaining } : w
+    i === weaponIdx ? { ...w, cooldownTick: cfg.cooldown, autoFireDelayTicks: 0, ammo: ammoRemaining } : w
   )
 
   const firedEvent: CombatEvent = {

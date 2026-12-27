@@ -30,6 +30,13 @@ describe('historical fleet appearance', () => {
       })
       expect(funnels).toHaveLength(kind === 'battleship' ? 1 : 2)
       expect(weapons.map(m => m.userData['weaponId'])).toEqual(entity.weapons.flatMap(m => (m.mounts?.length ? m.mounts : [m]).map(() => m.id)))
+      if (kind === 'cruiser') {
+        // No. 3 sits ahead of the bridge but trains aft, unlike the first two turrets.
+        const forward = weapons.filter(m => m.userData.weaponId === 'weapon.gun.203mm.l50' && m.position.x > 0)
+        const bearings = forward.sort((a, b) => b.position.x - a.position.x)
+          .map(m => Math.sign(new THREE.Vector3(0, 0, -1).applyQuaternion(m.quaternion).x))
+        expect(bearings).toEqual([1, 1, -1])
+      }
       expect(JSON.stringify(entity)).toBe(before)
       for (const part of weapons) expect(Number.isFinite(part.position.y)).toBe(true)
     })

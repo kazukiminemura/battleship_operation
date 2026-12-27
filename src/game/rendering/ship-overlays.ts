@@ -100,6 +100,28 @@ export function renderShipStatusOverlays(
     const compact = (compactView || zoomLevel < 1) && ship.team !== 'player'
 
     ctx.save()
+    // Preserve the physical hull size for aiming. Use a heading arrow for
+    // friendly ships and a diamond for detected enemies below readable size.
+    if (dim.l * view.iso.scale < 12) {
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.beginPath()
+      if (ship.team === 'player') {
+        const [sx, sy] = view.project(ship.pos.x + Math.cos(ship.angle), ship.pos.y + Math.sin(ship.angle))
+        ctx.rotate(Math.atan2(sy - cy, sx - cx))
+        ctx.moveTo(8, 0); ctx.lineTo(-6, -5); ctx.lineTo(-3, 0); ctx.lineTo(-6, 5)
+        ctx.fillStyle = ship.id === 'ship.player' ? '#8bffeb' : '#85beff'
+      } else {
+        ctx.moveTo(0, -5); ctx.lineTo(5, 0); ctx.lineTo(0, 5); ctx.lineTo(-5, 0)
+        ctx.fillStyle = boss ? '#ffaff1' : '#ff856f'
+      }
+      ctx.closePath()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = '#031421'
+      ctx.stroke()
+      ctx.fill()
+      ctx.restore()
+    }
     if (!compact && (boss || ship.team === 'player')) {
       ctx.globalCompositeOperation = 'screen'
       ctx.strokeStyle = `rgba(${accent},0.30)`

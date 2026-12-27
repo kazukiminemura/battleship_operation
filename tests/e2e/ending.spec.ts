@@ -1,9 +1,29 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
-test('final victory shows the ending and credits before the next lap', async ({ page }, testInfo) => {
+async function observeMovieAudio(page: Page) {
   await page.addInitScript(() => {
-    localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 60, unlocked: 60 }))
+    const clips = new Map<string, HTMLMediaElement>()
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      clips.set(new URL(this.src, location.href).pathname.split('/').pop()!, this)
+      return play.call(this)
+    }
+    Object.assign(window, { movieClips: clips })
   })
+}
+
+async function expectMovieAudio(page: Page, phase: number) {
+  const music = ['night-patrol', 'northbound', 'thin-line', 'silent-bearing', 'undertow', 'daybreak']
+  await expect.poll(() => page.evaluate(names => names.every(name => {
+    const clip = Reflect.get(window, 'movieClips').get(name) as HTMLMediaElement | undefined
+    return clip && !clip.paused && !clip.muted && clip.volume > 0 && clip.currentTime > .5
+  }), [`movie-${phase}.mp3`, `${music[phase - 1]}.mp3`])).toBe(true)
+}
+
+async function finishPhase(page: Page, stage: number) {
+  await page.addInitScript(stage => {
+    localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage, unlocked: stage }))
+  }, stage)
   // Skip the approach and simulate the last sinking. Leave the actual extraction
   // check in place until the test moves the ship into its assigned zone.
   await page.route('**/src/game/simulation/mission.ts*', async route => {
@@ -26,20 +46,87 @@ test('final victory shows the ending and credits before the next lap', async ({ 
   await page.getByRole('button', { name: '出撃', exact: true }).click()
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.keyboard.press('Space')
-  const ending = page.getByRole('dialog', { name: 'エンディング' })
   await expect(page.locator('html')).toHaveAttribute('data-extracting', 'true', { timeout: 15000 })
-  await expect(ending).toBeHidden()
+  await expect(page.getByRole('dialog', { name: 'エンディング' })).toBeHidden()
+  await expect(page.locator('dialog[data-campaign-movie]')).toHaveCount(0)
   const pending = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-campaign-v1') ?? '{}'))
-  expect(pending.stage).toBe(60)
+  expect(pending.stage).toBe(stage)
   expect(pending.laps ?? 0).toBe(0)
   await page.evaluate(() => { document.documentElement.dataset.arrive = 'true' })
+}
+
+test('the opening leads to the first briefing and does not repeat on returning to port', async ({ page }, info) => {
+  await observeMovieAudio(page)
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      if (text.includes('途切れた定時便')) this.canvas.dataset.briefing = text
+      draw.call(this, text, x, y, maxWidth)
+    }
+  })
+  await page.goto('/')
+  await page.keyboard.press('Enter')
+  const sortie = page.getByRole('button', { name: '出撃', exact: true })
+  await sortie.click()
+  const movie = page.locator('dialog[data-campaign-movie="1"]')
+  await expect(movie).toBeVisible()
+  await expect(movie.locator('p')).toContainText('宮古')
+  await expectMovieAudio(page, 1)
+  await expect(movie.locator('p')).toHaveCSS('opacity', '1')
+  const canvas = page.locator('#game-canvas')
+  await expect(canvas).not.toHaveAttribute('data-briefing', /途切れた定時便/)
+  await page.screenshot({ path: info.outputPath('opening.png') })
+  await page.keyboard.press('Space')
+  await expect(movie).toBeHidden()
+  await expect(canvas).toHaveAttribute('data-briefing', /第1話.*途切れた定時便/)
+  expect(await page.evaluate(() => Reflect.get(window, 'movieClips').get('movie-1.mp3').paused)).toBe(true)
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.home-port')).toBeVisible()
+  await sortie.click()
+  await expect(page.locator('.home-port')).toHaveCount(0)
+  await expect(movie).toBeHidden()
+})
+
+for (const [stage, phase, cue] of [
+  [10, 2, '港長'], [20, 3, '鳴門'], [30, 4, '通学船'], [40, 5, '疾風'], [50, 6, '天蓋'],
+] as const) test(`stage ${stage} victory plays phase ${phase} before continuing to stage ${stage + 1}`, async ({ page }, info) => {
+  test.setTimeout(60000)
+  await observeMovieAudio(page)
+  if (stage === 40) await page.emulateMedia({ reducedMotion: 'reduce' })
+  await finishPhase(page, stage)
+  const movie = page.locator(`dialog[data-campaign-movie="${phase}"]`)
+  await expect(movie).toBeVisible({ timeout: 18000 })
+  await expect(movie.locator('p')).toContainText(cue)
+  await expectMovieAudio(page, phase)
+  await expect(movie.locator('p')).toHaveCSS('opacity', '1')
+  const progress = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-campaign-v1')!))
+  expect(progress).toMatchObject({ stage: stage + 1, unlocked: stage + 1 })
+  await page.keyboard.press('n')
+  await expect(movie).toBeVisible()
+  await page.screenshot({ path: info.outputPath(`phase-${phase}.png`) })
+  if (stage === 50) {
+    await expect(movie.locator('section')).toBeVisible({ timeout: 17000 })
+    await expect(movie.locator('section')).toContainText('帰港船団')
+  } else {
+    await page.keyboard.press('Escape')
+  }
+  await expect(movie).toBeHidden()
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
+  await page.keyboard.press('n')
+  await expect(page.locator('.home-port')).toBeVisible({ timeout: 10000 })
+})
+
+test('final victory shows the ending and credits before the next lap', async ({ page }, testInfo) => {
+  await finishPhase(page, 60)
+  const ending = page.getByRole('dialog', { name: 'エンディング' })
   await expect(ending).toBeVisible({ timeout: 18000 })
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   await expect(ending.getByText('全便、定刻どおり。')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('ending.png'), animations: 'disabled' })
   await page.keyboard.press('n')
   await page.keyboard.press('Enter')
-  await expect(ending.locator('#music-credit')).toContainText('OpenAI Sound')
+  await expect(ending.locator('#music-credit')).toHaveText('OpenAI Sound')
   await page.setViewportSize({ width: 375, height: 667 })
   await page.screenshot({ path: testInfo.outputPath('credits.png'), animations: 'disabled' })
   const done = ending.getByRole('button', { name: '戦果を見る' })

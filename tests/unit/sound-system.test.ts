@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SoundSystem } from '../../src/game/audio/sounds'
+import { BGM_TRACKS } from '../../src/game/audio/music-tracks'
 import type { CombatEvent } from '../../src/game/simulation/types'
 
-// Verify the bundled soundtrack regardless of files installed on the developer's PC.
-vi.mock('../../src/game/audio/local-music', () => ({ localMusic: null }))
+it('uses only the 28 bundled Pages tracks across all scenes', () => {
+  const tracks = new Set(Object.values(BGM_TRACKS).flatMap(mode => mode.urls))
+  expect(tracks.size).toBe(28)
+  for (const url of tracks) expect(url).toContain('/assets/audio/patrol/')
+})
 
 class Param {
   value = 0
@@ -95,6 +99,25 @@ describe('SoundSystem mix and playback lifecycle', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
   })
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it('sounds two short detection pulses and respects pause and effects mute', () => {
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    const tones = vi.spyOn(ctx, 'createOscillator')
+    sound.setPaused(true)
+    sound.playSpottedWarning()
+    sound.setPaused(false)
+    sound.setEffectsVolume(0)
+    sound.playSpottedWarning()
+    expect(tones).not.toHaveBeenCalled()
+    sound.setEffectsVolume(.8)
+    sound.playSpottedWarning()
+    expect(tones).toHaveBeenCalledTimes(2)
+    for (const [i, result] of tones.mock.results.entries()) {
+      expect(result.value.start).toHaveBeenCalledWith(i * .16)
+      expect(result.value.stop).toHaveBeenCalledOnce()
+    }
+  })
 
   it('retries blocked music on unlock and resumes the audio context', async () => {
     const sound = new SoundSystem()

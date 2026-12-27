@@ -24,6 +24,7 @@ export type SpeedLevel = 'full' | 'cruise' | 'slow' | 'stop' | 'reverse'
 export type WeatherCondition = 'clear' | 'rain' | 'night'
 
 export interface WeaponMount {
+  rotation?: 0 | 90 | 180 | 270
   muzzle?: MuzzleGeometry
   instanceId?: string
   mount?: { x: number; y: number }
@@ -38,6 +39,8 @@ export interface WeaponState extends WeaponMount {
   type: WeaponType
   mounts?: WeaponMount[]
   cooldownTick: number
+  /** Remaining post-reload wait for automatic fire only. */
+  autoFireDelayTicks?: number
   reloadRate?: number
   damageRate?: number
   ammo: number
@@ -161,6 +164,8 @@ export interface RushState {
 export interface CombatState {
   enemyModifiers?: Readonly<{ hp: number; attack: number; speed: number }>
   sonarContact?: { pos: Vec3; distance: number }
+  missileContact?: { pos: Vec3; distance: number }
+  detectedThreatIds?: string[]
   entryPath?: { x: number; y: number }[]
   approachRoute?: import('../data/approach').Approach
   engagementTick?: number
@@ -182,10 +187,13 @@ export interface CombatState {
   weather: WeatherCondition
   mapObstacles: MapObstacle[]
   entities: Map<string, Entity>
+  /** Sorted ship ID pairs already charged for the current contact. */
+  impactPairs?: readonly (readonly [string, string])[]
   eventLog: CombatEvent[]
   missionResult: 'none' | 'completed' | 'failed'
   metrics: Metrics
   detectedByPlayer: Set<string>                // entity IDs currently visible to player
+  radarLocks: Map<string, number>             // target ID to last successful radar sweep tick
   enemyContacts: Map<string, EnemyContact>     // last known positions of enemy ships
 }
 

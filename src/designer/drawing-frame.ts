@@ -1,3 +1,4 @@
+import { PROTOTYPE_HULLS, YUKIMURA_ID } from '../game/data/default-armament'
 import { gallerySection } from '../game/data/yamato-aa'
 import { hasAircraftStations, signalRigging } from '../game/rendering/yamato-deck'
 import { yamatoStern } from '../game/rendering/yamato-stern'
@@ -12,6 +13,7 @@ import { MODEL_UNITS_PER_METRE } from '../game/rendering/metric-armament'
 import { addWeapon, deckRise, MATERIALS, MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE, shipFrame } from '../game/rendering/weapon-model'
 import { finishedHull, hasFlightDeck } from '../game/rendering/national-fittings'
 import { cellToMount, previewWeapon } from './gun-clearance'
+import { structureFootprint } from './hlg-grid'
 import { designLayoutFromHLG, type HLGDesign, hlgGridSpec, type HLGComponentInstance, type HLGPartDefinition, towerMountFromHLG } from './hlg-system'
 
 // The editable grid covers only the mountable part of the ship. Its legacy cells
@@ -31,7 +33,9 @@ export function drawingFrame(hull: HullCatalogEntry) {
   const left = 500 + DRAWING_LENGTH * MOUNT_LENGTH_SCALE + spec.topR * pitch - width
   // Centre the standard mast-to-keel silhouette above the dimension line (y=270).
   // Keep a fixed baseline so changing equipment never moves the hull under the pointer.
-  const waterline = 196
+  const waterline = hull.templateId === PROTOTYPE_HULLS.cruiser ? 215
+    : hull.templateId === PROTOTYPE_HULLS.battleship ? 208
+      : hull.templateId === YUKIMURA_ID ? 176 : 196
   const origin = (component: HLGComponentInstance) => {
     const mount = cellToMount(component.cell.c, component.cell.r, spec)
     return {
@@ -176,7 +180,7 @@ export function partDrawing({ model, hull, spec, scale }: Frame, component: HLGC
       addDesignedStructures(group, [{
         instanceId: component.instanceId, partId: part.partId, name: part.name,
         category: component.category, mount, rotation: component.rotation, internal: false,
-        footprint: { length: part.footprint.h / spec.lengthCells, beam: part.footprint.w / spec.beamCells },
+        footprint: structureFootprint(part, component.rotation, spec),
       }], model.profile, model.l, model.w, model.h, MATERIALS)
     }
     group.position.y = -model.h * .44

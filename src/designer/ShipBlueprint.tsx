@@ -34,6 +34,9 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
   const frame = drawingFrame(hull)
   const [pointerRow, setPointerRow] = useState<number | null>(null)
   const { spec, waterline, metre, pitch } = frame
+  // The snowman rises above the normal mast limit. Keep the drag scale in sync with the viewBox.
+  const headroom = frame.model.shape === 'yukimura' ? 215 : 0
+  const drawingHeight = DRAWING_HEIGHT + headroom
   // Side drags keep the transverse position. For new parts project all available rows.
   const source = placement ?? design.components.find(c => c.instanceId === (dragRef.current?.id ?? selectedId))
   const track = placement ? undefined : dragRef.current?.origin.c ?? source?.cell.c
@@ -91,7 +94,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
       onMovePreview?.({ instanceId: drag.id, cell: drag.origin, copying: true, hidden: true })
     }
     if (drag.cell.r === drag.origin.r && Math.abs(event.clientX - drag.x) < 5) return
-    const cell = sideDragCell(drag.origin, event.clientX - drag.x, rect.width, rect.height, spec.rows, pitch, DRAWING_HEIGHT)
+    const cell = sideDragCell(drag.origin, event.clientX - drag.x, rect.width, rect.height, spec.rows, pitch, drawingHeight)
     setPointerRow(cell.r)
     if (drag.copying) {
       drag.cell = cell.r === drag.origin.r ? cell : target(cell.r)
@@ -123,7 +126,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
   }
   return <section className="sd-blueprint" aria-label="艦船側面図">
     <div className="sd-drawing-caption"><span>SIDE ELEVATION / 側面図</span><span>← 艦尾　　艦首 →</span></div>
-    <svg ref={svgRef} viewBox={`0 0 1000 ${DRAWING_HEIGHT}`} role="group" aria-label={`${hull.name}の側面配置図`}
+    <svg ref={svgRef} viewBox={`0 ${-headroom} 1000 ${drawingHeight}`} role="group" aria-label={`${hull.name}の側面配置図`}
       onPointerMove={event => {
         if (!source || dragRef.current || event.buttons) return
         setPointerRow(rowAt(event.clientX, event.clientY))

@@ -1,7 +1,8 @@
-import { engineSeries } from '../game/data/propulsion'
+import { bridgeShape } from '../game/data/bridge-shape'
 import { STARTER_TORPEDO_TUBES } from '../game/data/default-armament'
+import { engineSeries } from '../game/data/propulsion'
 import { exhaustParts } from '../game/data/exhaust'
-import { bridgeMark, bridgeModels, equipmentSeries } from '../game/data/equipment-series'
+import { bridgeModels, equipmentSeries, bridgeMark } from '../game/data/equipment-series'
 import { specifications } from '../game/data/extended-weapons'
 import { isDebugBattery } from '../game/data/debug-batteries'
 import { TICKS_PER_SECOND } from '../game/simulation/ticker'
@@ -10,7 +11,7 @@ import type { WeaponType } from '../game/simulation/types'
 import { WEAPON_SHOP } from '../game/data/weapon-shop'
 import { isDepthCharge } from '../game/simulation/depth-charge'
 import { PLAYER_AMMO_MULTIPLIER } from '../game/data/weapon-catalog'
-import type { HLGZone, HLGFootprint, HLGPartDefinition } from './hlg-types'
+import type { HLGPartDefinition, HLGFootprint, HLGZone } from './hlg-types'
 
 export const FOOTPRINT_SCALE = 2
 
@@ -69,16 +70,14 @@ const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?
 }
 
 const bridgeClasses = { dd: 'destroyer', ca: 'cruiser', bb: 'battleship' } as const
-
 const bridgeNames = { dd: '駆逐', ca: '巡洋', bb: '戦艦' }
-
 const bridgeCountries = { jp: '日', us: '米', uk: '英', de: '独' }
 
 const INSPIRED_BRIDGE_PARTS: HLGPartDefinition[] = bridgeModels.map(model => ({
   partId: model.partId,
   name: bridgeNames[model.hull] + (model.position === 'front' ? '前' : '後') + '艦橋（' + bridgeCountries[model.country] + '）',
   category: 'bridge',
-  footprint: scaledFootprint(...model.footprint),
+  footprint: bridgeShape(model.partId)!.footprint,
   weight: model.weight,
   cost: model.cost,
   allowedShipClasses: [bridgeClasses[model.hull]],
@@ -86,7 +85,26 @@ const INSPIRED_BRIDGE_PARTS: HLGPartDefinition[] = bridgeModels.map(model => ({
   provides: model.aaControl ? { command: model.command, aaControl: model.aaControl } : { command: model.command },
 }))
 
+function auxiliary(key: string, name: string, weight: number, cost: number): HLGPartDefinition {
+  return { partId: 'part.aux.' + key, name, weight, cost, category: 'aux', footprint: scaledFootprint(2, 2),
+    allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['internal'] }
+}
+
 const INSPIRED_AUX_PARTS: HLGPartDefinition[] = [
+  auxiliary('acoustic', '音波探信儀', 60, 300),
+  { partId: 'part.aux.radar', name: '電波探信儀', category: 'aux', footprint: scaledFootprint(2, 2), weight: 80, cost: 350, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { aaControl: 1 } },
+  auxiliary('gravity-field', '防御重力場', 380, 1600),
+  auxiliary('mystery', '謎の装置', 180, 1400),
+  auxiliary('mystery-drive', '謎の推進装置', 220, 1500),
+  auxiliary('aegis-basic', 'イージスシステム', 200, 1300),
+  auxiliary('charm', 'お守り装置', 80, 900),
+  auxiliary('surprise', 'びっくり装置', 100, 1000),
+  auxiliary('bargain', 'お得装置', 100, 950),
+  auxiliary('fake-results', '戦果捏造装置', 120, 1200),
+  auxiliary('drain', '脱力装置', 150, 1300),
+  auxiliary('acceleration', '急加減速制御装置', 160, 1200),
+  auxiliary('fire-director', '新型火器管制装置', 180, 1500),
+  auxiliary('explosive', '新型炸薬', 160, 1100),
   { partId: 'part.aux.em-barrier', name: '電磁防壁III', category: 'aux', footprint: scaledFootprint(3, 3), weight: 480, cost: 1300, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'internal'], requires: { power: 35 }, provides: { command: 1 } },
   { partId: 'part.aux.radio-sight', name: '電波照準儀VI', category: 'aux', footprint: scaledFootprint(2, 2), weight: 120, cost: 620, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { aaControl: 1, accuracyAssist: 0.08 } },
   { partId: 'part.aux.radio-jammer', name: '電波妨害装置VI', category: 'aux', footprint: scaledFootprint(2, 2), weight: 150, cost: 720, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['mid', 'deck'], requires: { power: 12 }, provides: { aaControl: 1 } },
@@ -122,7 +140,8 @@ function expandSeries(base: HLGPartDefinition): HLGPartDefinition[] {
   const original = variants.findIndex(variant => variant.id === base.partId)
   const name = base.name.replace(/(III|VI|γ)$/, '')
   return variants.map(({ id, mark }, index) => ({
-    ...base, seriesId: base.partId, partId: id, name: base.category === 'bridge' ? name.replace('（', bridgeMark(mark) + '（') : name + mark,
+    ...base, footprint: base.category === 'bridge' ? bridgeShape(id)!.footprint : base.footprint,
+    seriesId: base.partId, partId: id, name: base.category === 'bridge' ? name.replace('（', bridgeMark(mark) + '（') : name + bridgeMark(mark),
     // One step saves 2% of the original model's tonnage, rounded to whole tonnes.
     weight: Math.round(base.weight * (1 + (original - index) * .02)),
   }))
@@ -143,13 +162,12 @@ const engineParts = engineSeries.flatMap(({ key, models }) => models.map((model,
 
 export const HLG_PARTS: HLGPartDefinition[] = [
   ...WEAPON_SHOP.map(toWeaponPart),
-  { partId: 'part.bridge.dd', name: '小型艦橋', category: 'bridge', footprint: scaledFootprint(3, 3), weight: 180, cost: 400, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['mid', 'deck'], provides: { command: 1 } },
-  { partId: 'part.bridge.ca', name: '大型艦橋', category: 'bridge', footprint: scaledFootprint(4, 4), weight: 520, cost: 900, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'deck'], provides: { command: 2, aaControl: 1 } },
-  { partId: 'part.bridge.bb', name: '戦艦艦橋', category: 'bridge', footprint: scaledFootprint(5, 5), weight: 900, cost: 1400, allowedShipClasses: ['battleship'], allowedZones: ['mid', 'deck'], provides: { command: 3, aaControl: 2 } },
+  { partId: 'part.bridge.dd', name: '小型艦橋', category: 'bridge', footprint: bridgeShape('part.bridge.dd')!.footprint, weight: 180, cost: 400, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['mid', 'deck'], provides: { command: 1 } },
+  { partId: 'part.bridge.ca', name: '大型艦橋', category: 'bridge', footprint: bridgeShape('part.bridge.ca')!.footprint, weight: 520, cost: 900, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'deck'], provides: { command: 2, aaControl: 1 } },
+  { partId: 'part.bridge.bb', name: '戦艦艦橋', category: 'bridge', footprint: bridgeShape('part.bridge.bb')!.footprint, weight: 900, cost: 1400, allowedShipClasses: ['battleship'], allowedZones: ['mid', 'deck'], provides: { command: 3, aaControl: 2 } },
   ...INSPIRED_BRIDGE_PARTS.flatMap(expandSeries),
-  ...exhaustParts(scaledFootprint),
+  ...exhaustParts(),
   ...engineParts,
-  { partId: 'part.aux.radar', name: '射撃管制レーダー', category: 'aux', footprint: scaledFootprint(2, 2), weight: 80, cost: 350, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { aaControl: 1 } },
   { partId: 'part.aux.perfect-aim', name: '必中演算装置', category: 'aux', footprint: scaledFootprint(3, 2), weight: 240, cost: 1800, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { command: 1, aaControl: 2, accuracyAssist: 1.0 } },
   { partId: 'part.aux.fantasy-radar', name: '超越照準レーダー', category: 'aux', footprint: scaledFootprint(3, 3), weight: 180, cost: 1200, allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['fore', 'mid', 'deck'], provides: { aaControl: 3, accuracyAssist: 0.18 } },
   { partId: 'part.aux.gravity-stabilizer', name: '重力安定装置', category: 'aux', footprint: scaledFootprint(4, 3), weight: 520, cost: 1600, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'internal'], requires: { power: 40 }, provides: { accuracyAssist: 0.12 } },

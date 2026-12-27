@@ -1,11 +1,11 @@
 import { test, expect } from '@playwright/test'
-import { openPort, returnToPort, enterDesigner, openDesigner, purchaseAndDeploy } from './designer-helpers'
+import { openPort, returnToPort, enterDesigner, openDesigner, purchaseAndDeploy, selectHull } from './designer-helpers'
 
 test('weapon family search accepts full-width input and reveals matching mounts', async ({ page }) => {
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 5600, shipClass: 'battleship' })))
   await openDesigner(page)
-  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
+  await selectHull(page, 'hull.battleship.basic')
   await page.getByRole('button', { name: '手動設計' }).click()
   const search = page.getByRole('searchbox')
   await search.fill('４６ｃｍ ６５口径')
@@ -58,7 +58,7 @@ test('research unlocks one battery and preserves the selected sea and recovered 
     stage: 2, unlocked: 2, shipClass: 'battleship', credits: 21405, owned: ['loader'],
   })))
   await openDesigner(page)
-  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
+  await selectHull(page, 'hull.battleship.basic')
   await page.getByRole('button', { name: '手動設計' }).click()
   const search = page.getByRole('searchbox')
   await search.fill('研究開発')
@@ -90,7 +90,7 @@ test('research unlocks one battery and preserves the selected sea and recovered 
   await enterDesigner(page)
   await expect(names).toHaveText(['閃光レールガン'])
   await openDesigner(page)
-  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
+  await selectHull(page, 'hull.battleship.basic')
   await returnToPort(page)
   await page.locator('[data-panel="sea"]').click()
   await expect(area).toHaveValue('1')

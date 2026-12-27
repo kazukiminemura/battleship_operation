@@ -4,6 +4,7 @@ import type { CampaignProgress } from '../game/campaign/progress'
 import { bores, gunSizes } from '../game/data/gun-sizes'
 import { HLG_PART_BY_ID } from './hlg-system'
 import { ComparisonStats } from './ComparisonStats'
+import { WeaponPreview } from './WeaponPreview'
 import { ResearchIcon, projectIcons } from './ResearchIcon'
 import type { equipmentTrees } from './equipment-catalog'
 
@@ -66,6 +67,7 @@ export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherS
             state === 'short' ? 'あと ' + (level.cost - progress.credits).toLocaleString('ja-JP') + ' 必要' :
             (otherShips(level.id) ? '他艦種用に開発 ' : '開発 ') + cost
           return <div className="sd-direct-project" key={id}>
+            <WeaponPreview part={part} />
             <button type="button" data-reward={id} data-state={state}
               aria-pressed={selected === id} onClick={() => onSelect(level.id)}>
               <b>{level.mark}</b>

@@ -12,7 +12,10 @@ interface Tactics {
 function standOff(type: WeaponType, ratio: number) {
   return (ship: ShipEntity) => {
     const weapon = ship.weapons.find(w => w.type === type)
-    return (weapon ? getWeaponConfig(weapon.id, type) : WEAPON_CONFIGS[type]).maxRange * ratio
+    const range = (weapon ? getWeaponConfig(weapon.id, type) : WEAPON_CONFIGS[type]).maxRange
+    // Engage at maximum range, then close to a distance where salvos can land.
+    const approach = type === 'torpedo' ? 1200 : type === 'missile' ? 3200 : 6000
+    return Math.min(range, approach) * ratio
   }
 }
 

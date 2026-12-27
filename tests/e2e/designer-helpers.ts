@@ -46,30 +46,43 @@ export async function openFundedDesigner(page: Page, shipClass = 'destroyer') {
   await openDesigner(page)
 }
 
+export async function skipOpening(page: Page) {
+  const movie = page.locator('dialog[data-campaign-movie="1"]')
+  await movie.getByRole('button', { name: 'スキップ' }).click({ timeout: 5000 })
+  await expect(movie).toBeHidden()
+}
+
 export async function purchaseAndDeploy(page: Page) {
   await page.getByRole('button', { name: '出撃', exact: true }).click()
   await page.getByRole('button', { name: '購入して出撃', exact: true }).click()
+  await skipOpening(page)
+}
+
+export async function openHullPicker(page: Page) {
+  await page.getByRole('button', { name: '艦船選択', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '母体艦を選択' })
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
+export async function selectHull(page: Page, id: string) {
+  const dialog = await openHullPicker(page)
+  const leaf = page.locator(`button[data-hull-id="${id}"]`)
+  await expect(dialog.locator(leaf)).toHaveCount(1)
+  for (const branch of await dialog.locator('details').filter({ has: leaf }).all()) {
+    if (await branch.getAttribute('open') === null) await branch.locator(':scope > summary').click()
+  }
+  await dialog.locator(leaf).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByLabel('艦船選択')).toHaveAttribute('value', id)
 }
 
 export async function openBattleshipWithGallery(page: Page) {
-  await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
-    shipClass: 'battleship', equipment: ['part.funnel.large'],
-  })))
-  await openDesigner(page)
-  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
-  await expect(page.locator('path[data-battery="auto-aa"]')).toHaveCount(0)
-  const manage = page.getByRole('button', { name: '設計図管理', exact: true })
-  await manage.click()
-  await page.getByRole('button', { name: '保存', exact: true }).click()
-  await page.evaluate(() => {
-    const key = 'battleship-freeform-designer-v1'
-    const saved = JSON.parse(localStorage.getItem(key)!)
-    for (const part of saved.design.components) {
-      if (part.category === 'bridge') part.partId = 'part.bridge.bb'
-      if (part.category === 'funnel') part.partId = 'part.funnel.large'
-    }
-    localStorage.setItem(key, JSON.stringify(saved))
-  })
-  await manage.click()
-  await page.getByRole('button', { name: '読込', exact: true }).click()
+  await openDesigner(page, 'battleship')
+  await selectHull(page, 'hull.battleship.basic')
+}
+
+export async function openPartShortcuts(page: Page) {
+  await page.getByRole('button', { name: '手動設計', exact: true }).click()
+  await page.getByRole('button', { name: '追加', exact: true }).click()
 }

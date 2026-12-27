@@ -1,0 +1,89 @@
+[data-campaign-movie] {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  background: #01070d;
+  color: #fff9e9;
+  font-family: "Yu Mincho", "Hiragino Mincho ProN", serif;
+  text-shadow: 0 2px 6px #000, 0 0 24px #000;
+}
+[data-campaign-movie] canvas {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 100%;
+  height: min(100%, 72vw);
+  object-fit: cover;
+  mask-image: linear-gradient(transparent, black 14%, black 68%, transparent);
+}
+[data-campaign-movie] header {
+  position: absolute;
+  inset: max(3vh, env(safe-area-inset-top)) 4% auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 600 clamp(12px, 1.25vw, 18px) sans-serif;
+  letter-spacing: .15em;
+  color: #ffe4aa;
+}
+[data-campaign-movie] button {
+  color: #fff;
+  background: #03111c9e;
+  border: 1px solid #fff7;
+  border-radius: 3px;
+  min-height: 44px;
+  padding: 0 1.2em;
+  cursor: pointer;
+  font-size: 14px;
+}
+[data-campaign-movie] button:focus-visible { outline: 2px solid #ffe4aa; }
+[data-campaign-movie] p {
+  position: absolute;
+  bottom: max(8%, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  text-wrap: balance;
+  width: 92%;
+  font-size: clamp(17px, 2.1vw, 38px);
+  font-weight: 600;
+  letter-spacing: .06em;
+  line-height: 1.7;
+}
+[data-campaign-movie] section {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 100%;
+  text-align: center;
+  font-size: clamp(15px, 1.75vw, 32px);
+}
+[data-campaign-movie] small {
+  color: #ffe0a0;
+  font: 600 1em sans-serif;
+  letter-spacing: .2em;
+}
+[data-campaign-movie] strong {
+  display: block;
+  margin: .18em auto .4em;
+  padding-left: .24em;
+  letter-spacing: .24em;
+  font-size: clamp(38px, min(9vw, 14vh), 120px);
+}
+[data-campaign-movie] footer {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: #e7bc76;
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-campaign-movie] footer { display: none; }
+}

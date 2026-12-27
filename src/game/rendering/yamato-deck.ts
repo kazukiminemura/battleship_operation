@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { bridgeShape } from '../data/bridge-shape'
+import { bridgeDeckScale } from './national-bridge'
 import { gallerySection } from '../data/yamato-aa'
 import type { DesignedStructure, DesignedWeapon } from '../data/ship-design-layout'
 import { BLENDER_REFERENCE_LENGTH } from './blender-battleship'
@@ -55,17 +57,20 @@ export function signalRigging(frame: Frame, structures: DesignedStructure[]) {
   span(new THREE.Vector3(bow.x, h * .54, 0), bow)
   span(new THREE.Vector3(stern.x, h * .44, 0), stern)
   if (bridge) {
-    span(pin(bridge, -.31, 1.97), bow, .12)
-    span(pin(bridge, -.31, 1.97), pin(bridge, .4, .34))
+    const shape = bridgeShape(bridge.partId)!
+    const size = bridgeDeckScale(shape, scale, { part: bridge, length: l, beam: w }).divideScalar(scale)
+    const mast = (y: number, z = 0) => pin(bridge, shape.mastX * size.x, y * size.y, z * size.z)
+    span(mast(.93), bow, .12)
+    span(mast(.93), pin(bridge, .4, .34))
+    if (stack) {
+      for (const side of [-1, 1]) {
+        span(pin(stack, -.63, 1.27, side * .46), mast(.835, side * shape.yardWidth * .3), .04)
+        span(pin(stack, -.63, 1.27, side * .46), pin(stack, -.18, .32, side * .31))
+      }
+      span(pin(stack, -.63, 1.51), mast(.975), .045)
+    }
   }
   if (stack) span(stern, pin(stack, -.63, 1.51), .12)
-  if (bridge && stack) {
-    for (const side of [-1, 1]) {
-      span(pin(stack, -.63, 1.27, side * .46), pin(bridge, -.31, 1.65, side * .15), .04)
-      span(pin(stack, -.63, 1.27, side * .46), pin(stack, -.18, .32, side * .31))
-    }
-    span(pin(stack, -.63, 1.51), pin(bridge, -.31, 2.06), .045)
-  }
   const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), stays)
   lines.name = 'signal-rigging'
   return lines

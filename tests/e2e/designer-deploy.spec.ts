@@ -1,10 +1,11 @@
+import { accelerateBattle } from './battle-clock'
 import { test, expect } from '@playwright/test'
-import { openPort, returnToPort, openDesigner, openFundedDesigner, openBattleshipWithGallery } from './designer-helpers'
+import { skipOpening, openPort, returnToPort, openDesigner, openFundedDesigner, openBattleshipWithGallery, openHullPicker, selectHull } from './designer-helpers'
 
 test('initialise restores only the current hull and supports undo in both design modes', async ({ page }, testInfo) => {
   await openDesigner(page, 'cruiser')
   const picker = page.getByLabel('艦船選択')
-  await picker.selectOption('hull.cruiser.player')
+  await selectHull(page, 'hull.cruiser.player')
   const reset = page.getByRole('button', { name: '初期化', exact: true })
   await page.getByRole('button', { name: '手動設計' }).click()
   await page.getByRole('button', { name: '機関設計' }).click()
@@ -15,7 +16,7 @@ test('initialise restores only the current hull and supports undo in both design
   await page.getByRole('button', { name: '一括操作' }).click()
   await reset.click()
   await expect(turbine).toBeVisible()
-  await expect(picker).toHaveValue('hull.cruiser.player')
+  await expect(picker).toHaveAttribute('value', 'hull.cruiser.player')
   await page.getByRole('button', { name: /取り消し/ }).click()
   await expect(turbine).toHaveCount(0)
   await page.getByRole('button', { name: 'かんたん設計', exact: true }).click()
@@ -75,26 +76,36 @@ test('remove all equipment leaves a bare hull and supports undo and automatic re
   await expect(deck).toHaveCount(installed)
 })
 
+/**
+ * The floating audio settings panel is fixed to the top-right corner, where the
+ * ship designer keeps its header actions. Regression: the panel used to cover
+ * 艦種変更 / 出撃 so a mouse user could not sortie from the designer.
+ */
 test('deploy stays clickable while the audio panel is present', async ({ page }) => {
   await openDesigner(page)
-  const picker = page.getByRole('combobox', { name: '艦船選択' })
-  await expect(picker).toHaveValue('hull.destroyer.basic')
-  await expect(picker.locator('option:enabled')).toHaveCount(1)
-  await expect(picker.locator('option:disabled')).toHaveCount(2)
+  const picker = page.getByLabel('艦船選択')
+  await expect(picker).toHaveAttribute('value', 'hull.destroyer.basic')
+  const dialog = await openHullPicker(page)
+  await expect(dialog.locator('[data-hull-id]:enabled')).toHaveCount(1)
+  await expect(dialog.locator('[data-locked-class]:disabled')).toHaveCount(2)
+  await page.keyboard.press('Escape')
   await expect(page.locator('.sd-design-status')).toContainText('駆逐艦 原型')
   const deploy = page.getByRole('button', { name: '出撃', exact: true })
   await expect(deploy).toBeVisible()
   // Expanded panel is wider than the collapsed summary; neither may reach the button.
   await page.getByText('音設定', { exact: true }).click()
   await deploy.click()
+  await skipOpening(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
 
 test('designer returns via the port to title without ship selection or missile boat shortcuts', async ({ page }) => {
   await openDesigner(page)
   const picker = page.getByLabel('艦船選択')
-  await expect(picker).toHaveValue('hull.destroyer.basic')
-  await expect(picker.locator('option:enabled')).toHaveText(['駆逐艦 原型'])
+  await expect(picker).toHaveAttribute('value', 'hull.destroyer.basic')
+  const dialog = await openHullPicker(page)
+  await expect(dialog.locator('[data-hull-id]:enabled > strong')).toHaveText(['駆逐艦 原型'])
+  await page.keyboard.press('Escape')
   const toolbar = page.getByRole('navigation', { name: '設計モード' })
   await expect(toolbar).not.toContainText('艦種選択')
   await expect(toolbar).not.toContainText('ミサイル艇')
@@ -117,6 +128,7 @@ test('inspect mounted ranges and return to the same design before sortie', async
   await openDesigner(page)
   const deploy = page.getByRole('button', { name: '出撃', exact: true })
   await deploy.click()
+  await skipOpening(page)
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   const canvas = page.locator('#game-canvas')
   await page.keyboard.press('m')
@@ -133,6 +145,32 @@ test('inspect mounted ranges and return to the same design before sortie', async
   await page.keyboard.press('Escape')
   await page.keyboard.press('Space')
   await expect(page.getByRole('group', { name: '戦場ズーム' })).toBeVisible()
+})
+
+test('combat announces the actual mission once after leaving the briefing', async ({ page }) => {
+  const clips: string[] = []
+  await page.exposeFunction('recordOrder', (name: string) => clips.push(name))
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      if (this.src.includes('combat-start.wav') || this.src.includes('/aivis-orders/')) {
+        this.addEventListener('playing', () => Reflect.get(window, 'recordOrder')(this.src), { once: true })
+        this.addEventListener('ended', () => Reflect.get(window, 'recordOrder')('ended'), { once: true })
+      }
+      return play.call(this)
+    }
+  })
+  await openPort(page)
+  await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await skipOpening(page)
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
+  expect(clips).toEqual([])
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('group', { name: '戦場ズーム' })).toBeVisible()
+  await expect.poll(() => clips, { timeout: 18000 }).toEqual([
+    expect.stringContaining('combat-start.wav'), 'ended',
+    expect.stringContaining('/aivis-orders/boats.mp3'), 'ended',
+  ])
 })
 
 test('a cleared ten-stage save unlocks the first coastal mission only', async ({ page }) => {
@@ -156,11 +194,7 @@ test('a cleared ten-stage save unlocks the first coastal mission only', async ({
 test('a saved three-ship escort joins the stage 20 battle against the carrier', async ({ page }) => {
   test.setTimeout(90000)
   // Keep the full transit and all combat ticks, rendering once per simulated second.
-  await page.route('**/src/game/simulation/ticker.ts*', async route => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace('this.accumulator += delta', 'this.accumulator += 1')
-    await route.fulfill({ response, body })
-  })
+  await accelerateBattle(page, 1)
   await page.addInitScript(() => {
     if (!localStorage.getItem('battleship-campaign-v1')) {
       localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 20, unlocked: 20 }))
@@ -216,6 +250,7 @@ test('automatic AA has its own ammunition and reload display on both battle layo
     }
   }, (await hudModule).url())
   await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await skipOpening(page)
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   await expect(page.locator('.sd-root')).toHaveCount(0)
   await page.keyboard.press('Space')

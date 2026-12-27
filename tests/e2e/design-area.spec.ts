@@ -1,3 +1,4 @@
+import { openPartShortcuts } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
 test('the hull grid stays visible when switching from free space to exact mount locations', async ({ page }) => {
@@ -39,6 +40,7 @@ test('engine and weapon design switch the drawing, parts and mounted equipment t
   const installed = page.locator('.sd-installed-engines button')
   await expect(installed).toHaveCount(4)
   await expect(page.locator('.sd-blueprint-part[aria-label^="10cm"]')).toHaveCount(0)
+  await openPartShortcuts(page)
   await page.getByRole('button', { name: 'ボイラーIを1基追加', exact: true }).click()
   await expect(installed).toHaveCount(5)
   await page.getByRole('button', { name: '取り消し' }).click()
@@ -76,6 +78,7 @@ test('starter and added turbine I share the same footprint and elevation', async
   await expect(turbines).toHaveCount(1)
   for (const mode of ['quick', 'manual']) {
     if (mode === 'quick') {
+      await openPartShortcuts(page)
       await button('タービンIを1基追加').click()
     } else {
       await button('手動設計').click()
@@ -269,6 +272,7 @@ test('side view follows plan placement and commits only green positions', async 
   const parts = page.locator('button.sd-hlg-component')
   for (const name of ['主砲', 'ボイラーI', '小型煙突I']) {
     if (name === 'ボイラーI') await page.getByRole('button', { name: '機関設計', exact: true }).click()
+    await openPartShortcuts(page)
     await page.getByRole('button', { name: name + 'を配置', exact: true }).click()
     const count = await parts.count()
     await page.locator('.sd-hlg-cell--valid').first().hover()
@@ -301,6 +305,7 @@ test('weapon outlines and barrel clearances share placement colours above the de
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.locator('[data-panel=design]').click()
+  await openPartShortcuts(page)
   for (const name of ['主砲を配置', '魚雷を配置']) {
     await page.getByRole('button', { name, exact: true }).click()
     for (const [target, color] of [
@@ -359,6 +364,8 @@ for (const [name, category, from, to] of [
     const button = (label: string) => page.getByRole('button', { name: label, exact: true })
     const parts = page.locator('button.sd-hlg-component--' + category)
     await button(from).click()
+    await openPartShortcuts(page)
+    if (category === 'bridge') await expect(button(name + 'を配置')).toContainText('幅5 × 長さ7マス')
     await button(name + 'を配置').click()
     await expect(parts).toHaveCount(1)
     await parts.first().hover()
@@ -413,6 +420,7 @@ test('engine room stays green and rejects drags beyond the compartment without r
   const free = page.locator('.sd-hlg-cell[data-vacant]')
   await expect(free.first()).toBeVisible()
   const before = await free.count()
+  await openPartShortcuts(page)
   await button('ボイラーIを配置').click()
   await expect(free).toHaveCount(before)
   await expect(page.locator('.sd-free-stations')).toBeVisible()

@@ -20,8 +20,8 @@ import { beginExtraction, evaluateMission } from './mission'
 import { stepDetection } from './detection'
 import { generateAutoFireCommands } from './player-auto-commands'
 
-// Manual helms can bypass intermediate buoys. Only the flagship opens combat.
-function advanceApproach(state: CombatState): CombatState {
+// A fleet fire order opens combat even before the flagship reaches the rally point.
+function advanceApproach(state: CombatState, autoEngaged: boolean): CombatState {
   const path = state.entryPath
   if (!path?.length) return state
   const ship = state.entities.get('ship.player')
@@ -30,7 +30,7 @@ function advanceApproach(state: CombatState): CombatState {
   const reached = distance(path[path.length - 1]!) <= 400
   const contact = [...state.entities.values()].some(e =>
     e.kind === 'ship' && e.team === 'enemy' && !e.destroyed && distance(e.pos) <= 4000)
-  if (reached || contact) return { ...state, entryPath: [], engagementTick: state.tick }
+  if (autoEngaged || reached || contact) return { ...state, entryPath: [], engagementTick: state.tick }
   let passed = 0
   while (passed < path.length && distance(path[passed]!) <= 400) passed++
   return passed ? { ...state, entryPath: path.slice(passed) } : state
@@ -87,7 +87,8 @@ export function combatStep(
   s = applyCommands(s, automatic.filter(direct), rng)
 
   // 4. generate and apply AI commands
-  const aiCmds = [...generateAiCommands(s, rng.ai), ...escortCommands(s)]
+  const escorts = escortCommands(s)
+  const aiCmds = [...generateAiCommands(s, rng.ai), ...escorts]
   s = applyCommands(s, aiCmds.filter(direct), rng)
   // Reject invalid taps before queuing a traverse. A later turn must not release that shot.
   const manualOrders = effectiveCmds.filter(cmd => {
@@ -107,7 +108,9 @@ export function combatStep(
     s = stepCoastalBattery(s)
     s = stepAircraft(s)
   }
-  s = advanceApproach(s)
+  if (s.entryPath?.length) {
+    s = advanceApproach(s, automatic.length > 0 || escorts.some(cmd => cmd.type === 'fire.slot'))
+  }
 
   // 5.5. detection update (uses current positions after movement)
   s = stepDetection(s)

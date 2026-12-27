@@ -1,14 +1,20 @@
 import { indexCoast } from './coastlines'
+import lanes from './approach-lanes.json'
+import { assignment } from './campaign-operations'
+import { CHART_SCALE, WORLD_SIZE, chartPatrols, chartPoint, type ChartOrigin } from './sea-scale'
 import coasts from './campaign-coasts.json'
 import type { StageDefinition } from './masterdata'
 import type { MapObstacle } from '../simulation/types'
 
 type Site = [x: number, y: number]
 
+type Chart = Omit<StageDefinition, 'origin' | 'mapObstacles' | 'airfield'> & { port: Site }
+
 // The quay and its three piers share one outline for sailing, radar and terrain.
-function theatre(stage: number, port: Site): Pick<StageDefinition, 'airfield' | 'mapObstacles'> {
-  const { strip, shores } = coasts[stage - 1]!
-  const [x, y] = port
+function theatre(stage: number, port: Site, origin: ChartOrigin): Pick<StageDefinition, 'airfield' | 'mapObstacles'> {
+  const { strip, shores } = coasts[(stage - 1) % coasts.length]!
+  // Move the station with the chart, retaining local pier and building dimensions.
+  const { x, y } = chartPoint(origin, ...port)
   const quay = [
     [-850, 180], [-900, -70], [-790, -300], [-470, -390], [-340, -520], [20, -455],
     [230, -540], [615, -375], [690, -205], [890, -110], [850, 180],
@@ -17,8 +23,9 @@ function theatre(stage: number, port: Site): Pick<StageDefinition, 'airfield' | 
   ] as const
   const id = 'island.' + stage + '.'
   const mapObstacles: MapObstacle[] = [
-    ...shores.map(({ x, y, outline }, i) => {
-      const points = indexCoast(outline.map(([x, y]) => ({ x: x!, y: y! })))
+    ...shores.map((shore, i) => {
+      const { x, y } = chartPoint(origin, shore.x, shore.y)
+      const points = indexCoast(shore.outline.map(([x, y]) => chartPoint(origin, x!, y!)))
       return {
         id: id + 'coast.' + i, x, y, points,
         rx: Math.max(...points.map(p => Math.abs(p.x - x))),
@@ -28,79 +35,79 @@ function theatre(stage: number, port: Site): Pick<StageDefinition, 'airfield' | 
     { id: id + 'port', x, y, rx: 900, ry: 610, port: true,
       points: quay.map(([dx, dy]) => ({ x: x + dx, y: y + dy })) },
   ]
-  return { airfield: strip, mapObstacles }
+  return { airfield: { ...chartPoint(origin, strip.x, strip.y), ns: strip.ns }, mapObstacles }
 }
 
-// Airfield, naval station, outlying coasts and patrol leaders in world units.
-const firstVoyage: StageDefinition[] = [
+// Deployment and patrol coordinates remain in the source chart until both voyages are built.
+const firstVoyage: Chart[] = [
   {
     stage: 1, name: 'Outer Patrol', opening: 'boats', destroyers: 0, cruisers: 0, buildings: 1, weather: 'clear',
     deployment: { x: 5000, y: 9200, angle: -Math.PI / 2 },
     approach: '高速ボートと哨戒艇を狙え。Fで一斉射撃を予約。',
-    ...theatre(1, [7000,7600]),
+    port: [7000,7600],
     patrols: [[4720,7900], [5650,7510], [4030,6840], [5300,6500], [4780,6070]],
   },
   {
     stage: 2, name: 'Screening Line', opening: 'destroyers', destroyers: 3, cruisers: 0, buildings: 1, weather: 'clear',
     deployment: { x: 2100, y: 4900, angle: 0 },
     approach: '西の礁を盾に渡嘉敷島の北か南へ。',
-    ...theatre(2, [6800,10500]),
+    port: [6800,10500],
     patrols: [[4300,5200], [4600,8800], [7950,8100]],
   },
   {
     stage: 3, name: 'Convoy Intercept', opening: 'convoy', destroyers: 2, cruisers: 0, buildings: 1, weather: 'rain',
     deployment: { x: 8100, y: 3650, angle: Math.PI / 2 },
     approach: '北岸を西進する輸送船団。駆逐艦が手前を護衛。',
-    ...theatre(3, [6300,11500]),
+    port: [6300,11500],
     patrols: [[7200,4750], [8000,4750], [7200,5350], [8000,5350], [8800,5350]],
   },
   {
     stage: 4, opening: 'submarines', name: '潜水艦撃破', destroyers: 5, cruisers: 1, buildings: 2,
     deployment: { x: 9150, y: 10100, angle: Math.PI },
     approach: '浮上8秒、潜航4秒。爆雷で潜水艦をまとめて攻撃。',
-    ...theatre(4, [7600,4900]),
+    port: [7600,4950],
     patrols: [[7200,9400], [6800,6950], [8100,7900], [9650,12200]],
   },
   {
     stage: 5, name: 'Cruiser Trap', destroyers: 8, cruisers: 2, buildings: 2,
     deployment: { x: 8000, y: 6550, angle: -Math.PI / 2 },
     approach: '東西から挟撃。南の列島を盾にできます。',
-    ...theatre(5, [5400,13800]),
+    port: [5400,13875],
     patrols: [[5500,6600], [10500,6600], [8100,3200], [10750,9000]],
   },
   {
     stage: 6, name: 'Broken Strait', destroyers: 10, cruisers: 2, buildings: 2,
     deployment: { x: 3000, y: 9900, angle: -Math.PI / 2 },
     approach: '天草の西を北上。北東の島の間に細い航路。',
-    ...theatre(6, [5800,3600]),
+    port: [5800,3600],
     patrols: [[3700,8100], [5750,9100], [4750,5650], [7400,4500], [8400,2600]],
   },
   {
     stage: 7, name: 'Fleet Vanguard', destroyers: 12, cruisers: 3, buildings: 3,
     deployment: { x: 11900, y: 11100, angle: -Math.PI * .75 },
     approach: '五島列島の東で外洋戦。西の島陰へ退けます。',
-    ...theatre(7, [3900,9000]),
+    port: [3900,9000], withdrawal: { x: 13200, y: 12400 },
     patrols: [[9850,9700], [10800,7800], [8150,10600], [7550,7600], [6900,6000]],
   },
   {
     stage: 8, facilityGoal: 75, weather: 'night', name: 'Heavy Screen', destroyers: 14, cruisers: 4, buildings: 3,
     deployment: { x: 6900, y: 13000, angle: -Math.PI * .4 },
     approach: '瀬戸を北上。出口の北西に軍港があります。',
-    ...theatre(8, [4000,2600]),
+    port: [4000,2600],
     patrols: [[7480,10500], [8050,6500], [9400,5400], [10000,3500], [6350,2650], [13100,4900]],
   },
   {
     stage: 9, name: 'Final Approach', destroyers: 16, cruisers: 5, buildings: 3,
     deployment: { x: 8000, y: 12500, angle: -Math.PI / 2 },
     approach: '壱岐を挟んで敵が分散。南東岸に軍港。',
-    ...theatre(9, [10300,9100]),
+    port: [10300,9100],
     patrols: [[6300,11000], [9700,11100], [10900,8200], [4800,9370], [5200,5350], [11600,5550], [3350,4000]],
   },
   {
     stage: 10, name: 'Dreadnought Core', destroyers: 10, cruisers: 4, buildings: 3, boss: { x: 11600, y: 4050 },
     deployment: { x: 8800, y: 13700, angle: -Math.PI / 2 },
     approach: '対馬の東岸を北上。北東の沖に敵旗艦。',
-    ...theatre(10, [5900,12300]),
+    port: [5900,12300],
     patrols: [[10800,10400], [9770,11300], [12700,8300], [11100,7950], [11900,5900]],
   },
   {
@@ -108,7 +115,7 @@ const firstVoyage: StageDefinition[] = [
     facilityGoal: 45,
     deployment: { x: 4100, y: 5000, angle: 0.664 },
     approach: '南東の島に軍港。南の湾内にも敵がいます。',
-    ...theatre(11, [11800,8500]),
+    port: [11800,8500],
     patrols: [[6300,6100], [9100,9100], [11000,5200], [5000,10000]],
   },
   {
@@ -116,7 +123,7 @@ const firstVoyage: StageDefinition[] = [
     facilityGoal: 50,
     deployment: { x: 6550, y: 13900, angle: -1.2 },
     approach: '南の水路から北へ。湾奥の軍港を狙えます。',
-    ...theatre(12, [7200,9600]),
+    port: [7200,9650],
     patrols: [[7400,11900], [8900,9400], [7300,10900], [9500,7900]],
   },
   {
@@ -124,7 +131,7 @@ const firstVoyage: StageDefinition[] = [
     facilityGoal: 55,
     deployment: { x: 12000, y: 11000, angle: -2.7292 },
     approach: '北岸の軍港へ。外洋での側面攻撃に注意。',
-    ...theatre(13, [4600,6000]),
+    port: [4600,6000],
     patrols: [[9800,9900], [6300,7500], [2700,9400], [6000,12000], [9700,6300]],
   },
   {
@@ -132,7 +139,7 @@ const firstVoyage: StageDefinition[] = [
     facilityGoal: 55,
     deployment: { x: 13000, y: 7000, angle: -3.0561 },
     approach: '湾口から西へ。北岸の軍港に接近できます。',
-    ...theatre(14, [5700,4900]),
+    port: [5700,4900],
     patrols: [[10600,7500], [6600,8600], [3900,5500], [10700,3800], [5000,7300]],
   },
   {
@@ -140,7 +147,7 @@ const firstVoyage: StageDefinition[] = [
     facilityGoal: 60,
     deployment: { x: 10000, y: 13000, angle: -2.6538 },
     approach: '西岸の島沿いに軍港。東は外洋です。',
-    ...theatre(15, [5100,8900]),
+    port: [5100,9000],
     patrols: [[9500,10600], [7200,9000], [7400,10500], [8900,7700], [8600,9100], [11600,10100]],
   },
   {
@@ -148,7 +155,7 @@ const firstVoyage: StageDefinition[] = [
     facilityGoal: 65,
     deployment: { x: 2000, y: 11000, angle: -1.0637 },
     approach: '北西の軍港は飛行場から離れています。',
-    ...theatre(16, [4600,4200]),
+    port: [4600,4225],
     patrols: [[4400,10500], [6900,6900], [3200,7000], [6300,9200], [6200,5100]],
   },
   {
@@ -156,7 +163,7 @@ const firstVoyage: StageDefinition[] = [
     facilityGoal: 65,
     deployment: { x: 6000, y: 14600, angle: -1.3675 },
     approach: '北の湾奥に軍港。左右の島を盾にできます。',
-    ...theatre(17, [8300,3400]),
+    port: [8300,3425],
     patrols: [[6500,12200], [8000,7200], [5700,5300], [3300,10600], [3600,13300], [8800,4900]],
   },
   {
@@ -164,7 +171,7 @@ const firstVoyage: StageDefinition[] = [
     facilityGoal: 70,
     deployment: { x: 12700, y: 10200, angle: -3.1308 },
     approach: '島の間を西へ抜けた先に軍港があります。',
-    ...theatre(18, [3600,8600]),
+    port: [3600,8625],
     patrols: [[10300,9700], [8200,12000], [7800,13200], [9600,13500], [11900,7600], [12000,12700]],
   },
   {
@@ -172,7 +179,7 @@ const firstVoyage: StageDefinition[] = [
     facilityGoal: 75,
     deployment: { x: 1200, y: 6900, angle: 0.0615 },
     approach: '北の軍港へ。島を回る間も側面に注意。',
-    ...theatre(19, [7500,5900]),
+    port: [7500,5900],
     patrols: [[3600,7400], [7800,9600], [10000,7500], [8600,8200], [4000,10900], [5700,11500]],
   },
   {
@@ -180,7 +187,7 @@ const firstVoyage: StageDefinition[] = [
     boss: { x: 10800, y: 11700 },
     deployment: { x: 4000, y: 3000, angle: 0.8961 },
     approach: '海峡の南東に旗艦。北にも護衛隊がいます。',
-    ...theatre(20, [11400,7800]),
+    port: [11400,7800],
     patrols: [[5100,5200], [10700,11100], [9700,9200], [8500,3000], [6900,5700], [9400,12100]],
   },
   {
@@ -188,7 +195,7 @@ const firstVoyage: StageDefinition[] = [
     boss: { x: 9000, y: 5000 }, flagshipGoal: true,
     deployment: { x: 6000, y: 13000, angle: -1.212 },
     approach: '北の旗艦を狙う間、東の飛行場に注意。',
-    ...theatre(21, [11900,11100]),
+    port: [11900,11100],
     patrols: [[6500,10600], [9000,7300], [7100,3700], [4700,7000], [9800,11800]],
   },
   {
@@ -196,7 +203,7 @@ const firstVoyage: StageDefinition[] = [
     boss: { x: 5550, y: 9200 }, flagshipGoal: true,
     deployment: { x: 9000, y: 6000, angle: 2.3562 },
     approach: '南西へ向かうと護衛隊の奥に旗艦がいます。',
-    ...theatre(22, [7100,3300]),
+    port: [7100,3325],
     patrols: [[7900,8200], [3800,8700], [5900,12300], [5400,5400], [10300,8000], [8100,11200]],
   },
   {
@@ -205,7 +212,7 @@ const firstVoyage: StageDefinition[] = [
     // Enter west of the outer patrol so night contacts lead into the bay.
     deployment: { x: 11600, y: 2700, angle: 2.1588 },
     approach: '旗艦は南方。東の外海から迂回できます。',
-    ...theatre(23, [7900,8300]),
+    port: [7900,8350],
     patrols: [[10800,4100], [7700,9800], [4800,12700], [12300,10600], [14400,6900], [9200,13000]],
   },
   {
@@ -213,7 +220,7 @@ const firstVoyage: StageDefinition[] = [
     boss: { x: 11000, y: 10000 }, flagshipGoal: true,
     deployment: { x: 8000, y: 4000, angle: 1.1071 },
     approach: '湾の南東に旗艦。護衛の巡洋艦に注意。',
-    ...theatre(24, [12900,7300]),
+    port: [12900,7350],
     patrols: [[7500,6400], [8800,10700], [11200,7700], [7100,8900], [12500,10000], [6200,5000]],
   },
   {
@@ -221,7 +228,7 @@ const firstVoyage: StageDefinition[] = [
     boss: { x: 8450, y: 9650 }, flagshipGoal: true,
     deployment: { x: 13000, y: 8000, angle: 2.9538 },
     approach: '湾を西へ。旗艦は湾中央の南寄りです。',
-    ...theatre(25, [5100,7100]),
+    port: [5100,7150],
     patrols: [[10600,8600], [4800,8500], [2300,12100], [8000,12600], [11100,11700], [5100,12500]],
   },
   {
@@ -229,7 +236,7 @@ const firstVoyage: StageDefinition[] = [
     boss: { x: 7600, y: 6800 }, flagshipGoal: true,
     deployment: { x: 12000, y: 12000, angle: -2.2731 },
     approach: '北西の旗艦を狙い、湾奥での包囲を避けます。',
-    ...theatre(26, [9900,1500]),
+    port: [9900,1525],
     patrols: [[10600,10000], [6300,8700], [9500,5500], [7800,11700], [12000,7300], [9800,13100], [6800,10400]],
   },
   {
@@ -237,7 +244,7 @@ const firstVoyage: StageDefinition[] = [
     boss: { x: 9750, y: 4400 }, flagshipGoal: true,
     deployment: { x: 4000, y: 9000, angle: -0.4049 },
     approach: '大島の北に旗艦。北岸を回り込めます。',
-    ...theatre(27, [9800,10200]),
+    port: [9800,10200],
     patrols: [[6400,8500], [8900,5100], [11700,8200], [5100,5200], [8000,10700], [5500,11000]],
   },
   {
@@ -245,7 +252,7 @@ const firstVoyage: StageDefinition[] = [
     boss: { x: 4000, y: 11000 }, flagshipGoal: true,
     deployment: { x: 11000, y: 4000, angle: 2.3562 },
     approach: '南西の旗艦へ。湾中央に護衛隊が展開中。',
-    ...theatre(28, [8600,1800]),
+    port: [8600,1800],
     patrols: [[9900,6200], [5900,9700], [3900,13300], [5500,4500], [9800,10200], [3200,7400], [7600,11800]],
   },
   {
@@ -253,7 +260,7 @@ const firstVoyage: StageDefinition[] = [
     boss: { x: 8000, y: 3000 }, flagshipGoal: true,
     deployment: { x: 9000, y: 13000, angle: -1.6705 },
     approach: '水道を北上。両岸からの挟撃に注意。',
-    ...theatre(29, [6900,7600]),
+    port: [6900,7650],
     patrols: [[8500,10600], [9900,4300], [6100,1700], [12100,7600], [11700,11500], [5300,9500], [6200,12300]],
   },
   {
@@ -261,7 +268,7 @@ const firstVoyage: StageDefinition[] = [
     boss: { x: 8400, y: 8400 },
     deployment: { x: 4000, y: 14000, angle: -0.9601 },
     approach: '湾中央の総旗艦と西岸の護衛隊を全て撃沈。',
-    ...theatre(30, [2250,9050]),
+    port: [2250,9050],
     patrols: [[5100,11800], [9700,5900], [13300,3900], [6100,4700], [12600,7100], [9700,2700], [2500,10500], [7800,3400]],
   },
 ]
@@ -313,15 +320,15 @@ const returnFlagships: Partial<Record<number, Site>> = {
   60: [11000, 4000],
 }
 
-export const campaignStages: StageDefinition[] = [
+const voyages: Chart[] = [
   ...firstVoyage,
-  ...returnVoyage.map(([name, destroyers, cruisers, weather, approach, facilityGoal], i): StageDefinition => {
+  ...returnVoyage.map(([name, destroyers, cruisers, weather, approach, facilityGoal], i): Chart => {
     const chart = firstVoyage[i]!
     const stage = firstVoyage.length + i + 1
     const flagshipGoal = [51, 58, 59].includes(stage)
     const station = returnFlagships[stage]
     return {
-      ...chart, opening: undefined, stage, name, destroyers, cruisers, weather, approach, facilityGoal, flagshipGoal,
+      ...chart, opening: undefined, withdrawal: undefined, stage, name, destroyers, cruisers, weather, approach, facilityGoal, flagshipGoal,
       boss: station ? { x: station[0], y: station[1] } : flagshipGoal || stage % 10 === 0 ? chart.boss : undefined,
       // Attack the battery from the outer sea instead of crossing the island chain a second time.
       deployment: stage === 38 ? { x: 13700, y: 3800, angle: Math.PI } : chart.deployment,
@@ -330,7 +337,50 @@ export const campaignStages: StageDefinition[] = [
         : stage === 38
           ? [[10800,3400], [9600,4900], [8600,2200], [7700,3250], [6500,1900], [5700,3500]]
           : [...chart.patrols].reverse(),
-      mapObstacles: chart.mapObstacles.map(o => ({ ...o, id: o.id.replace(/^island\.\d+\./, 'island.' + stage + '.') })),
     }
   }),
 ]
+
+// The third sortie moves one convoy. Keep its screen 600 m north of the transports.
+function convoyStations(origin: ChartOrigin, stations: Site[]): Site[] {
+  const [cx, cy] = stations[3]!
+  const center = chartPoint(origin, cx, cy)
+  return stations.map(([x, y]) => [center.x + (x - cx), center.y + (y - cy)])
+}
+
+// Centre the engagement, keeping all three offshore routes on the same chart.
+// The source coastline spans 0..16000 on both axes. Leave 1 km for manoeuvring.
+function missionOrigin(chart: Chart): ChartOrigin {
+  const { stage, deployment, boss, port } = chart
+  const sites: Site[] = [[deployment.x, deployment.y], ...chart.patrols]
+  if (boss) sites.push([boss.x, boss.y])
+  const kind = assignment(stage)?.kind
+  if (chart.facilityGoal || kind === 'siege') sites.push(port)
+  if (kind === 'raid' || kind === 'siege') {
+    const { strip } = coasts[(stage - 1) % coasts.length]!
+    sites.push([strip.x, strip.y])
+  }
+  if (chart.withdrawal) sites.push([chart.withdrawal.x, chart.withdrawal.y])
+  const routes = lanes[stage - 1]!.flat()
+  if (stage === 1) routes.push(...lanes.at(-1)!.flat())
+  function offset(axis: 0 | 1) {
+    const values = sites.map(site => site[axis])
+    const midpoint = (Math.min(...values) + Math.max(...values)) / 2
+    const extent = Math.max(16000, ...routes.map(point => point[axis]!))
+    const limit = WORLD_SIZE - 1000 - extent * CHART_SCALE
+    return Math.max(0, Math.min(limit, WORLD_SIZE / 2 - midpoint * CHART_SCALE))
+  }
+  return { x: offset(0), y: offset(1) }
+}
+
+export const campaignStages: StageDefinition[] = voyages.map(chart => {
+  const origin = missionOrigin(chart)
+  const { port, ...stage } = chart
+  return {
+    ...stage, origin, ...theatre(stage.stage, port, origin),
+    deployment: { ...chartPoint(origin, stage.deployment.x, stage.deployment.y), angle: stage.deployment.angle },
+    patrols: stage.opening === 'convoy' ? convoyStations(origin, stage.patrols) : chartPatrols(origin, stage.patrols),
+    boss: stage.boss && chartPoint(origin, stage.boss.x, stage.boss.y),
+    withdrawal: stage.withdrawal && chartPoint(origin, stage.withdrawal.x, stage.withdrawal.y),
+  }
+})

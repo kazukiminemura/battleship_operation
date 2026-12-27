@@ -22,12 +22,31 @@ function exercise() {
   return { state, player, enemy }
 }
 
-function shoot(state: ReturnType<typeof createInitialState>, ship: ShipEntity) {
-  const target = { ...ship.pos, x: ship.pos.x + 800 }
+function shoot(state: ReturnType<typeof createInitialState>, ship: ShipEntity, distance = 800) {
+  const target = { ...ship.pos, x: ship.pos.x + distance }
   const fired = fireWeaponAtSlot(state, ship.id, 0, target, new SeededRandom(77))
   const shots = [...fired.entities.values()].filter(e => e.kind === 'projectile')
   return shots.map(p => ({ angle: Math.atan2(p.vel.y, p.vel.x), damage: p.damage }))
 }
+
+it('reduces long range gun spread with radar without changing close range shots or damage', () => {
+  const { state, player } = exercise()
+  const gun = player.weapons[0]!
+  gun.mount = { x: 0, y: 0 }
+  gun.mounts = undefined
+  gun.barrels = 1
+  const close = shoot(state, player, 300)
+  const far = shoot(state, player, 13000)[0]!
+  let error = Math.abs(far.angle)
+  for (const radar of [20, 60, 100]) {
+    player.systems!.radar = radar
+    expect(shoot(state, player, 300)).toEqual(close)
+    const shot = shoot(state, player, 13000)[0]!
+    expect(shot.damage).toBe(far.damage)
+    expect(Math.abs(shot.angle)).toBeLessThan(error)
+    error = Math.abs(shot.angle)
+  }
+})
 
 it('narrows seeded gun dispersion without changing damage rolls or concentrating a single barrel', () => {
   const { state, player } = exercise()

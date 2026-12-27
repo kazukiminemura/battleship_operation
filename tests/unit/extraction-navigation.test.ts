@@ -53,7 +53,8 @@ it('avoids a blocked stern swing after the stage 8 night raid', () => {
   player.speed = 1.1
   player.maxSpeed = 1.5
   player.turnRate = .01945
-  sailToStation(state, 900)
+  // Use the standard extraction window now that the approach runs at combat speed.
+  sailToStation(state)
 })
 
 it('does not complete at the ship position when all direct exit bearings are obstructed', () => {
@@ -73,10 +74,10 @@ it('avoids exposed approaches to detected ships without using hidden contacts', 
   const player = state.entities.get('ship.player') as ShipEntity
   const enemy = state.entities.get('ship.enemy.boat.01') as ShipEntity
   state.mapObstacles = []
-  player.pos = { x: 18000, y: 12000, z: 0 }
+  player.pos = { x: WORLD_SIZE - 6000, y: WORLD_SIZE / 2, z: 0 }
   player.angle = 0
   const ahead = extractionTarget(state, player)
-  expect(ahead.x).toBe(20400)
+  expect(ahead.x).toBe(player.pos.x + 2400)
   enemy.pos = { ...ahead }
   expect(extractionTarget(state, player)).toEqual(ahead)
   state.detectedByPlayer.add(enemy.id)

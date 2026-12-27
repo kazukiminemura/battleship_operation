@@ -27,6 +27,16 @@
 .sd-bridge-research .sd-national-row, .sd-bridge-research .sd-hull-gap { margin-bottom: 12px; }
 .sd-bridge-research .sd-hull-gap { grid-row: span var(--comparison-rows, 4); }
 .sd-bridge-research [data-owned="true"] { border-color: #59bda8; }
+.sd-bridge-research .sd-national-row > strong {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.sd-bridge-shape { display: flex; gap: 6px; color: #abe1ec; }
+.sd-bridge-shape svg { width: 54px; height: 54px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.sd-bridge-shape .sd-part-symbol { color: inherit; }
 .sd-bridge-research small { color: #eac58d; font-size: 12px; }
 .sd-root .sd-bridge-research button[data-develop] { min-height: 44px; }
 .sd-root .sd-bridge-research button[data-develop]:enabled { background: #85511a; color: #fff3cf; border-color: #f6c56b; }

@@ -2,7 +2,9 @@ import { expect, it } from 'vitest'
 import { createInitialState, makeShipFromTemplate } from '../../src/game/data/masterdata'
 import { specifications } from '../../src/game/data/extended-weapons'
 import { mountedWeapon } from '../../src/game/data/weapon-catalog'
-import { depthChargeRadius, isDepthCharge } from '../../src/game/simulation/depth-charge'
+import { systemRatings } from '../../src/game/data/system-ratings'
+import { stepDetection } from '../../src/game/simulation/detection'
+import { depthChargeRadius } from '../../src/game/simulation/depth-charge'
 import { generateAutoFireCommands } from '../../src/game/simulation/player-auto-commands'
 import { stepProjectiles } from '../../src/game/simulation/projectiles'
 import { SeededRandom } from '../../src/game/simulation/random'
@@ -23,7 +25,7 @@ function setup(chargeId?: string) {
     ], 0),
   ]) : createInitialState()
   const player = state.entities.get('ship.player') as ShipEntity
-  player.pos = { ...impact, x: impact.x - 480 }
+  player.pos = { ...impact, x: impact.x - 240 }
   player.angle = 0
   state.mapObstacles = []
   state.entryPath = []
@@ -98,19 +100,15 @@ it('attenuates shock against surface ships, respects the radius and blocks it ac
   expect(grounded.entities.get(surface.id)).toMatchObject({ hp: 1000 })
 })
 
-it('reserves the seabed for depth charges and does not waste auto fire from other slots', () => {
-  const { state, player, add } = setup()
+it('requires manual depth charges for a seabed base outside radar coverage', () => {
+  const { state, player } = setup()
   player.angle = Math.PI
+  player.systems = systemRatings([{ partId: 'part.aux.radar' }])
   state.entities.set(base.id, { ...base, pos: impact })
-  state.detectedByPlayer = new Set([base.id])
   for (const weapon of player.weapons) weapon.autoFire = true
-  const commands = generateAutoFireCommands(state)
-  expect(commands).toHaveLength(1)
-  expect(isDepthCharge(player.weapons[commands[0]!.value!]!.id)).toBe(true)
-  const ship = add('surface', -160, 0, 'hull.enemy.frigate')
-  state.detectedByPlayer.add(ship.id)
-  expect(generateAutoFireCommands(state).find(c => c.value === commands[0]!.value)?.target).toEqual(impact)
-  state.entities.delete(ship.id)
+  const seen = stepDetection({ ...state, tick: 228 })
+  expect(seen.detectedByPlayer.has(base.id)).toBe(true)
+  expect(generateAutoFireCommands(seen)).toEqual([])
   for (const [id, type] of [['weapon.gun.100mm.l30', 'gun'], ['weapon.gun.laser', 'gun'],
     ['weapon.torpedo.asw.guided', 'torpedo'], ['weapon.missile.asw.vls', 'missile']] as const) {
     expect(drop(state, id, type).entities.get(base.id)).toMatchObject({ hp: 200 })

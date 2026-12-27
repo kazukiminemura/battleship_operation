@@ -1,3 +1,4 @@
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { getVeteranLoadout } from './veteran-loadout'
 import { expect, it } from 'vitest'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
@@ -98,7 +99,12 @@ it('honors the raid deadline and the two distinct fortress objectives', () => {
 it.each([5, 6, 7, 8, 9, 17])('can clear stage %i using the deployed fleet with automatic navigation', stage => {
   const rng = createRngStreams(1704)
   let state = deployEscorts(createInitialState('battleship', stage, getVeteranLoadout('battleship')), ['guard', 'aa', 'torpedo'])
-  for (let i = 0; i < 4100 && !state.extraction && state.missionResult === 'none'; i++) {
+  // The dispersed stage 9 attackers require longer-range coverage to defend the area.
+  ship(state).systems = systemRatings([{ partId: stage === 9 ? 'part.aux.radar.mk5' : 'part.aux.radar' }])
+  // At combat speed this fleet misses the 90s raid and takes the long
+  // route around the cape for the port objective (~22.6 minutes at 26 kt).
+  const approachTicks = stage === 8 ? 25 * 60 * TPS : stage === 17 ? 5 * 60 * TPS : 4100
+  for (let i = 0; i < approachTicks && !state.extraction && state.missionResult === 'none'; i++) {
     state = combatStep(state, i < 2 ? [{ ...cycle, tick: i + 1 }] : [], rng, STATIC_DATA)
   }
   expect(state.extraction).toBeDefined()
@@ -107,7 +113,7 @@ it.each([5, 6, 7, 8, 9, 17])('can clear stage %i using the deployed fleet with a
     state = combatStep(state, [], rng, STATIC_DATA)
   }
   expect(state.missionResult, operationStatus(state)).toBe('completed')
-}, 20000)
+}, 120000)
 
 it('keeps mandatory return objectives active after a fleet wipe and marks navigable targets', () => {
   for (const stage of [31, 32, 33, 35, 37, 39, 41, 43, 44, 46, 48, 49, 53, 54, 55, 56]) {

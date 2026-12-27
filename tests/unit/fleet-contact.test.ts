@@ -13,6 +13,38 @@ function state(ships: ShipEntity[]): CombatState { return { ...initial(), mapObs
 function remaining(s: CombatState) { return [...s.entities.values()].filter(e => e.kind === 'ship' && !e.destroyed) as ShipEntity[] }
 
 describe('fleet hull contact', () => {
+  it('caps a full-speed head-on collision and charges once until the hulls separate', () => {
+    const a = ship('ship.player', { speed: 6, targetSpeed: 6, maxSpeed: 6, armor: 0 })
+    const b = ship('enemy', { team: 'enemy', speed: 6, targetSpeed: 6, maxSpeed: 6, armor: 0,
+      angle: Math.PI, pos: { ...a.pos, x: a.pos.x + shipContactDimensions(a).length + 1 } })
+    let next = stepMovementAndCollisions(state([a, b]))
+    const vessel = (id: string) => next.entities.get(id) as ShipEntity
+    expect(vessel(a.id).hp).toBeCloseTo(a.maxHp * .99)
+    for (let tick = 1; tick <= 90; tick++) next = stepMovementAndCollisions({ ...next, tick })
+    expect(vessel(a.id).hp).toBeCloseTo(a.maxHp * .99)
+    expect(vessel(b.id).hp).toBeCloseTo(b.maxHp * .99)
+    expect(next.metrics.playerDamageTaken).toBeCloseTo(a.maxHp * .01)
+    expect(next.eventLog.filter(e => e.type === 'ship.collision')).toHaveLength(2)
+    expect(shipContact(vessel(a.id), vessel(b.id))).toBeUndefined()
+
+    const away = { ...vessel(b.id), pos: { ...b.pos, x: b.pos.x + 100 } }
+    next = stepCollisions({ ...next, entities: new Map(next.entities).set(b.id, away) })
+    const returning = { ...b, hp: away.hp }
+    next = stepMovementAndCollisions({ ...next, entities: new Map(next.entities).set(b.id, returning) })
+    expect(vessel(a.id).hp).toBeCloseTo(a.maxHp * .98)
+  })
+
+  it('counts separate enemy hulls independently and applies armor after the cap', () => {
+    const a = ship('ship.escort.1', { armor: 100 })
+    const enemies = [-1, 1].map(sign => ship('enemy' + sign, {
+      team: 'enemy', pos: { ...a.pos, y: a.pos.y + sign * (shipContactDimensions(a).beam - 1) },
+      vel: { x: 0, y: -sign * 20, z: 0 },
+    }))
+    const next = stepCollisions(state([a, ...enemies]))
+    expect((next.entities.get(a.id) as ShipEntity).hp).toBeCloseTo(a.maxHp * .99)
+    expect(next.eventLog.filter(e => e.type === 'ship.collision' && e.sourceId === a.id)).toHaveLength(2)
+  })
+
   it.each([
     [1, 200, 199.36, false, 'enemy'],
     [5, 200, 198, false, 'enemy'],
@@ -26,7 +58,7 @@ describe('fleet hull contact', () => {
     })
     const result = stepCollisions(state([player, enemy]))
     expect(result.entities.get(enemy.id)).toMatchObject({ hp: expectedHp, destroyed: sunk })
-    expect(result.entities.get(player.id)).toMatchObject({ hp: 800 - closing * 16 })
+    expect(result.entities.get(player.id)).toMatchObject({ hp: 800 - closing * 16 * .01 })
     expect(result.metrics.enemiesDestroyed).toBe(Number(sunk))
     expect(result.eventLog.filter(e => e.type === 'entity.destroyed')).toHaveLength(Number(sunk))
   })

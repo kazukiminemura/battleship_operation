@@ -3,6 +3,7 @@ import { blastRadius } from '../simulation/projectile-blast'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 import type { ProjectileEntity } from '../simulation/types'
 import type { ProjectionContext } from './projectile-renderer'
+import { drawFlightBody } from './flight-art'
 
 const circle = Math.PI * 2
 
@@ -47,6 +48,19 @@ export function drawMine(ctx: CanvasRenderingContext2D, shot: ProjectileEntity, 
   }
 
   const r = armed ? 4.5 : 3.5
+  if (drawFlightBody(ctx, 'mine', armed ? 18 : 14)) {
+    ctx.strokeStyle = accent
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.arc(0, 0, r + 1, 0, circle)
+    ctx.stroke()
+    if (hostile) {
+      ctx.fillStyle = '#ffccae'
+      ctx.fillRect(-1, -3, 2, 3.5)
+      ctx.fillRect(-1, 1.5, 2, 1.5)
+    }
+    return
+  }
   ctx.lineCap = 'round'
   ctx.beginPath()
   for (let i = 0; i < 8; i++) {

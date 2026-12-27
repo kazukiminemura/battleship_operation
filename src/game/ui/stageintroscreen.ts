@@ -1,11 +1,10 @@
-import { buttonAt, drawMissionBackground, drawMissionPanel, type ButtonRegion } from './mission-screen'
+import { MissionScreen, drawMissionBackground, drawMissionPanel } from './mission-screen'
 import { approachLabels } from './approach-labels'
 import { masteryGoal } from '../campaign/mastery'
 import { fortifiedCruisers } from '../campaign/balance'
-import { operationBrief } from '../simulation/operations'
+import { missionBrief } from './mission-brief'
 import { stageBatteries } from '../data/coastal-battery'
 import { enemyRoster, fleetLines } from './enemy-roster'
-import { openingBrief } from '../data/enemy-formation'
 import { portSites } from '../data/port'
 import { HAYATE_ID, HAYATE_HULL } from '../data/hayate'
 import { OperationChart } from './operation-chart'
@@ -34,29 +33,12 @@ interface BriefingCopy {
   tactics: string[]
 }
 
-export class StageIntroScreen {
+export class StageIntroScreen extends MissionScreen<BtnId> {
   private chart = new OperationChart()
   private expanded = false
 
-  private canvas: HTMLCanvasElement
-  private ctx: CanvasRenderingContext2D
-  private regions: ButtonRegion<BtnId>[] = []
-  private hovered: BtnId | null = null
-  private onMoveRef: (e: MouseEvent) => void
-
-  constructor(canvas: HTMLCanvasElement) {
-    this.canvas = canvas
-    this.ctx = canvas.getContext('2d')!
-    this.onMoveRef = e => { this.hovered = buttonAt(this.canvas, e, this.regions) }
-  }
-
-  attach(): void {
-    this.canvas.addEventListener('mousemove', this.onMoveRef)
-  }
-
-  detach(): void {
-    this.canvas.removeEventListener('mousemove', this.onMoveRef)
-    this.hovered = null
+  override detach(): void {
+    super.detach()
     this.expanded = false
     this.chart.reset()
   }
@@ -68,7 +50,7 @@ export class StageIntroScreen {
   }
 
   checkClick(e: MouseEvent): BtnId | null {
-    const id = buttonAt(this.canvas, e, this.regions)
+    const id = this.buttonAt(e)
     return id === null ? null : this.select(id)
   }
 
@@ -392,11 +374,7 @@ function makeBriefing(stage: StageDefinition, shipType: PlayerShipType): Briefin
   return {
     title: stage.stage === 1 && stage.weather === 'night' ? '周回夜戦　双礁水道' : `第${stage.stage}話　${story.title}`,
     commander: story.briefing,
-    objective: stage.opening ? openingBrief(stage.opening) : operationBrief(stage.stage) || (stage.flagshipGoal
-      ? '敵旗艦を撃沈する。護衛艦の撃沈は任意。'
-      : stage.facilityGoal
-        ? `敵施設の${stage.facilityGoal}%を破壊、または敵艦隊を全滅させる。`
-        : '敵艦艇を全て撃沈する。陸上施設の破壊は任意。'),
+    objective: missionBrief(stage),
     intel: [hunting ? '潜航中は300m以内で探知。ソナーで延長可能。' : tactics.get(stage.stage) ?? (stage.opening ? '軍港の沿岸砲台は艦砲で破壊できます。' : threat), terrain],
     tactics: [
       shipType === 'destroyer' ? '速度を活かして外周から削る。' : shipType === 'cruiser' ? '中距離を維持して火力を集中。' : '正面火力で敵隊列を崩す。',

@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { createInitialState, makeShipFromTemplate } from '../../src/game/data/masterdata'
 import { fuelTank } from '../../src/game/data/port'
+import { systemRatings } from '../../src/game/data/system-ratings'
+import { stepDetection } from '../../src/game/simulation/detection'
 import { canAttackSubmarine } from '../../src/game/simulation/anti-submarine'
 import { stepCollisions } from '../../src/game/simulation/movement'
 import { generateAutoFireCommands } from '../../src/game/simulation/player-auto-commands'
@@ -21,19 +23,22 @@ function duel(templateId: string) {
   return { state, enemy, player }
 }
 
-it('switches auto fire on a sonar contact when it dives and surfaces again', () => {
+it('drops radar lock on dive even when sonar continues tracking the submarine', () => {
   const { state, enemy, player } = duel('hull.enemy.submarine')
   player.pos = { ...enemy.pos, x: enemy.pos.x - 230 }
   player.angle = 0
-  state.detectedByPlayer = new Set([enemy.id])
-  const gun = player.weapons.find(w => w.type === 'gun')
-  const tubes = player.weapons.find(w => w.type === 'torpedo')
-  if (!gun || !tubes) throw new Error('Missing standard batteries')
-  player.weapons = [gun, tubes, { ...tubes, id: 'weapon.torpedo.mine.contact' }]
-  const firing = (tick: number) => generateAutoFireCommands({ ...state, tick }).map(c => c.value)
-  expect(firing(state.tick - 1)).toEqual([0, 1, 2])
-  expect(firing(state.tick)).toEqual([2])
-  expect(firing(state.tick + 4 * second)).toEqual([0, 1, 2])
+  player.systems = { ...systemRatings([]), sonar: 100, radar: 20 }
+  const tubes = player.weapons.find(w => w.type === 'torpedo')!
+  player.weapons = [{ ...tubes, id: 'weapon.torpedo.asw.guided', autoFire: true }]
+  state.radarLocks.set(enemy.id, state.tick - 1)
+  const before = stepDetection({ ...state, tick: state.tick - 1 })
+  expect(generateAutoFireCommands(before)).toHaveLength(1)
+  const diving = stepDetection({ ...before, tick: state.tick })
+  expect(diving.detectedByPlayer.has(enemy.id)).toBe(true)
+  expect(diving.radarLocks.has(enemy.id)).toBe(false)
+  expect(generateAutoFireCommands(diving)).toEqual([])
+  const surfaced = stepDetection({ ...diving, tick: 457 })
+  expect(generateAutoFireCommands(surfaced)).toHaveLength(1)
 })
 
 function shot(templateId: string, weaponType: WeaponType, weaponId?: string, offset = 0, impactSecond = 8) {

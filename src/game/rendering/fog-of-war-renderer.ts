@@ -2,6 +2,7 @@ import type { CombatState, ShipEntity } from '../simulation/types'
 import { observerRange, CONTACT_PERSIST_TICKS } from '../simulation/detection'
 
 import { battleViewport } from './battle-viewport'
+import { drawSensorRings, sensorRanges } from './sensor-ranges'
 
 /** Minimal projection context required by the fog renderer. */
 export interface FogRenderContext {
@@ -70,17 +71,9 @@ export class FogOfWarRenderer {
 
     ctx.restore()
 
-    // Dashed detection-boundary ring.
     ctx.save()
-    ctx.translate(px, py)
-    ctx.scale(1, cx.tiltFactor)
-    ctx.beginPath()
-    ctx.arc(0, 0, R, 0, Math.PI * 2)
-    ctx.strokeStyle = 'rgba(20,200,160,0.20)'
-    ctx.lineWidth = 1.5
-    ctx.setLineDash([6, 5])
-    ctx.stroke()
-    ctx.setLineDash([])
+    ctx.globalAlpha = .7
+    drawSensorRings(ctx, sensorRanges(player, state.weather), px, py, isoScale * Math.SQRT2, cx.tiltFactor)
     ctx.restore()
   }
 

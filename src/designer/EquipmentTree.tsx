@@ -1,10 +1,11 @@
 import { isWeaponFamily } from '../game/data/weapon-branches'
 import { BranchResearch } from './BranchResearch'
 import { GunResearch } from './GunResearch'
+import { WeaponPreview, WeaponPreviews } from './WeaponPreview'
 import { researchDetails } from './research-stats'
 import { firstGun, gunConditions } from '../game/data/gun-research'
 import { BridgeResearch } from './BridgeResearch'
-import { developEquipment, hasLevel, frontBridge, rearBridge } from '../game/campaign/equipment'
+import { developEquipment, equipmentPrerequisites, hasLevel, frontBridge, rearBridge } from '../game/campaign/equipment'
 import { ResearchIcon } from './ResearchIcon'
 import { useState } from 'react'
 import { shipProjects } from '../game/campaign/ship-research'
@@ -54,7 +55,8 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
   const [lastPurchase, setLastPurchase] = useState('')
   const ids = progress.equipment
   const owned = (level: Level) => hasLevel(ids, level.id)
-  const open = (level: Level) => !level.requires || hasLevel(ids, level.requires)
+  const missing = (level: Level) => equipmentPrerequisites(level.id).find(id => !hasLevel(ids, id))
+  const open = (level: Level) => !missing(level)
   const available = (c: Choice) => open(c.level) && !owned(c.level)
   const first = (t: Tree) => t === systems ? byId.get(front!.levels[0]!.id)! : choices.find(c => c.tree === t && available(c)) ?? choices.find(c => c.tree === t)!
   const selected = selection ?? first(equipmentTrees[0]!)
@@ -88,10 +90,11 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
     }
     return byId.get(id)!
   }
-  const parent = level.requires ? required(level.requires) : undefined
+  const prior = missing(level) ?? level.requires
+  const parent = prior ? required(prior) : undefined
   let start = selected
-  while (!open(start.level) && !owned(start.level)) start = required(start.level.requires!)
-  const children = choices.filter(c => c.level.requires === level.id && !owned(c.level))
+  while (!open(start.level) && !owned(start.level)) start = required(missing(start.level)!)
+  const children = choices.filter(c => equipmentPrerequisites(c.level.id).includes(level.id) && !owned(c.level))
     .filter((c, index, list) => c.tree === tree || list.findIndex(item => item.tree === c.tree) === index)
   const destination = (c: Choice) => c.tree === tree ? label(c) : c.tree.name
   const next = (r: Reward) => r.levels.find(l => !owned(l)) ?? r.levels.at(-1)!
@@ -110,7 +113,7 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
     onChange(updated)
   }
 
-  return <>
+  return <WeaponPreviews>
     <div className="sd-tech-types sd-project-types sd-equipment-types" role="group" aria-label="設計部品の系統">
       {familyTabs.map(t => {
         const group = choices.filter(c => c.tree === t)
@@ -168,12 +171,12 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
           destination={id => choices.find(c => c.tree !== tree && c.level.requires === id)?.tree.name} />
         {level.parts[0]?.type && <p className="sd-lab-note">選択した研究で使える主砲（もう一方の研究は現在の進捗を反映）　基本攻撃力・最大射程は補正前</p>}
         {own.length > 0 && <ul>{own.map(part =>
-          <li key={part.partId}>{part.name}<span>{part.weight.toLocaleString('ja-JP')} t</span><small>{researchDetails(part)}</small></li>)}</ul>}
+          <li key={part.partId}>{part.name}<span>{part.weight.toLocaleString('ja-JP')} t</span><WeaponPreview part={part} /><small>{researchDetails(part)}</small></li>)}</ul>}
         {other.length > 0 && <details key={level.id} open={!own.length}>
           <summary>他艦種用 {other.length}種</summary>
           <ul>{other.map(part =>
-            <li key={part.partId}>{part.name}<span>{otherClasses(part)}</span><small>{researchDetails(part)}　{part.weight} t</small></li>)}</ul>
+            <li key={part.partId}>{part.name}<span>{otherClasses(part)}</span><WeaponPreview part={part} /><small>{researchDetails(part)}　{part.weight} t</small></li>)}</ul>
         </details>}
       </div>}
-  </>
+  </WeaponPreviews>
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { crewLevel, designKey, developPrototype, medals, newCareer } from '../../src/game/campaign/career'
-import { initialProgress, outfitFleet, settleMission, type CampaignProgress } from '../../src/game/campaign/progress'
+import { crewLevel, designKey, medals, newCareer } from '../../src/game/campaign/career'
+import { initialProgress, outfitFleet, relics, settleMission, type CampaignProgress } from '../../src/game/campaign/progress'
 import { loadProgress } from '../../src/game/campaign/storage'
 import { enemyClasses } from '../../src/game/data/enemy-formation'
 import { createInitialState } from '../../src/game/data/masterdata'
@@ -52,47 +52,44 @@ describe('campaign career', () => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(p) })
     expect(loadProgress().career?.enemies).toEqual(p.career?.enemies)
   })
-  it('salvages only on victory, rerolls reproducibly and never duplicates a rare drop', () => {
-    const s = battle()
-    const p = initialProgress()
-    const failed = settleMission(p, { ...s, missionResult: 'failed' })!.progress
-    expect(failed.career).toMatchObject({ scrap: 0, plans: 0, victories: 0 })
-    expect(failed.owned).toEqual([])
-    const rolls = Array.from({ length: 50 }, (_, seed) => settleMission(p, s, design, seed)!)
-    const seed = rolls.findIndex(r => r.progress.owned.includes('boost'))
-    expect(seed).toBeGreaterThanOrEqual(0)
-    expect(settleMission(p, s, design, seed)).toEqual(rolls[seed])
-    expect(rolls.some(r => !r.progress.owned.includes('boost'))).toBe(true)
-    const recovered = rolls[seed]!.progress
-    expect(recovered.career!.scrap).toBe(5)
-    expect(settleMission({ ...recovered, stage: 1 }, s)!.progress.owned).toEqual(recovered.owned)
-    const next = createInitialState('destroyer', 2)
-    expect(player(outfitFleet(next, { ...recovered, equipped: 'boost' })).turnRate).toBe(player(next).turnRate * 1.25)
+  it('never rewards ordinary wrecks or victory with a surviving boss', () => {
+    for (const stage of [1, 3, 5, 7, 10]) {
+      const s = battle(stage)
+      const boss = s.entities.get('ship.enemy.boss.dreadnought')
+      if (boss?.kind === 'ship') boss.destroyed = false
+      const result = settleMission({ ...initialProgress(), stage, unlocked: stage }, s)!
+      expect(result.progress.owned).toEqual([])
+      expect(result.reward.drop).toBeUndefined()
+    }
   })
-  it('spends wreck parts and superweapon plans exactly once, then authorizes prototype shells', () => {
-    let p: CampaignProgress = { ...initialProgress(), unlocked: 10 }
-    for (let i = 0; i < 2; i++) p = settleMission({ ...p, stage: 10 }, battle(10))!.progress
-    expect(p.career!.plans).toBe(2)
-    expect(p.career!.records[0]!.bosses).toBe(2)
-    const built = developPrototype(p)
-    expect(built.career!.scrap).toBe(p.career!.scrap - 12)
-    expect(built.career!.plans).toBe(0)
-    expect(developPrototype(built)).toBe(built)
-    const next = createInitialState('destroyer', 11)
-    const ship = player(outfitFleet(next, { ...built, equipped: 'prototype' }))
+  it.each([10, 21])('awards one reproducible new item for each boss sunk on stage %i', stage => {
+    let p: CampaignProgress = { ...initialProgress(), stage, unlocked: stage }
+    const state = battle(stage)
+    expect(settleMission(p, state, design, 42)).toEqual(settleMission(p, state, design, 42))
+    for (let i = 0; i < relics.length; i++) {
+      const { progress, reward } = settleMission(p, state, design, 42)!
+      expect(progress.owned).toHaveLength(i + 1)
+      expect(reward.drop).toBe(relics.find(item => item.id === progress.owned[i])!.name)
+      p = { ...progress, stage }
+    }
+    expect(new Set(p.owned)).toEqual(new Set(relics.map(item => item.id)))
+    expect(settleMission(p, state)!.reward.drop).toBeUndefined()
+    expect(settleMission(p, state)!.progress.owned).toEqual(p.owned)
+    expect(p.career!.records[0]!.bosses).toBe(stage === 10 ? relics.length : 0)
+  })
+  it('keeps boss loot on defeat without granting victory or changing equipped items', () => {
+    const p = { ...initialProgress(), stage: 10, unlocked: 10, owned: ['prototype'], equipped: 'prototype' }
+    const { progress, reward } = settleMission(p, { ...battle(10), missionResult: 'failed' })!
+    expect(progress).toMatchObject({ stage: 10, unlocked: 10, equipped: 'prototype', career: { victories: 0 } })
+    expect(progress.owned).toHaveLength(2)
+    expect(reward.drop).toBeTruthy()
+    const base = createInitialState('destroyer', p.stage)
+    const ship = player(outfitFleet(base, progress))
     expect(ship.weapons.find(w => w.type === 'gun')!.damageRate).toBe(1.45)
-  })
-  it('uses scarce plans for different builds without spending on unknown projects', () => {
-    const p = { ...initialProgress(), career: { ...newCareer(), scrap: 60, plans: 4 } }
-    expect(developPrototype(p, 'missing')).toBe(p)
-    const torpedo = developPrototype(p, 'wake-drive')
-    expect(torpedo.career).toMatchObject({ scrap: 36, plans: 3 })
-    const radar = developPrototype(torpedo, 'relay-array')
-    expect(radar.career).toMatchObject({ scrap: 0, plans: 0 })
-    expect(developPrototype(radar)).toBe(radar)
-    const base = createInitialState()
-    const ship = player(outfitFleet(base, { ...radar, equipped: 'relay-array' }))
-    expect(ship.detectionRange).toBeCloseTo(player(base).detectionRange * 1.7)
+    const radar = player(outfitFleet(base, { ...p, owned: ['relay-array'], equipped: 'relay-array' }))
+    expect(radar.detectionRange).toBeCloseTo(player(base).detectionRange * 1.7)
+    const boost = player(outfitFleet(base, { ...p, owned: ['boost'], equipped: 'boost' }))
+    expect(boost.turnRate).toBeCloseTo(player(base).turnRate * 1.25)
   })
   it('keeps the roster on solo sorties and changes side orders only on subsequent laps', () => {
     const p: CampaignProgress = { ...initialProgress(), escorts: ['guard'], career: { ...newCareer(), difficulty: 'solo' } }
@@ -107,7 +104,7 @@ describe('campaign career', () => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(replay) })
     expect(loadProgress().career?.difficulty).toBe('solo')
   })
-  it('gates night operations by lap and requires three distinct victories', () => {
+  it('gates night operations by lap and records distinct victories without granting equipment', () => {
     let p: CampaignProgress = { ...initialProgress(), career: { ...newCareer(), difficulty: 'night' } }
     const s = createInitialState()
     expect(outfitFleet(s, p).weather).toBe(s.weather)
@@ -117,7 +114,7 @@ describe('campaign career', () => {
     expect((night.entities.get('ship.enemy.boat.01') as ShipEntity).weapons[0]?.damageRate).toBe(1.4)
     for (const stage of [1, 1, 2]) p = settleMission({ ...p, stage }, battle(stage))!.progress
     expect(p.owned).not.toContain('night-sight')
-    expect(settleMission(p, battle(3))!.progress.owned).toContain('night-sight')
+    expect(settleMission(p, battle(3))!.progress).toMatchObject({ owned: [], career: { nightWins: [1, 2, 3] } })
   })
   it('discards broken records without losing the previous campaign', () => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({

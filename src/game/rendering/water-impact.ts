@@ -1,6 +1,9 @@
-/** Reuse the same turbulent spray at different scales across a salvo. */
-const frames = new Map<number, OffscreenCanvas>()
-let spray: OffscreenCanvas | undefined
+import { loadSpriteSheet } from './canvas-utils'
+import waterUrl from '../../assets/water/water.png'
+
+const { image: sheet, ready: waterReady } = loadSpriteSheet(waterUrl)
+export { waterReady }
+
 let froth: OffscreenCanvas | undefined
 
 function noise(i: number): number {
@@ -8,17 +11,16 @@ function noise(i: number): number {
   return x - Math.floor(x)
 }
 
-// A cloud of overlapping drops, dense and shadowed at the base. Patches of
-// churned water use a wider spread and irregular gaps between the whitecaps.
-function texture(surface: boolean): OffscreenCanvas {
+// Leave irregular gaps between the whitecaps.
+function foamTexture(): OffscreenCanvas {
   const canvas = new OffscreenCanvas(128, 128)
   const ctx = canvas.getContext('2d')!
   for (let i = 0; i < 560; i++) {
     const a = noise(i) * Math.PI * 2
-    const distance = 49 * Math.sqrt(noise(i + 700)) * (surface ? 1 : .8)
+    const distance = 49 * Math.sqrt(noise(i + 700))
     const x = 64 + Math.cos(a) * distance
     const y = 64 + Math.sin(a) * distance
-    const size = (1 + noise(i + 1500) ** 3 * 13) * (surface ? .7 : 1.3)
+    const size = (1 + noise(i + 1500) ** 3 * 13) * .7
     const density = Math.max(0, 1 - distance / 50 + .27 * Math.sin(.19 * x + Math.cos(.13 * y)))
     const shade = Math.min(255, 193 + .88 * (64 - y) + 51 * (noise(i + 2200) - .5))
     const color = 'rgba(' + shade + ',' + (shade + 18) + ',' + (shade + 24)
@@ -35,7 +37,7 @@ export function drawSurfaceFoam(
   ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, t: number, seed: number,
 ): void {
   if (t < 0 || t >= 1 || radius <= 0 || typeof OffscreenCanvas === 'undefined') return
-  froth ??= texture(true)
+  froth ??= foamTexture()
   const r = radius * (.45 + 1.22 * Math.sqrt(t))
   ctx.save()
   ctx.translate(x, y)
@@ -46,56 +48,45 @@ export function drawSurfaceFoam(
   ctx.restore()
 }
 
-// Each tick is baked once on demand. All jets and detached droplets follow
-// their own ballistic path, even when the renderer skips simulation ticks.
-function plumeFrame(frame: number): OffscreenCanvas {
-  const cached = frames.get(frame)
-  if (cached) return cached
-  spray ??= texture(false)
-  const canvas = new OffscreenCanvas(192, 192)
-  const ctx = canvas.getContext('2d')!
-  ctx.translate(96, 168)
-  const t = (frame + .5) / 40
-  for (let i = 0; i < 15; i++) {
-    const side = noise(i) * 2 - 1
-    const duration = .35 + .35 * (1 - Math.abs(side)) + .08 * noise(i + 16)
-    const u = t / duration
-    if (u >= 1) continue
-    const lift = 4 * u * (1 - u)
-    const height = 206 * duration ** 2 * lift
-    const drift = 151 * side * t
-    ctx.globalAlpha = Math.min(.43, (1 - u) * .64)
-    for (let j = 0; j < 7; j++) {
-      const fraction = (j + .5) / 7
-      const x = drift * fraction + (noise(i * 7 + j) - .5) * (5 + 18 * t)
-      const width = (14 + 30 * t) * (1.05 - fraction * .31)
-      const h = width * .42 + height * .36
-      ctx.drawImage(spray, x - width / 2, -height * fraction - h * .58, width, h)
-    }
-  }
-  ctx.fillStyle = '#f1fbff'
-  for (let i = 0; i < 215; i++) {
-    const u = t / (.33 + noise(i + 9) * .45)
-    if (u >= 1) continue
-    const x = (noise(i) - .5) * (9 + 201 * t)
-    const y = -4 * u * (1 - u) * (27 + 108 * noise(i + 200) ** 2)
-    ctx.globalAlpha = .87 * (1 - u)
-    const size = .65 + noise(i + 300) * 1.65
-    ctx.fillRect(x, y, size, size + 3.5 * Math.abs(1 - 2 * u))
-  }
-  frames.set(frame, canvas)
-  return canvas
+const proportions = {
+  column: { width: 2.65, height: 2.94 },
+  fan: { width: 4, height: 2.35 },
+  spray: { width: 1.8, height: 2.22 },
+}
+
+// An expanding bow of whitewater, then a second ring when the spray falls back.
+function drawRipple(ctx: CanvasRenderingContext2D, radius: number, age: number) {
+  if (age < 0) return
+  const size = radius * (.19 + 1.66 * Math.sqrt(age))
+  ctx.save()
+  ctx.globalAlpha *= Math.min(1, 2 * (1 - age)) * .72
+  ctx.lineWidth = Math.max(.7, radius * .06 * (1 - age))
+  ctx.strokeStyle = '#b0efff'
+  ctx.beginPath()
+  ctx.ellipse(0, 0, size, size * .45, 0, 0, 2 * Math.PI)
+  ctx.stroke()
+  ctx.restore()
 }
 
 export function drawWaterImpact(
   ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, t: number, seed: number,
+  kind: keyof typeof proportions = 'column',
 ): void {
-  if (t < 0 || t >= 1 || radius <= 0 || typeof OffscreenCanvas === 'undefined') return
+  if (t < 0 || t >= 1 || radius <= 0) return
   drawSurfaceFoam(ctx, x, y, radius, t, seed)
-  if (t >= .8) return
   ctx.save()
   ctx.translate(x, y)
-  ctx.transform(Math.sin(seed) < 0 ? -1 : 1, 0, .16 * Math.cos(seed * 3), 1 + .15 * Math.sin(seed * 7), 0, 0)
-  ctx.drawImage(plumeFrame(Math.floor(t * 40)), -1.5 * radius, -2.625 * radius, 3 * radius, 3 * radius)
+  drawRipple(ctx, radius, t)
+  if (kind !== 'spray') drawRipple(ctx, radius * .72, (t - .46) / .54)
+  if (t < .8 && sheet?.complete && sheet.naturalWidth) {
+    const frame = Math.floor(t * 40)
+    const height = radius * proportions[kind].height
+    const width = radius * proportions[kind].width
+    ctx.globalAlpha *= Math.min(1, (.8 - t) * 4)
+    ctx.transform(Math.sin(seed) < 0 ? -1 : 1, 0, .09 * Math.cos(seed * 3), 1 + .05 * Math.sin(seed * 7), 0, 0)
+    // The waterline is 22 pixels above each frame's lower edge.
+    ctx.drawImage(sheet, frame % 8 * 160, Math.floor(frame / 8) * 192, 160, 192,
+      -width / 2, -170 / 192 * height, width, height)
+  }
   ctx.restore()
 }

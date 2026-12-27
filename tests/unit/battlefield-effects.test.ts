@@ -7,9 +7,11 @@ import { createDebugState, createInitialState } from '../../src/game/data/master
 import { CanvasRenderer } from '../../src/game/rendering/canvas'
 import { renderShipExplosions } from '../../src/game/rendering/effects-renderer'
 import { drawBlast } from '../../src/game/rendering/blast-art'
+import { drawGroundDebris } from '../../src/game/rendering/ground-art'
 import type { CombatEvent } from '../../src/game/simulation/types'
 
 vi.mock('../../src/game/rendering/blast-art', () => ({ drawBlast: vi.fn(() => true) }))
+vi.mock('../../src/game/rendering/ground-art', () => ({ drawGroundDebris: vi.fn() }))
 
 vi.mock('../../src/game/rendering/water-impact', () => ({ drawWaterImpact: vi.fn(), drawSurfaceFoam: vi.fn() }))
 
@@ -18,15 +20,37 @@ const hit: CombatEvent = { tick: 20, type: 'weapon.hit', targetId: 'building.deb
   weaponId: 'weapon.gun.460mm', position: { x: 300, y: 260, z: 0 } }
 
 function render(events: CombatEvent[], tick: number, project = (x: number, y: number): [number, number] => [x, y],
-  entities = state.entities) {
+  entities = state.entities, obstacles = [] as typeof state.mapObstacles) {
   const ctx = new Proxy({ canvas: { width: 800, height: 600 }, createRadialGradient: () => ({ addColorStop() {} }) },
     { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) })
   vi.mocked(drawBlast).mockClear()
-  renderShipExplosions(ctx as unknown as CanvasRenderingContext2D, { scale: .25 }, project, events, tick, entities)
+  vi.mocked(drawGroundDebris).mockClear()
+  renderShipExplosions(ctx as unknown as CanvasRenderingContext2D, { scale: .25 }, project, events, tick, entities, obstacles)
   return vi.mocked(drawBlast).mock.calls
 }
 
 describe('battlefield effects', () => {
+  it('adds a fireball and debris only to surface misses on land', () => {
+    const miss: CombatEvent = { ...hit, type: 'weapon.missed', targetId: undefined, blastRadius: 100 }
+    const land = [{ id: 'island', x: 300, y: 260, rx: 50, ry: 50 }]
+    const draw = (event: CombatEvent, tick: number) => render([event], tick, undefined, state.entities, land)
+    expect(draw(miss, 27)).toHaveLength(1)
+    expect(drawGroundDebris).toHaveBeenCalledTimes(1)
+    expect(draw(miss, 60)).toHaveLength(0)
+    expect(draw({ ...miss, position: { x: 300, y: 260, z: 30 } }, 27)).toHaveLength(0)
+    expect(render([miss], 27)).toHaveLength(0)
+    expect(drawGroundDebris).not.toHaveBeenCalled()
+  })
+
+  it('keeps facility debris off ship hits and delays laser dust until the pulse arrives', () => {
+    const beam = { ...hit, launchPosition: { x: 0, y: 0, z: 0 }, weaponId: 'weapon.gun.laser' }
+    expect(render([beam], 21)).toHaveLength(0)
+    expect(render([beam], 24)).toHaveLength(1)
+    expect(drawGroundDebris).toHaveBeenCalledTimes(1)
+    render([{ ...hit, targetId: 'ship.player' }], 24)
+    expect(drawGroundDebris).not.toHaveBeenCalled()
+  })
+
   it('keeps impacts from intermediate simulation ticks and drops them on restart', () => {
     const renderer = Object.create(CanvasRenderer.prototype)
     renderer.effectLog = []

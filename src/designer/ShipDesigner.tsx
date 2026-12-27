@@ -26,11 +26,12 @@ import { PortGuide, usePortGuide } from './PortGuide'
 import { StationNav, type Destination } from './StationNav'
 import { DesignSaves } from './DesignSaves'
 import { CampaignPanel } from './CampaignPanel'
-import { neededResearch } from './equipment-access'
+import { designResearchLocks, neededResearch } from './equipment-access'
 import { isStarterPart } from './equipment-catalog'
 import { initialProgress, type CampaignProgress } from '../game/campaign/progress'
 import { WeightGauge } from './WeightGauge'
 import { ShipBlueprint, PartSymbol } from './ShipBlueprint'
+import { footprintLabel } from './PartDrawing'
 import { useDesignHistory } from './design-history'
 import {
   designerLayerForPart,
@@ -63,6 +64,8 @@ import {
   mountCount,
   slotBarrels,
   validateHLGDesign,
+  equipmentCategory,
+  modelRestriction,
   cloneHLGDesign,
   componentRect,
   depthMount,
@@ -91,13 +94,13 @@ import type { PrepResult } from './types'
 import './ShipDesigner.css'
 import './ShipWorkbench.css'
 import './CompactWorkbench.css'
-import './ShipPicker.css'
+import { ShipPicker } from './ShipPicker'
 import './LargeScreen.css'
 import './DesignArea.css'
 import { inDesignArea, isSharedDeckPart } from './design-area'
-import { QuickDesign } from './QuickDesign'
-import { quickOutfit } from './quick-outfit'
-import { optimalOutfit } from './optimal-outfit'
+import { PartShortcuts, QuickStatus } from './QuickDesign'
+import type { QuickRole, QuickOutfitResult } from './quick-outfit'
+import { optimalOutfit, type OutfitMode } from './optimal-outfit'
 import { type PaletteDragState, type PaletteDropState, HLGGrid } from './HLGGrid'
 import {
   CATEGORY_LABEL,
@@ -105,7 +108,8 @@ import {
   partSystemMeta,
   groupPaletteParts,
   normalizePartSearch,
-  partTypeLabel,
+  paletteKind,
+  matchesPalette,
 } from './part-palette'
 import { HLGStatsPanel, ArmorPlanPanel, armorSelectValue, EngineBalancePanel } from './ShipStats'
 import { GroupedLoadoutPanel, WeaponSlotStrip } from './LoadoutPanel'
@@ -124,6 +128,10 @@ interface Props {
   stage?: number
   campaign?: CampaignProgress
   onCampaignChange?: (progress: CampaignProgress) => boolean
+}
+
+const outfitLabels: Record<OutfitMode, string> = {
+  balanced: '均衡', mine: '機雷重視', gun: '主砲重視', aa: '対空重視', torpedo: '魚雷重視', basic: '基本配置',
 }
 
 const SHIP_OPTIONS: { type: PlayerShipType; name: string }[] = [
@@ -166,9 +174,9 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   }, [step])
 
   const [shipType, setShipType] = useState<PlayerShipType>(initialShipType)
-  const hullDrafts = useRef(new Map<string, HLGDesign>())
-  const { design, setDesign, resetDesign, undo, redo, canUndo, canRedo } = useDesignHistory(createDesignForHull(initialHull, initialDesign))
-  const [sideTab, setSideTab] = useState<'quick' | 'parts' | 'loadout' | 'stats' | 'armor'>('quick')
+  const hullDrafts = useRef(new Map<string, { design: HLGDesign; mode?: OutfitMode }>())
+  const { design, mode: outfitMode, setDesign, resetDesign, undo, redo, canUndo, canRedo } = useDesignHistory(createDesignForHull(initialHull, initialDesign))
+  const [sideTab, setSideTab] = useState<'quick' | 'add' | 'parts' | 'loadout' | 'stats' | 'armor'>('quick')
   const quick = sideTab === 'quick'
   const [notice, setNotice] = useState('')
 
@@ -207,34 +215,25 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const [saveSlot, setSaveSlot] = useState<DesignSaveSlot>(initialResult?.saveSlot ?? 1)
   const deployRequest = useRef<(() => void) | null>(null)
 
-  const shipChoices = useMemo(() => SHIP_OPTIONS.map(option => {
-    const hulls = availableHulls(progress, option.type)
-    const groups = new Map<string, typeof hulls>()
-    for (const item of hulls) {
-      const label = item.national ? item.className : option.name
-      const group = groups.get(label)
-      if (group) group.push(item)
-      else groups.set(label, [item])
-    }
-    return { ...option, hulls, groups }
-  }), [progress])
+  const shipChoices = useMemo(() => SHIP_OPTIONS.map(option => ({
+    ...option, hulls: availableHulls(progress, option.type),
+  })), [progress])
   const hulls = shipChoices.find(option => option.type === shipType)!.hulls
   const hull = hulls.find(h => h.templateId === design.hullTemplateId) ?? hulls[0]!
   const standard = useMemo(() => defaultHLGDesign(hull), [hull])
   const quote = useMemo(() => armamentQuote(design, standard, progress.armaments), [design, standard, progress.armaments])
   const { stats, lockedSlot } = useMemo(() => {
     const base = calcStats(design, hull)
-    const locked = [...new Set(design.components.map(c => c.partId))].flatMap(id => {
-      const requirement = neededResearch(id, hull.shipType, progress)
-      return requirement ? [{ id, message: `${HLG_PART_BY_ID[id]?.name}は「${requirement}」で解禁` }] : []
-    })
+    const locked = designResearchLocks(design, progress, standard).map(({ id, requirement }) => ({
+      id, message: `${HLG_PART_BY_ID[id]?.name}は「${requirement}」で解禁`,
+    }))
     const first = locked[0]
     if (!first) return { stats: base, lockedSlot: undefined }
     return {
       stats: { ...base, canDeploy: false, warnings: [...locked.map(item => item.message), ...base.warnings] },
       lockedSlot: design.components.find(item => item.partId === first.id)?.weaponSlot,
     }
-  }, [design, hull, progress])
+  }, [design, hull, progress, standard])
   const query = normalizePartSearch(partSearch)
   const collapsedPaletteGroups = query ? collapsedResults : collapsedFamilies
   const availableParts = useMemo(
@@ -267,14 +266,11 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const areaParts = useMemo(() => availableParts.filter(part => inDesignArea(part.category, machinery)),
     [availableParts, machinery])
   const visibleParts = useMemo(
-    () => areaParts.filter(part => (partFilter === 'all' || part.category === partFilter) &&
-      (!query ||
-        [part.name, part.weaponFamily, partTypeLabel(part)].some(value => value && normalizePartSearch(value).includes(query)))),
+    () => areaParts.filter(part => matchesPalette(part, partFilter, query)),
     [areaParts, partFilter, query],
   )
   const lockedMatch = query && !visibleParts.length && HLG_PARTS.find(part =>
-    inDesignArea(part.category, machinery) && part.allowedShipClasses.includes(shipType) && (partFilter === 'all' || part.category === partFilter) &&
-    [part.name, part.weaponFamily, partTypeLabel(part)].some(value => value && normalizePartSearch(value).includes(query)))
+    inDesignArea(part.category, machinery) && part.allowedShipClasses.includes(shipType) && matchesPalette(part, partFilter, query))
   const auxiliaryOnly = partFilter === 'aux' || (visibleParts.length > 0 && visibleParts.every(part => part.category === 'aux'))
   const paletteGroups = useMemo(() => groupPaletteParts(visibleParts), [visibleParts])
   const selectedPart = selectedPartId ? HLG_PART_BY_ID[selectedPartId] : undefined
@@ -300,12 +296,13 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const partner = selectedComponent && oppositeWeapon(hull, design, selectedComponent)
   const selectedMate = mirrorPlacement && !movePreviewCopy && !placementPart ? partner : null
   const mateId = selectedMate?.instanceId
+  const placementRestriction = placementPart && modelRestriction(design, placementPart)
   // Pointer movement changes the ghost, not the set of legal cells.
   const validCells = useMemo(() => {
     const valid = new Set<number>()
     const source = placementPart ? null : selectedComponent
     const part = placementPart ?? selectedDefinition
-    if (!part || part.category === 'aux' || (!source && part.type && selectedPlacementSlot == null)) return valid
+    if (!part || placementRestriction || part.category === 'aux' || (!source && part.type && selectedPlacementSlot == null)) return valid
     const spec = hlgGridSpec(hull)
     const base = source && !movePreviewCopy
       ? { ...design, components: design.components.filter(item => item !== source && item !== selectedMate) }
@@ -324,7 +321,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       }
     }
     return valid
-  }, [hull, design, placementPart, selectedComponent, selectedDefinition, selectedPlacementSlot, placementHeight, selectedMate, movePreviewCopy, copyRotation])
+  }, [hull, design, placementPart, placementRestriction, selectedComponent, selectedDefinition, selectedPlacementSlot, placementHeight, selectedMate, movePreviewCopy, copyRotation])
 
   const legalCells = useMemo(() => {
     const part = placementPart ?? selectedDefinition
@@ -369,7 +366,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     return free
   }, [placementPart, selectedDefinition, selectedComponent, selectedMate, movePreviewCopy, hull, design, layer, machinery, legalCells, copyRotation])
   const centreTrack = legalCells.size > 0 && Array.from(legalCells).every(index => index % cols === centerC)
-  const placementHint = !selectedPart ? ''
+  const placementHint = !selectedPart ? '' : placementRestriction ? placementRestriction
     : legalCells.size && copying ? `${copyLabel}中　緑のマスをクリック`
     : legalCells.size && depthMount(selectedPart) === 'stern' ? '投射方向に障害物のない艦尾に配置'
     : legalCells.size && depthMount(selectedPart) === 'rocket' ? '投射方向に障害物のない艦首・舷側に配置'
@@ -432,10 +429,10 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     setNotice('')
   }, [])
 
-  const replaceDesign = useCallback((next: HLGDesign, clearHistory = false) => {
+  const replaceDesign = useCallback((next: HLGDesign, clearHistory = false, mode?: OutfitMode) => {
     clearSelection()
-    if (clearHistory) resetDesign(next)
-    else setDesign(cloneHLGDesign(next))
+    if (clearHistory) resetDesign(next, mode)
+    else setDesign(next, mode)
   }, [clearSelection, resetDesign, setDesign])
 
   const changeMode = (tab: typeof sideTab) => {
@@ -448,33 +445,32 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   }
 
   const switchArea = (engine: boolean) => {
-    changeMode(quick ? 'quick' : 'parts')
+    changeMode(quick || sideTab === 'add' ? sideTab : 'parts')
     if (selectedComponent && isSharedDeckPart(selectedComponent.category)) selectComponent(selectedComponent.instanceId)
     setMachinery(engine)
     setDrawingView('plan')
     setPlacementHeight(0)
   }
 
+  const outfitTurn = useRef(0)
   const autoOutfit = () => {
-    const next = optimalOutfit(hull, design, availableParts)
-    if (!next) {
+    const result = optimalOutfit(hull, design, availableParts, outfitTurn.current)
+    if (!result) {
       setNotice('配置できませんでした。装甲と補助兵装の重量・配置・開発状況を確認してください。')
       return
     }
+    const { design: next, mode } = result
+    outfitTurn.current++
     onPlaced?.()
-    replaceDesign(next)
+    replaceDesign(next, false, mode)
     setDrawingView('plan')
     setMachinery(false)
     const after = calcStats(next, hull)
-    setNotice(`おまかせ配置完了。火力 ${after.totalFirepower} ／ 対空力 ${after.totalAntiAir} ／ 速力 ${after.speed.toFixed(1)} kt`)
+    const auxCount = auxiliarySlots(next).filter(Boolean).length
+    setNotice(`おまかせ配置完了（${outfitLabels[mode]}） 補助兵装 ${auxCount}基 ／ 火力 ${after.totalFirepower} ／ 対空力 ${after.totalAntiAir}`)
   }
 
-  const addQuick = (role: Parameters<typeof quickOutfit>[2]) => {
-    if (!stats.canDeploy) {
-      setNotice('先に設計を修正してください。標準配置にも戻せます。')
-      return
-    }
-    const result = quickOutfit(hull, design, role)
+  const addQuick = (role: QuickRole, result: QuickOutfitResult) => {
     if ('reason' in result) {
       setNotice(result.reason + '。別の兵装を選ぶか、直前の変更を取り消してください。')
       return
@@ -545,6 +541,14 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     </div>
   }
 
+  const startSlotPlacement = (part: HLGPartDefinition, slot: number, height = 0) => {
+    clearSelection()
+    setDrawingView('plan')
+    setSelectedWeaponSlot(slot)
+    setPlacementHeight(height)
+    setPlacement({ partId: part.partId })
+  }
+
   const choosePart = (part: HLGPartDefinition) => {
     if (selectedWeaponSlot != null && weaponSlots[selectedWeaponSlot]?.part) setSelectedWeaponSlot(null)
     setPlacement({ partId: part.partId })
@@ -555,12 +559,13 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     const options = shipChoices.flatMap(option => option.hulls)
     const nextHull = options.find(item => item.templateId === templateId)
     if (!nextHull || nextHull === hull) return
-    hullDrafts.current.set(hull.templateId, design)
+    hullDrafts.current.set(hull.templateId, { design, mode: outfitMode })
     const draft = hullDrafts.current.get(nextHull.templateId)
     const saved = options[savedHullIndex(options, saveSlot)]
     setShipType(nextHull.shipType)
-    const enlarged = !draft && saved !== nextHull ? enlargeDesign(hull, nextHull, design) : null
-    replaceDesign(draft ?? enlarged ?? loadDesignerState(nextHull, saveSlot, progress).design, true)
+    const candidate = !draft && saved !== nextHull ? enlargeDesign(hull, nextHull, design) : null
+    const enlarged = candidate && !designResearchLocks(candidate, progress).length ? candidate : null
+    replaceDesign(draft?.design ?? enlarged ?? loadDesignerState(nextHull, saveSlot, progress).design, true, draft?.mode)
     if (enlarged) setNotice('船体を大型化し、現在の装備を引き継ぎました。')
     else if (!draft && saved !== nextHull) setNotice('標準配置を表示中。「艦船選択」で元の艦に戻ると編集を続けられます。')
     setMachinery(false)
@@ -638,7 +643,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       components: [...prev.components, ...components],
     }))
     if (!isCopy) {
-      const single = quick && intent === 'auto'
+      const single = intent === 'auto'
       setPlacement(single ? null : { partId })
       setSelectedComponentId(single ? component.instanceId : null)
     }
@@ -650,6 +655,11 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   }
 
   const addStructure = (part: HLGPartDefinition) => {
+    const restriction = modelRestriction(design, part)
+    if (restriction) {
+      setNotice(restriction)
+      return
+    }
     const spec = hlgGridSpec(hull)
     const preferred = { c: spec.centerC, r: spec.topR + Math.round(spec.lengthCells / 2) }
     const rotation = part.fixedRotation ?? 0
@@ -898,6 +908,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       showToast(`スロット${slot.slot + 1}の${slot.count}基を${label}に変更しました`)
     } else {
       replaceDesign(next)
+      startSlotPlacement(part, slot.slot, slot.components.at(-1)?.mountHeight)
       if (!slot.count) onPlaced?.()
       showToast(part.name + (slot.count ? 'に換装しました' : 'を装備しました'))
     }
@@ -1007,11 +1018,10 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   }
 
   useEffect(() => {
-    if (step !== 'design' && step !== 'port') return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (document.querySelector('.sd-root :popover-open')) return
-      if (event.repeat || isTextEntryTarget(event.target) || document.querySelector('dialog[open]')) return
-      if (step === 'port' && event.code !== 'Space') return
+      if (event.defaultPrevented || event.repeat || isTextEntryTarget(event.target) || document.querySelector('dialog[open]:not(.sd-campaign)')) return
+      if (step !== 'design' && event.code !== 'Space') return
       if (quick && !machinery && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
           /^[1-9]$/.test(event.key) && Number(event.key) <= MAX_WEAPON_SLOTS) {
         event.preventDefault()
@@ -1039,6 +1049,8 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   }, [handleDeploy, handleSelectWeaponSlot, quick, machinery, onConfirm, step, undo, redo, clearSelection])
 
   const tip = <PortGuide step={step} guide={guide} visit={visit} ready={stats.canDeploy} progress={progress} />
+  const deployButton = onConfirm && <button type="button" className="sd-btn sd-btn-deploy"
+    data-ready={stats.canDeploy} onClick={handleDeploy}>{stats.canDeploy ? '出撃' : '要修正'}</button>
   const saves = <DesignSaves design={design} progress={progress} slot={saveSlot} quote={quote}
     onSlot={slot => { if (slot !== saveSlot) hullDrafts.current.clear(); setSaveSlot(slot) }}
     onLoad={loadBlueprint} onDeploy={confirmDeploy} onMessage={showToast} deployRequest={deployRequest} />
@@ -1049,8 +1061,8 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
         guide={step === 'port' && tip} recommended={guide.next?.[0]}
         flagship={<Ship3DPreview inPort hull={hull} design={design} refits={progress.refits} armorBonus={stats.armorDefense} />}
         speed={stats.speed} ready={stats.canDeploy}
-        saves={saves} onSelect={visit} onDeploy={handleDeploy} onTitle={onClose} />
-      {step !== 'port' && <CampaignPanel key={step} panel={step} onSelect={visit} guide={tip}
+        saves={saves} onSelect={visit} onDeploy={step === 'port' ? handleDeploy : undefined} onTitle={onClose} />
+      {step !== 'port' && <CampaignPanel key={step} panel={step} onSelect={visit} guide={tip} deployButton={deployButton}
         design={design} shipType={shipType} progress={progress} onChange={changeCampaign} saveFailed={saveFailed} />}
       <div key={hull.templateId} id="sd-toast" className="sd-toast" aria-live="polite" />
     </div>
@@ -1062,7 +1074,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
         <StationNav current="design" onSelect={visit} />
         <div className="sd-header-actions">
           {saves}
-          {onConfirm && <button className="sd-btn sd-btn-deploy" data-ready={stats.canDeploy} onClick={handleDeploy}>{stats.canDeploy ? '出撃' : '要修正'}</button>}
+          {deployButton}
         </div>
       </header>
 
@@ -1092,37 +1104,17 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
               <button type="button" aria-pressed={!machinery} onClick={() => switchArea(false)}>兵装設計</button>
               <button type="button" aria-pressed={machinery} onClick={() => switchArea(true)}>機関設計</button>
             </div>
-            <label className="sd-ship-picker">艦船選択
-              <select aria-label="艦船選択" value={hull.templateId} onChange={event => handleSelectHull(event.target.value)}>
-                {shipChoices.map(option => option.hulls.length
-                  ? [...option.groups].map(([label, items]) => <optgroup key={label} label={label}>
-                      {items.map(item => <option key={item.templateId} value={item.templateId}>{item.name}</option>)}
-                    </optgroup>)
-                  : <option key={option.type} disabled value={option.type}>{option.name}（艦種開発で解禁）</option>)}
-              </select>
-            </label>
+            <ShipPicker choices={shipChoices} current={hull} onSelect={handleSelectHull} />
             <div role="group" aria-label="表示切替">
               <button type="button" aria-pressed={drawingView === 'plan' && !expanded} onClick={() => { setDrawingView('plan'); setExpandPlan(false) }}>配置図</button>
               {quick && <button type="button" className="sd-expand-plan" aria-pressed={expanded}
                 onClick={() => { setDrawingView('plan'); setExpandPlan(true) }}>上面拡大</button>}
               <button type="button" aria-pressed={drawingView === 'dock'} onClick={() => setDrawingView('dock')}>3Dドック</button>
             </div>
-            {quick && !selectedPart && !machinery && placedParts.length > 0 && (
-              <label className="sd-part-picker">部品選択
-                <select value={selectedComponent?.instanceId ?? ''} onChange={event => {
-                  selectComponent(event.target.value || null)
-                  setDrawingView('plan')
-                }}>
-                  <option value="">図から選ぶ</option>
-                  {placedParts.map(item => {
-                    const side = item.cell.c === centerC ? '中央' : item.cell.c < centerC ? '左舷' : '右舷'
-                    return <option key={item.instanceId} value={item.instanceId}>
-                      {HLG_PART_BY_ID[item.partId]?.name} ／ {side}・艦首から{item.cell.r - topR + 1}列目
-                    </option>
-                  })}
-                </select>
-              </label>
-            )}
+            {quick && <button type="button" className="sd-quick-auto" data-placement-action="" onClick={autoOutfit}
+              aria-label="おまかせ" aria-description={outfitMode ? '適用中のモードは' + outfitLabels[outfitMode] : undefined}>
+              おまかせ{outfitMode && <span className="sd-outfit-mode">{outfitLabels[outfitMode]}</span>}
+            </button>}
             {selectedPart && isGunMount(selectedPart.type) && <label>新規砲台高 <select aria-label="新規砲台高" value={placementHeight} onChange={event => setPlacementHeight(Number(event.target.value))}>{GUN_MOUNT_HEIGHTS.map(height => <option key={height} value={height}>{height} m</option>)}</select></label>}
             {((selectedPart && !isSharedDeckPart(selectedPart.category)) || (selectedComponent && (partner || canMirror(selectedComponent)))) && <label><input type="checkbox" checked={mirrorPlacement} onChange={event => setMirrorPlacement(event.target.checked)} /> 左右対称配置</label>}
             {selectedComponent && canMirror(selectedComponent) && mirroredPlacementCell(hull, selectedComponent.cell) &&
@@ -1157,7 +1149,8 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
                 {isGunMount(HLG_PART_BY_ID[selectedComponent.partId]?.type) && <label>高さ <select aria-label="選択砲台の高さ" value={normalizedMountHeight(selectedComponent.mountHeight)} onChange={event => handleHeightChange(Number(event.target.value))}>{GUN_MOUNT_HEIGHTS.map(height => <option key={height} value={height}>{height}m</option>)}</select></label>}
                 <button type="button" className="sd-selection-delete" onClick={() => removeComponent(selectedComponent, selectedMate)}>{selectedMate ? '2基を削除' : '削除'}</button>
               </div>
-            </> : selectedPart ? <><strong>{selectedPart.name}　{placementHint}</strong>{legalCells.size > 0 && <button type="button" data-placement-action="" onClick={placeSuggested}>{copying ? '候補にコピー' : '候補に置く'}</button>}<button type="button" onClick={clearSelection}>{copying ? 'コピーを終了' : '配置を終了'}</button></> : <><strong className="sd-context">{quick ? '① 部品を選ぶ　② 上面図の緑のマスに置く' : machinery ? '中央部のみ配置可　主缶・主機は船内、煙突・艦橋は甲板' : sideTab === 'parts' && auxiliaryOnly ? '補助兵装は選ぶだけで装備できます。配置は不要です' : '① 部品を選ぶ　② 上面図の緑のマスに置く'}</strong></>}
+            </> : selectedPart ? <><strong>{selectedPart.name}　{placementHint}</strong>{legalCells.size > 0 && <button type="button" data-placement-action="" onClick={placeSuggested}>{copying ? '候補にコピー' : '候補に置く'}</button>}<button type="button" onClick={clearSelection}>{copying ? 'コピーを終了' : '配置を終了'}</button></> : quick ? <QuickStatus stats={stats} cost={quote.total} credits={progress.credits}
+              lockedSlot={lockedSlot} onRefit={handleSelectWeaponSlot} feedback={notice} /> : <><strong className="sd-context">{machinery ? '中央部のみ配置可　主缶・主機は船内、煙突・艦橋は甲板' : sideTab === 'parts' && auxiliaryOnly ? '補助兵装は選ぶだけで装備できます。配置は不要です' : '① 部品を選ぶ　② 上面図の緑のマスに置く'}</strong></>}
           </div>
           <div className="sd-fire-status" role="status">
           {machinery ? <span>機関出力 {stats.powerProvided} / 必要 {stats.powerRequired}　排煙 {stats.smokeProvided} / 必要 {stats.smokeRequired}　速力 {stats.speed.toFixed(1)} kt</span>
@@ -1221,25 +1214,24 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
             : '緑のマスに配置　／　赤枠は干渉　／　ドラッグで移動　／　Escで中止'}</div>
         </main>
 
-        <aside key={machinery ? 'machinery' : 'weapons'} className="sd-inspector" aria-label="設計パネル">
-          {quick ? <QuickDesign stage={progress.stage} hull={hull} design={design} stats={stats} cost={quote.total} credits={progress.credits}
-            lockedSlot={lockedSlot} onRefit={handleSelectWeaponSlot} feedback={notice}
-            machinery={machinery} areaParts={areaParts} selectedId={copying ? null : selectedPartId}
-            onAdd={addQuick} onAuto={autoOutfit} onAddPart={addStructure}
-            onPick={(part, event, height, slot) => {
-              if (event && (event.button !== 0 || event.pointerType === 'touch')) return
-              if (event) handlePartPointerDown(event, part)
-              else choosePart(part)
-              setNotice('')
-              setMovePreview(null)
-              setDrawingView('plan')
-              setSelectedWeaponSlot(slot ?? null)
-              setPlacementHeight(height ?? 0)
-            }} /> : <>
+        {!quick && <aside key={machinery ? 'machinery' : 'weapons'} className="sd-inspector" aria-label="設計パネル">
           <div className="sd-inspector-tabs" role="group" aria-label="設計パネル切替">
-            {([['parts', '部品'], ['loadout', machinery ? '出力' : '搭載'], ['stats', '性能'], ['armor', '防御']] as const).map(([key, label]) => <button type="button" key={key} id={`sd-tab-${key}`} aria-pressed={sideTab === key} aria-controls="sd-inspector-content" onClick={() => { clearSelection(); setSideTab(key) }}>{label}{key === 'stats' && stats.warnings.length > 0 ? ` (${stats.warnings.length})` : ''}</button>)}
+            {([['parts', '部品'], ['add', '追加'], ['loadout', machinery ? '出力' : '搭載'], ['stats', '性能'], ['armor', '防御']] as const).map(([key, label]) => <button type="button" key={key} id={`sd-tab-${key}`} aria-pressed={sideTab === key} aria-controls="sd-inspector-content" onClick={() => { clearSelection(); setSideTab(key) }}>{label}{key === 'stats' && stats.warnings.length > 0 ? ` (${stats.warnings.length})` : ''}</button>)}
           </div>
           <div className="sd-inspector-content" id="sd-inspector-content" role="region" aria-labelledby={`sd-tab-${sideTab}`}>
+            {sideTab === 'add' && <PartShortcuts hull={hull} design={design} stats={stats} feedback={notice}
+              machinery={machinery} areaParts={areaParts} selectedId={copying ? null : selectedPartId}
+              onAdd={addQuick} onAddPart={addStructure}
+              onPick={(part, event, height, slot) => {
+                if (event && (event.button !== 0 || event.pointerType === 'touch')) return
+                if (event) handlePartPointerDown(event, part)
+                else choosePart(part)
+                setNotice('')
+                setMovePreview(null)
+                setDrawingView('plan')
+                setSelectedWeaponSlot(slot ?? null)
+                setPlacementHeight(height ?? 0)
+              }} />}
             {sideTab === 'parts' && (<div className="sd-parts-pane">
           <div className="sd-part-search">
             <select aria-label="部品の分類" value={partFilter} onChange={event => {
@@ -1249,7 +1241,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
               setPartSearch('')
             }}>
               {Object.entries(CATEGORY_LABEL).map(([key, label]) =>
-                (key === 'all' || areaParts.some(part => part.category === key)) &&
+                (key === 'all' || areaParts.some(part => equipmentCategory(part) === key)) &&
                   <option key={key} value={key}>{label}</option>)}
             </select>
             <input aria-label="部品を探す" type="search" value={partSearch} onChange={event => {
@@ -1282,10 +1274,10 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
                     onClick={() => choosePart(part)}
                   >
                     <PartSymbol part={part} />
-                    <span className="sd-hlg-part-kind">{partTypeLabel(part)}{isStarterPart(part.partId, shipType) && ' · 初期開発済'}</span>
+                    <span className="sd-hlg-part-kind">{paletteKind(part)}{isStarterPart(part.partId, shipType) && ' · 初期開発済'}</span>
                     <span className="sd-hlg-part-name">{part.name}</span>
                     {part.category === 'bridge' && <PartRatings part={part} />}
-                    <span className="sd-hlg-part-meta">{part.footprint.w}x{part.footprint.h} / {part.weight}t{partSystemMeta(part)}
+                    <span className="sd-hlg-part-meta">{isSharedDeckPart(part.category) ? footprintLabel(part) + 'マス' : `${part.footprint.w}x${part.footprint.h}`} / {part.weight}t{partSystemMeta(part)}
                       <ArmamentPrice part={part} barrels={slotBarrels(design, part,
                         selectedWeaponSlot != null && !weaponSlots[selectedWeaponSlot]?.part
                           ? selectedWeaponSlot : weaponSlots.find(slot => slot.part === part)?.slot)} />
@@ -1309,11 +1301,10 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
             />
         </section>
 )}
-            {sideTab === 'stats' && <><WeightGauge totalWeight={stats.totalWeight} maxWeight={stats.maxWeight} /><HLGStatsPanel stats={stats} /></>}
+            {sideTab === 'stats' && <><WeightGauge totalWeight={stats.totalWeight} maxWeight={stats.maxWeight} /><HLGStatsPanel hull={hull} stats={stats} /></>}
             {sideTab === 'armor' && <ArmorPlanPanel design={design} stats={stats} onChange={handleArmorChange} />}
           </div>
-          </>}
-        </aside>
+        </aside>}
       </div>
 
       {machinery ? <section className="sd-installed-engines" aria-label="搭載機関">
@@ -1354,6 +1345,9 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
         currentBarrels={targets[0]?.barrels}
         choices={availableParts.filter(part => editedSlot ? !!part.type : !auxOverflow && part.category === 'aux')}
         onApply={applyRefit}
+        onAdd={editedSlot?.part && availableParts.includes(editedSlot.part)
+          ? part => startSlotPlacement(part, editedSlot.slot, editedSlot.components.at(-1)?.mountHeight)
+          : undefined}
         onClose={() => setEditing(null)}
       />}
       <footer className="sd-design-status"><span>{hull.name} · {design.components.length}基</span>

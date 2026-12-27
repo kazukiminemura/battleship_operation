@@ -8,7 +8,8 @@ import {
 
 const hull = HULL_CATALOG.find(h => h.templateId === 'hull.destroyer.basic')!
 const spec = hlgGridSpec(hull)
-const initial = defaultHLGDesign(hull)
+const standard = defaultHLGDesign(hull)
+const initial = { ...standard, components: standard.components.filter(c => c.category !== 'aux') }
 const blank = { ...initial, components: [] }
 const radar = HLG_PART_BY_ID['part.aux.radar']!
 
@@ -31,7 +32,9 @@ it('keeps auxiliary positions independent of weapons and fills the first free po
 
 it('blocks a ninth auxiliary and keeps all legacy items available for removal', () => {
   let full = initial
-  for (let slot = 0; slot < 8; slot++) full = equipAuxiliary(hull, full, radar)
+  for (const key of ['acoustic', 'sonar', 'charm', 'surprise', 'bargain', 'mystery', 'drain', 'explosive']) {
+    full = equipAuxiliary(hull, full, HLG_PART_BY_ID['part.aux.' + key]!)
+  }
   expect(auxiliarySlots(full).filter(Boolean)).toHaveLength(8)
   expect(validateHLGDesign(hull, full)).toEqual([])
   expect(equipAuxiliary(hull, full, radar)).toBe(full)
@@ -57,9 +60,15 @@ it('repairs missing, invalid and duplicate auxiliary slots without displacing a 
 it.each(['part.bridge.dd.front.jp', 'part.bridge.dd.rear.us', 'part.funnel.small', 'part.boiler.light', 'part.turbine.light'])('preserves a fitting off-centre %s on placement and reload', id => {
   const part = HLG_PART_BY_ID[id]!
   const preferred = { c: spec.centerC + 1, r: spec.topR + Math.floor(spec.lengthCells / 2) }
-  expect(canPlaceHLGPart(hull, blank, part, preferred, 90)).toBe(true)
-  expect(findNearestValidCell(hull, blank, part, preferred, 90)).toEqual(preferred)
-  const design = { ...blank, components: [makeComponent(part, preferred, 90)] }
+  // The Japanese bridge fits off-centre lengthwise. Turned, it spans all seven cells.
+  const rotation = id === 'part.bridge.dd.front.jp' ? 0 : 90
+  if (rotation === 0) {
+    expect(canPlaceHLGPart(hull, blank, part, preferred, 90)).toBe(false)
+    expect(findNearestValidCell(hull, blank, part, preferred, 90)).toEqual({ ...preferred, c: spec.centerC })
+  }
+  expect(canPlaceHLGPart(hull, blank, part, preferred, rotation)).toBe(true)
+  expect(findNearestValidCell(hull, blank, part, preferred, rotation)).toEqual(preferred)
+  const design = { ...blank, components: [makeComponent(part, preferred, rotation)] }
   expect(validateHLGDesign(hull, design)).toEqual([])
   expect(normalizeHLGDesign(hull, design).components[0]?.cell).toEqual(preferred)
 })

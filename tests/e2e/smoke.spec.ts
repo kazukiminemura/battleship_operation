@@ -46,6 +46,16 @@ test('wheel, keys and buttons zoom the map while the viewport and HUD stay fixed
   expect(await zoom.boundingBox()).toEqual(panel)
   await reset.click()
   await expect(reset).toHaveText('1.00×')
+  await page.evaluate(() => {
+    for (let i = 0; i < 20; i++) document.querySelector<HTMLButtonElement>('#zoom-out')!.click()
+  })
+  await expect(reset).toHaveText('0.01×')
+  await page.evaluate(() => {
+    for (let i = 0; i < 30; i++) document.querySelector<HTMLButtonElement>('#zoom-in')!.click()
+  })
+  await expect(reset).toHaveText('4.00×')
+  await reset.click()
+  await expect(reset).toHaveText('1.00×')
   await page.keyboard.press('p')
   await expect(zoom).toBeHidden()
 })
@@ -60,23 +70,24 @@ test('HUD text is visible', async ({ page }) => {
   await expect(page).toHaveTitle('Battleship Operation')
 })
 
-test('D toggles the debug map and FPS counter, while Ctrl+Shift+D and Ctrl+D leave the mode unchanged', async ({ page }) => {
+test('Ctrl+Shift+D toggles the debug map and FPS counter, while D and Ctrl+D leave the mode unchanged', async ({ page }, info) => {
   await page.goto('/')
   const fps = page.locator('#debug-fps')
-  await page.keyboard.press('Control+Shift+KeyD')
+  await page.keyboard.press('d')
   await expect(fps).toBeHidden()
   await page.keyboard.press('Control+d')
   await expect(fps).toBeHidden()
 
-  await page.keyboard.press('d')
+  await page.keyboard.press('Control+Shift+KeyD')
   await expect(fps).toBeVisible()
   await expect(fps).toHaveText(/^\d+(?:\.\d+)? FPS$/, { timeout: 10000 })
-  await page.keyboard.press('Control+Shift+KeyD')
+  await page.screenshot({ path: info.outputPath('command-bar.png') })
+  await page.keyboard.press('d')
   await expect(fps).toBeVisible()
   await page.keyboard.press('Control+d')
   await expect(fps).toBeVisible()
 
-  await page.keyboard.press('d')
+  await page.keyboard.press('Control+Shift+KeyD')
   await expect(fps).toBeHidden()
   await page.keyboard.press('Enter')
   await expect(page.locator('.home-port')).toBeVisible()
@@ -113,6 +124,31 @@ test('battle HUD shows one set of instruments and one direction per target', asy
   expect(labels.filter(label => label === '船首')).toHaveLength(1)
   expect(labels.some(label => label.startsWith('針路'))).toBe(false)
   expect(labels.some(label => label.includes(' kt → '))).toBe(true)
+})
+
+test('world chart plots the selected main gun at its actual range', async ({ page }) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const { HUD } = await import('/src/game/ui/hud.ts')
+    const { createInitialState } = await import('/src/game/data/masterdata.ts')
+    const { WORLD_SIZE } = await import('/src/game/simulation/movement.ts')
+    const { getWeaponConfig } = await import('/src/game/simulation/weapon-strategies.ts')
+    const canvas = document.createElement('canvas')
+    canvas.width = 1280
+    canvas.height = 720
+    const state = createInitialState()
+    const player = state.entities.get('ship.player')
+    if (player?.kind !== 'ship') throw new Error('Missing flagship')
+    const slot = player.weapons.findIndex(w => w?.type === 'gun')
+    const gun = player.weapons[slot]!
+    const ctx = canvas.getContext('2d')!
+    const arc = ctx.arc.bind(ctx)
+    const radii: number[] = []
+    ctx.arc = (...args) => { radii.push(args[2]); arc(...args) }
+    new HUD(canvas).render(state, slot, WORLD_SIZE, true)
+    return { radii, expected: getWeaponConfig(gun.id, gun.type).maxRange * 160 / WORLD_SIZE }
+  })
+  expect(result.radii).toContainEqual(expect.closeTo(result.expected, 5))
 })
 
 test('world chart view follows the camera and zoom inside the sea border', async ({ page }) => {

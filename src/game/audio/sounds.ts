@@ -58,6 +58,10 @@ export class SoundSystem {
     return this.music.toggleBgm()
   }
 
+  beginMovie(phase: number): void {
+    this.music.beginMovie(phase)
+  }
+
   beginBriefing(stage: number, enabled: boolean): void {
     this.music.beginBriefing(stage, enabled)
   }
@@ -182,6 +186,16 @@ export class SoundSystem {
       }
     }
     this.lastProcessedTick = currentTick
+  }
+
+  playSpottedWarning(): void {
+    if (this.paused || !this.effectsVolume) return
+    const ctx = this.getUiContext()
+    if (!ctx) return
+    const out = this.getEffectsDestination()
+    for (const delay of [0, .16]) {
+      pulseTone(ctx, out, ctx.currentTime + delay, 880, .11, .15, 'square')
+    }
   }
 
   playWeaponSelected(type: WeaponType): void {

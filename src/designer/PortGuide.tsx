@@ -50,7 +50,7 @@ export function PortGuide({ guide, step, visit, ready, progress }: Props) {
     port: next
       ? (visits.length ? '残りの施設を見てみましょう。' : 'まずは旗艦の装備を確認。') + (ready ? 'すぐに出撃もできます。' : '')
       : ready ? '準備完了！「出撃」で作戦説明へ進みましょう。' : '「設計を修正」で出撃前の警告を確認しましょう。',
-    design: ready ? '「かんたん設計」で主砲を追加できます。今の装備でも出撃できます。'
+    design: ready ? '「おまかせ」で一括配置、個別の調整は「手動設計」で行えます。'
       : '「かんたん設計」で警告を確認し、装備を見直しましょう。',
     fleet: progress.career?.difficulty === 'solo' ? '単艦挑戦では僚艦は母港に待機します。'
       : progress.escorts.length ? '僚艦を編成しました。配置済みの艦を選ぶと外せます。'

@@ -2,16 +2,38 @@ import { describe, expect, it } from 'vitest'
 import { defaultHLGDesign, HLG_PART_BY_ID, hlgDesignToLoadout, hlgGridSpec, makeComponent } from '../../src/designer/hlg-system'
 import { extendedWeapons, specifications } from '../../src/game/data/extended-weapons'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
-import { createInitialState } from '../../src/game/data/masterdata'
+import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { displayWeaponName } from '../../src/game/data/weapon-names'
 import { WEAPON_SHOP } from '../../src/game/data/weapon-shop'
+import { weaponRange } from '../../src/game/data/weapon-range'
+import { WORLD_DIAGONAL } from '../../src/game/data/sea-scale'
 import { GUN_PROFILES } from '../../src/game/simulation/gun-profiles'
+import { stepProjectiles } from '../../src/game/simulation/projectiles'
 import { createRngStreams } from '../../src/game/simulation/random'
 import { getWeaponConfig } from '../../src/game/simulation/weapon-strategies'
 import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
 describe('expanded designer arsenal', () => {
+  it.each([
+    ['weapon.gun.68lb', 3310],
+    ['weapon.gun.90lb', 3492],
+    ['weapon.gun.110lb', 3658],
+    ['weapon.gun.100mm.l65', 19500],
+    ['weapon.gun.127mm.l50', 18380],
+    ['weapon.gun.155mm.l60', 27400],
+    ['weapon.gun.203mm.l50', 29400],
+    ['weapon.gun.406mm.l50', 38720],
+    ['weapon.gun.406mm.he.forward', 36741],
+    ['weapon.gun.460mm.l45', 42030],
+    ['weapon.gun.460mm', 42030],
+    ['weapon.boss.460mm.twin.aft', 42030],
+  ] as const)('uses surface range in metres and enough flight ticks for %s', (id, metres) => {
+    const config = getWeaponConfig(id, 'gun')
+    expect(config.maxRange).toBe(metres)
+    expect(config.lifetime).toBe(Math.ceil(metres / config.speed))
+  })
+
   it('covers 21 calibers from L/30 to L/65, with L/70 through 254 mm and three legacy IDs', () => {
     const legacy = new Map([
       ['508mm.l65', '508mm.long'], ['610mm.l60', '610mm.long'], ['800mm.l60', '800mm.super'],
@@ -50,6 +72,19 @@ describe('expanded designer arsenal', () => {
     }
   })
 
+  it('covers every shop and ship weapon without relying on generic class defaults', () => {
+    const shipWeapons = Object.values(STATIC_DATA.ships).flatMap(ship => ship.weapons)
+    for (const { id, type } of [...WEAPON_SHOP, ...shipWeapons]) {
+      const config = getWeaponConfig(id, type)
+      const reference = weaponRange(id)
+      if (reference === undefined) expect(GUN_PROFILES[id], id).toBeDefined()
+      else expect(config.maxRange, id).toBe(reference)
+      expect(config.maxRange, id).toBeGreaterThan(0)
+      expect(config.maxRange, id).toBeLessThanOrEqual(WORLD_DIAGONAL)
+      expect(config.lifetime, id).toBe(Math.ceil(config.maxRange / config.speed))
+    }
+  })
+
   it('has unique selectable entries, valid ranges and readable results', () => {
     expect(new Set(WEAPON_SHOP.map(w => w.id)).size).toBe(WEAPON_SHOP.length)
     expect(new Set(WEAPON_SHOP.map(w => w.name)).size).toBe(WEAPON_SHOP.length)
@@ -74,10 +109,10 @@ describe('expanded designer arsenal', () => {
       const loadout = hlgDesignToLoadout(hull, { ...design, components: [component] })
       const state = createInitialState('battleship', 1, loadout)
       const player = state.entities.get('ship.player') as ShipEntity
-      const fired = fireWeaponAtSlot(state, player.id, 0, { ...player.pos, y: player.pos.y - 480 }, createRngStreams(42).combat)
+      const fired = fireWeaponAtSlot(state, player.id, 0, { ...player.pos, y: player.pos.y - Math.min(480, w.config.maxRange * .8) }, createRngStreams(42).combat)
       expect(fired.eventLog[0], w.name).toMatchObject({ type: 'weapon.fired', weaponId: w.id, salvoCount: w.barrels })
       expect((fired.entities.get(player.id) as ShipEntity).weapons[0]!.ammo).toBe(w.ammo * 3 - w.barrels)
-      if (w.profile) {
+      if (w.profile || w.type === 'missile' || w.id.startsWith('weapon.aa.sam.')) {
         const shell = [...fired.entities.values()].find(entity => entity.kind === 'projectile' && entity.weaponId === w.id)
         if (shell?.kind !== 'projectile') throw new Error('Missing shell for ' + w.id)
         expect(Math.hypot(shell.vel.x, shell.vel.y)).toBeCloseTo(w.config.speed)
@@ -88,22 +123,51 @@ describe('expanded designer arsenal', () => {
   })
 })
 
-it('scales only travelling main and secondary rounds and preserves their ranges', () => {
+it('uses reference ranges with matching projectile lifetimes', () => {
   for (const [id, type, speed, range] of [
-    ['weapon.gun.100mm.l30', 'gun', 1300 / 30, 1160],
-    ['weapon.gun.127mm.ap', 'gun', 1460 / 30, 1380],
-    ['weapon.secondary.127mm.dual', 'secondary', 1600 / 30, 1580],
-    ['weapon.secondary.152mm.twin.port', 'secondary', 60, 1300],
-    ['weapon.gun.railgun', 'gun', 560, 4400],
-    ['weapon.gun.laser', 'gun', 3400, 3400],
-    ['weapon.gun.coastal', 'gun', 20, 1200],
-    ['weapon.torpedo.533mm.basic', 'torpedo', 8, 1200],
-    ['weapon.aa.20mm.dd', 'aa', 30, 650],
-    ['weapon.missile.antiship.dd', 'missile', 11, 1760],
+    ['weapon.gun.100mm.l30', 'gun', 1300 / 30, 13913],
+    ['weapon.gun.127mm.ap', 'gun', 1460 / 30, 14553],
+    ['weapon.secondary.127mm.dual', 'secondary', 1600 / 30, 14800],
+    ['weapon.secondary.152mm.twin.port', 'secondary', 60, 25740],
+    ['weapon.gun.railgun', 'gun', 560, 92600],
+    ['weapon.gun.laser', 'gun', 4000, 4000],
+    ['weapon.gun.coastal', 'gun', 20, 19660],
+    ['weapon.torpedo.533mm.basic', 'torpedo', 8, 7000],
+    ['weapon.aa.20mm.dd', 'aa', 30, 910],
+    ['weapon.missile.antiship.dd', 'missile', 22, 40000],
+    ['weapon.missile.cruise.cl', 'missile', 20, 135765],
+    ['weapon.missile.hayate', 'missile', 52, 40000],
+    ['weapon.missile.vls.ship.ii', 'missile', 70, 135765],
+    ['weapon.missile.ssm.twin', 'missile', 52, 40000],
+    ['weapon.aa.sam.vls', 'aa', 110, 15000],
+    ['weapon.missile.asw.vls', 'missile', 64, 22000],
+    ['weapon.missile.asw.rocket', 'missile', 32, 2800],
+    ['weapon.missile.rocket.20cm', 'missile', 12, 2500],
+    ['weapon.missile.rocket.28cm', 'missile', 30, 3500],
   ] as const) {
     const cfg = getWeaponConfig(id, type)
     if (id.endsWith('laser') || id.endsWith('coastal')) expect(cfg.muzzleMps).toBeUndefined()
     expect(cfg, id).toMatchObject({ speed, maxRange: range })
-    if (type === 'gun' || type === 'secondary') expect(cfg.lifetime).toBe(Math.ceil(range / speed))
+    expect(cfg.lifetime).toBe(Math.ceil(range / speed))
   }
+})
+
+it('stops a missile at 40 km even when its final step is shorter than one tick', () => {
+  const state = createInitialState()
+  const player = state.entities.get('ship.player') as ShipEntity
+  state.entities.clear()
+  state.entities.set(player.id, player)
+  const launchPos = { x: 10000, y: 10000, z: 0 }
+  const weaponId = 'weapon.missile.antiship.dd'
+  const { speed, lifetime } = getWeaponConfig(weaponId, 'missile')
+  state.entities.set('round', {
+    id: 'round', kind: 'projectile', ownerId: player.id, weaponId, weaponType: 'missile',
+    launchPos, pos: { ...launchPos, x: launchPos.x + (lifetime - 1) * speed },
+    vel: { x: speed, y: 0, z: 0 }, damage: 1, lifetime: 1, initialLifetime: lifetime,
+    maxHeight: 0, destroyed: false,
+  })
+  const rng = createRngStreams(42).combat
+  const end = stepProjectiles(state, rng)
+  expect(end.entities.get('round')).toMatchObject({ pos: { x: 50000 }, destroyed: true })
+  expect(stepProjectiles(end, rng).entities.has('round')).toBe(false)
 })

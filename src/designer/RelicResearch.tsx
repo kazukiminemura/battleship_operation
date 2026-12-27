@@ -1,4 +1,3 @@
-import { developPrototype, newCareer, nightTarget, prototypes } from '../game/campaign/career'
 import { relics, type CampaignProgress } from '../game/campaign/progress'
 import './RelicResearch.css'
 
@@ -8,11 +7,8 @@ interface Props {
 }
 
 export function RelicResearch({ progress, onChange }: Props) {
-  const { scrap, plans } = progress.career ?? newCareer()
   const owned = relics.filter(item => progress.owned.includes(item.id))
   const equipped = owned.find(item => item.id === progress.equipped)
-  const rewards = owned.filter(item => !prototypes.some(p => p.id === item.id))
-  const next = relics.find(item => item.stage && !progress.owned.includes(item.id))
 
   function equipButton(item: { id: string; name: string }) {
     const active = equipped?.id === item.id
@@ -30,36 +26,17 @@ export function RelicResearch({ progress, onChange }: Props) {
       </div>
       <span>所持 {owned.length} / {relics.length}</span>
     </div>
-    <div className="sd-campaign-label">
-      <h3>回収部品・試作開発</h3>
-      <span aria-live="polite">部品 {scrap}　設計図 {plans}</span>
-    </div>
-    <p>勝利時に撃沈1隻につき部品1点、超兵器1隻につき設計図1枚を回収します。</p>
-    <div className="sd-prototypes">
-      {prototypes.map(part => {
-        const built = progress.owned.includes(part.id)
-        const missing = [
-          scrap < part.scrap && '部品' + (part.scrap - scrap) + '点',
-          plans < part.plans && '設計図' + (part.plans - plans) + '枚',
-        ].filter(Boolean).join('・')
-        return <div key={part.id} data-owned={built}>
-          <strong>{part.name}</strong>
-          <p>{part.detail}</p>
-          <span>{built ? '✓ 開発済み' : '部品 ' + part.scrap + '点 ／ 設計図 ' + part.plans + '枚'}</span>
-          {built ? equipButton(part) :
-            <button type="button" disabled={!!missing} aria-label={part.name + 'を試作する'}
-              onClick={() => onChange(developPrototype(progress, part.id))}>
-              {missing ? 'あと' + missing : '試作する'}
-            </button>}
+    <h3>ボス撃沈報酬</h3>
+    <p>弩級旗艦・超兵器を撃沈すると、任務の成否にかかわらず戦果画面で未所持の装備を1つ獲得します。同じ海域の再挑戦も対象です。</p>
+    <div className="sd-relic-grid">
+      {[...owned, ...relics.filter(item => !progress.owned.includes(item.id))].map(item => {
+        const unlocked = progress.owned.includes(item.id)
+        return <div key={item.id} data-owned={unlocked}>
+          <strong>{item.name}</strong>
+          <p>{item.detail}</p>
+          {unlocked ? equipButton(item) : <span>未入手</span>}
         </div>
       })}
     </div>
-    <h3>海域報酬・回収装備</h3>
-    {next && <p>次の初勝利報酬　第{next.stage}海域　{next.name}</p>}
-    <p>敵艦からの回収や、周回夜戦で異なる{nightTarget}海域に勝利することでも入手できます。</p>
-    {rewards.map(item => <div className="sd-campaign-row" key={item.id}>
-      <div><strong>{item.name}</strong><p>{item.detail}</p></div>
-      {equipButton(item)}
-    </div>)}
   </div>
 }

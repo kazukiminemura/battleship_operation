@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest'
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { generateAiCommands, generateAutoPilotCommands } from '../../src/game/simulation/ai'
 import { combatStep } from '../../src/game/simulation/combat'
+import { initialControl } from '../../src/game/simulation/damage-control'
 import { stepDetection } from '../../src/game/simulation/detection'
 import { deployEscorts } from '../../src/game/simulation/escorts'
 import { FLAGSHIP_ID } from '../../src/game/simulation/mission'
@@ -16,6 +18,8 @@ function approach() {
   const runway = [...state.entities.values()].find(e => e.kind === 'building' && e.templateId.includes('airfield'))!
   player.pos = { x: 1000, y: 5000, z: 0 }
   player.angle = 0
+  // Route-only scenarios keep automatic weapons on hold.
+  for (const weapon of player.weapons) weapon.autoFire = false
   boss.pos = { x: 10000, y: 5000, z: 0 }
   state.weather = 'clear'
   state.entryPath = [{ x: 2500, y: 5000 }, { x: 3500, y: 6500 }]
@@ -45,19 +49,66 @@ it('uses each buoy, then hands off to normal combat without modifying the origin
   expect(generateAiCommands(state, rng.ai)).not.toHaveLength(0)
 })
 
-it('spots ships on departure without starting automatic fire', () => {
+it('holds fire on visual contact until the radar sweep reaches the ship', () => {
   const state = approach()
+  const own = player(state)
+  own.weapons[0]!.autoFire = true
   const boss = state.entities.get(FLAGSHIP_ID) as ShipEntity
-  boss.pos = { ...player(state).pos, x: 1500 }
+  state.entities = new Map([[own.id, own], [boss.id, boss]])
+  const visible = stepDetection(state)
+  expect(visible.detectedByPlayer.has(boss.id)).toBe(true)
+  expect(generateAutoFireCommands(visible)).toEqual([])
+  expect(generateAutoFireCommands(visible, true)).toEqual([])
+  own.systems = systemRatings([{ partId: 'part.aux.radar' }])
+  const waiting = stepDetection({ ...state, tick: 60 })
+  expect(generateAutoFireCommands(waiting)).toEqual([])
+  const locked = stepDetection({ ...waiting, tick: 114 })
+  expect(generateAutoFireCommands(locked)).toHaveLength(1)
+  expect(generateAutoFireCommands(stepDetection({ ...locked, tick: 150 }))).toHaveLength(1)
+  expect(generateAutoFireCommands(stepDetection({ ...locked, tick: 240 }))).toEqual([])
+  boss.pos.x = own.pos.x + 200
+  own.damageControl = { ...initialControl(), jam: 1 }
+  const jammed = stepDetection(locked)
+  expect(jammed.detectedByPlayer.has(boss.id)).toBe(true)
+  expect(jammed.radarLocks.has(boss.id)).toBe(false)
+  own.damageControl = initialControl()
+  own.systems = systemRatings([])
+  expect(generateAutoFireCommands(stepDetection(locked))).toEqual([])
+})
+
+it('opens automatic fire on radar contact during approach and ignores stale contacts', () => {
+  const range = 10000
+  const state = approach()
+  const own = player(state)
+  state.weather = 'night'
+  own.detectionRange = 8000
+  own.systems = systemRatings([{ partId: 'part.aux.radar' }])
+  own.weapons[0]!.autoFire = true
+  const boss = state.entities.get(FLAGSHIP_ID) as ShipEntity
+  state.entities = new Map([[own.id, own], [boss.id, boss]])
+  boss.pos = { ...own.pos, x: own.pos.x + range }
   const seen = stepDetection(state)
-  expect(seen.detectedByPlayer.has(FLAGSHIP_ID)).toBe(true)
-  expect(generateAutoFireCommands(seen, true)).toHaveLength(0)
-  expect(generateAutoFireCommands({ ...seen, entryPath: [] }, true).length).toBeGreaterThan(0)
+  expect(generateAutoFireCommands(seen)).toHaveLength(1)
+  const next = combatStep(state, [], createRngStreams(42), STATIC_DATA)
+  expect(next.metrics.playerAmmoSpent).toBeGreaterThan(0)
+  expect(next.engagementTick).toBe(1)
+  boss.pos.x++
+  const lost = stepDetection(seen)
+  expect(lost.enemyContacts.has(boss.id)).toBe(true)
+  expect(generateAutoFireCommands(lost)).toHaveLength(0)
+})
+
+it('opens combat when an escort alone can fire on a shared contact', () => {
+  const state = deployEscorts(approach(), ['guard'])
+  player(state).systems = systemRatings([{ partId: 'part.aux.radar' }])
+  const next = combatStep(state, [], createRngStreams(123), STATIC_DATA)
+  expect(next.engagementTick).toBe(1)
+  expect(next.eventLog.some(e => e.type === 'weapon.fired' && e.sourceId !== 'ship.player')).toBe(true)
 })
 
 it('allows detection, manual helm and fire while delaying aircraft until contact', () => {
   const rng = createRngStreams(123)
-  const state = deployEscorts(approach(), ['guard'])
+  const state = approach()
   state.tick = 89
   expect(stepDetection(state).enemyContacts.has(FLAGSHIP_ID)).toBe(true)
   expect(generateAiCommands(state, rng.ai)).toHaveLength(0)

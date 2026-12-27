@@ -1,8 +1,10 @@
+import { accelerateBattle } from './battle-clock'
 import { expect, test } from '@playwright/test'
 
 test('entry guidance gives way to the defense boundary on the chart, sea and touch HUD', async ({ page }, info) => {
-  // Sail the full approach at simulation speed before checking the active defense area.
+  // Cover the 24 km approach in fixed ticks, independent of Chromium's frame rate.
   test.setTimeout(105000)
+  await accelerateBattle(page, 0.5)
   await page.addInitScript(() => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 9, unlocked: 9, escorts: ['guard'] }))
     const proto = CanvasRenderingContext2D.prototype
@@ -15,7 +17,11 @@ test('entry guidance gives way to the defense boundary on the chart, sea and tou
     proto.fillText = function (label, x, y, width) {
       if (label.startsWith('任務開始前')) this.canvas.dataset.entry = label
       if (label.startsWith('次点 ')) this.canvas.dataset.waypoint = label
-      if (label === '防衛範囲 900m') this.canvas.dataset.defense = String(radius)
+      if (label === '防衛範囲 900m') {
+        // Resume real time before combat can end during zoom and resize checks.
+        Object.assign(window, { fast: false })
+        this.canvas.dataset.defense = String(radius)
+      }
       text.call(this, label, x, y, width)
     }
   })

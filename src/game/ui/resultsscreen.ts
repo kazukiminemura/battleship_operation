@@ -1,4 +1,4 @@
-import { buttonAt, drawMissionBackground, drawMissionPanel, type ButtonRegion } from './mission-screen'
+import { MissionScreen, drawMissionBackground, drawMissionPanel } from './mission-screen'
 import { damageStatus } from '../simulation/damage-control'
 import { fireAdvice } from '../simulation/fire-survey'
 import { masteryGoal } from '../campaign/mastery'
@@ -20,33 +20,16 @@ function lossReport(state: CombatState) {
 
 export type ResultAction = 'next' | 'retry' | 'title'
 
-export class ResultsScreen {
-  private canvas: HTMLCanvasElement
-  private ctx: CanvasRenderingContext2D
-  private regions: ButtonRegion<ResultAction>[] = []
-  private hovered: ResultAction | null = null
+export class ResultsScreen extends MissionScreen<ResultAction> {
   private selected: ResultAction | null = null
-  private onMoveRef: (e: MouseEvent) => void
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.canvas = canvas
-    this.ctx = canvas.getContext('2d')!
-    this.onMoveRef = e => { this.hovered = buttonAt(this.canvas, e, this.regions) }
-  }
-
-  attach(): void {
-    this.canvas.addEventListener('mousemove', this.onMoveRef)
-  }
-
-  detach(): void {
-    this.canvas.removeEventListener('mousemove', this.onMoveRef)
-    this.regions = []
-    this.hovered = null
+  override detach(): void {
+    super.detach()
     this.selected = null
   }
 
   checkClick(e: MouseEvent): ResultAction | null {
-    return buttonAt(this.canvas, e, this.regions)
+    return this.buttonAt(e)
   }
 
   checkKeyDown(e: KeyboardEvent, state: CombatState): ResultAction | null {
@@ -219,7 +202,7 @@ export class ResultsScreen {
     const cells = [
       [0.19, reward.bonus === undefined ? '獲得資金' : reward.bonus ? '追加 +' + reward.bonus + ' 込' : '追加報酬なし', `+${reward.credits.toLocaleString('ja-JP')}`, '#ffda75'],
       [0.19, '保有資金', reward.balance.toLocaleString('ja-JP'), '#f1f5f9'],
-      [0.34, '新パーツ', reward.drop ?? 'なし', reward.drop ? '#65edc4' : '#a4bbcd'],
+      [0.34, 'レア装備', reward.drop ?? 'なし', reward.drop ? '#65edc4' : '#a4bbcd'],
       [0.28, w < 550 ? (reward.newRecord ? '新記録' : '最高点') : reward.newRecord ? '海域最高スコア更新！' : '海域最高スコア（更新なし）',
         reward.best.toLocaleString('ja-JP'), reward.newRecord ? '#ffda75' : '#7dd3fc'],
     ] as const

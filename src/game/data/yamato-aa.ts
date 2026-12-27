@@ -1,3 +1,5 @@
+import { airWeaponRange } from './air-weapon-range'
+
 export type Section = 'bridge' | 'funnel'
 type Station = [type: 'twin' | 'triple', forward: number, outboard: number, height: number]
 
@@ -20,8 +22,8 @@ export const stations: Record<Section, Station[]> = {
 
 // Game balance per barrel. A full salvo is the contribution to the design rating.
 export const galleryGuns = {
-  twin: { id: 'weapon.aa.yamato.127mm', barrels: 2, damage: 5, range: 1450, speed: 42, reload: 2.4, slew: 44, arc: 64, reserve: 540, spread: .055 },
-  triple: { id: 'weapon.aa.yamato.25mm', barrels: 3, damage: 1, range: 720, speed: 34, reload: .4, slew: 95, arc: 87, reserve: 2700, spread: .08 },
+  twin: { id: 'weapon.aa.yamato.127mm', barrels: 2, damage: 5, range: airWeaponRange('weapon.aa.yamato.127mm')!, speed: 42, reload: 2.4, slew: 44, arc: 64, reserve: 540, spread: .055 },
+  triple: { id: 'weapon.aa.yamato.25mm', barrels: 3, damage: 1, range: airWeaponRange('weapon.aa.yamato.25mm')!, speed: 34, reload: .4, slew: 95, arc: 87, reserve: 2700, spread: .08 },
 } as const
 
 export function gallerySection(partId: string): Section | undefined {

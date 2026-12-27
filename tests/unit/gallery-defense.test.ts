@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { calculateHLGStats, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout, validateHLGDesign } from '../../src/designer/hlg-system'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
+import { systemRatings } from '../../src/game/data/system-ratings'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { buildShip } from '../../src/game/rendering/three-ship-designer-renderer'
 import { combatStep } from '../../src/game/simulation/combat'
@@ -11,35 +12,51 @@ import type { AircraftEntity, CombatState, ShipEntity } from '../../src/game/sim
 
 const hull = HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
 const design = defaultHLGDesign(hull)
-// Gallery batteries come with the battleship bridge and large funnel.
-for (const component of design.components) {
-  if (component.category === 'bridge') component.partId = 'part.bridge.bb'
-  if (component.category === 'funnel') component.partId = 'part.funnel.large'
-}
 const layout = designLayoutFromHLG(hull, design)
 const start = withTurretGeometry(createInitialState('battleship', 1, hlgDesignToLoadout(hull, design), hull.templateId, 0, undefined, layout))
 const player = (s: CombatState) => s.entities.get('ship.player') as ShipEntity
 
 function encounter(range: number) {
-  const ship = { ...player(start), angle: 0, autoPilot: false, weapons: player(start).weapons.map(w => ({ ...w, autoFire: false })) }
+  const ship = { ...player(start), angle: 0, autoPilot: false, systems: systemRatings(design.components),
+    weapons: player(start).weapons.map(w => ({ ...w, autoFire: false })) }
   const plane: AircraftEntity = {
     kind: 'aircraft', id: 'plane', pos: { x: ship.pos.x + 175, y: ship.pos.y + range, z: 150 },
     vel: { x: 0, y: -8, z: 0 }, angle: -Math.PI / 2, hp: 28, maxHp: 28, team: 'enemy',
     destroyed: false, phase: 'attack', bornTick: 0, homeId: 'base',
   }
-  const state: CombatState = { ...start, entities: new Map(), detectedByPlayer: new Set([plane.id]) }
+  const state: CombatState = { ...start, entities: new Map(), detectedByPlayer: new Set([plane.id]),
+    radarLocks: new Map([[plane.id, start.tick]]) }
   state.entities.set(ship.id, ship)
   state.entities.set(plane.id, plane)
   return state
 }
 
 describe('Yamato gallery air defence', () => {
+  it.each([[0, 30], [50, 15], [100, 0]])('waits after gallery reload at command %i', (command, delay) => {
+    let state = encounter(2000)
+    player(state).systems!.command = command
+    const rng = createRngStreams(3)
+    for (let tick = 0; tick < 60; tick++) {
+      state = stepGalleryDefense({ ...state, tick }, rng.combat)
+    }
+    const gun = player(state).gallery!.find(g => g.spent > 0)!
+    expect(gun.spent).toBe(2)
+    const index = player(state).gallery!.indexOf(gun)
+    const fireTick = gun.ready + delay
+    state = stepGalleryDefense({ ...state, tick: fireTick - 1 }, rng.combat)
+    expect(player(state).gallery![index]!.spent).toBe(2)
+    state = stepGalleryDefense({ ...state, tick: fireTick }, rng.combat)
+    expect(player(state).gallery![index]!.spent).toBe(4)
+  })
+
   it('fits the starter bridge and funnel without granting battleship gallery guns', () => {
-    const starter = defaultHLGDesign(hull)
+    const starter = structuredClone(design)
+    starter.components.find(c => c.category === 'bridge')!.partId = 'part.bridge.dd'
+    starter.components.find(c => c.category === 'funnel')!.partId = 'part.funnel.small'
     const layout = designLayoutFromHLG(hull, starter)
     const model = buildShip({ hull, armorBonus: 0, towerMount: { x: 0, y: 0 }, ...layout })
-    expect(model.getObjectByName('blender-bridge')?.userData.hullKind).toBe('destroyer')
-    expect(model.getObjectByName('blender-funnel')?.userData.hullKind).toBe('destroyer')
+    expect(model.getObjectByName('national-bridge')?.userData.hullKind).toBe('destroyer')
+    expect(model.getObjectByName('national-funnel')?.userData.hullKind).toBe('destroyer')
     const state = createInitialState('battleship', 1, hlgDesignToLoadout(hull, starter), hull.templateId, 0, undefined, layout)
     expect(player(withTurretGeometry(state)).gallery).toEqual([])
   })
@@ -86,7 +103,7 @@ describe('Yamato gallery air defence', () => {
   })
 
   it('keeps machine guns out of long-range salvos and respects reload time', () => {
-    let state = encounter(1150)
+    let state = encounter(2000)
     const rng = createRngStreams(1)
     for (let i = 0; i < 60; i++) state = stepGalleryDefense({ ...state, tick: i }, rng.combat)
     const guns = player(state).gallery!
@@ -95,11 +112,12 @@ describe('Yamato gallery air defence', () => {
     expect(state.metrics.playerAmmoSpent).toBe(12)
   })
 
-  it('holds fire beyond range, without detection and after sinking', () => {
+  it('holds fire beyond range, without detection or radar lock and after sinking', () => {
     const rng = createRngStreams(2)
-    for (const mode of ['range', 'hidden', 'sunk']) {
-      let state = encounter(mode === 'range' ? 1900 : 430)
+    for (const mode of ['range', 'hidden', 'visual-only', 'sunk']) {
+      let state = encounter(mode === 'range' ? 9800 : 430)
       if (mode === 'hidden') state.detectedByPlayer.clear()
+      if (mode === 'visual-only') state.radarLocks.clear()
       if (mode === 'sunk') state.entities.set('ship.player', { ...player(state), destroyed: true })
       for (let i = 0; i < 80; i++) state = stepGalleryDefense({ ...state, tick: i }, rng.combat)
       expect(state.metrics.playerAmmoSpent).toBe(0)

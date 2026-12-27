@@ -1,3 +1,6 @@
+import { hullById } from '../game/data/hull-catalog'
+import { prototypeBatteries } from '../game/data/default-armament'
+import { defaultHLGDesign, type HLGDesign } from './hlg-system'
 import { weaponModels } from '../game/data/weapon-branches'
 import { gunConditions } from '../game/data/gun-research'
 import { hasLevel } from '../game/campaign/equipment'
@@ -33,4 +36,20 @@ export function neededResearch(partId: string, ship: PlayerShipType, p: Campaign
   }
   const mark = level.mark
   return tree.name + ' → ' + node.name + ' → ' + reward.name + (reward.levels.length > 1 ? ' ' + mark : '')
+}
+
+// The factory allowance travels with this hull, never with the research tree.
+// Count mounts as well as tubes so a player cannot split one turret into two.
+export function designResearchLocks(design: HLGDesign, progress: CampaignProgress, standard?: HLGDesign) {
+  const hull = hullById.get(design.hullTemplateId)
+  const allowance = hull && prototypeBatteries[hull.templateId]
+    ? (standard?.hullTemplateId === hull.templateId ? standard : defaultHLGDesign(hull)).components : []
+  return [...new Set(design.components.map(c => c.partId))].flatMap(id => {
+    const requirement = neededResearch(id, design.shipClass, progress)
+    if (!requirement) return []
+    const supplied = allowance.filter(c => c.partId === id)
+    const installed = design.components.filter(c => c.partId === id)
+    if (installed.length <= supplied.length && installed.every(c => (c.barrels ?? 1) <= (supplied[0]?.barrels ?? 1))) return []
+    return [{ id, requirement }]
+  })
 }

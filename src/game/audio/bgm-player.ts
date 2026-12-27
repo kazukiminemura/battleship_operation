@@ -12,6 +12,7 @@ export class BgmPlayer {
   private bgmTrackIndex: Record<BgmMode, number> = {
     title: 0,
     prep: 0,
+    movie: 0,
     intro: 0,
     cruise: 0,
     normal: 0,
@@ -52,6 +53,11 @@ export class BgmPlayer {
   toggleBgm(): boolean {
     this.setBgmEnabled(!this.bgmEnabled)
     return this.bgmEnabled
+  }
+
+  beginMovie(phase: number): void {
+    this.bgmTrackIndex.movie = phase - 1
+    this.setBgmMode('movie')
   }
 
   beginBriefing(stage: number, enabled: boolean): void {
@@ -102,7 +108,8 @@ export class BgmPlayer {
   }
 
   private musicTarget(): number {
-    return BGM_TRACKS[this.bgmMode].volume * this.musicVolume * (this.voiceActive ? 0.30 : 1)
+    const underVoice = this.bgmMode === 'movie' ? 0.55 : 0.30
+    return BGM_TRACKS[this.bgmMode].volume * this.musicVolume * (this.voiceActive ? underVoice : 1)
   }
 
   private updateMusicVolume(): void {

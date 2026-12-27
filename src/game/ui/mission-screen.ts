@@ -1,12 +1,36 @@
 import { roundRect } from '../rendering/canvas-utils'
 
-export interface ButtonRegion<T> { id: T; x: number; y: number; w: number; h: number }
+interface ButtonRegion<T> { id: T; x: number; y: number; w: number; h: number }
 
-export function buttonAt<T>(canvas: HTMLCanvasElement, e: MouseEvent, regions: ButtonRegion<T>[]): T | null {
-  const rect = canvas.getBoundingClientRect()
-  const x = e.clientX - rect.left
-  const y = e.clientY - rect.top
-  return regions.find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)?.id ?? null
+export abstract class MissionScreen<T> {
+  protected readonly ctx: CanvasRenderingContext2D
+  protected regions: ButtonRegion<T>[] = []
+  protected hovered: T | null = null
+
+  constructor(protected readonly canvas: HTMLCanvasElement) {
+    this.ctx = canvas.getContext('2d')!
+  }
+
+  private readonly onMove = (event: MouseEvent) => {
+    this.hovered = this.buttonAt(event)
+  }
+
+  attach(): void {
+    this.canvas.addEventListener('mousemove', this.onMove)
+  }
+
+  detach(): void {
+    this.canvas.removeEventListener('mousemove', this.onMove)
+    this.regions = []
+    this.hovered = null
+  }
+
+  protected buttonAt(event: MouseEvent): T | null {
+    const rect = this.canvas.getBoundingClientRect()
+    const x = event.clientX - rect.left
+    const y = event.clientY - rect.top
+    return this.regions.find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)?.id ?? null
+  }
 }
 
 export function drawMissionBackground(ctx: CanvasRenderingContext2D, W: number, H: number, waveAlpha: number) {

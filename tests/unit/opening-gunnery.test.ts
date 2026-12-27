@@ -7,19 +7,19 @@ import { SeededRandom } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 
-it('ramps up to 25 knots over 56 ticks and covers 135 m per second on the opening charts', () => {
+it('ramps up to 25 knots over 56 ticks and covers 270 m per second on the opening charts', () => {
   for (const stage of [1, 2, 3, 4]) {
     const state = createInitialState('destroyer', stage)
     const ship = state.entities.get('ship.player') as ShipEntity
     state.entities = new Map([[ship.id, ship]])
     state.mapObstacles = []
     Object.assign(ship, { speed: 0, targetSpeed: 2.5, maxSpeed: 2.5, angle: 0 })
-    expect(movementScale(state)).toBe(stage <= 3 ? 1.8 : 1.5)
+    expect(movementScale(state)).toBe(stage <= 3 ? 3.6 : 3)
     const first = stepMovement(state, 30).entities.get(ship.id) as ShipEntity
     expect(first.speed).toBeCloseTo(stage <= 3 ? 1.35 : 2.5)
     const full = stepMovement(state, 56)
     const end = stepMovement(full, 30).entities.get(ship.id) as ShipEntity
-    expect(end.pos.x - (full.entities.get(ship.id) as ShipEntity).pos.x).toBeCloseTo(stage <= 3 ? 135 : 112.5)
+    expect(end.pos.x - (full.entities.get(ship.id) as ShipEntity).pos.x).toBeCloseTo(stage <= 3 ? 270 : 225)
   }
 })
 
@@ -57,17 +57,18 @@ it('holds automatic fire when a receding ship will leave gun range before impact
   ship.weapons = [{ ...ship.weapons[0]!, autoFire: true, mounts: undefined, mount: { x: 0, y: 0 },
     muzzle: { heightM: 0, extensionM: 0 } }]
   const enemy: ShipEntity = { ...ship, id: 'ship.enemy', team: 'enemy',
-    pos: { ...ship.pos, x: ship.pos.x + 1159 }, vel: { x: 0, y: 0, z: 0 } }
+    pos: { ...ship.pos, x: ship.pos.x + 13912 }, vel: { x: 0, y: 0, z: 0 } }
   state.entities = new Map([[ship.id, ship], [enemy.id, enemy]])
   state.entryPath = []
   state.detectedByPlayer.add(enemy.id)
+  state.radarLocks = new Map([[enemy.id, state.tick]])
   expect(generateAutoFireCommands(state)).toHaveLength(1)
   enemy.vel.x = 5
   expect(generateAutoFireCommands(state)).toHaveLength(0)
 })
 
 it('spreads starter rounds on both axes, widening with range and stopping at maximum reach', () => {
-  for (const [range, width, depth] of [[300, 10, 14], [900, 51, 74]] as const) {
+  for (const [range, width, depth] of [[300, 8, 11], [900, 26, 33]] as const) {
     const samples = Array.from({ length: 256 }, (_, seed) => practice(range, seed))
     for (const [axis, limit] of [['across', width], ['along', depth]] as const) {
       const errors = samples.map(sample => sample[axis])
@@ -77,8 +78,8 @@ it('spreads starter rounds on both axes, widening with range and stopping at max
     }
   }
   for (let seed = 0; seed < 32; seed++) {
-    const { across, along } = practice(1500, seed)
-    expect(Math.hypot(1500 + along, across)).toBeLessThanOrEqual(1160.00001)
+    const { across, along } = practice(15000, seed)
+    expect(Math.hypot(15000 + along, across)).toBeLessThanOrEqual(13913.00001)
   }
 })
 
@@ -91,4 +92,16 @@ it('lands on the seeded point without overshooting on the last tick', () => {
   let state = fired
   for (let tick = 0; tick < shell.lifetime; tick++) state = stepProjectiles(state, rng)
   expect(state.eventLog.find(event => event.type === 'weapon.missed')?.position).toEqual(shell.targetPos)
+})
+
+it('reaches beyond the old map edge and lands within the 46 cm surface range', () => {
+  const { shell, fired, rng } = practice(50000, 42, 'weapon.gun.460mm.l45')
+  const ship = fired.entities.get('ship.player') as ShipEntity
+  const target = shell.targetPos!
+  const distance = Math.hypot(target.x - ship.pos.x, target.y - ship.pos.y)
+  expect(distance).toBeGreaterThan(41000)
+  expect(distance).toBeLessThanOrEqual(42030)
+  let state = fired
+  for (let tick = 0; tick < shell.lifetime; tick++) state = stepProjectiles(state, rng)
+  expect(state.eventLog.find(event => event.type === 'weapon.missed')?.position).toEqual(target)
 })

@@ -1,4 +1,4 @@
-import { openDesigner } from './designer-helpers'
+import { openDesigner, selectHull, openPartShortcuts } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
 for (const [area, name, finishWithEscape] of [
@@ -231,7 +231,7 @@ test('copy button allows an exact opposite boiler and keeps copying until stoppe
   await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ shipClass: 'battleship' })))
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await openDesigner(page)
-  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
+  await selectHull(page, 'hull.battleship.basic')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('手動設計').click()
   await page.getByRole('button', { name: '一括操作' }).click()
@@ -293,7 +293,7 @@ test('placement sound plays once for a pair, skips invalid drops and respects mu
     }
   })
   await openDesigner(page)
-  await page.getByLabel('艦船選択').selectOption('hull.battleship.basic')
+  await selectHull(page, 'hull.battleship.basic')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('手動設計').click()
   await page.getByRole('button', { name: '一括操作' }).click()
@@ -325,9 +325,10 @@ test('placement sound plays once for a pair, skips invalid drops and respects mu
   expect(await sounds()).toBe(2)
 })
 
-test('quick blocks snap repeatedly and undo only the latest placement', async ({ page }) => {
+test('manual shortcuts snap repeatedly and undo only the latest placement', async ({ page }) => {
   await openDesigner(page)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await openPartShortcuts(page)
   await button('3Dドック').click()
   const gun = button('主砲を配置')
   const weapons = page.locator('button.sd-hlg-component--weapon')
@@ -365,11 +366,12 @@ test('quick blocks snap repeatedly and undo only the latest placement', async ({
   await button('配置を終了').click()
 })
 
-test('a block can be dragged from the quick palette onto the deck', async ({ page }) => {
+test('a block can be dragged from the manual shortcuts onto the deck', async ({ page }) => {
   await openDesigner(page)
   const weapons = page.locator('button.sd-hlg-component--weapon')
   await expect(weapons.first()).toBeVisible()
   const initial = await weapons.count()
+  await openPartShortcuts(page)
   await page.getByRole('button', { name: '対空砲を配置', exact: true }).hover()
   await page.mouse.down()
   const cell = page.locator('.sd-hlg-cell--valid').first()
@@ -381,9 +383,10 @@ test('a block can be dragged from the quick palette onto the deck', async ({ pag
   await expect(weapons).toHaveCount(initial)
 })
 
-test('quick placement keeps the deck in view on a short landscape screen', async ({ page }) => {
+test('manual shortcuts keep the deck in view on a short landscape screen', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 })
   await openDesigner(page)
+  await openPartShortcuts(page)
   await page.getByRole('button', { name: '主砲を配置', exact: true }).click()
   const cell = page.locator('.sd-hlg-cell--valid').first()
   await expect(cell).toBeInViewport({ ratio: 1 })

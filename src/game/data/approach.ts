@@ -1,4 +1,5 @@
 import lanes from './approach-lanes.json'
+import { chartPoint } from './sea-scale'
 import type { StageDefinition } from './masterdata'
 
 export type Approach = 'flank' | 'standard' | 'direct'
@@ -13,7 +14,7 @@ export function approachStage(stage: StageDefinition, route: Approach): StageDef
   const charts = cache.get(stage) ?? {}
   if (charts[route]) return charts[route]!
   const row = stage.stage === 1 && stage.weather === 'night' ? lanes.length - 1 : stage.stage - 1
-  const points = lanes[row]![index[route]]!.map(([x, y]) => ({ x: x!, y: y! }))
+  const points = lanes[row]![index[route]]!.map(([x, y]) => chartPoint(stage.origin, x!, y!))
   const origin = points.shift()!
   points.push({ x: stage.deployment.x, y: stage.deployment.y })
   const angle = Math.atan2(points[0]!.y - origin.y, points[0]!.x - origin.x)
