@@ -1,7 +1,6 @@
 import { makeLoadout } from './campaign-loadout.mjs'
-import { createServer } from 'vite'
+import { withGameModules } from './game-modules.mjs'
 
-const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: { port: 0 }, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 // A repeatable bridge response using only player-visible contacts and cooldowns.
 function bridgeOrders(state, second) {
   if (state.engagementTick == null || (state.tick - state.engagementTick) % second) return []
@@ -15,8 +14,7 @@ function bridgeOrders(state, second) {
   return orders.map(type => ({ type, actorId: ship.id, tick: state.tick + 1 }))
 }
 
-const load = path => vite.ssrLoadModule('/src/' + path + '.ts')
-try {
+await withGameModules(async load => {
   const { initialProgress, outfitFleet, invest, investSpecialty, settleMission } = await load('game/campaign/progress')
   const { HULL_CATALOG } = await load('game/data/hull-catalog')
   const prepare = await makeLoadout(load)
@@ -110,6 +108,4 @@ try {
     if (stage === STATIC_DATA.stages.length && (p.laps !== 1 || p.stage !== 1)) throw Error('Lap not awarded')
     stage++
   }
-} finally {
-  await vite.close()
-}
+})

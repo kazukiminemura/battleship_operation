@@ -1,6 +1,6 @@
 import { extendedWeapons } from '../data/extended-weapons'
 import { triple500 } from '../data/debug-batteries'
-export type ShellType = 'AP' | 'HE' | 'SAP'
+type ShellType = 'AP' | 'HE' | 'SAP'
 
 export interface GunProfile {
   caliber: number       // mm

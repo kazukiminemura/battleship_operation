@@ -12,7 +12,7 @@ import { firstShoreImpact } from './shore-contact'
 import { isPortSite, onPortSite } from '../data/port'
 import { recordBuildingDestruction, stepPortBlasts } from './port-damage'
 import { airfieldAxes, onAirfieldPavement, onRunway } from '../data/airfield'
-import type { BuildingEntity, CombatEvent, CombatState, ProjectileEntity, ShipEntity } from './types'
+import type { CombatEvent, CombatState, ProjectileEntity, ShipEntity, Vec3 } from './types'
 import type { SeededRandom } from './random'
 import { applyDamage, checkDestroyed } from './damage'
 import { isInterceptableProjectile, projectileInterceptRadius } from './interception'
@@ -28,27 +28,25 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
   let metrics = { ...state.metrics }
   applyOngoingDamage(entities, state.tick, events, metrics)
 
-  const ships = [...entities.values()].filter(
-    e => e.kind === 'ship' && !e.destroyed,
-  ) as ShipEntity[]
+  const ships: ShipEntity[] = []
+  const buildings: string[] = []
+  const projectiles: string[] = []
+  const antiAir: string[] = []
+  const otherShots: string[] = []
+  for (const [id, entity] of entities) {
+    if (entity.kind === 'ship' && !entity.destroyed) ships.push(entity)
+    if (entity.kind === 'building' && !entity.destroyed) buildings.push(entity.id)
+    if (entity.kind === 'projectile' && !entity.destroyed) {
+      projectiles.push(entity.id)
+      if (entity.weaponType === 'aa') antiAir.push(id)
+      else otherShots.push(id)
+    }
+  }
 
-  const buildings = [...entities.values()].filter(
-    e => e.kind === 'building' && !e.destroyed,
-  ) as BuildingEntity[]
-
-  const projectiles = [...entities.values()].filter(
-    e => e.kind === 'projectile' && !e.destroyed,
-  ) as ProjectileEntity[]
-
-  const projectileEntries = [...entities.entries()]
-    .filter(([, entity]) => entity.kind === 'projectile')
-    .sort(([, a], [, b]) => projectilePriority(b as ProjectileEntity) - projectilePriority(a as ProjectileEntity))
-
-  for (const [id] of projectileEntries) {
-    const entity = entities.get(id)
-    if (!entity || entity.kind !== 'projectile' || entity.destroyed) continue
-
-    const prevProj = entity as ProjectileEntity
+  // Interceptors fire first, but choose their targets in original entity order.
+  for (const id of antiAir.concat(otherShots)) {
+    const prevProj = entities.get(id)
+    if (prevProj?.kind !== 'projectile' || prevProj.destroyed) continue
     const owner = entities.get(prevProj.ownerId)
     // A charging coastal laser releases the whole beam on the last tick.
     if (owner?.kind === 'building' && traceFor(prevProj.weaponId) === 'beam') {
@@ -118,9 +116,9 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     let hit = false
 
     if (proj.weaponType === 'aa' && !proj.aircraftOnly) {
-      for (const targetProjectile of projectiles) {
-        if (contact && contact.id !== targetProjectile.id) continue
-        const currentProjectile = entities.get(targetProjectile.id)
+      for (const targetId of projectiles) {
+        if (contact && contact.id !== targetId) continue
+        const currentProjectile = entities.get(targetId)
         if (!currentProjectile || currentProjectile.kind !== 'projectile' || currentProjectile.destroyed) continue
         if (currentProjectile.id === proj.id) continue
         if (!isInterceptableProjectile(currentProjectile)) continue
@@ -230,9 +228,9 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     }
 
     if (!hit) {
-      for (const building of buildings) {
-        if (contact && contact.id !== building.id) continue
-        const currentBuilding = entities.get(building.id)
+      for (const buildingId of buildings) {
+        if (contact && contact.id !== buildingId) continue
+        const currentBuilding = entities.get(buildingId)
         if (!currentBuilding || currentBuilding.kind !== 'building' || currentBuilding.destroyed) continue
         if (ownerTeam && currentBuilding.team !== 'neutral' && ownerTeam === currentBuilding.team) continue
         if (!strategy.canTargetBuilding(currentBuilding)) continue
@@ -287,10 +285,6 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
   metrics.playerDamageTaken += blasts.playerDamage
   metrics.enemiesDestroyed += blasts.enemiesDestroyed
   return { ...state, entities, eventLog: [...state.eventLog, ...events], metrics }
-}
-
-function projectilePriority(proj: ProjectileEntity): number {
-  return proj.weaponType === 'aa' ? 1 : 0
 }
 
 function advanceProjectile(proj: ProjectileEntity, shipLaunched: boolean): ProjectileEntity {
@@ -356,11 +350,11 @@ function distance2d(a: { x: number; y: number }, b: { x: number; y: number }): n
 }
 
 function segmentCircleImpact(
-  from: { x: number; y: number; z: number },
-  to: { x: number; y: number; z: number },
-  center: { x: number; y: number; z: number },
+  from: Vec3,
+  to: Vec3,
+  center: Vec3,
   radius: number,
-): { x: number; y: number; z: number } | undefined {
+): Vec3 | undefined {
   const sx = to.x - from.x
   const sy = to.y - from.y
   const lenSq = sx * sx + sy * sy

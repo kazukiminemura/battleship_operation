@@ -10,7 +10,7 @@ import { displayWeaponName } from '../data/weapon-names'
 import { campaignStory } from '../data/campaign-story'
 import { phaseFor } from '../data/campaign-phases'
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
-import { roundRect } from '../rendering/canvas-utils'
+import { fitText, roundRect } from '../rendering/canvas-utils'
 
 function lossReport(state: CombatState) {
   if (state.operation?.outcome === 'failed') return '輸送船沈没。僚艦を護衛に切り替え、敵巡洋艦を優先して攻撃しよう。'
@@ -453,11 +453,4 @@ function divider(ctx: CanvasRenderingContext2D, x: number, y: number, w: number)
   ctx.moveTo(x, y)
   ctx.lineTo(x + w, y)
   ctx.stroke()
-}
-
-function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text
-  let t = text
-  while (t.length > 0 && ctx.measureText(`${t}...`).width > maxWidth) t = t.slice(0, -1)
-  return t.length > 0 ? `${t}...` : '...'
 }

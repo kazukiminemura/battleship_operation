@@ -5,7 +5,7 @@ export const MAX_MAIN_GUN_BARRELS = 7
 export const MAX_WEAPON_SLOTS = 8
 
 /** Model measurements from the pivot to the muzzle, above the waterline. */
-export type MuzzleGeometry = Readonly<{ extensionM: number; heightM: number }>
+type MuzzleGeometry = Readonly<{ extensionM: number; heightM: number }>
 
 export interface MapObstacle {
   port?: boolean
@@ -134,7 +134,7 @@ export interface AircraftEntity {
   impactOnLand?: boolean
 }
 
-export interface ObjectiveEntity {
+interface ObjectiveEntity {
   kind: 'objective'
   id: string
   completed: boolean
@@ -212,7 +212,7 @@ export interface Command {
   value?: number
 }
 
-export type EventType =
+type EventType =
   | 'rush.started' | 'rush.ready' | 'rush.kill'
   | 'weapon.fired'
   | 'weapon.hit'

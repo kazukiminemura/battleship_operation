@@ -2,7 +2,7 @@ import { MAX_WEAPON_SLOTS, type Command, type Vec3 } from '../simulation/types'
 import type { WeaponMode } from '../ui/hud'
 import type { CanvasRenderer } from '../rendering/canvas'
 
-export interface InputFeedback {
+interface InputFeedback {
   hasWeapon?: (slot: number) => boolean
   onWeaponSelected?: (weaponMode: WeaponMode) => void
   onSpeedChanged?: (direction: 'up' | 'down') => void

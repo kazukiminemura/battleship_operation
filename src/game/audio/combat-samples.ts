@@ -7,6 +7,7 @@ import cannon09Url from '../../assets/audio/cannon/cannon-09.mp3?url'
 import cannon09bUrl from '../../assets/audio/cannon/cannon-09b.mp3?url'
 import torpedoUrl from '../../assets/audio/patrol/torpedo.wav?url'
 
+type SampleFilter = { type: BiquadFilterType, freq: number, Q: number }
 type ExplosionSample = keyof typeof EXPLOSION_SAMPLE_URLS
 export type LaunchSample = keyof typeof LAUNCH_SAMPLE_URLS
 
@@ -33,7 +34,7 @@ function preload<K extends string>(ctx: AudioContext, urls: Record<K, string>) {
         if (!response.ok) throw new Error(`Failed to load audio sample: ${response.status}`)
         return response.arrayBuffer()
       })
-      .then(data => ctx.decodeAudioData(data.slice(0)))
+      .then(data => ctx.decodeAudioData(data))
       .then(buffer => { buffers[key] = buffer })
       .catch(() => {})
   }
@@ -55,38 +56,9 @@ export class CombatSamples {
     start: number,
     volume: number,
     playbackRate: number,
-    filter?: { type: BiquadFilterType, freq: number, Q: number },
+    filter?: SampleFilter,
   ): void {
-    const ctx = this.ctx
-    const buffer = this.explosionBuffers[sample]
-    if (!buffer) return
-
-    const src = ctx.createBufferSource()
-    src.buffer = buffer
-    src.playbackRate.setValueAtTime(playbackRate, start)
-
-    const gain = ctx.createGain()
-    const duration = buffer.duration / playbackRate
-    const fadeOutStart = Math.max(start + 0.03, start + duration - 0.060)
-    gain.gain.setValueAtTime(0, start)
-    gain.gain.linearRampToValueAtTime(volume, start + 0.006)
-    gain.gain.setValueAtTime(volume, fadeOutStart)
-    gain.gain.linearRampToValueAtTime(0, start + duration)
-
-    if (filter) {
-      const filt = ctx.createBiquadFilter()
-      filt.type = filter.type
-      filt.frequency.value = filter.freq
-      filt.Q.value = filter.Q
-      src.connect(filt)
-      filt.connect(gain)
-    } else {
-      src.connect(gain)
-    }
-
-    gain.connect(dst)
-    src.start(start)
-    src.stop(start + duration + 0.02)
+    this.playSample(this.explosionBuffers[sample], 'explosion', dst, start, volume, playbackRate, filter)
   }
 
   playLaunch(
@@ -95,12 +67,26 @@ export class CombatSamples {
     start: number,
     volume: number,
     playbackRate: number,
-    filter?: { type: BiquadFilterType, freq: number, Q: number },
+    filter?: SampleFilter,
+    bassCutoff?: number,
+    maxDuration?: number,
+  ): void {
+    const kind = sample === 'torpedo' ? 'torpedo' : 'cannon'
+    this.playSample(this.launchBuffers[sample], kind, dst, start, volume, playbackRate, filter, bassCutoff, maxDuration)
+  }
+
+  private playSample(
+    buffer: AudioBuffer | undefined,
+    kind: 'explosion' | 'torpedo' | 'cannon',
+    dst: AudioNode,
+    start: number,
+    volume: number,
+    playbackRate: number,
+    filter?: SampleFilter,
     bassCutoff = 110,
     maxDuration = Infinity,
   ): void {
     const ctx = this.ctx
-    const buffer = this.launchBuffers[sample]
     if (!buffer) return
 
     const src = ctx.createBufferSource()
@@ -108,11 +94,14 @@ export class CombatSamples {
     src.playbackRate.setValueAtTime(playbackRate, start)
 
     const gain = ctx.createGain()
-    const cannon = sample !== 'torpedo'
+    const cannon = kind === 'cannon'
     const duration = Math.min(buffer.duration / playbackRate, maxDuration)
     gain.gain.setValueAtTime(0, start)
-    gain.gain.linearRampToValueAtTime(volume, start + 0.010)
-    if (cannon && maxDuration > 0.65) {
+    gain.gain.linearRampToValueAtTime(volume, start + (kind === 'explosion' ? 0.006 : 0.010))
+    if (kind === 'explosion') {
+      gain.gain.setValueAtTime(volume, start + Math.max(0.03, duration - 0.060))
+      gain.gain.linearRampToValueAtTime(0, start + duration)
+    } else if (cannon && maxDuration > 0.65) {
       // Preserve the body of the slowed recording, then roll off the bass tail.
       gain.gain.setValueAtTime(volume, start + duration * 0.2)
       gain.gain.exponentialRampToValueAtTime(volume * 0.16, start + duration * 0.7)

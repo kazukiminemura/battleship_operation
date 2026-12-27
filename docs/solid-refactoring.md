@@ -2,7 +2,11 @@
 
 ## 変更箇所の早見表
 
-調査は該当行の実装とテストから始める。呼び出し元は `rg -n '関数名' src tests` で絞り、状態の受け渡しや描画順が関係するときに親コンポーネントを読む。艦船設計の型と関数の公開先は [hlg-system.ts](../src/designer/hlg-system.ts) で引ける。
+- 変更前に `rg -n '関数名' src tests scripts` で呼び出し元を確認する。検証スクリプトには Vite 経由でモジュールを読み込むものもある。
+- 変更後は `npm run typecheck` で未使用のローカル変数と引数も検査する。対象は `src` と `tests/unit`。公開 API の参照は別途検索する。
+- 下表のテストは `npm test -- tests/unit/ファイル名.test.ts` または `npm run test:e2e -- tests/e2e/ファイル名.spec.ts` で絞り込める。
+
+艦船設計の型と関数の公開先は [hlg-system.ts](../src/designer/hlg-system.ts) で引ける。
 
 | 変更したいこと | 最初に読む実装 | 関連テスト |
 | --- | --- | --- |
@@ -17,6 +21,14 @@
 | 兵装の射程・弾道・攻撃対象 | [weapon-range](../src/game/data/weapon-range.ts)、[gun-profiles](../src/game/simulation/gun-profiles.ts)、[weapon-strategies](../src/game/simulation/weapon-strategies.ts) | [兵装別の挙動](../tests/unit/weapon-strategies.test.ts) |
 | 発射・飛翔・着弾・沈没の描画 | [weapon-effects](../src/game/rendering/weapon-effects.ts)、[canvas-utils](../src/game/rendering/canvas-utils.ts) の `loadSpriteSheet`、[プレビュー](../src/harness/attack-preview.ts) | [戦場エフェクト](../tests/unit/battlefield-effects.test.ts)、[描画一覧](../tests/e2e/attack-gallery.spec.ts) |
 | 作戦説明と戦果画面 | [共通のボタン判定](../src/game/ui/mission-screen.ts)、[作戦説明](../src/game/ui/stageintroscreen.ts)、[戦果](../src/game/ui/resultsscreen.ts) | [出撃](../tests/e2e/designer-deploy.spec.ts)、[エンディング](../tests/e2e/ending.spec.ts) |
+
+### 在庫・進行・自動戦闘
+
+| 変更したいこと | 最初に読む実装 | 関連テスト |
+| --- | --- | --- |
+| 購入・売却・出撃費用 | [装備倉庫](../src/designer/ArmamentStockroom.tsx)、[費用](../src/designer/armament-cost.ts) | [在庫計算](../tests/unit/armament-cost.test.ts)、[売買と再読込](../tests/e2e/armament-cost.spec.ts) |
+| 昇進・僚艦の上限 | [階級](../src/game/campaign/rank.ts)、[進行](../src/game/campaign/progress.ts) | [報酬](../tests/unit/campaign.test.ts)、[昇進演出](../tests/e2e/ending.spec.ts) |
+| 自動照準と迎撃順 | [射撃候補](../src/game/simulation/player-auto-commands.ts)、[弾処理](../src/game/simulation/projectiles.ts) | [海域別検証](../scripts/campaign-balance.mjs)、[射撃分布](../scripts/gunnery-spread.mjs) |
 
 ### 砲塔の旋回と射撃
 

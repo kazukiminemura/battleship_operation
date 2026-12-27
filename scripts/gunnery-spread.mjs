@@ -1,21 +1,14 @@
 // node scripts/gunnery-spread.mjs [salvos per case] [project root for a baseline snapshot]
-import { createServer } from 'vite'
+import { withGameModules } from './game-modules.mjs'
 
 const salvos = Number(process.argv[2] ?? 1000)
 if (!Number.isSafeInteger(salvos) || salvos < 1) throw new Error('Expected a positive integer salvo count')
-const vite = await createServer({
-  root: process.argv[3] ?? process.cwd(),
-  configFile: false,
-  server: { middlewareMode: true, ws: false, watch: null },
-  optimizeDeps: { noDiscovery: true },
-})
-const load = path => vite.ssrLoadModule(`/src/game/${path}.ts`)
-try {
-  const { createDebugState } = await load('data/masterdata')
-  const { systemRatings } = await load('data/system-ratings')
-  const { createRngStreams } = await load('simulation/random')
-  const { fireWeaponAtSlot } = await load('simulation/weapons')
-  const { stepProjectiles } = await load('simulation/projectiles')
+await withGameModules(async load => {
+  const { createDebugState } = await load('game/data/masterdata')
+  const { systemRatings } = await load('game/data/system-ratings')
+  const { createRngStreams } = await load('game/simulation/random')
+  const { fireWeaponAtSlot } = await load('game/simulation/weapons')
+  const { stepProjectiles } = await load('game/simulation/projectiles')
   const base = createDebugState('destroyer')
   const player = base.entities.get('ship.player')
   const enemy = [...base.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy')
@@ -62,6 +55,4 @@ try {
       }
     }
   }
-} finally {
-  await vite.close()
-}
+}, process.argv[3])

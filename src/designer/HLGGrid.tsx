@@ -37,7 +37,8 @@ import {
 } from './hlg-system'
 import { inDesignArea, isSharedDeckPart } from './design-area'
 import { FiringArcOverlay } from './FiringArcOverlay'
-import { componentAtCell, componentSelection, clamp } from './grid-selection'
+import { componentAtCell, componentSelection } from './grid-selection'
+import { clamp } from './hlg-grid'
 import { shortPartName } from './part-palette'
 
 export type PaletteDragState = { partId: string; x: number; y: number }
@@ -229,25 +230,21 @@ export function HLGGrid({
     }
   }
 
-  const cellFromPointer = (event: ReactPointerEvent): { cell: HLGCell; outOfBounds: boolean } | null => cellFromClient(event.clientX, event.clientY)
+  const hullCellAt = (x: number, y: number): HLGCell | null => {
+    const target = cellFromClient(x, y)
+    return target && !target.outOfBounds && hlgCellIsInsideHull(hull, target.cell) ? target.cell : null
+  }
 
   useEffect(() => {
     if (!paletteDrag || !selectedPart) return
-    const pointerCell = cellFromClient(paletteDrag.x, paletteDrag.y)
-    if (!pointerCell || pointerCell.outOfBounds || !hlgCellIsInsideHull(hull, pointerCell.cell)) {
-      setPointerTile(null)
-      return
-    }
-    setPointerTile(pointerCell.cell)
+    setPointerTile(hullCellAt(paletteDrag.x, paletteDrag.y))
   }, [paletteDrag?.x, paletteDrag?.y, paletteDrag?.partId, selectedPart?.partId, hull, spec.cols, spec.rows])
 
   useEffect(() => {
     if (!paletteDrop || handledPaletteDropRef.current === paletteDrop.id) return
     handledPaletteDropRef.current = paletteDrop.id
-    const pointerCell = cellFromClient(paletteDrop.x, paletteDrop.y)
-    if (pointerCell && !pointerCell.outOfBounds && hlgCellIsInsideHull(hull, pointerCell.cell)) {
-      onPartDrop(paletteDrop.partId, snap(pointerCell.cell))
-    }
+    const cell = hullCellAt(paletteDrop.x, paletteDrop.y)
+    if (cell) onPartDrop(paletteDrop.partId, snap(cell))
     setPointerTile(null)
     onPaletteDropHandled()
   }, [paletteDrop, hull, onPartDrop, onPaletteDropHandled, spec.cols, spec.rows, snap])
@@ -256,7 +253,7 @@ export function HLGGrid({
 
   const beginDrag = (event: ReactPointerEvent<HTMLButtonElement>, component: HLGComponentInstance) => {
     if (copyRotation !== undefined && !mounted && !event.ctrlKey && !ctrlCopyMode) return
-    const pointerCell = cellFromPointer(event)
+    const pointerCell = cellFromClient(event.clientX, event.clientY)
     if (!pointerCell) return
     suppressDropClick.current = false
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -277,7 +274,7 @@ export function HLGGrid({
   const dragAtPointer = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const current = dragRef.current
     if (!current || (!current.moved && Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 5)) return current
-    const target = cellFromPointer(event)
+    const target = cellFromClient(event.clientX, event.clientY)
     if (!target) return null
     const cell = snap(target.cell)
     const outside = target.outOfBounds || !hlgCellIsInsideHull(hull, target.cell)
@@ -316,43 +313,26 @@ export function HLGGrid({
     setDragState(null)
   }
 
-  const dropPartOnCell = (event: ReactDragEvent<HTMLElement>, cell: HLGCell) => {
+  const dragPartOverPointer = (event: ReactDragEvent<HTMLElement>) => {
+    if (!isPalettePartDrag(event)) return
+    event.stopPropagation()
+    const target = cellFromClient(event.clientX, event.clientY)
+    if (!target || !hlgCellIsInsideHull(hull, target.cell)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setPointerTile(target.cell)
+  }
+
+  const dropPartAtPointer = (event: ReactDragEvent<HTMLElement>) => {
+    if (!isPalettePartDrag(event)) return
+    const target = cellFromClient(event.clientX, event.clientY)
+    if (!target) return
     const partId = event.dataTransfer.getData('application/x-battleship-part') || event.dataTransfer.getData('text/plain')
     if (!partId) return
     event.preventDefault()
     event.stopPropagation()
     setPointerTile(null)
-    onPartDrop(partId, snap(cell))
-  }
-
-  const dragPartOverCell = (event: ReactDragEvent<HTMLElement>, cell: HLGCell) => {
-    if (!hlgCellIsInsideHull(hull, cell)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-    setPointerTile(cell)
-  }
-
-  const dragPartOverPointer = (event: ReactDragEvent<HTMLElement>) => {
-    const pointerCell = cellFromClient(event.clientX, event.clientY)
-    if (!pointerCell) return
-    dragPartOverCell(event, pointerCell.cell)
-  }
-
-  const dragPartOverPointerCapture = (event: ReactDragEvent<HTMLElement>) => {
-    if (!isPalettePartDrag(event)) return
-    dragPartOverPointer(event)
-    event.stopPropagation()
-  }
-
-  const dropPartAtPointer = (event: ReactDragEvent<HTMLElement>) => {
-    const pointerCell = cellFromClient(event.clientX, event.clientY)
-    if (!pointerCell) return
-    dropPartOnCell(event, pointerCell.cell)
-  }
-
-  const dropPartAtPointerCapture = (event: ReactDragEvent<HTMLElement>) => {
-    if (!isPalettePartDrag(event)) return
-    dropPartAtPointer(event)
+    onPartDrop(partId, snap(target.cell))
   }
 
   const updatePlacementPreviewFromPointer = (event: ReactPointerEvent<HTMLElement>) => {
@@ -369,25 +349,18 @@ export function HLGGrid({
       } else if (hoverCell) onMovePreview(null)
       return
     }
-    const pointerCell = cellFromClient(event.clientX, event.clientY)
-    if (!pointerCell || pointerCell.outOfBounds || !hlgCellIsInsideHull(hull, pointerCell.cell)) {
-      setPointerTile(null)
-      return
-    }
-    setPointerTile(pointerCell.cell)
+    setPointerTile(hullCellAt(event.clientX, event.clientY))
   }
 
   const placeSelectedPartAtPointer = (event: ReactPointerEvent<HTMLElement> | ReactMouseEvent<HTMLElement>): boolean => {
     if (!selectedPart) return false
-    const pointerCell = cellFromClient(event.clientX, event.clientY)
-    if (!pointerCell || pointerCell.outOfBounds || !hlgCellIsInsideHull(hull, pointerCell.cell)) return false
-    if (componentAtCell(design, pointerCell.cell, selectedPart)) return false
-    onCellClick(snap(pointerCell.cell))
+    const cell = hullCellAt(event.clientX, event.clientY)
+    if (!cell || componentAtCell(design, cell, selectedPart)) return false
+    onCellClick(snap(cell))
     return true
   }
 
   const frame = drawingFrame(hull)
-  const overlayDesign = drawingDesign
   const showPlacement = selectedPart && placementPreviewCell && !componentAtCell(design, placementPreviewCell, selectedPart)
   const previewComponent: HLGComponentInstance | undefined = showPlacement ? {
     instanceId: 'placement-preview',
@@ -468,14 +441,6 @@ export function HLGGrid({
             setPointerTile(cell)
             onCellClick(snap(cell))
           }}
-          onDragOver={(event) => {
-            if (inside) {
-              event.preventDefault()
-              event.dataTransfer.dropEffect = 'copy'
-              setPointerTile(cell)
-            }
-          }}
-          onDrop={(event) => dropPartOnCell(event, cell)}
           type="button"
           aria-label={`${c},${r}`}
           aria-description={covered ? `${cellAction}できます` : vacant ? '空きマス' : undefined}
@@ -499,21 +464,19 @@ export function HLGGrid({
           setPointerTile(null)
           if (hoverCell) onMovePreview(null)
         }}
-        onDragOverCapture={dragPartOverPointerCapture}
-        onDropCapture={dropPartAtPointerCapture}
-        onDragOver={dragPartOverPointer}
-        onDrop={dropPartAtPointer}
+        onDragOverCapture={dragPartOverPointer}
+        onDropCapture={dropPartAtPointer}
         onPointerMove={updatePlacementPreviewFromPointer}
       >
         <PartCursor part={moving || showPlacement || (drag && !drag.moved) ? undefined : activePart}
           barrels={selectedPart ? slotBarrels(design, selectedPart, selectedWeaponSlot ?? undefined) : mounted?.barrels} />
         {sideLayer && sidePreview && createPortal(
           <SideGhost frame={frame} component={sidePreview} valid={previewComponent ? placementValid : !!moving && moveValid} />, sideLayer)}
-        <HullPlanOutline hull={hull} design={overlayDesign} refitPlan={refitPlan} selectedId={selectedComponentId} showMachinery={layer === 'deck'} />
+        <HullPlanOutline hull={hull} design={drawingDesign} refitPlan={refitPlan} selectedId={selectedComponentId} showMachinery={layer === 'deck'} />
         {cells}
         <VitalPartGuide spec={spec} components={previewComponent && placementValid
           ? [...drawingDesign.components, previewComponent] : drawingDesign.components} />
-        {layer === 'deck' && <GunBarrelOverlay hull={hull} design={overlayDesign} selectedId={selectedComponentId}
+        {layer === 'deck' && <GunBarrelOverlay hull={hull} design={drawingDesign} selectedId={selectedComponentId}
           preview={previewComponent ?? moving} previewValid={previewComponent ? placementValid : moveValid} />}
         <div
           className="sd-hlg-centerline"

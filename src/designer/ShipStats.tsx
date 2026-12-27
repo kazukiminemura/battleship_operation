@@ -82,22 +82,16 @@ export function ArmorPlanPanel({
   return (
     <div className="sd-armor-panel">
       <div className="sd-section-title">防御設定</div>
-      <label className="sd-armor-field">
-        <span>舷側防御</span>
-        <select value={armorSelectValue(design.armorPlan.belt)} onChange={event => onChange('belt', event.target.value as ArmorDefenseKey)}>
-          {ARMOR_DEFENSE_OPTIONS.map(option => (
-            <option key={option.key} value={option.key}>{option.label}</option>
-          ))}
-        </select>
-      </label>
-      <label className="sd-armor-field">
-        <span>甲板防御</span>
-        <select value={armorSelectValue(design.armorPlan.deck)} onChange={event => onChange('deck', event.target.value as ArmorDefenseKey)}>
-          {ARMOR_DEFENSE_OPTIONS.map(option => (
-            <option key={option.key} value={option.key}>{option.label}</option>
-          ))}
-        </select>
-      </label>
+      {(['belt', 'deck'] as const).map(field => (
+        <label className="sd-armor-field" key={field}>
+          <span>{field === 'belt' ? '舷側防御' : '甲板防御'}</span>
+          <select value={armorSelectValue(design.armorPlan[field])} onChange={event => onChange(field, event.target.value as ArmorDefenseKey)}>
+            {ARMOR_DEFENSE_OPTIONS.map(option => (
+              <option key={option.key} value={option.key}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+      ))}
       <div className="sd-armor-summary">
         <div><span>VP</span><strong>{stats.vitalPartRatio.toFixed(1)}%</strong></div>
         <div><span>形式</span><strong>{stats.defenseScheme}</strong></div>

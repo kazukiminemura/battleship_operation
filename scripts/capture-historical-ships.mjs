@@ -1,15 +1,16 @@
 import { chromium } from '@playwright/test'
 
 // Render the production model and the actual default designer loadouts, not mock geometry.
+const baseURL = process.env.BASE_URL ?? 'http://127.0.0.1:5173'
 const browser = await chromium.launch()
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+const page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } })
 const errors = []
 const blenderOnly = process.argv.includes('--blender')
 const prefix = blenderOnly ? 'blender' : 'historical'
 page.on('pageerror', error => errors.push(error.message))
 try {
   for (const variant of ['designer', 'combat']) for (const type of (blenderOnly ? ['battleship'] : ['destroyer', 'cruiser', 'battleship'])) {
-    await page.goto('http://127.0.0.1:5173/')
+    await page.goto('/')
     const result = await page.evaluate(async ({type, variant}) => {
       const { ThreeShipDesignerRenderer } = await import('/src/game/rendering/three-ship-designer-renderer.ts')
       const { HULL_CATALOG } = await import('/src/game/data/hull-catalog.ts')
@@ -39,18 +40,18 @@ try {
         draw()
       })
     }, {type, variant})
-    await page.screenshot({ path: `docs/screenshots/${prefix}-${type}-${variant}.png` })
+    await page.screenshot({ path: `test-results/ships/${prefix}-${type}-${variant}.png` })
     console.log(JSON.stringify(result))
     if (blenderOnly && variant === 'combat') {
       await page.mouse.move(720, 450)
       await page.mouse.wheel(0, -250)
       await page.waitForTimeout(500)
-      await page.screenshot({ path: 'docs/screenshots/blender-battleship-detail.png' })
+      await page.screenshot({ path: 'test-results/ships/blender-battleship-detail.png' })
     }
   }
-  await page.goto('http://127.0.0.1:5173/?debug=map')
+  await page.goto('/?debug=map')
   await page.waitForTimeout(1200)
-  await page.screenshot({ path: `docs/screenshots/${prefix}-combat.png` })
+  await page.screenshot({ path: `test-results/ships/${prefix}-combat.png` })
   if (errors.length) throw new Error(errors.join('\n'))
 } finally {
   await browser.close()

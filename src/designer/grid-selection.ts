@@ -47,7 +47,3 @@ function componentsShareDesignerLayer(a: HLGPartDefinition, b: HLGPartDefinition
 export function nextRotation(rotation: HLGRotation): HLGRotation {
   return rotation === 0 ? 90 : rotation === 90 ? 180 : rotation === 180 ? 270 : 0
 }
-
-export function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
-}

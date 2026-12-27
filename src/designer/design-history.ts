@@ -4,7 +4,7 @@ import type { OutfitMode } from './optimal-outfit'
 
 // Keep the source of an automatic layout in editing history, outside saved ship data.
 type Snapshot = { present: HLGDesign; mode?: OutfitMode }
-export interface DesignHistory extends Snapshot { past: Snapshot[]; future: Snapshot[] }
+interface DesignHistory extends Snapshot { past: Snapshot[]; future: Snapshot[] }
 type HistoryAction = { type: 'edit'; update: SetStateAction<HLGDesign>; mode?: OutfitMode } | { type: 'reset'; design: HLGDesign; mode?: OutfitMode } | { type: 'undo' | 'redo' }
 const HISTORY_LIMIT = 40
 

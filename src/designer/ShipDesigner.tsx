@@ -207,10 +207,9 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     return collapsed
   })
   const [collapsedResults, setCollapsedResults] = useState<Set<string>>(() => new Set())
-  const [draggingPartId, setDraggingPartId] = useState<string | null>(null)
   const [paletteDrag, setPaletteDrag] = useState<PaletteDragState | null>(null)
   const [paletteDrop, setPaletteDrop] = useState<PaletteDropState | null>(null)
-  const paletteDragRef = useRef<PaletteDragState | null>(null)
+  const draggingPartId = paletteDrag?.partId
   const paletteDropIdRef = useRef(0)
   const [saveSlot, setSaveSlot] = useState<DesignSaveSlot>(initialResult?.saveSlot ?? 1)
   const deployRequest = useRef<(() => void) | null>(null)
@@ -384,21 +383,15 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   }
 
   useEffect(() => {
-    paletteDragRef.current = paletteDrag
-  }, [paletteDrag])
-
-  useEffect(() => {
-    if (!paletteDrag) return
+    if (!draggingPartId) return
     const handlePointerMove = (event: PointerEvent) => {
       setPaletteDrag(current => current ? { ...current, x: event.clientX, y: event.clientY } : null)
     }
     const finishPaletteDrag = (event: PointerEvent) => {
-      const current = paletteDragRef.current
-      if (current && event.type === 'pointerup') {
-        setPaletteDrop({ partId: current.partId, x: event.clientX, y: event.clientY, id: ++paletteDropIdRef.current })
+      if (event.type === 'pointerup') {
+        setPaletteDrop({ partId: draggingPartId, x: event.clientX, y: event.clientY, id: ++paletteDropIdRef.current })
       }
       setPaletteDrag(null)
-      setDraggingPartId(null)
     }
     window.addEventListener('pointermove', handlePointerMove)
     window.addEventListener('pointerup', finishPaletteDrag, { once: true })
@@ -408,7 +401,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       window.removeEventListener('pointerup', finishPaletteDrag)
       window.removeEventListener('pointercancel', finishPaletteDrag)
     }
-  }, [paletteDrag])
+  }, [draggingPartId])
 
   const selectComponent = (instanceId: string | null) => {
     setMovePreview(null)
@@ -704,7 +697,6 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     event.preventDefault()
     event.currentTarget.focus({ preventScroll: true })
     choosePart(part)
-    setDraggingPartId(part.partId)
     setPaletteDrop(null)
     setPaletteDrag({ partId: part.partId, x: event.clientX, y: event.clientY })
   }

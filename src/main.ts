@@ -31,7 +31,7 @@ import { NavigatorVoice } from './game/audio/navigator-voice'
 import { StageBriefingVoice } from './game/audio/stage-briefing-voice'
 import { StartScreen } from './game/ui/startscreen'
 import { StageIntroScreen } from './game/ui/stageintroscreen'
-import { ResultsScreen } from './game/ui/resultsscreen'
+import { ResultsScreen, type ResultAction } from './game/ui/resultsscreen'
 import { ScreenManager, type GameMode } from './game/ui/screen-manager'
 import type { WeaponTemplate } from './game/data/masterdata'
 import { getDefaultLoadout } from './game/data/weapon-catalog'
@@ -307,7 +307,7 @@ function main(): void {
     else announce()
   }
 
-  const applyResultAction = (action: 'next' | 'retry' | 'title' | null): void => {
+  const applyResultAction = (action: ResultAction | null): void => {
     if (action === 'title' || (debugMode && action === 'retry')) sound.playButton()
     if (debugMode && action === 'retry') {
       beginDebugCombat()

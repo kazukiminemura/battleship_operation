@@ -114,11 +114,6 @@ export function drawRadar(
         if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy)
       })
       ctx.closePath()
-      ctx.fillStyle = 'rgba(132,204,22,0.20)'
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(190,242,100,0.48)'
-      ctx.lineWidth = 0.8
-      ctx.stroke()
     } else {
       const [lx, ly] = toRadar(land.x, land.y)
       const rx = (land.rx / worldRange) * radarR
@@ -138,12 +133,12 @@ export function drawRadar(
 
       ctx.beginPath()
       ctx.ellipse(lx, ly, rx, ry, 0, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(132,204,22,0.20)'
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(190,242,100,0.48)'
-      ctx.lineWidth = 0.8
-      ctx.stroke()
     }
+    ctx.fillStyle = 'rgba(132,204,22,0.20)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(190,242,100,0.48)'
+    ctx.lineWidth = 0.8
+    ctx.stroke()
   }
 
   const [left, top] = toRadar(0, 0)

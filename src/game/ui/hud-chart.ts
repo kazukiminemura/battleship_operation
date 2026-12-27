@@ -51,23 +51,18 @@ export function drawGlobalMap(
         if (i === 0) ctx.moveTo(lx, ly); else ctx.lineTo(lx, ly)
       })
       ctx.closePath()
-      ctx.fillStyle = 'rgba(132,204,22,0.35)'
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(190,242,100,0.55)'
-      ctx.lineWidth = 0.8
-      ctx.stroke()
     } else {
       const [lx, ly] = toMap(land.x, land.y)
       const rx = land.rx * scale
       const ry = land.ry * scale
       ctx.beginPath()
       ctx.ellipse(lx, ly, Math.max(rx, 1.5), Math.max(ry, 1.5), 0, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(132,204,22,0.35)'
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(190,242,100,0.55)'
-      ctx.lineWidth = 0.8
-      ctx.stroke()
     }
+    ctx.fillStyle = 'rgba(132,204,22,0.35)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(190,242,100,0.55)'
+    ctx.lineWidth = 0.8
+    ctx.stroke()
   }
 
   if (unproject) {

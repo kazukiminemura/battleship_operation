@@ -19,7 +19,7 @@ const steps = [
   { parent: 2, cost: 2200 },
   { parent: 3, cost: 2200 },
 ] as const
-export const refitFamilies = ['frame', 'forward', 'aft', 'support'] as const
+const refitFamilies = ['frame', 'forward', 'aft', 'support'] as const
 export const fleetFamilies = [...refitFamilies, 'escort'] as const
 export type FleetFamily = typeof fleetFamilies[number]
 
@@ -194,7 +194,7 @@ const engineProjects = [engineSeries, exhaustSeries].map((series, group) => {
   return { tree: 'engine', id: projectId, requires: null, rewards }
 })
 
-export const aaRequirements = ['part.weapon.weapon.secondary.127mm.dual', 'part.weapon.weapon.aa.machinegun.25mm.3'] as const
+const aaRequirements = ['part.weapon.weapon.secondary.127mm.dual', 'part.weapon.weapon.aa.machinegun.25mm.3'] as const
 export const aaUnlock = { bridge: 'part.bridge.bb.aa', funnel: 'part.funnel.large.aa' } as const
 const legacyAA: Record<string, string> = {
   [aaUnlock.bridge]: 'part.bridge.bb.front.jp',

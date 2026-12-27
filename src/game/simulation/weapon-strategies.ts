@@ -70,7 +70,7 @@ export const WEAPON_CONFIGS: Record<WeaponType, WeaponConfig> = {
   },
 }
 
-export const WEAPON_STRATEGIES = Object.fromEntries(
+const WEAPON_STRATEGIES = Object.fromEntries(
   (Object.keys(WEAPON_CONFIGS) as WeaponType[]).map(type => [type, strategy(type, WEAPON_CONFIGS[type])])
 ) as Record<WeaponType, WeaponStrategy>
 

@@ -79,7 +79,7 @@
 
 ## 確認
 
-`node scripts/capture-historical-ships.mjs` で、稼働中のローカル開発サーバーから実際の初期設計・標準戦闘装備を使った六枚のプレビューと戦闘画面を保存する。
+`node scripts/capture-historical-ships.mjs` で、稼働中のローカル開発サーバーから実際の初期設計・標準戦闘装備を使った六枚のプレビューと戦闘画面を `test-results/ships/` に保存する。接続先は既定で `http://127.0.0.1:5173`。環境変数 `BASE_URL` で変更できる。Playwright の次回実行時に消えるため、比較用の画像は別途保存する。
 
 - `historical-*-designer.png`: 初期設計
 - `historical-*-combat.png`: 標準戦闘装備

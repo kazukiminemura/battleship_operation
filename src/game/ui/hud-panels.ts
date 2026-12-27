@@ -4,7 +4,7 @@ import { depthChargeRadius, isDepthCharge } from '../simulation/depth-charge'
 import { isDebugBattery } from '../data/debug-batteries'
 import { phaseFor } from '../data/campaign-phases'
 import { MAX_WEAPON_SLOTS, type ShipEntity, type WeaponType, type SpeedLevel } from '../simulation/types'
-import { roundRect } from '../rendering/canvas-utils'
+import { fitText, roundRect } from '../rendering/canvas-utils'
 import { SPEED_LEVEL_LABEL, SPEED_LEVEL_ORDER, KNOTS_PER_UNIT } from '../simulation/movement'
 import { firesImmediately } from '../simulation/firing-arcs'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
@@ -408,16 +408,6 @@ export function drawBottomBar({ ctx, canvas, state, weaponMode }: HudFrame, clic
   }
   ctx.textBaseline = 'alphabetic'
   ctx.textAlign = 'left'
-}
-
-function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text
-  const ellipsis = '...'
-  let fitted = text
-  while (fitted.length > 0 && ctx.measureText(`${fitted}${ellipsis}`).width > maxWidth) {
-    fitted = fitted.slice(0, -1)
-  }
-  return fitted.length > 0 ? `${fitted}${ellipsis}` : ellipsis
 }
 
 export function accessKeyForClickRegion(id: string): string | null {

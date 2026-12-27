@@ -25,3 +25,10 @@ export function loadSpriteSheet(url: string) {
   if (image) image.src = url
   return { image, ready: image?.decode().catch(() => undefined) ?? Promise.resolve() }
 }
+
+export function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text
+  let end = text.length
+  while (end > 0 && ctx.measureText(text.slice(0, end) + '...').width > maxWidth) end--
+  return text.slice(0, end) + '...'
+}

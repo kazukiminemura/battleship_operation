@@ -10,7 +10,7 @@ export const systemLabels = {
   reload: '装填能力', ammunition: '弾薬搭載能力', stealth: '隠密性能',
   steering: '操舵性能', acceleration: '加速性能', barrier: '防壁耐久値',
 }
-export type SystemKey = keyof typeof systemLabels
+type SystemKey = keyof typeof systemLabels
 export type SystemRatings = Record<SystemKey, number>
 export const systemKeys = Object.keys(systemLabels) as SystemKey[]
 

@@ -1,4 +1,4 @@
-import type { BuildingEntity, CombatState, Command, Entity, ShipEntity, Vec3, ProjectileEntity } from './types'
+import type { AircraftEntity, BuildingEntity, CombatState, Command, Entity, ShipEntity, Vec3, ProjectileEntity } from './types'
 import { canAttackSubmarine, isSubmarine } from './anti-submarine'
 import { isDepthCharge } from './depth-charge'
 import { isInterceptableProjectile } from './interception'
@@ -27,46 +27,16 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     w.cooldownTick <= 0 && ((salvo && w.type !== 'aa') || !w.autoFireDelayTicks)
   if (!player.weapons.some((w, slot) => enabled(w, slot) && ready(w))) return cmds
 
-  const enemies = [...state.entities.values()].filter(
-    e => e.kind === 'ship' && !(e as ShipEntity).destroyed && (e as ShipEntity).team === 'enemy' &&
-         state.detectedByPlayer.has(e.id) && state.radarLocks.has(e.id)
-  ) as ShipEntity[]
+  const { enemies, surfaceTargets, projectileTargets, aircraftTargets, leader } = fireTargets(state)
+  if (surfaceTargets.length === 0 && projectileTargets.length === 0 && aircraftTargets.length === 0) return cmds
 
   // Rally on the same visible ship, even if another escort is closer to a different target.
-  const leader = state.entities.get('ship.player')
   const focus = (state.escortOrders?.[player.id] ?? state.fleetOrder) === 'focus' && leader?.kind === 'ship'
     ? enemies.reduce<ShipEntity | undefined>((best, ship) => {
       const distance = (s: ShipEntity) => Math.hypot(s.pos.x - leader.pos.x, s.pos.y - leader.pos.y)
       return !best || distance(ship) < distance(best) ? ship : best
     }, undefined)
     : undefined
-  const buildings = [...state.entities.values()].filter(
-    e => e.kind === 'building' && !(e as BuildingEntity).destroyed && (e as BuildingEntity).team === 'enemy' &&
-         state.detectedByPlayer.has(e.id) && state.radarLocks.has(e.id)
-  ) as BuildingEntity[]
-
-  const surfaceTargets = [
-    ...enemies.map(e => ({ pos: e.pos, vel: e.vel, kind: 'ship' as const,
-      boss: e.templateId === 'hull.enemy.boss.dreadnought', submarine: isSubmarine(e) })),
-    ...buildings.map(b => ({ pos: b.pos, vel: { x: 0, y: 0, z: 0 }, kind: 'building' as const })),
-  ]
-
-  const radar = leader?.kind === 'ship' && activeRadar(leader) ? leader : undefined
-  const projectileTargets: { pos: Vec3; vel: Vec3; kind: 'projectile' }[] = [...state.entities.values()]
-    .filter(e => e.kind === 'projectile')
-    .map(e => e as ProjectileEntity)
-    .filter(p => radar && isIncomingThreat(p, radar, state.entities, state.weather))
-    .map(p => ({ pos: p.pos, vel: p.vel, kind: 'projectile' as const }))
-
-  const aircraftTargets = [...state.entities.values()]
-    .filter(e => e.kind === 'aircraft' && !e.destroyed && state.detectedByPlayer.has(e.id) && state.radarLocks.has(e.id))
-    .map(e => { const plane = e as import('./types').AircraftEntity; return { pos: plane.pos, vel: plane.vel, kind: 'aircraft' as const } })
-
-  if (surfaceTargets.length === 0 && projectileTargets.length === 0 && aircraftTargets.length === 0) return cmds
-
-  type Target = (typeof surfaceTargets | typeof projectileTargets | typeof aircraftTargets)[number]
-  const boss = (target: Target) => target.kind === 'ship' && target.boss
-  const submarine = (target: Target) => target.kind === 'ship' && target.submarine
   const assigned = new Map<Target, number>()
   const manualSlots = new Set<number>()
   for (const cmd of manual) {
@@ -89,7 +59,7 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     if (countermeasure && !projectileTargets.length) continue
     const charge = isDepthCharge(weapon.id)
     const candidates = weapon.type === 'torpedo' && !charge
-      ? surfaceTargets.filter(t => t.kind === 'ship')
+      ? enemies
       : weapon.type === 'aa' && projectileTargets.length > 0
         ? projectileTargets
         : weapon.type === 'aa' && aircraftTargets.length > 0
@@ -147,6 +117,34 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
   }
 
   return cmds.sort((a, b) => a.value! - b.value!)
+}
+
+type Target = ShipEntity | BuildingEntity | ProjectileEntity | AircraftEntity
+
+const boss = (target: Target) => target.kind === 'ship' && target.templateId === 'hull.enemy.boss.dreadnought'
+const submarine = (target: Target) => target.kind === 'ship' && isSubmarine(target)
+
+function fireTargets(state: CombatState) {
+  const leader = state.entities.get('ship.player')
+  const radar = leader?.kind === 'ship' && activeRadar(leader) ? leader : undefined
+  const enemies: ShipEntity[] = []
+  const buildings: BuildingEntity[] = []
+  const projectileTargets: ProjectileEntity[] = []
+  const aircraftTargets: AircraftEntity[] = []
+  for (const entity of state.entities.values()) {
+    if (entity.kind === 'projectile') {
+      if (radar && isIncomingThreat(entity, radar, state.entities, state.weather)) projectileTargets.push(entity)
+      continue
+    }
+    if (entity.kind === 'objective' || entity.destroyed || !state.detectedByPlayer.has(entity.id) || !state.radarLocks.has(entity.id)) continue
+    if (entity.kind === 'aircraft') aircraftTargets.push(entity)
+    else if (entity.team === 'enemy') {
+      if (entity.kind === 'ship') enemies.push(entity)
+      else buildings.push(entity)
+    }
+  }
+  // Keep ships before buildings to preserve tie-breaking in fire control.
+  return { enemies, surfaceTargets: [...enemies, ...buildings], projectileTargets, aircraftTargets, leader }
 }
 
 function isIncomingThreat(

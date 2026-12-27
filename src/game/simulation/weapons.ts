@@ -20,9 +20,8 @@ let projectileCounter = 0
 export function stepWeaponCooldowns(state: CombatState): CombatState {
   const entities = new Map(state.entities)
 
-  for (const [id, entity] of entities) {
-    if (entity.kind !== 'ship' || entity.destroyed) continue
-    const ship = entity as ShipEntity
+  for (const [id, ship] of entities) {
+    if (ship.kind !== 'ship' || ship.destroyed) continue
     const rushing = id === 'ship.player' && state.tick < (state.rush?.until ?? 0)
     const weapons = ship.weapons.map(w => {
       if (w.cooldownTick <= 0) {
@@ -46,13 +45,11 @@ export function fireWeapon(
   state: CombatState,
   actorId: string,
   weaponType: WeaponType,
-  target: { x: number; y: number; z: number },
+  target: Vec3,
   rng: SeededRandom
 ): CombatState {
-  const actor = state.entities.get(actorId)
-  if (!actor || actor.kind !== 'ship' || actor.destroyed) return state
-
-  const ship = actor as ShipEntity
+  const ship = state.entities.get(actorId)
+  if (ship?.kind !== 'ship' || ship.destroyed) return state
   const weaponIdx = ship.weapons.findIndex(w => w.type === weaponType)
   if (weaponIdx < 0) return state
 
@@ -63,14 +60,12 @@ export function fireWeaponAtSlot(
   state: CombatState,
   actorId: string,
   weaponIdx: number,
-  target: { x: number; y: number; z: number },
+  target: Vec3,
   rng: SeededRandom
 ): CombatState {
-  const actor = state.entities.get(actorId)
-  if (!actor || actor.kind !== 'ship' || actor.destroyed) return state
-
-  const ship = actor as ShipEntity
-  const weapon = ship.weapons[weaponIdx]!
+  const ship = state.entities.get(actorId)
+  if (ship?.kind !== 'ship' || ship.destroyed) return state
+  const weapon = ship.weapons[weaponIdx]
   if (!weapon) return state
   if (ship.damageControl?.jam && weapon.type !== 'aa') return state
   if (weapon.cooldownTick > 0 || weapon.ammo <= 0) return state
@@ -83,7 +78,7 @@ export function fireWeaponAtSlot(
     : undefined
 
   const entities = new Map(state.entities)
-  const muzzlePositions: Array<{ x: number; y: number; z: number }> = []
+  const muzzlePositions: Vec3[] = []
   const mountEntries = weapon.mounts?.length
     ? weapon.mounts
     : [weapon]
@@ -94,7 +89,7 @@ export function fireWeaponAtSlot(
   let ammoRemaining = weapon.ammo
   let totalShots = 0
   let firstTarget = target
-  let firstMuzzle: { x: number; y: number; z: number } | null = null
+  let firstMuzzle: Vec3 | null = null
 
   for (const [index, mountEntry] of mountEntries.entries()) {
     if (ship.damageControl?.guns[`${weaponIdx}:${index}`]) continue
@@ -231,11 +226,11 @@ function barrelMuzzleOffsets(barrels: number, weaponType: WeaponType): number[] 
 }
 
 function offsetMuzzleByBarrel(
-  muzzle: { x: number; y: number; z: number },
+  muzzle: Vec3,
   dirX: number,
   dirY: number,
   lateralOffset: number,
-): { x: number; y: number; z: number } {
+): Vec3 {
   return {
     x: muzzle.x - dirY * lateralOffset,
     y: muzzle.y + dirX * lateralOffset,

@@ -21,13 +21,13 @@ export function movementScale(state: Pick<CombatState, 'opening'>): number {
   return base * FLEET_TRAVEL_MULTIPLIER
 }
 
-export const ISLAND_COLLIDER: MapObstacle = { id: 'island.central', x: 5000, y: 5050, rx: 620, ry: 430 }
+const ISLAND_COLLIDER: MapObstacle = { id: 'island.central', x: 5000, y: 5050, rx: 620, ry: 430 }
 
 // speed level order from slowest to fastest
 export const SPEED_LEVEL_ORDER: SpeedLevel[] = ['reverse', 'stop', 'slow', 'cruise', 'full']
 
 // target speed ratio for each level. The actual target is based on ship.maxSpeed.
-export const SPEED_LEVEL_TARGET_RATIO: Record<SpeedLevel, number> = {
+const SPEED_LEVEL_TARGET_RATIO: Record<SpeedLevel, number> = {
   full:    1.0,
   cruise:  0.7,
   slow:    0.3,
@@ -151,7 +151,7 @@ export function applyStopCommand(ship: ShipEntity): ShipEntity {
   return { ...ship, targetSpeed: 0, speedLevel: 'stop' }
 }
 
-export function targetSpeedForLevel(ship: ShipEntity, level: SpeedLevel): number {
+function targetSpeedForLevel(ship: ShipEntity, level: SpeedLevel): number {
   return ship.maxSpeed * SPEED_LEVEL_TARGET_RATIO[level]
 }
 

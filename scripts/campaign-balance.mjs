@@ -1,8 +1,6 @@
-import { createServer } from 'vite'
+import { withGameModules } from './game-modules.mjs'
 
-const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: { port: 0 }, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } })
-const load = path => vite.ssrLoadModule('/src/' + path + '.ts')
-try {
+await withGameModules(async load => {
   const { initialProgress, outfitFleet } = await load('game/campaign/progress')
   const { HULL_CATALOG } = await load('game/data/hull-catalog')
   const { defaultHLGDesign, calculateHLGStats, designLayoutFromHLG } = await load('designer/hlg-system')
@@ -46,6 +44,4 @@ try {
       }
     }
   }
-} finally {
-  await vite.close()
-}
+})
