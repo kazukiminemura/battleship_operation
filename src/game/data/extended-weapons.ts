@@ -38,9 +38,12 @@ export function muzzleSpeedMps(barrelLength = 45) {
   return 350 + 10 * barrelLength
 }
 
+function projectileFlight(speed: number, maxRange: number) {
+  return { speed, maxRange, lifetime: Math.ceil(maxRange / speed) }
+}
+
 export function gunFlight(muzzleMps: number, maxRange: number) {
-  const speed = muzzleMps * SHELL_TIME_SCALE / TICKS_PER_SECOND
-  return { muzzleMps, speed, maxRange, lifetime: Math.ceil(maxRange / speed) }
+  return { muzzleMps, ...projectileFlight(muzzleMps * SHELL_TIME_SCALE / TICKS_PER_SECOND, maxRange) }
 }
 
 export function missileSpeed(baseSpeed: number) {
@@ -48,8 +51,7 @@ export function missileSpeed(baseSpeed: number) {
 }
 
 export function missileFlight(baseSpeed: number, maxRange: number) {
-  const speed = missileSpeed(baseSpeed)
-  return { speed, maxRange, lifetime: Math.ceil(maxRange / speed) }
+  return projectileFlight(missileSpeed(baseSpeed), maxRange)
 }
 
 function register(type: WeaponType, family: string, key: string, name: string, options: Options) {
@@ -63,7 +65,7 @@ function register(type: WeaponType, family: string, key: string, name: string, o
     : 'muzzleMps' in options ? gunFlight(options.muzzleMps, range)
     : type === 'gun' || type === 'secondary' ? gunFlight(options.speed * TICKS_PER_SECOND, range)
     : missile ? missileFlight(options.speed, range)
-    : { speed: options.speed, maxRange: range, lifetime: Math.ceil(range / options.speed) }
+    : projectileFlight(options.speed, range)
   const weight = Math.round(mass)
   const cost = Math.round(100 + weight * .42 + (options.pricePower ?? power) * 3 + (trace ? 850 : 0))
   const cooldown = Math.max(1, Math.round(reload * TICKS_PER_SECOND))

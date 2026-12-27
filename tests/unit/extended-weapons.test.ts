@@ -10,6 +10,7 @@ import { WORLD_DIAGONAL } from '../../src/game/data/sea-scale'
 import { GUN_PROFILES } from '../../src/game/simulation/gun-profiles'
 import { stepProjectiles } from '../../src/game/simulation/projectiles'
 import { createRngStreams } from '../../src/game/simulation/random'
+import { TICKS_PER_SECOND } from '../../src/game/simulation/ticker'
 import { getWeaponConfig } from '../../src/game/simulation/weapon-strategies'
 import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 import type { ShipEntity } from '../../src/game/simulation/types'
@@ -54,7 +55,7 @@ describe('expanded designer arsenal', () => {
         expect(speed).toBeGreaterThan(previousSpeed)
         expect(maxRange).toBeGreaterThan(previousRange)
         expect(muzzleMps).toBe(350 + 10 * length)
-        expect(speed * 30).toBeCloseTo(muzzleMps! * 2)
+        expect(speed * TICKS_PER_SECOND).toBeCloseTo(muzzleMps! * 2)
         previousSpeed = speed
         previousRange = maxRange
         if (legacy.has(key)) {
@@ -122,9 +123,9 @@ describe('expanded designer arsenal', () => {
 
 it('uses reference ranges with matching projectile lifetimes', () => {
   for (const [id, type, speed, range] of [
-    ['weapon.gun.100mm.l30', 'gun', 1300 / 30, 13913],
-    ['weapon.gun.127mm.ap', 'gun', 1460 / 30, 14553],
-    ['weapon.secondary.127mm.dual', 'secondary', 1600 / 30, 14800],
+    ['weapon.gun.100mm.l30', 'gun', 1300 / TICKS_PER_SECOND, 13913],
+    ['weapon.gun.127mm.ap', 'gun', 1460 / TICKS_PER_SECOND, 14553],
+    ['weapon.secondary.127mm.dual', 'secondary', 1600 / TICKS_PER_SECOND, 14800],
     ['weapon.secondary.152mm.twin.port', 'secondary', 60, 25740],
     ['weapon.gun.railgun', 'gun', 560, 92600],
     ['weapon.gun.laser', 'gun', 4000, 4000],

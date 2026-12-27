@@ -4,6 +4,7 @@ import { generateAiCommands } from '../../src/game/simulation/ai'
 import { initialControl } from '../../src/game/simulation/damage-control'
 import { FLAGSHIP_ID } from '../../src/game/simulation/mission'
 import { createRngStreams } from '../../src/game/simulation/random'
+import { TICKS_PER_SECOND } from '../../src/game/simulation/ticker'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
 function engagement(stage: number, flagship = false) {
@@ -41,7 +42,7 @@ it('leads a crossing flagship target equally under both controls and loses conta
   player.autoPilot = true
   const crossing = aim(3)!
   // A perpendicular intercept requires 800 m of forward travel at twice the L/45 muzzle velocity.
-  const flight = 800 / Math.sqrt((1600 / 30) ** 2 - 3 ** 2)
+  const flight = 800 / Math.sqrt((1600 / TICKS_PER_SECOND) ** 2 - 3 ** 2)
   expect(crossing.y - aim(0)!.y).toBeCloseTo(3 * flight, 4)
   player.autoPilot = false
   expect(aim(3)).toEqual(crossing)

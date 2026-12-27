@@ -1,7 +1,7 @@
 import { skipOpening } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
-test('manual fire animates a red reload ring and returns to a green sight', async ({ page }) => {
+test('manual fire shows the combat shell speed and returns to a green sight after reload', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.addInitScript(() => {
     const draw = CanvasRenderingContext2D.prototype.fillText
@@ -23,6 +23,7 @@ test('manual fire animates a red reload ring and returns to a green sight', asyn
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const canvas = page.locator('#game-canvas')
   await page.keyboard.press('1')
+  await canvas.evaluate(node => node.removeAttribute('data-flight'))
   await page.mouse.move(715, 375)
   await expect(canvas).toHaveAttribute('data-sight', '装填完了 #4aff99')
   await expect(canvas).toHaveAttribute('data-flight', /^1300 m\/s · 着弾約\d+\.\d{2}秒$/)

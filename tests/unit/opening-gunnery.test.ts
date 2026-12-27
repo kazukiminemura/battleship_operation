@@ -4,6 +4,7 @@ import { movementScale, stepMovement } from '../../src/game/simulation/movement'
 import { generateAutoFireCommands } from '../../src/game/simulation/player-auto-commands'
 import { stepProjectiles } from '../../src/game/simulation/projectiles'
 import { SeededRandom } from '../../src/game/simulation/random'
+import { TICKS_PER_SECOND } from '../../src/game/simulation/ticker'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 
@@ -42,12 +43,18 @@ function practice(range: number, seed: number, id?: string) {
   return { fired, shell, rng, along: point.x - target.x, across: point.y - target.y }
 }
 
-it('stops a fast patrol round at 950 m without overshooting the last partial step', () => {
-  const { shell, fired, rng } = practice(950, 42, 'weapon.gun.40mm.boat')
-  expect(Math.hypot(shell.vel.x, shell.vel.y)).toBeCloseTo(1600 / 30)
+function expectLanding({ shell, fired, rng }: ReturnType<typeof practice>) {
   let state = fired
-  for (let tick = 0; tick < shell.lifetime; tick++) state = stepProjectiles(state, rng)
+  for (let tick = 1; tick < shell.lifetime; tick++) state = stepProjectiles(state, rng)
+  expect(state.entities.has(shell.id)).toBe(true)
+  state = stepProjectiles(state, rng)
   expect(state.eventLog.find(event => event.type === 'weapon.missed')?.position).toEqual(shell.targetPos)
+}
+
+it('stops a fast patrol round at 950 m without overshooting the last partial step', () => {
+  const shot = practice(950, 42, 'weapon.gun.40mm.boat')
+  expect(Math.hypot(shot.shell.vel.x, shot.shell.vel.y)).toBeCloseTo(1600 / TICKS_PER_SECOND)
+  expectLanding(shot)
 })
 
 it('holds automatic fire when a receding ship will leave gun range before impact', () => {
@@ -84,24 +91,23 @@ it('spreads starter rounds on both axes, widening with range and stopping at max
 })
 
 it('lands on the seeded point without overshooting on the last tick', () => {
-  const { shell, fired, rng } = practice(600, 42)
+  const shot = practice(600, 42)
+  const { shell } = shot
+  expect(shell.lifetime).toBe(14)
   expect(shell.targetPos).toEqual(practice(600, 42).shell.targetPos)
   expect(shell.damage).toBeGreaterThanOrEqual(31)
   expect(shell.damage).toBeLessThanOrEqual(41)
-  expect(Math.hypot(shell.vel.x, shell.vel.y)).toBeCloseTo(1300 / 30)
-  let state = fired
-  for (let tick = 0; tick < shell.lifetime; tick++) state = stepProjectiles(state, rng)
-  expect(state.eventLog.find(event => event.type === 'weapon.missed')?.position).toEqual(shell.targetPos)
+  expect(Math.hypot(shell.vel.x, shell.vel.y)).toBeCloseTo(1300 / TICKS_PER_SECOND)
+  expectLanding(shot)
 })
 
 it('reaches beyond the old map edge and lands within the 46 cm surface range', () => {
-  const { shell, fired, rng } = practice(50000, 42, 'weapon.gun.460mm.l45')
+  const shot = practice(50000, 42, 'weapon.gun.460mm.l45')
+  const { shell, fired } = shot
   const ship = fired.entities.get('ship.player') as ShipEntity
   const target = shell.targetPos!
   const distance = Math.hypot(target.x - ship.pos.x, target.y - ship.pos.y)
   expect(distance).toBeGreaterThan(41000)
   expect(distance).toBeLessThanOrEqual(42030)
-  let state = fired
-  for (let tick = 0; tick < shell.lifetime; tick++) state = stepProjectiles(state, rng)
-  expect(state.eventLog.find(event => event.type === 'weapon.missed')?.position).toEqual(target)
+  expectLanding(shot)
 })

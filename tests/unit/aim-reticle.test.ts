@@ -44,6 +44,7 @@ it('estimates flight from the working muzzle independently of reload, and suppre
   expect(aim(520).flight).toBe('1300 m/s · 着弾約0.40秒')
   gun.cooldownTick = 10
   expect(aim(521).flight).toBe('1300 m/s · 着弾約0.43秒')
+  expect(aim(600).flight).toBe('1300 m/s · 着弾約0.47秒')
   expect(aim(1040).flight).toBe('1300 m/s · 着弾約0.80秒')
   expect(aim(13913).flight).toBeDefined()
   expect(aim(13914).flight).toBeUndefined()
