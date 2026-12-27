@@ -1,5 +1,6 @@
 import { isMachinery } from './design-area'
 import { designHullSize } from '../game/data/hull-size'
+import { bridgeShape } from '../game/data/bridge-shape'
 import {
   gunClearance, weaponFitsHull, cellToMount, obstructsLaunch, barrelsInterfere, bodiesInterfere,
 } from './gun-clearance'
@@ -11,7 +12,7 @@ import {
   hlgGridSpec, componentRect, turretRing, depthMount, hlgCellZones, placementRotation,
   hlgCellIsInsideHull, clamp,
 } from './hlg-grid'
-import { HLG_PART_BY_ID } from './hlg-parts'
+import { fitsHullClass, HLG_PART_BY_ID } from './hlg-parts'
 import { calculateWeight } from './hlg-armor'
 import { makeComponent, slotBarrels, nextAvailableWeaponSlot } from './hlg-slots'
 
@@ -39,7 +40,7 @@ export function auxiliarySlots(design: HLGDesign): (HLGComponentInstance | undef
 }
 
 export function equipAuxiliary(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, auxSlot?: number): HLGDesign {
-  if (part.category !== 'aux' || !part.allowedShipClasses.includes(hull.shipType)) return design
+  if (part.category !== 'aux' || !fitsHullClass(part, hull)) return design
   const previous = part.seriesId && design.components.find(c => HLG_PART_BY_ID[c.partId]?.seriesId === part.seriesId)
   if (previous && (previous.partId === part.partId || auxSlot !== undefined)) return design
   const slots = auxiliarySlots(design)
@@ -59,7 +60,9 @@ export function equipmentCategory(part: HLGPartDefinition) {
 
 function modelGroup(part: HLGPartDefinition) {
   const category = equipmentCategory(part)
-  if (category === 'bridge' || category === 'funnel' || category === 'boiler') return category
+  // Only national models have a dedicated forward or aft station.
+  if (category === 'bridge' && part.seriesId) return bridgeShape(part.partId)?.rear ? 'aftBridge' : 'forwardBridge'
+  if (category === 'funnel' || category === 'boiler') return category
   return part.engineType
 }
 
@@ -104,7 +107,7 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
     warnings.push(`補助兵装は${MAX_AUX_SLOTS}基までです。超過分を外してください`)
   }
   for (const { component, part } of placements) {
-    if (!part.allowedShipClasses.includes(hull.shipType)) warnings.push(`${part.name}はこの艦種に搭載できません`)
+    if (!fitsHullClass(part, hull)) warnings.push(`${part.name}はこの艦種に搭載できません`)
     if (part.category === 'aux') {
       if (part.seriesId) {
         // Designs saved before numbered research could carry several identical originals.
@@ -119,7 +122,7 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
     if (!isPlacementInsideHull(hull, component, part)) warnings.push(`${part.name}が船体外にはみ出しています`)
     if (!isZoneAllowed(hull, component, part)) {
       warnings.push(isMachinery(part.category) || part.category === 'bridge'
-        ? `${part.name}の配置区画は船体中央部のみです`
+        ? `${part.name}の配置区画は船体中央部${part.allowedZones.includes('aft') ? '・後部' : ''}のみです`
         : `${part.name}の配置区画が不正です`)
     }
   }
@@ -129,6 +132,9 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
   }))
   for (const [i, a] of checked.entries()) {
     // Pivot-mounted weapons still use their full geometry for collisions.
+    if (hull.shipType === 'cruiser' && a.clearance.decks?.some(deck => !weaponFitsHull(hull, spec, deck))) {
+      warnings.push(a.part.name + 'の対空砲座が船体外にはみ出します（船体中央へ移動）')
+    }
     if (a.part.deckSupport === 'base' && a.clearance.body && !weaponFitsHull(hull, spec, a.clearance.body, a.ring)) {
       warnings.push(`${a.part.name}の${a.ring ? '砲台下部' : '台座'}が船体外にはみ出します（船体中央へ移動）`)
     }
@@ -171,16 +177,16 @@ export function canPlaceHLGPart(...args: Parameters<typeof placementIssue>): boo
   return placementIssue(...args) === undefined
 }
 
-export function placementIssue(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot)): string | undefined {
+export function placementIssue(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot), factoryGallery = false): string | undefined {
   if (part.category === 'aux') return '補助兵装は専用スロットに装備してください'
-  const component = { ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels }
+  const component = { ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels, factoryGallery }
   const temp = { ...design, components: [...design.components, component] }
   const issue = validateHLGDesign(hull, temp)[0]
   if (issue) return issue
   if (calculateWeight(hull, temp) > designHullSize(hull.templateId).maxWeight) return '重量が上限を超えます'
 }
 
-export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, preferred: HLGCell, rotation?: HLGRotation, weaponSlot = nextAvailableWeaponSlot(design.components), mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot)): HLGCell | null {
+export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, preferred: HLGCell, rotation?: HLGRotation, weaponSlot = nextAvailableWeaponSlot(design.components), mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot), factoryGallery = false): HLGCell | null {
   const spec = hlgGridSpec(hull)
   if (part.category === 'aux') return null
   const clamped = { c: clamp(preferred.c, 0, spec.cols - 1), r: clamp(preferred.r, 0, spec.rows - 1) }
@@ -189,14 +195,15 @@ export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, 
   const machinery = isMachinery(part.category) || part.category === 'bridge'
   const radius = machinery ? spec.rows : 24
   for (let r = Math.max(0, clamped.r - radius); r <= Math.min(spec.rows - 1, clamped.r + radius); r++) {
-    if (machinery && !hlgCellZones(hull, { c: spec.centerC, r }).includes('mid')) continue
+    if (machinery && !hlgCellZones(hull, { c: spec.centerC, r }).some(zone =>
+      (zone === 'mid' || zone === 'aft') && part.allowedZones.includes(zone))) continue
     for (let c = Math.max(0, clamped.c - 24); c <= Math.min(spec.cols - 1, clamped.c + 24); c++) {
       candidates.push({ c, r })
     }
   }
   const distance = (cell: HLGCell) => (cell.r - clamped.r) ** 2 + (cell.c - clamped.c) ** 2
   candidates.sort((a, b) => distance(a) - distance(b))
-  return candidates.find(cell => canPlaceHLGPart(hull, design, part, cell, rotation ?? placementRotation(spec, part, cell), weaponSlot, mountHeight, barrels)) ?? null
+  return candidates.find(cell => canPlaceHLGPart(hull, design, part, cell, rotation ?? placementRotation(spec, part, cell), weaponSlot, mountHeight, barrels, factoryGallery)) ?? null
 }
 
 export function isPlacementInsideHull(hull: HullCatalogEntry, component: HLGComponentInstance, part: HLGPartDefinition): boolean {

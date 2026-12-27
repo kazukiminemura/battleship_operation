@@ -3,12 +3,18 @@ import { prototypeBatteries } from '../game/data/default-armament'
 import { defaultHLGDesign, type HLGDesign } from './hlg-system'
 import { weaponModels } from '../game/data/weapon-branches'
 import { gunConditions } from '../game/data/gun-research'
-import { hasLevel } from '../game/campaign/equipment'
+import { aaUnlock, hasLevel } from '../game/campaign/equipment'
+import { gallerySection } from '../game/data/yamato-aa'
 import { isResearched, MAX_LEVEL, researchTracks, type CampaignProgress } from '../game/campaign/progress'
 import type { PlayerShipType } from '../game/data/masterdata'
 import { equipmentByPart, equipmentTrees, gunChoices, isStarterPart } from './equipment-catalog'
 
 export function neededResearch(partId: string, ship: PlayerShipType, p: CampaignProgress): string | undefined {
+  const section = gallerySection(partId)
+  if (section) {
+    if (!hasLevel(p.equipment, aaUnlock[section])) return '副砲・防空 → 12.7cm 両用砲 ＋ 機銃 → 25mm 三連装機銃'
+    return neededResearch(partId.slice(0, -3), ship, p)
+  }
   if (!isResearched(partId, p)) {
     return '基礎研究 → ' + researchTracks.find(t => t.partId === partId)!.name + ' Lv.' + MAX_LEVEL
   }
@@ -32,7 +38,11 @@ export function neededResearch(partId: string, ship: PlayerShipType, p: Campaign
   const level = reward.levels.find(level => level.id === project.level)!
   if (partId.startsWith('part.bridge.')) return tree.name + ' → ' + reward.name + ' → ' + level.parts[0]!.name
   if (partId.startsWith('part.aux.')) {
-    return tree.name + ' → 補助兵装 → ' + level.parts[0]!.name
+    return '補助兵装 → ' + level.parts[0]!.name
+  }
+  if (tree.id === 'engine') {
+    const part = level.parts[0]!
+    return '艦船設備 → ' + (part.category === 'funnel' ? '煙突' : '機関') + ' → ' + part.name
   }
   const mark = level.mark
   return tree.name + ' → ' + node.name + ' → ' + reward.name + (reward.levels.length > 1 ? ' ' + mark : '')

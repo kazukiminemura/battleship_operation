@@ -11,6 +11,7 @@ import { TICKS_PER_SECOND } from '../simulation/ticker'
 import type { CombatState } from '../simulation/types'
 import type { ClickRegion } from './hud'
 import { approachLabels } from './approach-labels'
+import { stations } from '../simulation/escort-formation'
 
 const modes = {
   dash: '高速突撃', recover: '減速離脱', launch: '艦載機発進可', grounded: '飛行甲板破壊',
@@ -44,7 +45,7 @@ export function missionObjective(state: CombatState) {
 
 export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, regions: ClickRegion[], guidance?: string, bossDirection?: string, torpedo?: string, missile?: string) {
   const { width, height } = hudLayout(ctx.canvas)
-  const { compact, radar } = battleViewport(width, height)
+  const { compact, radar, bottom } = battleViewport(width, height)
   const rush = regions.find(r => r.id === 'command:rush')
   const x = compact ? 6 : 12
   const w = compact ? Math.min(224, width - radar - 16) : rush?.w ?? 240
@@ -119,22 +120,42 @@ export function drawOrders(ctx: CanvasRenderingContext2D, state: CombatState, re
       : task.status === 'expired' ? '時間切れ' : count + '　' + time + '秒　+' + task.reward
     line('追加　' + tasks[task.kind] + ' ' + status, task.status === 'expired' ? '#b8c6cc' : '#ffdf87')
   }
-  const escorts = []
-  for (let i = 1; i <= 3; i++) {
-    const ship = state.entities.get('ship.escort.' + i)
+  const escorts: string[] = []
+  let alive = 0
+  let selected = ''
+  for (const [index, { id }] of stations.entries()) {
+    const ship = state.entities.get(id)
     if (ship?.kind !== 'ship') continue
     const role = ship.weapons.some(w => w.type === 'aa') ? '防空' : ship.weapons.some(w => w.type === 'torpedo') ? '雷撃' : '護衛'
-    escorts.push(role + i + ' ' + (ship.destroyed ? '沈没' : Math.ceil(ship.hp / ship.maxHp * 100) + '%'))
+    const label = role + (index + 1) + ' ' + (ship.destroyed ? '沈没' : Math.ceil(ship.hp / ship.maxHp * 100) + '%')
+    escorts.push(label)
+    if (!ship.destroyed) {
+      alive++
+      if (state.selectedEscort === id) selected = label
+    }
   }
-  if (escorts.length) line(escorts.join('　'), '#8deada')
+  if (escorts.length) {
+    // Keep each row readable and leave the helm controls unobstructed on short screens.
+    const limit = regions.reduce((edge, region) => {
+      if (region.id === 'command:speed.up') return Math.min(edge, region.y - 4)
+      if (region.id === 'gallery-status' || region.id === 'subtitle') return Math.min(edge, region.y)
+      return edge
+    }, height - bottom)
+    const space = limit - y
+    if (space >= Math.ceil(escorts.length / 3) * row) {
+      for (let i = 0; i < escorts.length; i += 3) line(escorts.slice(i, i + 3).join('　'), '#8deada')
+    } else if (space >= row) {
+      line(`僚艦 生存 ${alive}/${escorts.length}　${selected}`, '#8deada')
+    }
+  }
   ctx.restore()
 }
 
 export function plotOrders(ctx: CanvasRenderingContext2D, state: CombatState, project: (x: number, y: number) => [number, number]) {
   ctx.save()
   ctx.fillStyle = '#87fff3'
-  for (let i = 1; i <= 3; i++) {
-    const escort = state.entities.get('ship.escort.' + i)
+  for (const { id } of stations) {
+    const escort = state.entities.get(id)
     if (escort?.kind !== 'ship' || escort.destroyed) continue
     const [x, y] = project(escort.pos.x, escort.pos.y)
     ctx.fillRect(x - 2, y - 2, 4, 4)

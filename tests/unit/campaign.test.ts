@@ -5,6 +5,7 @@ import {
   specialtyCost,
 } from '../../src/game/campaign/progress'
 import { campaignKey, loadProgress, saveProgress } from '../../src/game/campaign/storage'
+import { rankAt, ranks, settleRank } from '../../src/game/campaign/rank'
 import { createDebugState, createInitialState } from '../../src/game/data/masterdata'
 import { initialRush } from '../../src/game/simulation/rush'
 import { createRngStreams } from '../../src/game/simulation/random'
@@ -19,7 +20,81 @@ function victory(stage = 1): CombatState {
   s.rush = { ...initialRush, best: 5, score: 15526 }
   return s
 }
+describe('officer promotion', () => {
+  it.each([[0, 3], [30_000, 4], [120_000, 5], [400_000, 6], [1_000_000, 7], [5_000_000, 8], [40_000_000, 9]] as const)(
+    'respects the escort limit on loading and on deployment at %i points', (totalScore, limit) => {
+      const escorts = Array(10).fill('guard')
+      vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ bestScores: [totalScore], escorts }) })
+      try {
+        const progress = loadProgress()
+        expect(progress.escorts).toHaveLength(limit)
+        const deployed = outfitFleet(createInitialState(), { ...progress, escorts })
+        expect([...deployed.entities.keys()].filter(id => id.startsWith('ship.escort.'))).toHaveLength(limit)
+        if (totalScore) expect(rankAt(totalScore - 1).escortLimit).toBe(limit - 1)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+  it('crosses each threshold exactly once and caps the allowance at marshal', () => {
+    for (const [i, step] of ranks.entries()) {
+      if (!i) continue
+      const before = rankAt(step.score - 1)
+      expect(before).toMatchObject({ next: step.name, remaining: 1 })
+      expect(settleRank(before.total, 1, 0)).toMatchObject({ promoted: true, name: step.name, grant: step.grant })
+      expect(settleRank(step.score, 0, 1000)).toMatchObject({ promoted: false, grant: 0, allowance: i * 20 })
+    }
+    expect(rankAt(999_999_998)).toMatchObject({ name: '元帥', remaining: 1 })
+    expect(settleRank(0, 999_999_999, 0)).toMatchObject({
+      name: '大元帥', next: undefined, remaining: 0, fraction: 1, rate: 36, commandBonus: 72,
+      grant: ranks.reduce((sum, rank) => sum + rank.grant, 0),
+    })
+  })
+  it('credits defeats, persists across reloads and pays the new rate from the next victory', () => {
+    const defeat = settleMission({ ...initialProgress(), totalScore: 60_000 }, { ...victory(), missionResult: 'failed' })!
+    expect(defeat.reward.rank).toMatchObject({ total: 75_526, previous: '一等水兵', name: '上等兵', grant: 500, allowance: 0 })
+    expect(defeat.reward.credits).toBe(590)
+    let saved = ''
+    vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } })
+    try {
+      expect(saveProgress(defeat.progress)).toBe(true)
+      const replay = settleMission(loadProgress(), victory())!
+      expect(replay.reward.rank).toMatchObject({ total: 98_552, allowance: 27, grant: 0 })
+      expect(replay.progress.credits).toBe(590 + 681 + 27)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+  it('preserves rank across laps without granting the same bonus again', () => {
+    const final = settleMission({ ...initialProgress(), stage: 60, unlocked: 60, totalScore: 200_000_000 }, victory(60))!
+    expect(final.progress).toMatchObject({ stage: 1, laps: 1, totalScore: 200_285_526 })
+    expect(final.reward.rank).toMatchObject({ name: '元帥', grant: 0, promoted: false })
+  })
+})
+
 describe('campaign settlement', () => {
+  it('awards the first clear after a defeat even without kills and never pays it again', () => {
+    const defeat = settleMission(initialProgress(), { ...victory(), missionResult: 'failed' })!
+    expect(defeat.reward.scoreBonus).toBeUndefined()
+    expect(defeat.progress.totalScore).toBe(15_526)
+    const clear = { ...victory(), rush: initialRush }
+    clear.metrics.enemiesDestroyed = 0
+    const first = settleMission(defeat.progress, clear)!
+    expect(first.reward.scoreBonus).toEqual({ mission: 2_500, firstClear: 5_000 })
+    expect(first.progress.totalScore).toBe(23_026)
+    expect(first.reward.best).toBe(15_526)
+    const replay = settleMission({ ...first.progress, stage: 1 }, clear)!
+    expect(replay.reward.scoreBonus).toEqual({ mission: 2_500, firstClear: 0 })
+    expect(replay.progress.totalScore).toBe(25_526)
+  })
+  it('awards 6,825,000 victory points per first campaign and only mission points thereafter', () => {
+    let p = initialProgress()
+    for (const expected of [6_825_000, 9_100_000]) {
+      for (let stage = 1; stage <= 60; stage++) {
+        p = settleMission(p, { ...victory(stage), rush: initialRush })!.progress
+      }
+      expect(p.totalScore).toBe(expected)
+    }
+  })
   it('pays bounty without first-clear equipment while retaining the best score on replay', () => {
     const p = initialProgress()
     const first = settleMission(p, victory())!
@@ -29,7 +104,9 @@ describe('campaign settlement', () => {
     const replay = settleMission({ ...first.progress, stage: 1 }, victory())!
     expect(replay.reward.newRecord).toBe(false)
     expect(replay.reward.drop).toBeUndefined()
-    expect(replay.progress.credits).toBe(1362)
+    // Both sorties count towards the first promotion, even without a new best.
+    expect(replay.reward.rank).toMatchObject({ name: '一等水兵', total: 41052, promoted: true, grant: 300 })
+    expect(replay.progress.credits).toBe(1362 + 300)
     expect(p).toEqual(initialProgress())
   })
   it('excludes in-progress and debug missions and pays only half the bounty for a defeat', () => {
@@ -45,7 +122,8 @@ describe('campaign settlement', () => {
       state.approachRoute = approachRoute
       state.metrics.enemiesDestroyed = 30
       state.bonus = { kind: 'intercept', status: 'complete', reward: 600, progress: 2, required: 2, deadline: 3000, initialKills: 0 }
-      return settleMission({ ...initialProgress(), stage, unlocked: stage }, state)!.reward.credits
+      const reward = settleMission({ ...initialProgress(), stage, unlocked: stage }, state)!.reward
+      return reward.credits - reward.rank!.grant
     }
     expect(settle(10, 'flank')).toBe(settle(10, 'direct'))
     expect(settle(11, 'standard')).toBe(1050 + 600)
@@ -54,8 +132,8 @@ describe('campaign settlement', () => {
   })
   it.each([
     { stage: 10, credits: 981 },
-    { stage: 30, credits: 981 },
-    { stage: 20, credits: 981 },
+    { stage: 30, credits: 981 + 800 },
+    { stage: 20, credits: 981 + 300 },
   ])('continues past stage $stage without starting a new lap', ({ stage, credits }) => {
     const p = { ...initialProgress(), stage, unlocked: stage }
     const next = settleMission(p, victory(stage))!
@@ -67,7 +145,7 @@ describe('campaign settlement', () => {
     const failed = settleMission(p, { ...victory(60), missionResult: 'failed' })!
     expect(failed.progress).toMatchObject({ stage: 60, laps: 0, owned: ['loader'] })
     const next = settleMission(p, victory(60))!
-    expect(next.reward).toMatchObject({ lapComplete: true, credits: 981 })
+    expect(next.reward).toMatchObject({ lapComplete: true, credits: 981 + 2300 })
     expect(next.progress).toMatchObject({ laps: 1, stage: 1, unlocked: 60, owned: ['loader'], equipped: 'loader' })
     const s = createInitialState()
     const id = 'ship.enemy.boat.01'
@@ -201,7 +279,7 @@ describe('campaign storage', () => {
     let saved = JSON.stringify(legacy)
     vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } })
     const migrated = loadProgress()
-    expect(migrated).toEqual({ ...legacy, gameLevel: 'normal', nationalHulls: [], escorts: [], specialties: [], equipment: [], refits: [], shipClass: 'destroyer', hullLevels: { destroyer: 3, cruiser: 1, battleship: 1 }, unlocked: 11, bestScores: [...legacy.bestScores, ...Array(50).fill(0)] })
+    expect(migrated).toEqual({ ...legacy, totalScore: 5045, gameLevel: 'normal', nationalHulls: [], escorts: [], specialties: [], equipment: [], refits: [], shipClass: 'destroyer', hullLevels: { destroyer: 3, cruiser: 1, battleship: 1 }, unlocked: 11, bestScores: [...legacy.bestScores, ...Array(50).fill(0)] })
     expect(saveProgress(migrated)).toBe(true)
     expect(loadProgress()).toEqual(migrated)
   })

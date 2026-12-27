@@ -12,6 +12,12 @@ export type StarterBattery = ReturnType<typeof battery>
 
 export const STARTER_TORPEDO_TUBES = 3
 export const MAX_TORPEDO_TUBES = 5
+export const standardTorpedoReloadSeconds = {
+  basic533: 15,
+  destroyer610: 18,
+  cruiser610: 18,
+  battleship610: 20,
+} as const
 export const DEFAULT_ARMAMENT: Record<PlayerShipType, readonly StarterBattery[]> = {
   destroyer: [
     battery('gun', [mount(0, -.78, 1), mount(0, .65, 1, 4)]),

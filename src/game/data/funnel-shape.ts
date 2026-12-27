@@ -101,5 +101,5 @@ for (const country of Object.keys(profiles) as Country[]) {
 }
 
 export function funnelShape(partId: string) {
-  return shapes.get(partId)
+  return shapes.get(partId.replace(/\.aa$/, ''))
 }

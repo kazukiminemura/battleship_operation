@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import kit from './assets/yamato-aa.json'
-import { blenderEquipment } from './blender-battleship'
+import { BLENDER_REFERENCE_LENGTH, blenderEquipment } from './blender-battleship'
 import { stations, type Section } from '../data/yamato-aa'
 
 const finish = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: .27 })
@@ -72,3 +72,10 @@ function battery(section: Section) {
 }
 
 export const yamatoBatteries = { bridge: battery('bridge'), funnel: battery('funnel') }
+
+const batteryBeam = 2 * Math.max(...Object.values(yamatoBatteries).flatMap(section =>
+  section.bounds.map(box => Math.max(-box.min.z, box.max.z))))
+
+export function galleryScale(length: number, beam: number, cruiser: boolean) {
+  return cruiser ? .94 * beam / batteryBeam : length / BLENDER_REFERENCE_LENGTH
+}

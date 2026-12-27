@@ -1,3 +1,4 @@
+import { factorySection } from '../game/data/yamato-aa'
 import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, YUKIMURA_ID } from '../game/data/default-armament'
 import { isMachinery, isSharedDeckPart } from './design-area'
 import { starterSensors } from '../game/data/equipment-series'
@@ -9,10 +10,11 @@ import type { HLGDesign, HLGGridSpec, HLGCell } from './hlg-types'
 import { hlgGridSpec, clamp, componentRect, depthMount, placementRotation } from './hlg-grid'
 import { HLG_PART_BY_ID, FOOTPRINT_SCALE } from './hlg-parts'
 import { normalizeArmorPlan } from './hlg-armor'
+import { bodiesInterfere, gunClearance, type GunClearance } from './gun-clearance'
 import { makeComponent, nextAvailableWeaponSlot, mainGunCount, normalizeWeaponSlots } from './hlg-slots'
 import { findNearestValidCell, auxiliarySlots, isZoneAllowed, isPlacementInsideHull, rectsOverlap, validateHLGDesign } from './hlg-placement'
 
-const HLG_GRID_VERSION = 4
+const HLG_GRID_VERSION = 5
 
 function mountCell(spec: HLGGridSpec, y: number, x = 0): HLGCell {
   return {
@@ -31,9 +33,12 @@ export function defaultHLGDesign(hull: HullCatalogEntry, preset: 'factory' | 'st
     if (!part) continue
     const preferred = mountCell(spec, item.y)
     const rotation = part.fixedRotation ?? 0
-    const cell = findNearestValidCell(hull, design, part, preferred, rotation)
+    const factoryGallery = preset === 'factory' && hull.templateId === PROTOTYPE_HULLS.battleship && !!factorySection(part.partId)
+    const cell = findNearestValidCell(hull, design, part, preferred, rotation, undefined, 0, undefined, factoryGallery)
     if (!cell) continue
-    components.push(makeComponent(part, cell, rotation, nextAvailableWeaponSlot(components)))
+    const component = makeComponent(part, cell, rotation, nextAvailableWeaponSlot(components))
+    if (factoryGallery) component.factoryGallery = true
+    components.push(component)
   }
   addStandardWeapons(hull, spec, design, preset === 'starter' ? starterLoadout(hull.shipType) : getDefaultLoadout(hull.shipType, hull.templateId))
   starterSensors.forEach((id, auxSlot) => {
@@ -52,7 +57,14 @@ export function cloneHLGDesign(design: HLGDesign): HLGDesign {
 
 export function normalizeHLGDesign(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
   const cloned = cloneHLGDesign(design)
+  const galleries = new Set<string>()
   for (const component of cloned.components) {
+    // Older saves identified the factory fittings by part ID alone.
+    if (hull.templateId === PROTOTYPE_HULLS.battleship && (cloned.gridVersion < 5 || component.factoryGallery)
+      && factorySection(component.partId) && !galleries.has(component.partId)) {
+      component.factoryGallery = true
+      galleries.add(component.partId)
+    } else delete component.factoryGallery
     if (component.partId === 'part.weapon.' + retiredGunId) {
       component.partId = starterGunPart
       component.barrels = starterGun.barrels
@@ -62,11 +74,12 @@ export function normalizeHLGDesign(hull: HullCatalogEntry, design: HLGDesign): H
     if (component.mountHeight !== undefined) component.mountHeight = normalizedMountHeight(component.mountHeight)
   }
   cloned.armorPlan = normalizeArmorPlan(cloned.armorPlan)
-  if (cloned.gridVersion === HLG_GRID_VERSION) return restoreLayout(hull, cloned)
-  const spec = hlgGridSpec(hull)
-  const scale = cloned.gridVersion < 2 ? FOOTPRINT_SCALE : 1
-  for (const component of cloned.components) {
-    if (component.category !== 'aux') component.cell = migrateGridCell(spec, component.cell, scale)
+  if (cloned.gridVersion < 4) {
+    const spec = hlgGridSpec(hull)
+    const scale = cloned.gridVersion < 2 ? FOOTPRINT_SCALE : 1
+    for (const component of cloned.components) {
+      if (component.category !== 'aux') component.cell = migrateGridCell(spec, component.cell, scale)
+    }
   }
   cloned.gridVersion = HLG_GRID_VERSION
   return restoreLayout(hull, cloned)
@@ -81,15 +94,34 @@ function migrateGridCell(spec: HLGGridSpec, cell: HLGCell, scale = 1): HLGCell {
   }
 }
 
+// The old stock AA decks overlapped. Moving the stack alone would hit the
+// aft 15.5 cm gun. Only move this exact factory group, and only as a unit.
+function separateStockGalleries(hull: HullCatalogEntry, design: HLGDesign, center: number) {
+  if (hull.templateId !== PROTOTYPE_HULLS.battleship) return
+  const rows = [106, 126, 148] as const
+  const at = (partId: string, r: number) => design.components.find(c =>
+    c.partId === partId && c.cell.c === center && c.cell.r === r)
+  const funnel = at('part.funnel.large', rows[1])
+  const gun = at('part.weapon.weapon.gun.155mm.l60', rows[2])
+  if (!funnel?.factoryGallery || !gun || !at('part.bridge.bb', rows[0])?.factoryGallery) return
+  funnel.cell.r += 6
+  gun.cell.r += 4
+  if (validateHLGDesign(hull, design).length) {
+    funnel.cell.r = rows[1]
+    gun.cell.r = rows[2]
+  }
+}
+
 // Keep the component format for old saves. Auxiliary equipment occupies no cell.
 function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
   const spec = hlgGridSpec(hull)
+  separateStockGalleries(hull, design, spec.centerC)
   auxiliarySlots(design).forEach((item, slot) => {
     if (item) item.auxSlot = slot
   })
   const components = normalizeWeaponSlots(design.components)
   const weapons = components.filter(c => c.category === 'weapon')
-  const deckStructures: ReturnType<typeof componentRect>[] = []
+  const deckStructures: { rect: ReturnType<typeof componentRect>; clearance: GunClearance }[] = []
   const shifted = components.filter(c => {
     const part = HLG_PART_BY_ID[c.partId]
     if (part && depthMount(part)) c.rotation = placementRotation(spec, part, c.cell)
@@ -108,8 +140,9 @@ function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
     // Preserve the first fitting structure if an old save stacks a bridge and funnel.
     if (isSharedDeckPart(part.category)) {
       const rect = componentRect(c, part)
-      if (deckStructures.some(other => rectsOverlap(rect, other))) return true
-      deckStructures.push(rect)
+      const clearance = gunClearance(c, part, hull, spec)
+      if (deckStructures.some(other => rectsOverlap(rect, other.rect) || bodiesInterfere(clearance, other.clearance))) return true
+      deckStructures.push({ rect, clearance })
     }
     return false
   })
@@ -118,11 +151,13 @@ function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
   for (const component of shifted) {
     const part = HLG_PART_BY_ID[component.partId]!
     const layout = { ...design, components: fixed }
-    let cell = findNearestValidCell(hull, layout, part, component.cell, component.rotation)
+    const findCell = (rotation: typeof component.rotation) =>
+      findNearestValidCell(hull, layout, part, component.cell, rotation, undefined, 0, undefined, component.factoryGallery)
+    let cell = findCell(component.rotation)
     // A wider refit can exceed the beam at every row in the saved orientation.
     if (!cell && part.category === 'bridge' && part.fixedRotation == null && part.footprint.w !== part.footprint.h) {
       const turned = ({ 0: 90, 90: 0, 180: 270, 270: 180 } as const)[component.rotation]
-      cell = findNearestValidCell(hull, layout, part, component.cell, turned)
+      cell = findCell(turned)
       if (cell) component.rotation = turned
     }
     // Keep an unplaceable part and its warning for manual repair instead of losing it.
@@ -205,7 +240,7 @@ function defaultPartsForHull(shipClass: PlayerShipType, templateId?: string): Ar
   ]
   if (templateId === PROTOTYPE_HULLS.battleship || templateId === YUKIMURA_ID) return [
     { partId: 'part.bridge.bb', y: -.08 },
-    { partId: 'part.funnel.large', y: .115 },
+    { partId: 'part.funnel.large', y: .19 },
     ...lightMachinery(.115, .23),
   ]
   return [

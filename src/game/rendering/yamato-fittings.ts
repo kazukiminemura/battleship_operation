@@ -20,7 +20,6 @@ export const yamatoDeckhouses = {
     [0.211, 0, 0.916, 0.921, 0.163],
     [-0.596, 0, 0.685, 0.491, 0.291],
     [0.215, 0.163, 0.883, 0.713, 0.165],
-    [-0.69, 0.291, 0.48, 0.427, 0.191],
   ],
 } as const
 
@@ -112,11 +111,7 @@ function buildFittings(section: Section, m: Palette) {
       }
     }
   } else {
-    drum(-0.736, 0.549, 0, 0.147, 0.149, m.metal, 0.855)
-    rod([-0.736, 0.607, -0.32], [-0.736, 0.607, 0.32], 0.038)
-    drum(-0.736, 0.63, 0, 0.106, 0.105)
     for (const s of [-1, 1]) {
-      box(-0.736, 0.612, s * 0.314, 0.098, 0.094, 0.082)
       // Continuous galleries tie the individual tubs back to the uptake.
       box(-.13, .352, s * .365, 1.515, .038, .26)
       box(.098, .352, s * .531, 1.066, .038, .235)
@@ -142,15 +137,7 @@ function buildFittings(section: Section, m: Palette) {
         rod([x, 0.256, s * 0.482], [x, 0.34, z], 0.012)
         rod([x, 0.34, z], [x, 0.17, z], 0.004, m.dark)
       }
-      // Tripod stays and halyards at the aft end of the uptake.
-      rod([-0.45, 0.254, s * 0.22], [-0.629, 1.174, 0], 0.015)
-      rod([-0.63, 1.472, 0], [-0.63, 1.274, s * 0.543], 0.003, m.dark)
-      rod([-0.63, 1.274, s * 0.543], [-0.542, 0.36, s * 0.208], 0.003, m.dark)
-      rod([-0.63, 1.016, 0], [-0.63, 1.274, s * 0.314], 0.008)
     }
-    rod([-0.63, 0.435, 0], [-0.63, 1.519, 0], 0.02, m.metal)
-    rod([-0.63, 1.274, -0.55], [-0.63, 1.274, 0.55], 0.012, m.metal)
-    drum(-0.63, 1.125, 0, 0.09, 0.054)
   }
   const root = new THREE.Group()
   root.add(yamatoBatteries[section].root.clone())

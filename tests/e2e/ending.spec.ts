@@ -20,7 +20,7 @@ async function expectMovieAudio(page: Page, phase: number) {
   }), [`movie-${phase}.mp3`, `${music[phase - 1]}.mp3`])).toBe(true)
 }
 
-async function finishPhase(page: Page, stage: number) {
+async function finishPhase(page: Page, stage: number, score = 0) {
   await page.addInitScript(stage => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage, unlocked: stage }))
   }, stage)
@@ -36,6 +36,7 @@ async function finishPhase(page: Page, stage: number) {
       if (state.extraction) {
         document.documentElement.dataset.extracting = 'true'
         if (document.documentElement.dataset.arrive) {
+          if (${score}) state.rush = { ...state.rush, score: ${score} }
           state.entities.get('ship.player').pos = { ...state.extraction.target }
         }
       }`)
@@ -54,6 +55,47 @@ async function finishPhase(page: Page, stage: number) {
   expect(pending.laps ?? 0).toBe(0)
   await page.evaluate(() => { document.documentElement.dataset.arrive = 'true' })
 }
+
+test('a promotion plays once after the movie and the port shows its benefits', async ({ page }, info) => {
+  await finishPhase(page, 10, 70_000)
+  await expect(page.locator('dialog[data-campaign-movie]')).toBeVisible({ timeout: 18000 })
+  await page.keyboard.press('Escape')
+  const promotion = page.locator('.promotion-banner')
+  await expect(promotion).toContainText('二等水兵 → 上等兵')
+  const patch = await promotion.locator('img').getAttribute('src')
+  expect(patch).toMatch(/^data:image\/png/)
+  await expect(promotion).toContainText('僚艦上限 4隻')
+  await expect(promotion).toContainText('昇進祝い金 +800')
+  await expect(promotion).toContainText('階級による指揮値 +8')
+  await expect(promotion).toHaveCSS('animation-name', 'promotion-display')
+  await page.waitForTimeout(1100)
+  await page.screenshot({ path: info.outputPath('promotion.png') })
+  await expect(promotion).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('ranks-result.png') })
+  await page.keyboard.press('n')
+  const rank = page.locator('.port-rank')
+  await expect(rank).toContainText('上等兵')
+  await expect(rank).toContainText('77,500')
+  await expect(rank).toContainText('勝利手当 +4%')
+  await expect(rank).toContainText('指揮 +8')
+  await expect(rank.locator('.rank-patch')).toHaveAttribute('src', patch!)
+  await rank.click()
+  const badges = page.locator('.rank-table tbody img')
+  await expect(badges).toHaveCount(19)
+  expect(await badges.evaluateAll(images => new Set(images.map(img => img.getAttribute('src'))).size)).toBe(19)
+  await expect(page.locator('.rank-table tr[aria-current=true] img')).toHaveAttribute('src', patch!)
+  await page.screenshot({ path: info.outputPath('rank-patches.png') })
+  await expect(page.locator('.rank-table tr[aria-current=true]')).toContainText('上等兵')
+  await page.keyboard.press('Escape')
+  await page.screenshot({ path: info.outputPath('ranks-port.png') })
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-campaign-v1')!).totalScore)).toBe(77_500)
+  await page.locator('[data-panel="design"]').click()
+  await page.getByRole('button', { name: '手動設計' }).click()
+  await page.locator('#sd-tab-stats').click()
+  await expect(page.locator('.sd-stats')).toContainText('自動射撃待ち（指揮 18）')
+  await expect(page.locator('.sd-stats')).toContainText('0.83 秒')
+  await expect(page.locator('[data-system="command"]')).toContainText('18 / 100')
+})
 
 test('the opening leads to the first briefing and does not repeat on returning to port', async ({ page }, info) => {
   await observeMovieAudio(page)

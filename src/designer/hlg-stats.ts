@@ -32,7 +32,7 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
   for (const component of design.components) {
     const part = HLG_PART_BY_ID[component.partId]
     if (!part) continue
-    const section = hull.shipType === 'battleship' && gallerySection(part.partId)
+    const section = gallerySection(part.partId, component.factoryGallery)
     if (section) galleryPower += galleryRating(section)
     totalWeight += mountedWeight(part, component.barrels)
     const multiplier = part.type === 'gun' || isTorpedoRack(part) ? mountCount(part, component.barrels) / mountCount(part) : 1

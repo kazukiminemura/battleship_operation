@@ -320,6 +320,16 @@ const returnFlagships: Partial<Record<number, Site>> = {
   60: [11000, 4000],
 }
 
+// The last station is also the withdrawal marker in sea 43. Leave the
+// forward picket there, with the supporting columns farther west.
+const returnPatrols: Partial<Record<number, Site[]>> = {
+  33: [[9800,4800], [11700,3800], [5800,4250], [10300,3100], [4900,5400], [6850,5300]],
+  38: [[10800,3400], [9600,4900], [8600,2200], [7700,3250], [6500,1900], [5700,3500]],
+  43: [[7500,5700], [4600,12500], [2700,9400], [6300,7500], [9800,9900]],
+  // Split the siege defenders between the seaward flank and the two facilities.
+  45: [[13300,8000], [8600,6100], [10400,4700], [6800,10500], [7200,8400], [9500,10600]],
+}
+
 const voyages: Chart[] = [
   ...firstVoyage,
   ...returnVoyage.map(([name, destroyers, cruisers, weather, approach, facilityGoal], i): Chart => {
@@ -332,11 +342,7 @@ const voyages: Chart[] = [
       boss: station ? { x: station[0], y: station[1] } : flagshipGoal || stage % 10 === 0 ? chart.boss : undefined,
       // Attack the battery from the outer sea instead of crossing the island chain a second time.
       deployment: stage === 38 ? { x: 13700, y: 3800, angle: Math.PI } : chart.deployment,
-      patrols: stage === 33
-        ? [[9800,4800], [11700,3800], [5800,4250], [10300,3100], [4900,5400], [6850,5300]]
-        : stage === 38
-          ? [[10800,3400], [9600,4900], [8600,2200], [7700,3250], [6500,1900], [5700,3500]]
-          : [...chart.patrols].reverse(),
+      patrols: returnPatrols[stage] ?? [...chart.patrols].reverse(),
     }
   }),
 ]

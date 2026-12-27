@@ -54,7 +54,7 @@ it.each([['dd', 'destroyer'], ['ca', 'cruiser'], ['bb', 'battleship']])(
       .map(suffix => {
         const partId = 'part.bridge.' + code + '.' + suffix
         const lines = partDrawing(frame, { ...bridge, partId }, HLG_PART_BY_ID[partId]!)
-        expect(!!lines.battery).toBe(code === 'bb' && suffix.startsWith('front'))
+        expect(lines.battery).toBeFalsy()
         return lines
       })
     for (const view of ['plan', 'side'] as const) {

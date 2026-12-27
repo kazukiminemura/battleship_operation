@@ -78,14 +78,14 @@ test('research branches open from guns and bridges and retain individual rewards
   await page.getByRole('button', { name: /特殊・機雷/ }).click()
   await expect(torpedoes.locator('h4')).toHaveText(['特殊魚雷', '機雷'])
   await page.setViewportSize({ width: 375, height: 812 })
-  await page.locator('button[data-family="systems"]').click()
-  await page.locator('[data-bridge-tab="aux"]').click()
+  await page.locator('[data-family="aux"]').click()
   for (const id of ['acoustic', 'radar']) {
     await expect(auxButton(page, id)).toContainText('開発済')
     await expect(auxButton(page, id)).toBeDisabled()
   }
   await expect(auxButton(page, 'sonar')).toBeDisabled()
   await expect(auxButton(page, 'radio-sight.mk1')).toBeDisabled()
+  await page.locator('button[data-family="systems"]').click()
   await page.locator('[data-reward="systems-1.2"]').click()
   const first = bridgeButton(page, 'dd.front.jp')
   await expect(first.locator('..').locator('.sd-bridge-shape svg')).toHaveCount(2)
@@ -97,7 +97,7 @@ test('research branches open from guns and bridges and retain individual rewards
   await expect(first).toBeDisabled()
   await expect(bridgeButton(page, 'dd.front.us.mk2')).toBeDisabled()
   await second.click()
-  await page.locator('[data-bridge-tab="aux"]').click()
+  await page.locator('[data-family="aux"]').click()
   await expect(auxButton(page, 'sonar')).toBeDisabled()
   await expect(auxButton(page, 'radio-sight.mk2')).toBeDisabled()
   await auxButton(page, 'radio-sight.mk1').click()
@@ -111,7 +111,7 @@ test('research branches open from guns and bridges and retain individual rewards
   await expect(second).toBeDisabled()
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-campaign-v1')!).equipment)
   expect(saved).toEqual(expect.arrayContaining(['part.weapon.weapon.torpedo.560mm.standard', 'part.weapon.weapon.secondary.100mm.cl', 'part.bridge.dd.front.jp', 'part.bridge.dd.front.jp.mk2', 'part.aux.radio-sight.mk1']))
-  await page.locator('[data-bridge-tab="aux"]').click()
+  await page.locator('[data-family="aux"]').click()
   await expect(auxButton(page, 'radio-sight.mk1')).toBeDisabled()
   await expect(auxButton(page, 'radio-sight.mk2')).toBeEnabled()
   await expect(auxButton(page, 'radio-sight.mk3')).toBeDisabled()
@@ -169,7 +169,7 @@ test('rear bridge and auxiliary marks unlock in order and allow refitting before
   await bridgeButton(page, 'dd.rear.jp').click()
   await expect(bridgeButton(page, 'dd.rear.jp.mk2')).toContainText('90')
   await bridgeButton(page, 'dd.rear.jp.mk2').click()
-  await page.locator('[data-bridge-tab="aux"]').click()
+  await page.locator('[data-family="aux"]').click()
   await expect(bridgeButton(page, 'dd.rear.jp')).toBeHidden()
   const [sonar1, sight1, sonar2, sight2] = await Promise.all(
     ['sonar', 'radio-sight.mk1', 'sonar.mk2', 'radio-sight.mk2'].map(id => auxButton(page, id).boundingBox()))
@@ -234,7 +234,7 @@ test('advanced auxiliary branches unlock only after the last parent model', asyn
   await page.locator('[data-panel="tech"]').click()
   await page.locator('button[data-family="systems"]').click()
   await bridgeButton(page, 'dd.front.jp').click()
-  await page.locator('[data-bridge-tab="aux"]').click()
+  await page.locator('[data-family="aux"]').click()
   const group = (name: string) => page.getByRole('group', { name: '補助兵装の分類' })
     .getByRole('button', { name: new RegExp('^' + name) })
   for (const mark of [2, 3, 4, 5]) await auxButton(page, 'acoustic.mk' + mark).click()
@@ -274,7 +274,7 @@ test('research icons keep labels and costs readable on a narrow screen', async (
   const families = dialog.locator('.sd-project-types button')
   await expect(families).toHaveCount(9)
   await expect(families.locator('b')).toHaveText([
-    '主砲', '副砲・防空', '機銃', '魚雷', '対潜', 'ミサイル', '特殊兵装', '艦船設備', '機関',
+    '主砲', '副砲・防空', '機銃', '魚雷', '対潜', 'ミサイル', '特殊兵装', '艦船設備', '補助兵装',
   ])
   for (const family of await families.all()) {
     await family.click()
@@ -315,14 +315,6 @@ test('research icons keep labels and costs readable on a narrow screen', async (
       expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
       continue
     }
-    if (await family.getAttribute('data-family') === 'engine') {
-      const grid = dialog.getByRole('region', { name: '機関の性能比較' })
-      await expect(grid.locator('[data-develop]')).toHaveCount(24)
-      await expect(grid.locator('[data-develop="part.boiler.light"]')).toContainText('開発済')
-      await expect(grid.locator('[data-develop="part.turbine.light"]')).toContainText('開発済')
-      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-      continue
-    }
     if (await family.getAttribute('data-family') === 'defense') {
       const grid = dialog.getByRole('region', { name: '副砲・防空の性能比較' })
       await expect(grid.locator('h4')).toHaveCount(4)
@@ -333,6 +325,8 @@ test('research icons keep labels and costs readable on a narrow screen', async (
       continue
     }
     if (await family.getAttribute('data-family') === 'systems') {
+      const tabs = dialog.getByRole('group', { name: '艦船設備の種類' })
+      await expect(tabs.getByRole('button')).toHaveText(['前艦橋', '後艦橋', '煙突', '機関'])
       await expect(dialog.locator('.sd-system-guide')).toContainText('指揮能力100で僚艦')
       await expect(dialog.getByLabel('艦橋の艦種')).toHaveValue('destroyer')
       await expect(dialog.locator('[data-reward="systems-1.2"]')).toContainText('前艦橋')
@@ -340,7 +334,16 @@ test('research icons keep labels and costs readable on a narrow screen', async (
       await expect(bridgeButton(page, 'dd.front.jp')).toContainText('50')
       await expect(bridgeButton(page, 'dd.front.jp.mk2')).toBeDisabled()
       expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-      await dialog.locator('[data-bridge-tab="aux"]').click()
+      await tabs.getByRole('button', { name: '機関', exact: true }).click()
+      const grid = dialog.getByRole('region', { name: '機関の性能比較' })
+      await expect(grid.locator('[data-develop]')).toHaveCount(24)
+      await expect(grid.locator('[data-develop="part.boiler.light"]')).toContainText('開発済')
+      await expect(grid.locator('[data-develop="part.turbine.light"]')).toContainText('開発済')
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      continue
+    }
+    if (await family.getAttribute('data-family') === 'aux') {
+      await expect(dialog.getByRole('group', { name: '艦船設備の種類' })).toHaveCount(0)
       await expect(dialog.locator('.sd-system-guide')).toContainText('散布界縮小率は最も高い装置だけが有効')
       const headings = dialog.getByRole('region', { name: '補助兵装の性能比較' }).getByRole('heading')
       await expect(headings.nth(0)).toContainText(/音波探信儀.*水中索敵100で/)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateHLGStats, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout, validateHLGDesign } from '../../src/designer/hlg-system'
+import { findNearestValidCell, hlgGridSpec, makeComponent, HLG_PART_BY_ID, calculateHLGStats, defaultHLGDesign, normalizeHLGDesign, designLayoutFromHLG, hlgDesignToLoadout, validateHLGDesign } from '../../src/designer/hlg-system'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { systemRatings } from '../../src/game/data/system-ratings'
@@ -16,16 +16,16 @@ const layout = designLayoutFromHLG(hull, design)
 const start = withTurretGeometry(createInitialState('battleship', 1, hlgDesignToLoadout(hull, design), hull.templateId, 0, undefined, layout))
 const player = (s: CombatState) => s.entities.get('ship.player') as ShipEntity
 
-function encounter(range: number) {
-  const ship = { ...player(start), angle: 0, autoPilot: false, systems: systemRatings(design.components),
-    weapons: player(start).weapons.map(w => ({ ...w, autoFire: false })) }
+function encounter(range: number, initial = start) {
+  const ship = { ...player(initial), angle: 0, autoPilot: false, systems: systemRatings(design.components),
+    weapons: player(initial).weapons.map(w => ({ ...w, autoFire: false })) }
   const plane: AircraftEntity = {
     kind: 'aircraft', id: 'plane', pos: { x: ship.pos.x + 175, y: ship.pos.y + range, z: 150 },
     vel: { x: 0, y: -8, z: 0 }, angle: -Math.PI / 2, hp: 28, maxHp: 28, team: 'enemy',
     destroyed: false, phase: 'attack', bornTick: 0, homeId: 'base',
   }
-  const state: CombatState = { ...start, entities: new Map(), detectedByPlayer: new Set([plane.id]),
-    radarLocks: new Map([[plane.id, start.tick]]) }
+  const state: CombatState = { ...initial, entities: new Map(), detectedByPlayer: new Set([plane.id]),
+    radarLocks: new Map([[plane.id, initial.tick]]) }
   state.entities.set(ship.id, ship)
   state.entities.set(plane.id, plane)
   return state
@@ -47,6 +47,68 @@ describe('Yamato gallery air defence', () => {
     expect(player(state).gallery![index]!.spent).toBe(2)
     state = stepGalleryDefense({ ...state, tick: fireTick }, rng.combat)
     expect(player(state).gallery![index]!.spent).toBe(4)
+  })
+
+  it.each(['hull.cruiser.player', 'hull.cl.heavy', 'hull.ca.elite'])('fires both researched batteries on %s', id => {
+    const cruiser = HULL_CATALOG.find(h => h.templateId === id)!
+    const refit = defaultHLGDesign(cruiser)
+    // Clear the two stacks and the adjacent pair of secondary guns on the prototype.
+    refit.components = refit.components.filter(c => c.category !== 'bridge' && c.category !== 'funnel'
+      && !(c.partId.endsWith('secondary.127mm.dual') && c.cell.r === 90))
+    const spec = hlgGridSpec(cruiser)
+    for (const [partId, position] of [['part.bridge.bb.aa', .42], ['part.funnel.large.aa', .55]] as const) {
+      const part = HLG_PART_BY_ID[partId]!
+      const cell = findNearestValidCell(cruiser, refit, part, { c: spec.centerC, r: Math.round(spec.rows * position) }, 0)
+      expect(cell).toBeTruthy()
+      refit.components.push(makeComponent(part, cell!, 0))
+    }
+    const saved = normalizeHLGDesign(cruiser, refit)
+    expect(calculateHLGStats(cruiser, saved)).toMatchObject({ canDeploy: true, galleryPower: 180 })
+    const launch = createInitialState('cruiser', 1, hlgDesignToLoadout(cruiser, saved),
+      id, 0, undefined, designLayoutFromHLG(cruiser, saved))
+    let state = encounter(2000, withTurretGeometry(launch))
+    expect(player(state).gallery).toHaveLength(32)
+    const rng = createRngStreams(3)
+    for (let tick = 0; tick < 90; tick++) state = stepGalleryDefense({ ...state, tick }, rng.combat)
+    expect(player(state).gallery!.some(g => g.spent > 0)).toBe(true)
+  })
+
+  it('keeps the selected bridge and funnel models when AA is enabled', () => {
+    for (const id of ['part.bridge.ca', 'part.bridge.bb.front.jp.mk2', 'part.funnel.large.us.3']) {
+      const base = HLG_PART_BY_ID[id]!
+      const option = HLG_PART_BY_ID[id + '.aa']!
+      expect(option).toMatchObject({ weight: base.weight, footprint: base.footprint, provides: base.provides })
+      expect(systemRatings([option])).toEqual(systemRatings([base]))
+    }
+    expect(HLG_PART_BY_ID['part.bridge.bb.rear.jp.aa']).toBeUndefined()
+    expect(HLG_PART_BY_ID['part.funnel.small.aa']).toBeUndefined()
+  })
+
+  it('retains researched AA through saving and sortie without relying on prototype flags', () => {
+    const refit = defaultHLGDesign(hull)
+    for (const part of refit.components) {
+      if (!part.factoryGallery) continue
+      part.partId += '.aa'
+      delete part.factoryGallery
+    }
+    const saved = normalizeHLGDesign(hull, JSON.parse(JSON.stringify(refit)))
+    expect(validateHLGDesign(hull, saved)).toEqual([])
+    expect(calculateHLGStats(hull, saved).galleryPower).toBe(180)
+    expect(systemRatings(saved.components)).toEqual(systemRatings(design.components))
+    const launch = createInitialState('battleship', 1, hlgDesignToLoadout(hull, saved),
+      hull.templateId, 0, undefined, designLayoutFromHLG(hull, saved))
+    expect(player(withTurretGeometry(launch)).gallery).toHaveLength(32)
+  })
+
+  it('keeps ordinary replacements unarmed after reloading the prototype and launching', () => {
+    const refit = defaultHLGDesign(hull)
+    expect(refit.components.filter(c => c.factoryGallery).map(c => c.category)).toEqual(['bridge', 'funnel'])
+    for (const c of refit.components) delete c.factoryGallery
+    const saved = normalizeHLGDesign(hull, JSON.parse(JSON.stringify(refit)))
+    expect(calculateHLGStats(hull, saved).galleryPower).toBe(0)
+    const launch = createInitialState('battleship', 1, hlgDesignToLoadout(hull, saved),
+      hull.templateId, 0, undefined, designLayoutFromHLG(hull, saved))
+    expect(player(withTurretGeometry(launch)).gallery).toEqual([])
   })
 
   it('fits the starter bridge and funnel without granting battleship gallery guns', () => {

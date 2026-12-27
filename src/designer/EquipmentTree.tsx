@@ -22,13 +22,10 @@ interface Props {
 
 const familyIcons = {
   artillery: 'heavy', defense: 'defense', machinegun: 'burst', torpedo: 'torpedo', asw: 'sonar',
-  missile: 'missile', special: 'lightning', systems: 'radar', engine: 'engine',
+  missile: 'missile', special: 'lightning', systems: 'engine', aux: 'radar',
 } as const
 
 type Tree = typeof equipmentTrees[number]
-const tabOrder = Object.keys(familyIcons)
-const familyTabs = [...equipmentTrees].sort((a, b) => tabOrder.indexOf(a.id) - tabOrder.indexOf(b.id))
-
 type Stage = Tree['nodes'][number]
 type Reward = Stage['rewards'][number]
 
@@ -42,8 +39,21 @@ function ordered(stage: Stage) {
 const choices = equipmentTrees.flatMap(tree => tree.nodes.flatMap(stage =>
   ordered(stage).flatMap(reward => reward.levels.map(level => ({ tree, stage, reward, level })))))
 type Choice = typeof choices[number]
-const systems = equipmentTrees.find(tree => tree.id === 'systems')!
-const [front, auxiliary, rear] = ordered(systems.nodes[0]!)
+// Keep saved project IDs intact while grouping levels by their visible research tab.
+function familyOf({ tree, reward }: Choice) {
+  if (tree.id === 'engine') return 'systems'
+  if (tree.id === 'systems' && reward.id !== frontBridge && reward.id !== rearBridge) return 'aux'
+  return tree.id
+}
+
+const familyTabs = (Object.keys(familyIcons) as Array<keyof typeof familyIcons>).map(id => ({
+  id, name: id === 'aux' ? '補助兵装' : equipmentTrees.find(tree => tree.id === id)!.name,
+  group: choices.filter(choice => familyOf(choice) === id),
+}))
+const [front, , rear] = ordered(equipmentTrees.find(tree => tree.id === 'systems')!.nodes[0]!)
+const engines = choices.filter(choice => choice.tree.id === 'engine')
+const funnel = engines.find(choice => choice.level.parts[0]!.category === 'funnel')!
+const propulsion = engines.find(choice => choice.level.parts[0]!.category !== 'funnel')!
 const guns = equipmentTrees[0]!.nodes.flatMap(node => node.parts)
 const byId = new Map(choices.map(choice => [choice.level.id, choice]))
 const label = ({ reward, level }: Choice) => reward.name + (reward.levels.length > 1 ? ' ' + level.mark : '')
@@ -51,17 +61,19 @@ const label = ({ reward, level }: Choice) => reward.name + (reward.levels.length
 export function EquipmentTree({ progress, shipType, onChange }: Props) {
   const [bridgeType, setBridgeType] = useState(shipType)
   const [selection, setSelection] = useState<Choice>()
-  const [showFunnels, setShowFunnels] = useState(false)
   const [lastPurchase, setLastPurchase] = useState('')
   const ids = progress.equipment
   const owned = (level: Level) => hasLevel(ids, level.id)
   const missing = (level: Level) => equipmentPrerequisites(level.id).find(id => !hasLevel(ids, id))
   const open = (level: Level) => !missing(level)
   const available = (c: Choice) => open(c.level) && !owned(c.level)
-  const first = (t: Tree) => t === systems ? byId.get(front!.levels[0]!.id)! : choices.find(c => c.tree === t && available(c)) ?? choices.find(c => c.tree === t)!
-  const selected = selection ?? first(equipmentTrees[0]!)
+  const first = ({ id, group }: typeof familyTabs[number]) =>
+    id === 'systems' ? group[0]! : group.find(available) ?? group[0]!
+  const selected = selection ?? first(familyTabs[0]!)
   const { tree, reward, level } = selected
-  const bridge = !showFunnels && (reward.id === frontBridge || reward.id === rearBridge)
+  const family = familyOf(selected)
+  const showFunnels = selected.stage === funnel.stage
+  const bridge = reward.id === frontBridge || reward.id === rearBridge
   const main = tree.id === 'artillery'
   const complete = owned(level)
   const compatible = (part: Reward['parts'][number]) =>
@@ -100,7 +112,6 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
   const next = (r: Reward) => r.levels.find(l => !owned(l)) ?? r.levels.at(-1)!
 
   function select(c: Choice) {
-    setShowFunnels(false)
     setSelection(c)
     setLastPurchase('')
   }
@@ -115,25 +126,24 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
 
   return <WeaponPreviews>
     <div className="sd-tech-types sd-project-types sd-equipment-types" role="group" aria-label="設計部品の系統">
-      {familyTabs.map(t => {
-        const group = choices.filter(c => c.tree === t)
+      {familyTabs.map(tab => {
+        const { id, name, group } = tab
         const done = group.filter(c => owned(c.level)).length
-        return <button type="button" key={t.id} aria-pressed={tree === t}
-          data-family={t.id} onClick={() => select(first(t))}>
-          <ResearchIcon name={familyIcons[t.id]} />
-          <b>{t.name}</b>
+        return <button type="button" key={id} aria-pressed={family === id}
+          data-family={id} onClick={() => select(first(tab))}>
+          <ResearchIcon name={familyIcons[id]} />
+          <b>{name}</b>
           <small>{!done && !group.some(c => open(c.level)) ? '未解放' : done + ' / ' + group.length}</small>
         </button>
       })}
     </div>
-    {tree === systems && <div className="sd-bridge-tabs" role="group" aria-label="艦船設備の種類">
-      {[front!, rear!, auxiliary!].map(r => <button type="button" key={r.id}
-        data-reward={r === auxiliary ? undefined : r.id} data-bridge-tab={r === auxiliary ? 'aux' : undefined}
-        aria-pressed={!showFunnels && (r === auxiliary ? !bridge : r === reward)}
-        onClick={() => select(byId.get(next(r).id)!)}>
-        {r === auxiliary ? '補助兵装' : r.name}
+    {family === 'systems' && <div className="sd-bridge-tabs" role="group" aria-label="艦船設備の種類">
+      {[front!, rear!].map(r => <button type="button" key={r.id} data-reward={r.id}
+        aria-pressed={bridge && r === reward} onClick={() => select(byId.get(next(r).id)!)}>
+        {r.name}
       </button>)}
-      <button type="button" aria-pressed={showFunnels} onClick={() => setShowFunnels(true)}>煙突</button>
+      <button type="button" aria-pressed={showFunnels} onClick={() => select(funnel)}>煙突</button>
+      <button type="button" aria-pressed={selected.stage === propulsion.stage} onClick={() => select(propulsion)}>機関</button>
       {bridge && <select aria-label="艦橋の艦種" value={bridgeType} onChange={e => setBridgeType(e.target.value as PlayerShipType)}>
         {(['destroyer', 'cruiser', 'battleship'] as const).map(type =>
           <option key={type} value={type}>{equipmentClassName(type)}</option>)}

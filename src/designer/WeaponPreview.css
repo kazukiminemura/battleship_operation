@@ -11,6 +11,11 @@
   background: radial-gradient(ellipse at 50% 70%, #345267, #102737 75%);
   cursor: zoom-in;
 }
+.sd-campaign button.sd-weapon-preview[data-equipment] {
+  grid-column: auto;
+  height: var(--equipment-height, 180px);
+  min-height: 0;
+}
 .sd-campaign button.sd-weapon-preview:enabled:hover { background: #25506a; border-color: #87f2df; }
 .sd-weapon-preview canvas { display: block; height: 100%; width: 100%; object-fit: contain; }
 .sd-campaign .sd-weapon-preview span {

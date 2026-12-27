@@ -67,7 +67,7 @@ it('allows two light boilers to deploy at exactly 50 exhaust capacity', () => {
   expect(calculateHLGStats(hull, design)).toMatchObject({ smokeProvided: 50, smokeRequired: 50, canDeploy: true })
 })
 
-it.each(['small', 'large'])('retains the %s funnel gallery configuration at mark VII in battle', key => {
+it.each(['small', 'large'])('excludes prototype guns from the %s funnel at mark VII in battle', key => {
   const design = defaultHLGDesign(hull)
   // Isolate the funnel contribution from the prototype bridge's 14 mounts.
   design.components.find(c => c.category === 'bridge')!.partId = 'part.bridge.dd'
@@ -75,6 +75,6 @@ it.each(['small', 'large'])('retains the %s funnel gallery configuration at mark
   const layout = designLayoutFromHLG(hull, design)
   const state = createInitialState(hull.shipType, 1, hlgDesignToLoadout(hull, design), hull.templateId, 0, undefined, layout)
   const player = withTurretGeometry(state).entities.get('ship.player') as ShipEntity
-  expect(player.gallery).toHaveLength(key === 'large' ? 18 : 0)
-  expect(calculateHLGStats(hull, design).galleryPower).toBe(key === 'large' ? 96 : 0)
+  expect(player.gallery).toHaveLength(0)
+  expect(calculateHLGStats(hull, design).galleryPower).toBe(0)
 })

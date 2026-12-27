@@ -10,8 +10,10 @@ import { OperationChart } from '../game/ui/operation-chart'
 import { CareerPanel, DifficultyPicker } from './CareerPanel'
 import type { HLGDesign } from './hlg-system'
 import { escortProjects } from '../game/simulation/escorts'
+import { stations } from '../game/simulation/escort-formation'
+import { rankAt } from '../game/campaign/rank'
 import { operationBrief } from '../game/simulation/operations'
-import { approachPayout, relics, type CampaignProgress } from '../game/campaign/progress'
+import { approachPayout, relics, victoryPoints, type CampaignProgress } from '../game/campaign/progress'
 import { campaignStages } from '../game/data/campaign-stages'
 import { campaignStory } from '../game/data/campaign-story'
 import { campaignPhases, phaseFor } from '../game/data/campaign-phases'
@@ -37,7 +39,6 @@ const baseEscortOptions = [
   { id: 'aa', label: '防空', attack: '対空射撃' },
   { id: 'torpedo', label: '雷撃', attack: '魚雷攻撃' },
 ] as const
-const escortStations = ['左後方', '右後方', '後方']
 const escortName = (label: string) => label.endsWith('艦') ? label : label + '艦'
 
 export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed, shipType, design, guide, deployButton }: Props) {
@@ -54,7 +55,7 @@ export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed,
       <StationNav current={panel} onSelect={onSelect} />
       <span className="sd-campaign-summary" aria-live="polite">
         {panel === 'sea' && <>第{progress.stage}海域</>}
-        {panel === 'fleet' && <>僚艦 {progress.escorts.length} / {escortStations.length}</>}
+        {panel === 'fleet' && <>僚艦 {progress.escorts.length} / {rankAt(progress.totalScore).escortLimit}</>}
         {panel === 'tech' && <>資金 <strong>{progress.credits.toLocaleString('ja-JP')}</strong></>}
       </span>
       {deployButton}
@@ -100,6 +101,7 @@ function approachAdvice({ stage, owned, equipped }: CampaignProgress) {
 function SeaOrders({ progress, onChange }: Pick<Props, 'progress' | 'onChange'>) {
   const { stage, unlocked, bestScores } = progress
   const phase = phaseFor(stage)
+  const { mission, firstClear } = victoryPoints(progress)
   const route = progress.approach ?? 'standard'
   const story = campaignStory[stage - 1]!
   const sortie = sortieStage(progress, stage)
@@ -129,6 +131,8 @@ function SeaOrders({ progress, onChange }: Pick<Props, 'progress' | 'onChange'>)
         <p><strong>敵艦隊</strong>　{enemyRoster(sortie).map(enemy =>
           <span key={enemy.label} style={{ display: 'inline-block' }}>{enemy.label}×{enemy.count}　</span>)}</p>
         <p><strong>特別功績</strong>　{masteryGoal(stage)}（勝利時 +{masteryValue(stage)}）</p>
+        <p><strong>昇進スコア</strong>　任務達成・離脱 +{mission.toLocaleString('ja-JP')}点
+          {firstClear > 0 && `　初突破 +${firstClear.toLocaleString('ja-JP')}点`}</p>
       </div>
       <p>第{phase.number}フェーズ　{phase.name}　／　最高スコア　{(bestScores[stage - 1] ?? 0).toLocaleString('ja-JP')}</p>
     </section>
@@ -156,6 +160,8 @@ function SeaOrders({ progress, onChange }: Pick<Props, 'progress' | 'onChange'>)
 
 function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'progress' | 'onChange'>) {
   const { equipped, escorts } = progress
+  const { name, escortLimit, nextEscort } = rankAt(progress.totalScore)
+  const escortStations = stations.slice(0, escortLimit)
   const activeRelic = relics.find(relic => relic.id === equipped)
   const developed = escortProjects.filter(role => progress.equipment.includes(role.id))
   const escortOptions = [...baseEscortOptions, ...developed]
@@ -166,6 +172,9 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
         <span aria-live="polite">自艦 1隻 ＋ 僚艦 {escorts.length} / {escortStations.length}隻</span>
       </div>
       {progress.career?.difficulty === 'solo' && <p role="status">単艦挑戦中。編成を保存し、僚艦は出撃しません。</p>}
+      <p>{name}の指揮上限は{escortLimit}隻。{nextEscort
+        ? `あと${(nextEscort.score - progress.totalScore).toLocaleString('ja-JP')}点で${nextEscort.name}に昇進すると、${nextEscort.escortLimit}隻まで編成できます。`
+        : '僚艦の全枠が解放されています。'}</p>
       <p>技術開発 → 改装・僚艦 → 僚艦　{developed.length} / {escortProjects.length} 開発済み</p>
       <div className="sd-escort-grid sd-escort-options">
         {escortOptions.map(role => (
@@ -177,7 +186,7 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
         ))}
       </div>
       <div className="sd-escort-grid">
-        {escortStations.map((station, index) => {
+        {escortStations.map(({ label: station }, index) => {
           const role = escortOptions.find(option => option.id === escorts[index])
           return role
             ? <button key={index} type="button" data-remove-escort={index}

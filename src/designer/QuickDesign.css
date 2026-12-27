@@ -330,7 +330,7 @@ body:has(.sd-workbench[data-quick=true] .sd-selection-actions):not(:has(.sd-hlg-
   .sd-root--design .sd-design-status { font-size: 13px; padding: 7px 12px; font-variant-numeric: tabular-nums; }
 }
 @media (max-width: 999px), (max-height: 499px) {
-  .sd-expand-plan, .sd-weight meter { display: none; }
+  [data-quick=true] .sd-expand-plan, .sd-weight meter { display: none; }
   .sd-root--design [data-quick=true] .sd-selection-toolbar:has(.sd-barrel-shortcuts) { gap: 4px; padding-inline: 2px; }
   .sd-root--design [data-quick=true] .sd-selection-actions button { padding-inline: 4px; }
 }

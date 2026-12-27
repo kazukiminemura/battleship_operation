@@ -1,8 +1,9 @@
 import type { CombatState } from '../simulation/types'
+import { stations } from '../simulation/escort-formation'
 
 export function hasEscortControls(state: CombatState) {
-  return [1, 2, 3].some(i => {
-    const ship = state.entities.get('ship.escort.' + i)
+  return stations.some(({ id }) => {
+    const ship = state.entities.get(id)
     return ship?.kind === 'ship' && !ship.destroyed
   })
 }

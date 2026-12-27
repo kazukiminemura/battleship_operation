@@ -191,6 +191,32 @@ test('a cleared ten-stage save unlocks the first coastal mission only', async ({
   await expect(page.getByRole('group', { name: '戦場ズーム' })).toBeVisible()
 })
 
+test('grand marshal can fill and reload nine escort stations', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const key = 'battleship-campaign-v1'
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ totalScore: 999_999_999 }))
+  })
+  await openPort(page)
+  await page.locator('.port-rank').click()
+  const active = page.locator('.rank-table tr[aria-current=true]')
+  await expect(active).toContainText('大元帥')
+  await expect(active).toBeInViewport()
+  await expect(page.locator('.rank-table tbody tr')).toHaveCount(19)
+  await page.screenshot({ path: info.outputPath('marshal.png') })
+  await page.keyboard.press('Escape')
+  await page.locator('[data-panel="fleet"]').click()
+  const add = page.locator('[data-escort="guard"]')
+  for (let i = 0; i < 9; i++) await add.click()
+  await expect(add).toBeDisabled()
+  await openPort(page)
+  await expect(page.locator('[data-panel="fleet"]')).toContainText('9/9')
+  await page.locator('[data-panel="fleet"]').click()
+  await expect(page.locator('[data-remove-escort]')).toHaveCount(9)
+  await page.screenshot({ path: info.outputPath('fleet-nine.png') })
+  await page.locator('[data-remove-escort="8"]').click()
+  await expect(add).toBeEnabled()
+})
+
 test('a saved three-ship escort joins the stage 20 battle against the carrier', async ({ page }) => {
   test.setTimeout(90000)
   // Keep the full transit and all combat ticks, rendering once per simulated second.

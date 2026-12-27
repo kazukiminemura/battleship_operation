@@ -99,6 +99,41 @@ describe('equipment development', () => {
       .toEqual(['artillery-1.1@1', 'defense-1.1@1'])
   })
 
+  it('unlocks both AA variants through the two weapon lines without a new purchase', () => {
+    const start = { ...initialProgress(), credits: 410 }
+    const guns = ['secondary.100mm.cl', 'secondary.127mm.twin', 'secondary.127mm.dual']
+    const mgs = ['aa.machinegun.25mm.2', 'aa.machinegun.25mm.3']
+    const buy = (keys: string[]) => keys.reduce((p, key) => developEquipment(p, 'part.weapon.weapon.' + key), start)
+    const complete = buy([...guns, ...mgs])
+    expect(complete.credits).toBe(0)
+    const saved = restoreEquipment([...complete.equipment].reverse())
+    for (const id of ['part.bridge.bb.aa', 'part.funnel.large.aa']) {
+      expect(developEquipment(start, id)).toBe(start)
+      expect(hasLevel(buy(guns).equipment, id)).toBe(false)
+      expect(hasLevel(buy(mgs).equipment, id)).toBe(false)
+      expect(hasLevel(saved, id)).toBe(true)
+      expect(neededResearch(id, 'battleship', start)).toContain('副砲・防空 → 12.7cm 両用砲 ＋ 機銃 → 25mm 三連装機銃')
+    }
+    expect(neededResearch('part.funnel.large.aa', 'battleship', complete)).toContain('艦船設備 → 煙突')
+    expect(neededResearch('part.funnel.large.aa', 'battleship',
+      { ...complete, equipment: [...saved, 'part.funnel.large'] })).toBeUndefined()
+    for (const base of ['part.bridge.ca.front.jp', 'part.bridge.bb.front.uk', 'part.funnel.large.us']) {
+      expect(neededResearch(base + '.aa', 'cruiser', complete)).toEqual(neededResearch(base, 'cruiser', complete))
+      expect(neededResearch(base + '.aa', 'cruiser', { ...complete, equipment: [...saved, base] })).toBeUndefined()
+    }
+  })
+
+  it.each([
+    ['part.bridge.bb.front.jp', 'part.bridge.bb.aa'],
+    ['part.funnel.large', 'part.funnel.large.aa'],
+  ] as const)('preserves an old purchase based on %s without unlocking the other variant', (base, id) => {
+    expect(restoreEquipment([id])).toEqual([])
+    const restored = restoreEquipment([id, base])
+    expect(restored).toEqual([base, id])
+    expect(hasLevel(restored, id)).toBe(true)
+    expect(hasLevel(restored, id === 'part.bridge.bb.aa' ? 'part.funnel.large.aa' : 'part.bridge.bb.aa')).toBe(false)
+  })
+
   it('keeps each national bridge chain separate and shares only the auxiliary gates', () => {
     const start = { ...initialProgress(), credits: 5000 }
     const front = 'part.bridge.dd.front.de'
@@ -532,7 +567,7 @@ it('develops the four propulsion and eight exhaust lines independently without s
         expect(developEquipment(start, level.id)).toBe(start)
         continue
       }
-      expect(neededResearch(level.id, 'battleship', progress)).toContain('機関 →')
+      expect(neededResearch(level.id, 'battleship', progress)).toContain(level.id.startsWith('part.funnel.') ? '艦船設備 → 煙突' : '艦船設備 → 機関')
       if (models[i + 1]) expect(developEquipment(progress, models[i + 1]!.id)).toBe(progress)
       const next = developEquipment(progress, level.id)
       expect(next.credits).toBe(progress.credits - level.cost)

@@ -150,6 +150,27 @@ test('drawing changes every gun in the selected slot and keeps the mount selecte
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
 
+test('manual expanded plan supports moving a gun and returning to the side view', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await openDesigner(page)
+  await page.getByRole('button', { name: '手動設計', exact: true }).click()
+  const grid = page.locator('.sd-hlg-grid-wrap')
+  const width = await grid.evaluate(node => node.clientWidth)
+  const gun = page.locator('button.sd-hlg-component[aria-label^="10cm"]').first()
+  const before = await gun.getAttribute('style')
+  await page.getByRole('button', { name: '上面拡大' }).click()
+  await expect(page.locator('.sd-blueprint')).toBeHidden()
+  expect(await grid.evaluate(node => node.clientWidth)).toBeGreaterThan(width)
+  await gun.click()
+  await page.screenshot({ path: info.outputPath('manual-plan.png') })
+  await page.locator('.sd-hlg-cell--movable').last().click()
+  await expect(gun).not.toHaveAttribute('style', before!)
+  const after = await gun.getAttribute('style')
+  await page.getByRole('button', { name: '配置図', exact: true }).click()
+  await expect(page.locator('.sd-blueprint')).toBeVisible()
+  await expect(gun).toHaveAttribute('style', after!)
+})
+
 test('expanded plan keeps the selected slot and number keys open refit outside dialogs', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   await openDesigner(page)

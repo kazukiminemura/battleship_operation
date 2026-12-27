@@ -4,12 +4,14 @@ import { applyGameLevel, type GameLevel } from './game-level'
 import { approachFirepower, type Approach } from '../data/approach'
 import { balanceEnemy } from './balance'
 import { masteryReward } from './mastery'
+import { commandedSystems, rankAt, settleRank } from './rank'
 import type { PlayerShipType } from '../data/masterdata'
 import { activeRefits } from './equipment'
 import { systemRatings } from '../data/system-ratings'
 import { applyRefits } from './refits'
-import { deployEscorts, type EscortRole } from '../simulation/escorts'
+import { deployEscorts, escortProjects, type EscortRole } from '../simulation/escorts'
 import { campaignStages } from '../data/campaign-stages'
+import { phaseFor } from '../data/campaign-phases'
 import type { CombatState, WeaponType } from '../simulation/types'
 import type { HLGDesign, HLGStats } from '../../designer/hlg-system'
 import { crewLevel, designKey, difficultyOf, payout, recordBattle, threat, type Career } from './career'
@@ -37,8 +39,11 @@ export interface CampaignProgress {
   equipped: string | null
   laps: number
   bestScores: number[]
+  totalScore: number
 }
 export interface CampaignReward {
+  scoreBonus?: ReturnType<typeof victoryPoints>
+  rank?: ReturnType<typeof settleRank>
   report?: string
   bonus?: number
   mastery?: number
@@ -116,7 +121,7 @@ export const relics: Relic[] = [
 export function initialProgress(): CampaignProgress {
   return {
     gameLevel: 'normal', escorts: [], stage: 1, unlocked: 1, credits: 0, levels: { guns: 0, hull: 0, reload: 0 },
-    nationalHulls: [],
+    nationalHulls: [], totalScore: 0,
     hullLevels: { destroyer: 1, cruiser: 1, battleship: 1 },
     specialties: [], equipment: [], refits: [], shipClass: 'destroyer', owned: [], equipped: null, laps: 0, bestScores: campaignStages.map(() => 0),
   }
@@ -149,6 +154,15 @@ export function approachPayout(stage: number, route: Approach) {
   return route === 'direct' ? 1.15 : route === 'flank' ? .85 : 1
 }
 
+export function victoryPoints({ stage, unlocked, laps }: CampaignProgress) {
+  const mission = 2_500 * phaseFor(stage).number ** 2
+  // A defeat can set a best score. Only advancing the frontier proves a clear.
+  // At the final stage the frontier stays put, so check the completed lap.
+  const firstClear = stage === unlocked && (stage < campaignStages.length || laps === 0)
+    ? mission * 2 : 0
+  return { mission, firstClear }
+}
+
 // Called only on the transition from a live mission to its terminal tick.
 export function settleMission(p: CampaignProgress, state: CombatState, design?: HLGDesign | null, lootSeed = 0) {
   const stage = state.stage
@@ -167,9 +181,13 @@ export function settleMission(p: CampaignProgress, state: CombatState, design?: 
   const mastery = masteryReward(state)
   const base = 500 + (stage % 10 === 0 ? 300 : 0) + Math.min(5, p.laps) * 250 + bounty
   const routePercent = Math.round(100 * approachPayout(stage, state.approachRoute ?? 'standard'))
-  const credits = won
+  const payment = won
     ? Math.floor((bonus + base * routePercent / 100) * payout[difficultyOf(p)]) + mastery
     : Math.floor(bounty / 2)
+  const scoreBonus = won ? victoryPoints(p) : undefined
+  const earned = score + (scoreBonus?.mission ?? 0) + (scoreBonus?.firstClear ?? 0)
+  const rank = settleRank(p.totalScore, earned, won ? payment : 0)
+  const credits = payment + rank.grant + rank.allowance
   const service = recordBattle(p, state, design)
   const stageAfter = won ? (lapComplete ? 1 : stage + 1) : stage
   const pool = flagshipSunk(state) ? relics.filter(item => !p.owned.includes(item.id)) : []
@@ -177,16 +195,23 @@ export function settleMission(p: CampaignProgress, state: CombatState, design?: 
   const drop = pool.length ? pool[loot.nextInt(0, pool.length - 1)] : undefined
   const progress: CampaignProgress = {
     ...p, stage: stageAfter, unlocked: Math.max(stageAfter, p.unlocked),
-    laps: p.laps + Number(lapComplete), bestScores, credits: p.credits + credits,
+    laps: p.laps + Number(lapComplete), bestScores, totalScore: rank.total, credits: p.credits + credits,
     owned: drop ? [...p.owned, drop.id] : p.owned,
     career: service?.career ?? p.career,
   }
   const reward: CampaignReward = {
     bonus: state.bonus ? bonus : undefined, credits, balance: progress.credits, best, newRecord: score > previous,
     lapComplete, drop: drop?.name, saved: false,
-    report: service?.report, mastery,
+    report: service?.report, mastery, rank, scoreBonus,
   }
   return { progress, reward }
+}
+
+export function eligibleEscorts(p: CampaignProgress, roles: readonly unknown[]): EscortRole[] {
+  return roles.filter((role): role is EscortRole =>
+    role === 'guard' || role === 'aa' || role === 'torpedo' ||
+    (typeof role === 'string' && escortProjects.some(item => item.id === role) && p.equipment.includes(role))
+  ).slice(0, rankAt(p.totalScore).escortLimit)
 }
 
 export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HLGDesign | null,
@@ -201,7 +226,8 @@ export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HL
   const hp = Math.round(player.maxHp * (1 + p.levels.hull / 10 + (part?.hull ?? 0) + hullBonus))
   const key = designKey(design, player.templateId)
   const crew = crewLevel(p.career?.records.find(r => r.key === key))
-  const systems = stats?.systems ?? systemRatings(design?.components ?? player.designLayout?.structures ?? [])
+  const equipment = stats?.systems ?? systemRatings(design?.components ?? player.designLayout?.structures ?? [])
+  const systems = commandedSystems(equipment, p.totalScore)
   // Design turn rate includes weight and steering, in milliradians per tick.
   const turnRate = stats ? stats.turnRate / 1000 : player.turnRate * (1 + systems.steering / 200)
   const baseReload = 1 + p.levels.reload / 10 + systems.reload / 200 + (part?.reload ?? 0) + (crew - 1) * .02
@@ -225,7 +251,7 @@ export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HL
     if (ship.kind !== 'ship' || ship.team !== 'enemy') continue
     entities.set(ship.id, balanceEnemy(ship, state.stage, p.laps, threat[mode] * approachFirepower[state.approachRoute ?? 'standard']))
   }
-  const escorts = mode === 'solo' ? [] : p.escorts.filter(id => !id.startsWith('escort-') || p.equipment.includes(id))
+  const escorts = mode === 'solo' ? [] : eligibleEscorts(p, p.escorts)
   const bonusSeed = p.laps > 0 ? p.laps * 1009 + (p.career?.victories ?? 0) : undefined
   const fleet = deployEscorts({ ...state, entities, bonusSeed, weather: mode === 'night' ? 'night' : state.weather }, escorts)
   return applyGameLevel(fleet, p.gameLevel ?? 'normal')

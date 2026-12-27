@@ -107,7 +107,7 @@ export function DesignSaves({ design, progress, quote, slot, onSlot, onLoad, onD
         {!error && !target.blocked && <p>この枠の設計図を編集中の内容で置き換えます。元には戻せません。</p>}
       </>}
       {paying && <>
-        <p>標準装備・購入済みの分を除いた明細です。購入後は何度でも付け直せます。</p>
+        <p>標準装備と在庫を除いた不足分です。購入した装備は外すと装備倉庫に戻り、再装備や売却ができます。</p>
         <ul className="sd-invoice">{quote.items.map(item => <li key={item.id}>
           <span>{item.name} × {item.count}</span><b>{(item.price * item.count).toLocaleString()}</b>
         </li>)}</ul>

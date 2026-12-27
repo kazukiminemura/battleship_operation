@@ -1,6 +1,5 @@
-import { initialProgress, MAX_LEVEL, relics, specialties, specialtyLevel, type CampaignProgress } from './progress'
+import { eligibleEscorts, initialProgress, MAX_LEVEL, relics, specialties, specialtyLevel, type CampaignProgress } from './progress'
 import { restoreHullLevels, restoreNationalHulls } from './hull-research'
-import { escortProjects } from '../data/escort-projects'
 import { activeRefits, restoreEquipment } from './equipment'
 import { campaignKey } from '../storage/save-keys'
 import { retiredGunId, starterGun } from '../data/weapon-catalog'
@@ -58,10 +57,6 @@ export function loadProgress(): CampaignProgress {
     p.laps = integer(data.laps)
     p.equipment = restoreEquipment(data.equipment)
     p.refits = activeRefits(p.equipment, data.refits)
-    if (Array.isArray(data.escorts)) {
-      p.escorts = data.escorts.filter(role => role === 'guard' || role === 'aa' || role === 'torpedo' ||
-        (escortProjects.some(item => item.id === role) && p.equipment.includes(role))).slice(0, 3)
-    }
     for (const id of ['guns', 'hull', 'reload'] as const) p.levels[id] = integer(data.levels?.[id], MAX_LEVEL)
     if (data.shipClass === 'cruiser' || data.shipClass === 'battleship') p.shipClass = data.shipClass
     if (Array.isArray(data.specialties)) {
@@ -83,6 +78,10 @@ export function loadProgress(): CampaignProgress {
     restoreHullLevels(p, data.hullLevels)
     p.nationalHulls = restoreNationalHulls(p, data.nationalHulls)
     p.bestScores = p.bestScores.map((_, i) => integer(data.bestScores?.[i]))
+    // Older saves only retained one best per area. Use that lower bound once.
+    const bestTotal = p.bestScores.reduce((sum, score) => Math.min(Number.MAX_SAFE_INTEGER, sum + score), 0)
+    p.totalScore = Math.max(bestTotal, integer(data.totalScore))
+    if (Array.isArray(data.escorts)) p.escorts = eligibleEscorts(p, data.escorts)
     if (integer(data.huntBest)) p.huntBest = integer(data.huntBest)
     const resume = integer(data.huntReturnStage, p.unlocked)
     // Older saves stored the optional hunt on chart 2. Resume the original campaign.

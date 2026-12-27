@@ -1,5 +1,6 @@
 import { bridgeMark } from '../game/data/equipment-series'
 import { ComparisonStats } from './ComparisonStats'
+import { WeaponPreview } from './WeaponPreview'
 import { BridgeElevation } from './naval-part-drawings'
 import { PartPlanDrawing } from './PartDrawing'
 import { systemEffect } from '../game/data/system-ratings'
@@ -30,7 +31,7 @@ export function BridgeResearch({ reward, type, progress, onChange }: Props) {
   const levels = reward.levels.filter(l => l.parts[0]!.allowedShipClasses.includes(type))
   const columns = nations.map(code => levels.filter(l => l.parts[0]!.seriesId!.endsWith('.' + code)))
   const front = reward.id === frontBridge
-  return <section className="sd-bridge-research" aria-label={reward.name + 'の国別開発'}>
+  return <section className="sd-bridge-research sd-bridge-models" aria-label={reward.name + 'の国別開発'}>
     <div className="sd-system-guide">
       <strong>出撃には艦橋が必要</strong>　開発後に搭載すると、各能力が上限100まで加算されます。
       <div>指揮能力100で{systemEffect('command')}。対空管制100で{systemEffect('aaControl')}。</div>
@@ -63,6 +64,7 @@ export function BridgeResearch({ reward, type, progress, onChange }: Props) {
                   <PartPlanDrawing part={part} symbol />
                 </span>
               </strong>
+              <WeaponPreview part={part} />
               <ComparisonStats part={part} peers={parts} />
               <button type="button" data-develop={level.id} disabled={owned || !!prerequisite || shortage > 0}
                 aria-label={part.name + (owned ? ' 開発済' : 'を開発　' + level.cost)}

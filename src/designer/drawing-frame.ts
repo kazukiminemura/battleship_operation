@@ -169,7 +169,7 @@ export function hullDrawing(frame: Frame) {
 }
 
 export function partDrawing({ model, hull, spec, scale }: Frame, component: HLGComponentInstance, part: HLGPartDefinition) {
-  const key = [hull.templateId, part.partId, component.rotation, component.barrels ?? part.barrels, component.mountHeight ?? 0].join('/')
+  const key = [hull.templateId, part.partId, component.factoryGallery, component.rotation, component.barrels ?? part.barrels, component.mountHeight ?? 0].join('/')
   return outlines(key, scale, () => {
     const group = new Group()
     const mount = { x: 0, y: 0 }
@@ -178,22 +178,21 @@ export function partDrawing({ model, hull, spec, scale }: Frame, component: HLGC
     } else if (component.category !== 'weapon') {
       addDesignedStructures(group, [{
         instanceId: component.instanceId, partId: part.partId, name: part.name,
-        category: component.category, mount, rotation: component.rotation, internal: false,
+        category: component.category, factoryGallery: component.factoryGallery, mount, rotation: component.rotation, internal: false,
         footprint: structureFootprint(part, component.rotation, spec),
       }], model.profile, model.l, model.w, model.h, MATERIALS)
     }
     group.position.y = -model.h * .44
     return group
-  }, gallerySection(part.partId))
+  }, gallerySection(part.partId, component.factoryGallery))
 }
 
 const detailCache = new WeakMap<HLGDesign, Lines & { aviation: boolean }>()
 export function deckDrawing(frame: Frame, design: HLGDesign) {
-  if (frame.model.shape !== 'battleship') return { plan: '', side: '', aviation: false }
   const cached = detailCache.get(design)
   if (cached) return cached
   const { weapons, structures } = designLayoutFromHLG(frame.hull, design)
-  const aircraft = !hasFlightDeck(frame.hull) && hasAircraftStations(frame.model, weapons, structures)
+  const aircraft = frame.model.shape === 'battleship' && !hasFlightDeck(frame.hull) && hasAircraftStations(frame.model, weapons, structures)
     ? outlines('aviation', frame.scale, () => yamatoStern(frame.model.l))
     : { plan: '', side: '' }
   const rigging = signalRigging(frame.model, structures)

@@ -43,6 +43,7 @@ export interface HLGPartDefinition {
 }
 
 export interface HLGComponentInstance {
+  factoryGallery?: boolean
   instanceId: string
   partId: string
   category: HLGComponentCategory

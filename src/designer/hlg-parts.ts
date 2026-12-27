@@ -1,11 +1,14 @@
+import { gallerySection } from '../game/data/yamato-aa'
+import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { bridgeShape } from '../game/data/bridge-shape'
-import { STARTER_TORPEDO_TUBES } from '../game/data/default-armament'
+import { LIGHT_CRUISER_ID, STARTER_TORPEDO_TUBES, standardTorpedoReloadSeconds as torpedoReload } from '../game/data/default-armament'
 import { engineSeries } from '../game/data/propulsion'
 import { exhaustParts } from '../game/data/exhaust'
 import { bridgeModels, equipmentSeries, bridgeMark } from '../game/data/equipment-series'
 import { specifications } from '../game/data/extended-weapons'
 import { isDebugBattery } from '../game/data/debug-batteries'
 import { TICKS_PER_SECOND } from '../game/simulation/ticker'
+import { getWeaponConfig } from '../game/simulation/weapon-strategies'
 import type { PlayerShipType } from '../game/data/masterdata'
 import type { WeaponType } from '../game/simulation/types'
 import { WEAPON_SHOP } from '../game/data/weapon-shop'
@@ -15,7 +18,7 @@ import type { HLGPartDefinition, HLGFootprint } from './hlg-types'
 
 export const FOOTPRINT_SCALE = 2
 
-const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?: number; reload: number; accuracy: number; barrels: number }> = {
+const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?: number; reload?: number; accuracy: number; barrels: number }> = {
   'weapon.gun.127mm.ap': { weight: 360, firepower: 27, reload: 7.5, accuracy: 0.76, barrels: 2 },
   'weapon.gun.152mm.twin': { weight: 520, firepower: 38, reload: 10, accuracy: 0.78, barrels: 2 },
   'weapon.gun.203mm': { weight: 850, firepower: 65, reload: 15, accuracy: 0.75, barrels: 1 },
@@ -39,10 +42,10 @@ const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?
   'weapon.secondary.127mm.rapid': { weight: 260, firepower: 20, antiAir: 24, reload: 3.8, accuracy: 0.86, barrels: 1 },
   'weapon.secondary.155mm.ags': { weight: 520, firepower: 48, antiAir: 12, reload: 5.5, accuracy: 0.88, barrels: 1 },
   'weapon.secondary.neutrino': { weight: 900, firepower: 42, antiAir: 54, reload: 2.2, accuracy: 0.95, barrels: 1 },
-  'weapon.torpedo.533mm.basic': { weight: 120, firepower: 80, reload: 75, accuracy: 0.88, barrels: STARTER_TORPEDO_TUBES },
-  'weapon.torpedo.610mm.dd': { weight: 200, firepower: 135, reload: 80, accuracy: 0.85, barrels: 4 },
-  'weapon.torpedo.610mm.cl': { weight: 240, firepower: 145, reload: 85, accuracy: 0.84, barrels: 4 },
-  'weapon.torpedo.610mm.bb': { weight: 280, firepower: 160, reload: 90, accuracy: 0.83, barrels: 4 },
+  'weapon.torpedo.533mm.basic': { weight: 120, firepower: 80, reload: torpedoReload.basic533, accuracy: 0.88, barrels: STARTER_TORPEDO_TUBES },
+  'weapon.torpedo.610mm.dd': { weight: 200, firepower: 135, reload: torpedoReload.destroyer610, accuracy: 0.85, barrels: 4 },
+  'weapon.torpedo.610mm.cl': { weight: 240, firepower: 145, reload: torpedoReload.cruiser610, accuracy: 0.84, barrels: 4 },
+  'weapon.torpedo.610mm.bb': { weight: 280, firepower: 160, reload: torpedoReload.battleship610, accuracy: 0.83, barrels: 4 },
   'weapon.torpedo.1000mm.oxygen': { weight: 620, firepower: 280, reload: 120, accuracy: 0.72, barrels: 2 },
   'weapon.torpedo.supersonic': { weight: 360, firepower: 150, reload: 65, accuracy: 0.94, barrels: 2 },
   'weapon.torpedo.photon': { weight: 520, firepower: 240, reload: 90, accuracy: 0.92, barrels: 2 },
@@ -50,23 +53,23 @@ const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?
   'weapon.aa.20mm.dd': { weight: 30, antiAir: 10, reload: 0.4, accuracy: 0.70, barrels: 1 },
   'weapon.aa.cruiser': { weight: 65, antiAir: 50, reload: 0.8, accuracy: 0.72, barrels: 2 },
   'weapon.aa.heavy': { weight: 120, antiAir: 72, reload: 1.5, accuracy: 0.75, barrels: 2 },
-  'weapon.aa.sam.cl': { weight: 150, antiAir: 95, reload: 10, accuracy: 0.88, barrels: 2 },
+  'weapon.aa.sam.cl': { weight: 150, antiAir: 95, accuracy: 0.88, barrels: 2 },
   'weapon.aa.ciws.bb': { weight: 90, antiAir: 65, reload: 0.2, accuracy: 0.68, barrels: 2 },
   'weapon.aa.photon.ciws': { weight: 180, antiAir: 130, reload: 0.1, accuracy: 0.98, barrels: 4 },
   'weapon.aa.allround.30mm': { weight: 95, antiAir: 78, reload: 0.45, accuracy: 0.82, barrels: 4 },
   'weapon.aa.57mm.vulcan': { weight: 150, antiAir: 86, reload: 0.65, accuracy: 0.80, barrels: 2 },
   'weapon.aa.pulse-laser': { weight: 260, antiAir: 155, reload: 0.18, accuracy: 0.97, barrels: 1 },
-  'weapon.missile.antiship.dd': { weight: 160, firepower: 90, reload: 30, accuracy: 0.92, barrels: 4 },
-  'weapon.missile.sam.dd': { weight: 90, antiAir: 85, reload: 12, accuracy: 0.90, barrels: 4 },
-  'weapon.missile.cruiser.standard': { weight: 220, firepower: 110, reload: 28, accuracy: 0.91, barrels: 4 },
-  'weapon.missile.cruise.cl': { weight: 320, firepower: 150, reload: 45, accuracy: 0.88, barrels: 2 },
-  'weapon.missile.battleship.longrange': { weight: 350, firepower: 160, reload: 40, accuracy: 0.88, barrels: 4 },
-  'weapon.missile.antiship.bb': { weight: 300, firepower: 140, reload: 32, accuracy: 0.90, barrels: 4 },
-  'weapon.missile.dimension': { weight: 520, firepower: 260, reload: 55, accuracy: 0.99, barrels: 2 },
-  'weapon.missile.vls.multiwarhead': { weight: 420, firepower: 180, antiAir: 70, reload: 36, accuracy: 0.93, barrels: 4 },
-  'weapon.missile.vls.special': { weight: 520, firepower: 260, reload: 52, accuracy: 0.90, barrels: 2 },
-  'weapon.missile.large': { weight: 680, firepower: 300, reload: 65, accuracy: 0.86, barrels: 1 },
-  'weapon.missile.rocket.20cm': { weight: 260, firepower: 88, antiAir: 18, reload: 12, accuracy: 0.66, barrels: 12 },
+  'weapon.missile.antiship.dd': { weight: 160, firepower: 90, accuracy: 0.92, barrels: 4 },
+  'weapon.missile.sam.dd': { weight: 90, antiAir: 85, accuracy: 0.90, barrels: 4 },
+  'weapon.missile.cruiser.standard': { weight: 220, firepower: 110, accuracy: 0.91, barrels: 4 },
+  'weapon.missile.cruise.cl': { weight: 320, firepower: 150, accuracy: 0.88, barrels: 2 },
+  'weapon.missile.battleship.longrange': { weight: 350, firepower: 160, accuracy: 0.88, barrels: 4 },
+  'weapon.missile.antiship.bb': { weight: 300, firepower: 140, accuracy: 0.90, barrels: 4 },
+  'weapon.missile.dimension': { weight: 520, firepower: 260, accuracy: 0.99, barrels: 2 },
+  'weapon.missile.vls.multiwarhead': { weight: 420, firepower: 180, antiAir: 70, accuracy: 0.93, barrels: 4 },
+  'weapon.missile.vls.special': { weight: 520, firepower: 260, accuracy: 0.90, barrels: 2 },
+  'weapon.missile.large': { weight: 680, firepower: 300, accuracy: 0.86, barrels: 1 },
+  'weapon.missile.rocket.20cm': { weight: 260, firepower: 88, antiAir: 18, accuracy: 0.66, barrels: 12 },
 }
 
 const bridgeClasses = { dd: 'destroyer', ca: 'cruiser', bb: 'battleship' } as const
@@ -81,7 +84,7 @@ const INSPIRED_BRIDGE_PARTS: HLGPartDefinition[] = bridgeModels.map(model => ({
   weight: model.weight,
   cost: model.cost,
   allowedShipClasses: [bridgeClasses[model.hull]],
-  allowedZones: ['mid', 'deck'],
+  allowedZones: model.position === 'rear' ? ['mid', 'aft', 'deck'] : ['mid', 'deck'],
   provides: model.aaControl ? { command: model.command, aaControl: model.aaControl } : { command: model.command },
 }))
 
@@ -176,7 +179,24 @@ export const HLG_PARTS: HLGPartDefinition[] = [
   { partId: 'part.armor.bulkhead', name: '防御区画', category: 'armor', footprint: scaledFootprint(4, 3), weight: 700, cost: 500, allowedShipClasses: ['cruiser', 'battleship'], allowedZones: ['mid', 'internal'] },
 ]
 
-export const HLG_PART_BY_ID: Record<string, HLGPartDefinition> = Object.fromEntries(HLG_PARTS.map(part => [part.partId, part]))
+export function fitsHullClass(part: HLGPartDefinition, hull: HullCatalogEntry) {
+  return part.allowedShipClasses.includes(hull.shipType) &&
+    (hull.templateId !== LIGHT_CRUISER_ID || !gallerySection(part.partId))
+}
+
+// Placement options share their base model's research, dimensions and systems.
+export const galleryOptions: HLGPartDefinition[] = HLG_PARTS.flatMap(base => {
+  const partId = base.partId + '.aa'
+  if (!gallerySection(partId)) return []
+  const option = { ...base, partId, name: base.name + '（対空仕様）' }
+  // Earlier cruiser designs saved the battleship option under this ID.
+  if (partId === 'part.bridge.bb.aa') option.allowedShipClasses = ['cruiser', 'battleship']
+  return [option]
+})
+
+export const HLG_PART_BY_ID: Record<string, HLGPartDefinition> = Object.fromEntries(
+  [...HLG_PARTS, ...galleryOptions].map(part => [part.partId, part]),
+)
 
 // VP follows the equipment, independently of the slot or how the weapon is aimed.
 function vitalWeapon({ id, type }: (typeof WEAPON_SHOP)[number]): boolean {
@@ -217,7 +237,7 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
     ammo: weapon.ammo * PLAYER_AMMO_MULTIPLIER,
     firepower: meta.firepower ? meta.firepower * meta.barrels : undefined,
     antiAir: meta.antiAir ? meta.antiAir * meta.barrels : undefined,
-    reload: meta.reload,
+    reload: meta.reload ?? getWeaponConfig(weapon.id, weapon.type).cooldown / TICKS_PER_SECOND,
     accuracy: meta.accuracy,
   }
 }

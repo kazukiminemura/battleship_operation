@@ -75,9 +75,9 @@ describe('createInitialState', () => {
     expect(first.entities.get('ship.player')).toMatchObject({ pos: { x: 48_640, y: 54_260 } })
     expect(first.mapObstacles.find(o => o.port)).toMatchObject({ x: 56_640, y: 47_860, rx: 900, ry: 610 })
     expect(createInitialState('destroyer', 4).entities.get('building.stage4.seabed'))
-      .toMatchObject({ pos: { x: 47_700, y: 49_400 } })
+      .toMatchObject({ pos: { x: 47_700, y: 50_100 } })
     expect(STATIC_DATA.stages[37]!.deployment).toMatchObject({ x: 67_400, y: 46_200 })
-    expect(STATIC_DATA.stages[59]!.boss).toEqual({ x: 60_400, y: 28_600 })
+    expect(STATIC_DATA.stages[59]!.boss).toEqual({ x: 60_400, y: 30_600 })
     expect(createDebugState().entities.get('ship.player')).toMatchObject({ pos: { x: 8000, y: 15000 } })
   })
 

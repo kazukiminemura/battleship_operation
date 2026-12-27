@@ -1,6 +1,8 @@
 import { batchRigidMeshes, disposeInstances } from './mount-parts'
 import { buildRefitModel } from './refit-model'
 import { HAYATE_ID } from '../data/hayate'
+import { PROTOTYPE_HULLS } from '../data/default-armament'
+import { TEST_SHIP_ID } from '../data/debug-batteries'
 import { buildHayate } from './hayate-model'
 import { coastalVessel } from './coastal-vessels'
 import { hasAircraftStations, signalRigging } from './yamato-deck'
@@ -230,6 +232,10 @@ export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
   const frame = shipFrame(config.hull, config.armorBonus)
   const layout = enemyDeckLayout(config.hull)
   const { shape, profile, l, w, h } = frame
+  // Direct starts have no component list. Keep fixed enemy and test loadouts intact.
+  const id = config.hull.templateId
+  const historicalGallery = id === PROTOTYPE_HULLS.battleship || id === TEST_SHIP_ID ||
+    (shape === 'battleship' && id.startsWith('hull.enemy.'))
   const ship = new THREE.Group()
   ship.name = config.hull.name
   ship.userData.waterlineLength = l
@@ -248,16 +254,18 @@ export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
   }
   if (config.structures !== undefined) {
     addDesignedStructures(ship, config.structures, profile, l, w, h, MATERIALS)
+    if (config.structures.some(s => s.category === 'bridge' && !s.internal)) {
+      ship.add(signalRigging(frame, config.structures))
+    }
   } else if (layout !== 'carrier' && layout !== 'submarine') addHistoricalSuperstructure(ship, profile, l, w, h * 0.44, config.towerMount, MATERIALS,
     config.weapons.map(weapon => ({
       x: -weapon.mount.y * l * MOUNT_LENGTH_SCALE,
       z: weapon.mount.x * w * MOUNT_BEAM_SCALE,
       radius: weapon.type === 'gun' ? profile.gunScale * 0.43 : 0.13,
-    })), layout === 'hybrid' ? 'bridgeOnly' : shape === 'battleship' || shape === 'yukimura' ? 'yamato' : 'standard')
+    })), layout === 'hybrid' ? 'bridgeOnly' : historicalGallery ? 'yamato' : 'standard')
 
-  if (shape === 'battleship') {
-    if (!hasFlightDeck(config.hull) && hasAircraftStations(frame, config.weapons, config.structures ?? [])) ship.add(yamatoStern(l))
-    if (config.structures) ship.add(signalRigging(frame, config.structures))
+  if (!hasFlightDeck(config.hull) && hasAircraftStations(frame, config.weapons, config.structures ?? [])) {
+    ship.add(yamatoStern(l))
   }
   for (const weapon of config.weapons) {
     // A bow tube is internal. Keep its firing pivot in the pressure hull.

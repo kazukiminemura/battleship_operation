@@ -1,6 +1,6 @@
 import './ending.css'
 
-export function showEnding(): void {
+export function showEnding(onClose?: () => void): void {
   const dialog = document.querySelector<HTMLDialogElement>('#ending')!
   const story = dialog.querySelector<HTMLElement>('.epilogue')!
   const credits = dialog.querySelector<HTMLElement>('.credits')!
@@ -14,6 +14,7 @@ export function showEnding(): void {
   }
 
   setCredits(false)
+  if (onClose) dialog.addEventListener('close', onClose, { once: true })
   dialog.onkeydown = event => {
     event.stopPropagation()
     if (event.repeat && (event.code === 'Enter' || event.code === 'Space')) event.preventDefault()

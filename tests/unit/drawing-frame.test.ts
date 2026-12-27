@@ -5,6 +5,15 @@ import { sideDragCell } from '../../src/designer/design-preview'
 import { defaultHLGDesign, HLG_PART_BY_ID } from '../../src/designer/hlg-system'
 
 describe('metric orthographic ship drawings', () => {
+  it.each(['hull.destroyer.basic', 'hull.cruiser.player'])('draws aerials on the %s elevation only while a bridge is installed', id => {
+    const hull = HULL_CATALOG.find(h => h.templateId === id)!
+    const frame = drawingFrame(hull)
+    const design = defaultHLGDesign(hull)
+    expect(deckDrawing(frame, design)).toMatchObject({ aviation: false, side: expect.stringMatching(/M.+L/) })
+    const bare = { ...design, components: design.components.filter(c => c.category !== 'bridge') }
+    expect(deckDrawing(frame, bare).side).toBe('')
+  })
+
   it('puts the bow on the right and clears the aircraft deck for custom aft weapons', () => {
     const hull = HULL_CATALOG.find(entry => entry.shipType === 'battleship')
     if (!hull) throw new Error('Missing battleship')

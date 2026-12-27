@@ -1,0 +1,56 @@
+.promotion-banner {
+  position: fixed;
+  pointer-events: none;
+  z-index: 100;
+  inset: 36% 0 auto;
+  margin: auto;
+  box-sizing: border-box;
+  width: min(510px, 96vw);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(8px, 3vw, 30px);
+  padding: clamp(10px, 3vh, 26px) 6px;
+  color: #ffdf95;
+  background: linear-gradient(105deg, #061421, #123448 45%, #061421);
+  border-block: 3px double #f6d285;
+  box-shadow: 0 8px 44px #000b;
+  font: bold clamp(12px, 3.5vw, 16px)/1.4 'Yu Gothic', sans-serif;
+  animation: promotion-display 3.8s ease both;
+  overflow: hidden;
+}
+.promotion-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 38%, #fff6c84d, transparent 62%);
+  animation: promotion-glint 1s .4s both;
+}
+.promotion-banner img { width: min(23vw, 114px, 26vh); animation: promotion-seal .65s ease-out both; }
+.promotion-banner small { font-size: 1em; letter-spacing: .35em; }
+.promotion-ranks { font-size: 1.5em; color: #d6e4ef; }
+.promotion-ranks strong {
+  display: inline-block;
+  color: #ffe49d;
+  text-shadow: 0 0 16px #ffb84b66;
+  font: bold 1.85em 'Yu Mincho', serif;
+  animation: promotion-seal .52s .4s both;
+}
+@keyframes promotion-display {
+  0% { opacity: 0; transform: translateY(18px); }
+  10%, 88% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+@keyframes promotion-seal {
+  0% { opacity: 0; transform: scale(1.45); }
+  70% { opacity: 1; transform: scale(.95); }
+  100% { transform: scale(1); }
+}
+@keyframes promotion-glint {
+  from { transform: translateX(-90%); }
+  to { transform: translateX(90%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .promotion-banner, .promotion-banner img, .promotion-ranks strong { animation: none; }
+  .promotion-banner::after { display: none; }
+}

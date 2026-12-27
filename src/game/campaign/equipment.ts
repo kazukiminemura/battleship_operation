@@ -194,6 +194,13 @@ const engineProjects = [engineSeries, exhaustSeries].map((series, group) => {
   return { tree: 'engine', id: projectId, requires: null, rewards }
 })
 
+export const aaRequirements = ['part.weapon.weapon.secondary.127mm.dual', 'part.weapon.weapon.aa.machinegun.25mm.3'] as const
+export const aaUnlock = { bridge: 'part.bridge.bb.aa', funnel: 'part.funnel.large.aa' } as const
+const legacyAA: Record<string, string> = {
+  [aaUnlock.bridge]: 'part.bridge.bb.front.jp',
+  [aaUnlock.funnel]: 'part.funnel.large',
+}
+
 // Keep legacy purchase IDs, including the VLS reward formerly under missile-5.
 const aswVls = originalProjects.find(p => p.id === 'missile-5')!.rewards[1]!
 export const equipmentProjects = [...originalProjects.map(project => {
@@ -218,6 +225,7 @@ const levels = equipmentProjects.flatMap(project => project.rewards.flatMap(r =>
 const byId = new Map(levels.map(level => [level.id, level]))
 
 export function equipmentPrerequisites(id: string): readonly string[] {
+  if (Object.hasOwn(legacyAA, id)) return aaRequirements
   const milestones = auxiliaryMilestones.get(id)
   if (milestones) return milestones
   const item = byId.get(id) ?? fleetProjects.find(project => project.id === id)
@@ -226,6 +234,7 @@ export function equipmentPrerequisites(id: string): readonly string[] {
 
 export function hasLevel(ids: readonly string[], id: string): boolean {
   if (id === firstGun || byId.get(id)?.cost === 0 || ids.includes(id)) return true
+  if (Object.hasOwn(legacyAA, id)) return aaRequirements.every(required => hasLevel(ids, required))
   const alternatives = bridgeGates.get(id)
   return alternatives ? alternatives.some(base => hasLevel(ids, base))
     : !!byId.get(id)?.legacy.some(old => ids.includes(old))
@@ -300,6 +309,10 @@ export function restoreEquipment(value: unknown): string[] {
       valid.push(level.id)
       pending.delete(level)
     }
+  }
+  // Preserve separately paid AA variants from saves predating the weapon unlock.
+  for (const [id, requires] of Object.entries(legacyAA)) {
+    if (ids.has(id) && hasLevel(valid, requires)) valid.push(id)
   }
   for (const { id, requires } of fleetProjects) {
     if (ids.has(id) && (!requires || valid.includes(requires))) valid.push(id)

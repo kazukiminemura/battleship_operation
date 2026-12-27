@@ -121,14 +121,13 @@ register('part.aux.optical-camo', { stealth: 100 })
 register('part.aux.aegis', { aaControl: 80, radar: 30 })
 
 export function partRatings(partId: string): Bonus {
-  return ratings.get(partId) ?? {}
+  return ratings.get(partId.startsWith('part.bridge.') ? partId.replace(/\.aa$/, '') : partId) ?? {}
 }
 
 export function systemRatings(components: readonly { partId: string }[]): SystemRatings {
   const total = Object.fromEntries(systemKeys.map(key => [key, 0])) as SystemRatings
   for (const { partId } of components) {
-    const bonus = ratings.get(partId)
-    if (!bonus) continue
+    const bonus = partRatings(partId)
     for (const key of systemKeys) {
       const value = bonus[key] ?? 0
       total[key] = key === 'dispersionArea' ? Math.max(total[key], value) : Math.min(100, total[key] + value)

@@ -20,6 +20,30 @@ const front = makeComponent(gun, { c: spec.centerC, r: spec.topR + 68 }, 0, 0)
 const rear = makeComponent(gun, { c: spec.centerC, r: spec.topR + 78 }, 0, 0)
 const blank = { ...defaultHLGDesign(hull), components: [] }
 
+it.each([
+  ['hull.battleship.basic', 126, 148],
+] as const)('separates the AA decks on %s and repairs the old factory layout without losing parts', (id, stackRow, gunRow) => {
+  const ship = HULL_CATALOG.find(h => h.templateId === id)!
+  const legacy = defaultHLGDesign(ship)
+  const stack = legacy.components.find(c => c.category === 'funnel')!
+  const aft = legacy.components.find(c => c.partId.endsWith('155mm.l60') && c.cell.r > 120)!
+  stack.cell.r = stackRow
+  aft.cell.r = gunRow
+  expect(validateHLGDesign(ship, legacy)).toEqual([expect.stringMatching(/戦艦艦橋.*大型煙突.*重な/)])
+  legacy.gridVersion = 4
+  for (const component of legacy.components) delete component.factoryGallery
+  const fixed = normalizeHLGDesign(ship, legacy)
+  expect(fixed.components.map(c => c.instanceId)).toEqual(legacy.components.map(c => c.instanceId))
+  expect(validateHLGDesign(ship, fixed)).toEqual([])
+  expect(normalizeHLGDesign(ship, fixed)).toEqual(fixed)
+  const layout = designLayoutFromHLG(ship, fixed)
+  const state = createInitialState(ship.shipType, 1, hlgDesignToLoadout(ship, fixed), id, 0, undefined, layout)
+  const model = buildShip(combatShipPreviewConfig(state.entities.get('ship.player') as ShipEntity))
+  model.updateMatrixWorld(true)
+  const bounds = (section: string) => new THREE.Box3().setFromObject(model.getObjectByName('yamato-' + section + '-fittings')!, true)
+  expect(bounds('bridge').min.x).toBeGreaterThan(bounds('funnel').max.x)
+})
+
 describe('weapon size by power per shot', () => {
   function modelSize(id: string, ship = hull, rotation: 0 | 90 = 0) {
     const part = HLG_PART_BY_ID['part.weapon.weapon.' + id]!
@@ -79,6 +103,7 @@ describe('height-aware gun clearance', () => {
     const bridge = HLG_PART_BY_ID['part.bridge.bb']!
     for (const angle of [0, 90, 180, 270] as const) {
       const placed = makeComponent(bridge, { c: spec.centerC, r: 100 }, angle, 0)
+      placed.factoryGallery = true
       const result = gunClearance(placed, bridge)
       const gallery = result.decks![2]!
       const probe = { body: null, barrels: [gallery] }

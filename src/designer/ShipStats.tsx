@@ -6,23 +6,26 @@ import { ARMOR_DEFENSE_OPTIONS, type HLGDesign, type ArmorDefenseKey } from './h
 import { systemRows } from './research-stats'
 import { systemEffect } from '../game/data/system-ratings'
 import { commandDelaySeconds } from '../game/simulation/command-delay'
+import { commandedSystems, rankAt } from '../game/campaign/rank'
 
 const defenseNote = '舷側は基本装甲に加算。甲板・水中の参考値は被害軽減に直接使われません。'
 
-export function HLGStatsPanel({ hull, stats }: { hull: HullCatalogEntry; stats: ReturnType<typeof calcStats> }) {
+export function HLGStatsPanel({ hull, stats, totalScore }: { hull: HullCatalogEntry; stats: ReturnType<typeof calcStats>; totalScore: number }) {
+  const systems = commandedSystems(stats.systems, totalScore)
+  const rank = rankAt(totalScore)
   return (
     <div className="sd-stats">
       <div className="sd-section-title">船体の基準値</div>
       <HullStats hull={hull} />
       <div className="sd-section-title">兵装・射撃</div>
       <div className="sd-stats-grid">
-        <StatRow label={`自動射撃待ち（指揮 ${stats.command}）`} value={`${commandDelaySeconds(stats.command).toFixed(2)} 秒`} color="#7dd3fc" />
+        <StatRow label={`自動射撃待ち（指揮 ${systems.command}）`} value={`${commandDelaySeconds(systems.command).toFixed(2)} 秒`} color="#7dd3fc" />
         <StatRow label="総火力" value={stats.totalFirepower.toFixed(0)} color="#f97316" />
         <StatRow label="対空力" value={stats.totalAntiAir.toFixed(0)} color="#4ade80" />
         {stats.galleryPower > 0 && <StatRow label="うち自動対空" value={String(stats.galleryPower)} color="#4ade80" />}
         <StatRow label="砲の散布角縮小" value={`${stats.systems.accuracy / 2}%`} color="#38bdf8" />
       </div>
-      <div className="sd-armor-note">装填後の待ち時間です。初弾と手動射撃は待ちません。</div>
+      <div className="sd-armor-note">指揮値 {systems.command}（装備 {stats.systems.command} ＋ {rank.name} {rank.commandBonus}、上限100）。初弾と手動射撃は待ちません。</div>
       <div className="sd-section-title">機関・機動</div>
       <div className="sd-stats-grid">
         <StatRow label="推定速力" value={`${stats.speed.toFixed(1)} kt`} color="#a78bfa" />
@@ -42,7 +45,7 @@ export function HLGStatsPanel({ hull, stats }: { hull: HullCatalogEntry; stats: 
       <section className="sd-system-totals" aria-label="艦船設備の合計">
         <div className="sd-section-title">艦船設備の合計</div>
         <p>散布界縮小率は最高値のみ有効です。項目を開くと現在の効果と上限を確認できます。</p>
-        {systemRows(stats.systems).map(row => <details key={row.key} data-system={row.key}>
+        {systemRows(systems).map(row => <details key={row.key} data-system={row.key}>
           <summary>
             <span>{row.label}</span>
             <b>{row.total}</b>

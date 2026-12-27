@@ -90,5 +90,6 @@ export function batchRigidMeshes(root: THREE.Group) {
 export function disposeInstances(root: THREE.Group) {
   root.traverse(part => {
     if (part instanceof THREE.InstancedMesh) part.dispose()
+    if (part instanceof THREE.LineSegments && part.name === 'signal-rigging') part.geometry.dispose()
   })
 }

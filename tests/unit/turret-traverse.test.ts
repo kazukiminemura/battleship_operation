@@ -68,7 +68,7 @@ describe('fixed tick turret traverse', () => {
     ship.designLayout = {
       weapons: [{ id: 'weapon.gun.460mm', type: 'gun', instanceId: 'standard.0.0', selected: false,
         mount: { x: 0, y: 0 }, name: 'Main', rotation: 0, mountHeight: 0, barrels: 3 }],
-      structures: [{ category, name: category, partId: category === 'bridge' ? 'part.bridge.bb' : 'part.funnel.large',
+      structures: [{ category, factoryGallery: true, name: category, partId: category === 'bridge' ? 'part.bridge.bb' : 'part.funnel.large',
         instanceId: category, internal: false, rotation: 0, mount: { x: 0, y: .24 }, footprint: { length: .05, beam: .2 } }],
     }
     const [gun] = measureTurrets(ship)

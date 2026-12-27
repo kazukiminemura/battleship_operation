@@ -186,7 +186,7 @@ describe('freeform ship design system', () => {
     expect(stats.totalWeight).toBeGreaterThan(0)
     expect(stats.powerProvided).toBeGreaterThan(stats.powerRequired)
     expect(stats.smokeProvided).toBeGreaterThanOrEqual(stats.smokeRequired)
-    expect(stats.galleryPower).toBe(battleshipOutfit ? 180 : 0)
+    expect(stats.galleryPower).toBe(hull.templateId === 'hull.battleship.basic' ? 180 : 0)
     expect(stats.canDeploy).toBe(true)
   })
 

@@ -1,3 +1,4 @@
+import { galleryOptions } from '../../src/designer/hlg-parts'
 import { describe, expect, it } from 'vitest'
 import { bridgeSeries, equipmentSeries } from '../../src/game/data/equipment-series'
 import { bridgeShape } from '../../src/game/data/bridge-shape'
@@ -74,23 +75,24 @@ describe('bridge and auxiliary equipment marks', () => {
     }
   })
 
-  it('fits either bridge on its corresponding basic hull but not two different models together', () => {
+  it('fits matching front and rear bridges together and reserves the aft deck for rear bridges', () => {
     for (const id of bridgeSeries.filter(key => key.includes('.front.'))) {
       const front = HLG_PART_BY_ID[id]!
       const rear = HLG_PART_BY_ID[id.replace('.front.', '.rear.')]!
       const hull = HULL_CATALOG.find(h => h.shipType === front.allowedShipClasses[0] && h.minStage === 1)!
       const { centerC, topR, lengthCells } = hlgGridSpec(hull)
-      // Both bridge types must fit inside the central zone, including their edges.
-      for (const [part, fraction, outside] of [[front, .4, .3], [rear, .6, .7]] as const) {
+      for (const [part, fraction] of [[front, .4], [rear, .6]] as const) {
         const layout = blankDesign(hull)
-        const excluded = { c: centerC, r: topR + Math.round(lengthCells * outside) }
+        const excluded = { c: centerC, r: topR + Math.round(lengthCells * .3) }
         expect(canPlaceHLGPart(hull, layout, part, excluded, 0), part.partId).toBe(false)
+        const aft = { c: centerC, r: topR + Math.round(lengthCells * .7) }
+        expect(canPlaceHLGPart(hull, layout, part, aft, 0), part.partId).toBe(part === rear)
         const cell = { c: centerC, r: topR + Math.round(lengthCells * fraction) }
         expect(canPlaceHLGPart(hull, layout, part, cell, 0), part.partId).toBe(true)
         layout.components.push(makeComponent(part, cell, 0))
         expect(designLayoutFromHLG(hull, layout).structures.map(s => s.partId)).toEqual([part.partId])
         const opposite = { c: centerC, r: topR + Math.round(lengthCells * (1 - fraction)) }
-        expect(canPlaceHLGPart(hull, layout, part === front ? rear : front, opposite, 0)).toBe(false)
+        expect(canPlaceHLGPart(hull, layout, part === front ? rear : front, opposite, 0)).toBe(true)
       }
     }
   })
@@ -110,7 +112,7 @@ describe('bridge and auxiliary equipment marks', () => {
       expect(series[0]?.id).toBe(id)
       const base = HLG_PART_BY_ID[id]!
       expect(base.allowedShipClasses).toEqual([ship])
-      expect(base.allowedZones).toEqual(['mid', 'deck'])
+      expect(base.allowedZones).toEqual(branch.endsWith('.rear') ? ['mid', 'aft', 'deck'] : ['mid', 'deck'])
       for (const [index, variant] of series.entries()) {
         const part = HLG_PART_BY_ID[variant.id]!
         expect(part.seriesId).toBe(id)
@@ -141,7 +143,7 @@ describe('bridge and auxiliary equipment marks', () => {
   })
 
   it('keeps the original radar ID and weight and every part ID unique', () => {
-    expect(Object.keys(HLG_PART_BY_ID)).toHaveLength(HLG_PARTS.length)
+    expect(Object.keys(HLG_PART_BY_ID)).toHaveLength(HLG_PARTS.length + galleryOptions.length)
     for (const id of ['part.bridge.dd', 'part.bridge.ca', 'part.bridge.bb', 'unknown']) {
       expect(equipmentSeries(id)).toEqual([])
     }

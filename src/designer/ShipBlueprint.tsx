@@ -6,11 +6,24 @@ import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import { DRAWING_HEIGHT, drawingFrame, deckDrawing, hullDrawing, partDrawing } from './drawing-frame'
 import { hullMetres } from '../game/data/ship-dimensions'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import { HLG_PART_BY_ID, mountedWeight, placementRotation, rotateFootprint, turretRing, type HLGDesign, type HLGCell, type HLGComponentInstance } from './hlg-system'
+import { HLG_PART_BY_ID, mountedWeight, placementRotation, turretRing, type HLGDesign, type HLGCell, type HLGComponentInstance, type HLGPartDefinition } from './hlg-system'
+import { componentSelection } from './grid-selection'
 import { inDesignArea } from './design-area'
 import { designerLayerForPart } from './design-placement'
 
 export { PartSymbol } from './PartDrawing'
+
+function sideSelection(frame: ReturnType<typeof drawingFrame>, component: HLGComponentInstance, part: HLGPartDefinition) {
+  const { x, deck } = frame.origin(component)
+  const { top, h, rise } = componentSelection(component, part, frame.hull)
+  const width = h * frame.pitch
+  const left = (component.cell.r + .5 - top - h) * frame.pitch
+  const internal = designerLayerForPart(part) === 'internal'
+  const mountHeight = normalizedMountHeight(component.mountHeight)
+  const height = internal ? 5 * frame.metre : Math.max(12, 4 * frame.metre, rise * frame.metre)
+  const y = internal ? frame.waterline - height / 2 : deck - height - mountHeight * frame.metre
+  return { x, deck, left, width, y, height, internal, mountHeight }
+}
 
 /** A longitudinal projection of the same component cells edited in the plan. */
 export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design, refitSide, selectedId, onSelect, onMovePreview, onMove, onStartCopy, onCopy, placement, onPlace, planLayer, mateId }: {
@@ -152,14 +165,8 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
       {design.components.map(component => {
         const part = HLG_PART_BY_ID[component.partId]
         if (!part || part.category === 'aux') return null
-        const footprint = rotateFootprint(part.footprint, component.rotation)
-        const { x, deck } = frame.origin(component)
-        const width = footprint.h * pitch
+        const { x, deck, left, width, y, height, internal, mountHeight } = sideSelection(frame, component, part)
         const ring = turretRing(component, part)
-        const internal = designerLayerForPart(part) === 'internal'
-        const mountHeight = normalizedMountHeight(component.mountHeight)
-        const height = internal ? 5 * metre : Math.max(12, 4 * metre)
-        const y = internal ? waterline - height / 2 : deck - height - mountHeight * metre
         const selected = component.instanceId === selectedId || component.instanceId === mateId
         const active = inDesignArea(part.category, machinery)
         const controls = active ? {
@@ -182,7 +189,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
         } : { 'aria-hidden': true, opacity: .35 }
         return <g key={component.instanceId} className={active ? 'sd-blueprint-part' : 'sd-blueprint-context'} data-selected={selected} {...controls}
           stroke={selected ? '#fff6b2' : internal ? '#cd8375' : '#d7bf62'} strokeWidth={selected ? 2.2 : 1}>
-          <rect className="sd-blueprint-hitbox" x={x - width / 2} y={y} width={width} height={height} fill="transparent" stroke={selected ? '#fff0a1' : 'none'} strokeDasharray="3 2" strokeWidth=".7" pointerEvents="all" />
+          <rect className="sd-blueprint-hitbox" x={x + left} y={y} width={width} height={height} fill="transparent" stroke={selected ? '#fff0a1' : 'none'} strokeDasharray="3 2" strokeWidth=".7" pointerEvents="all" />
           <title>{`${part.name} / ${mountedWeight(part, component.barrels)}t / 砲台高 ${mountHeight}m`}</title>
           {ring && <g data-turret-ring="side" transform={`translate(${x} ${deck})`} pointerEvents="none"
             stroke={selected ? '#fff5be' : '#e3ad60'} strokeWidth=".85" fill="#d4933826">
@@ -212,15 +219,11 @@ export function SideGhost({ frame, component, valid }: {
   frame: ReturnType<typeof drawingFrame>; component: HLGComponentInstance; valid: boolean
 }) {
   const part = HLG_PART_BY_ID[component.partId]!
-  const { x, deck } = frame.origin(component)
-  const width = rotateFootprint(part.footprint, component.rotation).h * frame.pitch
-  const internal = designerLayerForPart(part) === 'internal'
-  const height = internal ? 5 * frame.metre : Math.max(12, 4 * frame.metre)
-  const y = internal ? frame.waterline - height / 2 : deck - height - normalizedMountHeight(component.mountHeight) * frame.metre
+  const { x, deck, left, width, y, height, internal } = sideSelection(frame, component, part)
   const lines = !internal && partDrawing(frame, component, part)
   return <g className="sd-side-ghost" data-valid={valid} pointerEvents="none" aria-hidden="true"
     transform={`translate(${x} 0)`} stroke="currentColor" fill="none">
-    <rect x={-width / 2} y={y} width={width} height={height} fill="#041a22bb" strokeDasharray={valid ? undefined : '3 2'} />
+    <rect x={left} y={y} width={width} height={height} fill="#041a22bb" strokeDasharray={valid ? undefined : '3 2'} />
     {lines ? <path d={lines.side + (lines.battery?.side ?? '')} transform={`translate(0 ${deck})`} vectorEffect="non-scaling-stroke" />
       : <g transform={`translate(${-width / 2} ${y}) scale(${width / 100} ${height / 100})`} className="sd-part-elevation"><PartElevation part={part} /></g>}
   </g>

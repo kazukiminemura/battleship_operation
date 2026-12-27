@@ -39,6 +39,7 @@ export function enlargeDesign(from: HullCatalogEntry, to: HullCatalogEntry, desi
   const next = cloneHLGDesign(design)
   next.hullTemplateId = to.templateId
   for (const part of next.components) {
+    delete part.factoryGallery
     if (part.category === 'aux') continue
     part.cell.c += target.centerC - source.centerC
     part.cell.r += Math.round((target.rows - source.rows) / 2)

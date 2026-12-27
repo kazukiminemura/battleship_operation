@@ -1,7 +1,7 @@
 import { skipOpening, selectHull } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
-test('ship systems shares funnel research with engines and unlocks the part in both design areas', async ({ page }) => {
+test('the single funnel tab unlocks parts in both design areas', async ({ page }, info) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 200 })))
@@ -22,8 +22,12 @@ test('ship systems shares funnel research with engines and unlocks the part in b
   await upgrade.click()
   await expect(upgrade).toBeDisabled()
   await expect(page.locator('[data-develop="part.funnel.small.3"]')).toBeEnabled()
-  await page.locator('[data-family="engine"]').click()
-  await page.getByRole('button', { name: /^排煙/ }).click()
+  await tabs.getByRole('button', { name: '機関', exact: true }).click()
+  await expect(grid).toHaveCount(0)
+  await expect(page.locator('[data-develop^="part.funnel."]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^排煙/ })).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('mobile-engines.png') })
+  await funnels.click()
   await expect(upgrade).toContainText('開発済')
   await expect(page.locator('.sd-campaign-summary strong')).toHaveText('130')
   await page.setViewportSize({ width: 1600, height: 900 })
@@ -49,19 +53,21 @@ test('ship systems shares funnel research with engines and unlocks the part in b
   }
 })
 
-test('engine research preserves separate boiler, turbine, gas and nuclear upgrades across reload', async ({ page }) => {
+test('engine research preserves separate boiler, turbine, gas and nuclear upgrades across reload', async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
     credits: 10000, shipClass: 'battleship',
   })))
-  const grid = page.getByRole('region', { name: '機関の性能比較' })
+  const tabs = page.getByRole('group', { name: '艦船設備の種類' })
+  const grid = page.getByRole('region', { name: /^(機関|煙突)の性能比較$/ })
   const model = (id: string) => grid.locator(`[data-develop="part.${id}"]`)
   const openResearch = async () => {
     await page.reload()
     await page.keyboard.press('Enter')
     await page.locator('[data-panel="tech"]').click()
-    await page.locator('button[data-family="engine"]').click()
+    await page.locator('button[data-family="systems"]').click()
+    await tabs.getByRole('button', { name: '機関', exact: true }).click()
     await expect(grid.locator('[data-develop]')).toHaveCount(24)
   }
   await openResearch()
@@ -89,7 +95,8 @@ test('engine research preserves separate boiler, turbine, gas and nuclear upgrad
     await expect(model(id)).toContainText('開発済')
     await expect(model(next)).toBeEnabled()
   }
-  const exhaust = page.getByRole('button', { name: /^排煙/ })
+  await page.screenshot({ path: info.outputPath('engines.png') })
+  const exhaust = tabs.getByRole('button', { name: '煙突', exact: true })
   await exhaust.click()
   const large = page.getByRole('group', { name: '煙突の大きさ' }).getByRole('button', { name: '大型煙突' })
   await expect(grid.locator('[data-develop]')).toHaveCount(28)
@@ -169,17 +176,17 @@ test('locked research links to the matching gun without spending credits', async
   await expect(target).toContainText('20.3〜25.4cm砲')
   await expect(target).toBeFocused()
   await expect(target).toBeInViewport()
-  await page.locator('[data-family="engine"]').click()
+  await page.locator('[data-family="systems"]').click()
+  await page.getByRole('group', { name: '艦船設備の種類' }).getByRole('button', { name: '機関', exact: true }).click()
   await page.getByRole('group', { name: '機関の列へ移動' }).getByText('原子力').click()
   const nuclear = page.locator('[data-model="part.nuclear.1"]')
   await expect(nuclear).toBeFocused()
   await expect(nuclear).toBeInViewport()
-  await page.locator('[data-family="systems"]').click()
-  await page.locator('[data-bridge-tab="aux"]').click()
+  await page.locator('[data-family="aux"]').click()
   await page.getByRole('button', { name: /給弾・装填/ }).click()
-  await page.getByRole('button', { name: '先に自動装填装置1へ' }).first().click()
+  await page.getByRole('button', { name: '先に自動装填装置Iへ' }).first().click()
   const loader = page.locator('.sd-national-row:focus')
-  await expect(loader).toContainText('自動装填装置1')
+  await expect(loader).toContainText('自動装填装置I')
   await expect(loader).toBeInViewport()
   await expect(page.locator('.sd-campaign[open] header strong')).toHaveText('0')
 })

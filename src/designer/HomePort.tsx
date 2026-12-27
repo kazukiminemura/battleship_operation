@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react'
+import { rankPatchUrl } from '../game/ui/rank-patch'
+import { useRef, type ReactNode } from 'react'
+import { rankAt, ranks } from '../game/campaign/rank'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { gameLevels } from '../game/campaign/game-level'
 import { difficultyOf } from '../game/campaign/career'
@@ -21,7 +23,37 @@ interface Props {
   onTitle?: () => void
 }
 
+function OfficerRank({ rank }: { rank: ReturnType<typeof rankAt> }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  return <>
+    <button type="button" className="port-rank" aria-haspopup="dialog" onClick={() => {
+      dialog.current?.showModal()
+      dialog.current?.querySelector('tr[aria-current=true]')?.scrollIntoView({ block: 'center' })
+    }}>
+      <img className="rank-patch" src={rankPatchUrl(rank.index)} alt="" width="48" height="48" />
+      <strong>{rank.name}</strong> 累計 {rank.total.toLocaleString('ja-JP')} 点　指揮 +{rank.commandBonus}
+      <progress max="1" value={rank.fraction} aria-label="昇進までの進捗" />
+      <small>{rank.next ? `${rank.next}まであと ${rank.remaining.toLocaleString('ja-JP')} 点` : '最高階級'}　勝利手当 +{rank.rate}%</small>
+    </button>
+    <dialog className="sd-saves rank-table" ref={dialog} aria-label="階級と昇進特典" onKeyDown={e => e.stopPropagation()}>
+      <h2>階級と昇進特典</h2>
+      <p>勝敗を問わず戦果画面でスコアが加算されます。昇進祝い金は各階級で一度、勝利手当は次の出撃から勝利するたびに受け取れます。</p>
+      <p>昇進ごとに指揮値が4上がり、装填後の自動射撃待ちが短くなります。装備との合計は最大100です。</p>
+      <div className="rank-scroll"><table>
+        <thead><tr><th>階級</th><th>必要累計点</th><th>祝い金</th><th>手当</th><th>指揮</th><th>僚艦</th></tr></thead>
+        <tbody>{ranks.map(step => <tr key={step.name} aria-current={rank.name === step.name}>
+          <th><img src={rankPatchUrl(step.index)} alt="" width="32" height="32" />{step.name}</th><td>{step.score.toLocaleString('ja-JP')}</td>
+          <td>{step.grant.toLocaleString('ja-JP')}</td><td>+{step.rate}%</td>
+          <td>+{step.commandBonus}</td><td>{step.escortLimit}隻</td>
+        </tr>)}</tbody>
+      </table></div>
+      <button type="button" onClick={() => dialog.current?.close()}>閉じる</button>
+    </dialog>
+  </>
+}
+
 export function HomePort({ progress, ship, flagship, guide, recommended, speed, ready, saves, onSelect, onDeploy, onTitle }: Props) {
+  const rank = rankAt(progress.totalScore)
   const mission = campaignStory[progress.stage - 1]!
   const difficulty = difficultyOf(progress)
   const nightRoute = difficulty === 'night' && progress.stage === 1
@@ -29,6 +61,7 @@ export function HomePort({ progress, ship, flagship, guide, recommended, speed, 
   return <main className="home-port">
     <header>
       <h1>母港 <small>HOME PORT</small></h1>
+      <OfficerRank rank={rank} />
       <span>資金 <b>{progress.credits.toLocaleString('ja-JP')}</b></span>
       {saves}
       {onTitle && <button type="button" onClick={onTitle}>タイトルへ</button>}
@@ -40,7 +73,7 @@ export function HomePort({ progress, ship, flagship, guide, recommended, speed, 
         <button key={key} data-panel={key} data-recommended={recommended === key} type="button" aria-label={title} onClick={() => onSelect(key)}>
           <svg viewBox="0 0 32 32" aria-hidden="true" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" fill="none"><path d={icon} /></svg>
           <span>{title}</span>
-          {key === 'fleet' && <small>{progress.escorts.length}/3</small>}
+          {key === 'fleet' && <small>{progress.escorts.length}/{rank.escortLimit}</small>}
         </button>)}
     </nav>
     <footer>

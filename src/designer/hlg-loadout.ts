@@ -1,4 +1,5 @@
 import { normalizedMountHeight, weaponBearing } from '../game/data/gun-mount-geometry'
+import { bridgeShape } from '../game/data/bridge-shape'
 import { cellToMount, previewWeapon } from './gun-clearance'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { WeaponTemplate } from '../game/data/masterdata'
@@ -62,7 +63,7 @@ export function designLayoutFromHLG(hull: HullCatalogEntry, design: HLGDesign): 
       const part = HLG_PART_BY_ID[component.partId]
       if (!part || component.category === 'weapon') return []
       return [{
-        instanceId: component.instanceId, partId: part.partId, name: part.name,
+        instanceId: component.instanceId, partId: part.partId, name: part.name, factoryGallery: component.factoryGallery,
         category: component.category, mount: part.category === 'aux' ? { x: 0, y: 0 } : cellToMount(component.cell.c, component.cell.r, spec),
         rotation: component.rotation,
         footprint: structureFootprint(part, component.rotation, spec),
@@ -74,7 +75,8 @@ export function designLayoutFromHLG(hull: HullCatalogEntry, design: HLGDesign): 
 
 export function towerMountFromHLG(hull: HullCatalogEntry, design: HLGDesign): { x: number; y: number } {
   const spec = hlgGridSpec(hull)
-  const bridge = design.components.find(component => component.category === 'bridge')
+  const bridges = design.components.filter(component => component.category === 'bridge')
+  const bridge = bridges.find(component => !bridgeShape(component.partId)?.rear) ?? bridges[0]
   if (!bridge) return { x: 0, y: hull.shipType === 'destroyer' ? -0.25 : 0.05 }
   return cellToMount(bridge.cell.c, bridge.cell.r, spec)
 }

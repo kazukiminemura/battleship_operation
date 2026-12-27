@@ -17,6 +17,7 @@ export interface DesignedWeapon {
 }
 
 export interface DesignedStructure {
+  factoryGallery?: boolean
   instanceId: string
   partId: string
   name: string

@@ -1,6 +1,6 @@
 import { isOnLand, WORLD_SIZE } from './movement'
-import { firstShoreImpact } from './shore-contact'
-import type { MapObstacle, Vec3 } from './types'
+import { courseBlocked, firstShoreImpact } from './shore-contact'
+import type { MapObstacle, ShipEntity, Vec3 } from './types'
 import { CHART_SCALE } from '../data/sea-scale'
 
 // A coarse flood from the nearest water cell also works for objectives on land.
@@ -61,8 +61,15 @@ function chart(islands: MapObstacle[]) {
   return { water, route }
 }
 
-export function coastalWaypoint(from: Vec3, target: Vec3, islands: MapObstacle[]) {
-  if (distance(from, target) < 800 ** 2 || !firstShoreImpact(from, target, islands)) return target
+export function coastalWaypoint(from: Vec3, target: Vec3, islands: MapObstacle[], hull?: ShipEntity) {
+  // A centre line can clear a cape while the beam of a battleship clips it.
+  // Near shore, leave the last short leg to local steering rather than making
+  // a U-turn to a grid cell farther away than the actual target.
+  if (!islands.length || distance(from, target) < 800 ** 2) return target
+  const blocked = hull
+    ? courseBlocked(hull, Math.atan2(target.y - from.y, target.x - from.x), Math.sqrt(distance(from, target)), islands)
+    : firstShoreImpact(from, target, islands)
+  if (!blocked) return target
   const grid = charts.get(islands) ?? chart(islands)
   charts.set(islands, grid)
   const next = grid.route(target)

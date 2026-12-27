@@ -1,5 +1,5 @@
 import { afterEach, assert, expect, it, vi } from 'vitest'
-import { armamentQuote, armamentPrice, buyArmaments } from '../../src/designer/armament-cost'
+import { armamentQuote, armamentPrice, armamentStock, buyArmaments, tradeArmament } from '../../src/designer/armament-cost'
 import { defaultHLGDesign, HLG_PARTS, makeComponent } from '../../src/designer/hlg-system'
 import { initialProgress } from '../../src/game/campaign/progress'
 import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
@@ -15,6 +15,67 @@ const extra = makeComponent(gun, { c: 0, r: 0 }, 0, 0)
 const design = { ...standard, components: [...standard.components, extra] }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('offers unowned parts and buys spares while protecting the fitted quantity', () => {
+  const p = { ...initialProgress(), credits: 2 * starterGun.cost }
+  expect(armamentStock(standard, standard, undefined)).toEqual([])
+  const offers = armamentStock(standard, standard, undefined, [gun])
+  expect(offers.map(row => row.id)).toEqual([starterGunPart, starterGunPart + ':tube'])
+  expect(armamentStock(design, standard, undefined)).toMatchObject([{ needed: 1, owned: 0, used: 0 }])
+  const paid = tradeArmament(p, standard, standard, starterGunPart, 2)!
+  expect(paid.credits).toBe(0)
+  expect(armamentStock(design, standard, paid.armaments)).toMatchObject([{ owned: 2, available: 1, used: 1, needed: 0 }])
+  expect(tradeArmament(paid, design, standard, starterGunPart, -2)).toBeNull()
+  const sold = tradeArmament(paid, design, standard, starterGunPart, -1)!
+  expect(sold.credits).toBe(Math.floor(starterGun.cost / 2))
+  expect(paid.armaments).toEqual({ [starterGunPart]: 2 })
+  expect(armamentQuote(design, standard, sold.armaments).total).toBe(0)
+  expect(tradeArmament(sold, design, standard, starterGunPart, -1)).toBeNull()
+  const empty = tradeArmament(sold, standard, standard, starterGunPart, -1)!
+  expect(empty.armaments).toEqual({})
+  expect(armamentQuote(design, standard, empty.armaments).total).toBe(starterGun.cost)
+  expect(tradeArmament(empty, standard, standard, starterGunPart, -1)).toBeNull()
+})
+
+it('refuses overdrafts, malformed orders and unpriced equipment', () => {
+  const p = { ...initialProgress(), credits: starterGun.cost - 1 }
+  for (const n of [0, 1, -1, .5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    expect(tradeArmament(p, standard, standard, starterGunPart, n)).toBeNull()
+  }
+  for (const id of ['part.weapon.unknown', HLG_PARTS.find(part => !armamentPrice(part))!.partId]) {
+    expect(tradeArmament(p, standard, standard, id, 1)).toBeNull()
+  }
+})
+
+it('sells tubes separately from a legacy rack and persists only the remaining pieces', () => {
+  const rack = 'part.weapon.weapon.torpedo.533mm.basic'
+  const p = { ...initialProgress(), armaments: { [rack]: 1, [rack + ':tube']: 1 } }
+  const mount = standard.components.find(c => c.partId === rack)!
+  const fitted = { ...standard, components: [...standard.components, { ...mount, barrels: 2 }] }
+  const rows = armamentStock(fitted, standard, p.armaments)
+  expect(rows).toMatchObject([
+    { id: rack + '.rack', partId: rack, owned: 1, used: 1, available: 0 },
+    { id: rack + ':tube', partId: rack, owned: 3, used: 1, available: 2 },
+  ])
+  expect(tradeArmament(p, fitted, standard, rack + '.rack', -1)).toBeNull()
+  const sold = tradeArmament(p, fitted, standard, rack + ':tube', -2)!
+  let saved = ''
+  vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, data: string) => { saved = data } })
+  expect(saveProgress(sold)).toBe(true)
+  const restored = loadProgress()
+  expect(restored.armaments).toEqual({ [rack + '.rack']: 1, [rack + ':tube']: 1 })
+  expect(restored.credits).toBe(p.credits + 2 * rows[1]!.salePrice)
+  expect(armamentQuote(fitted, standard, restored.armaments).total).toBe(0)
+})
+
+it('trades auxiliary equipment without selling factory supplies', () => {
+  const aux = HLG_PARTS.find(part => part.category === 'aux')!
+  const p = { ...initialProgress(), credits: aux.cost }
+  const paid = tradeArmament(p, standard, standard, aux.partId, 1)!
+  const fitted = { ...standard, components: [...standard.components, makeComponent(aux, { c: 1, r: 1 }, 0)] }
+  expect(tradeArmament(paid, fitted, standard, aux.partId, -1)).toBeNull()
+  expect(tradeArmament(paid, standard, standard, aux.partId, -1)?.credits).toBe(Math.floor(aux.cost / 2))
+})
 
 it('includes the standard complement and never charges for a repositioned mount', () => {
   const moved = standard.components.map(c => ({ ...c, cell: { ...c.cell, r: c.cell.r + 1 } })).reverse()

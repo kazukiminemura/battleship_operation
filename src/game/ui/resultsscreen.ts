@@ -1,3 +1,4 @@
+import { rankPatch } from './rank-patch'
 import { MissionScreen, drawMissionBackground, drawMissionPanel } from './mission-screen'
 import { damageStatus } from '../simulation/damage-control'
 import { fireAdvice } from '../simulation/fire-survey'
@@ -113,13 +114,14 @@ export class ResultsScreen extends MissionScreen<ResultAction> {
 
     // Stats
     const statsY = H * (reward ? 0.16 : 0.205)
-    const statsH = H * 0.46
+    const statsH = H * (reward?.rank ? 0.415 : 0.46)
     const leftX  = W * 0.07
     const rightX = W * 0.455
     const rightEdge = W - leftX
 
-    this.drawStatsPanel(ctx, leftX, statsY, W * 0.365, statsH, state, H)
+    this.drawStatsPanel(ctx, leftX, statsY, W * 0.365, statsH, state, H, reward?.scoreBonus)
     this.drawWeaponPanel(ctx, rightX, statsY, rightEdge - rightX, statsH, state, H, reward)
+    if (reward?.rank) this.drawRank(reward.rank, H * .621, rightEdge - leftX, Math.round(H * .029))
     if (reward) this.drawRewards(ctx, leftX, H * 0.645, rightEdge - leftX, H * 0.14, reward)
     if (story) {
       ctx.textAlign = 'center'
@@ -164,14 +166,19 @@ export class ResultsScreen extends MissionScreen<ResultAction> {
     const fontScale = Math.min(660, Math.max(400, size * 3))
     ctx.fillStyle = color
     ctx.textAlign = 'left'
-    ctx.font = 'bold 22px sans-serif'
-    ctx.fillText(headline, margin, portrait ? 40 : 33, Math.min(w - margin - 105, width * .72))
+    // Reuse the compact header so a promotion never crowds the weapon rows.
+    const rank = reward?.rank
+    const titleY = portrait ? (rank ? 26 : 40) : (rank ? 20 : 33)
+    ctx.font = rank && !portrait ? 'bold 18px sans-serif' : 'bold 22px sans-serif'
+    ctx.fillText(headline, margin, titleY, width * (portrait ? 1 : .55))
     ctx.font = 'bold 15px sans-serif'
     ctx.fillStyle = '#bae6fd'
-    ctx.fillText(`第${state.stage}海域　${story?.area ?? state.stageName}`, portrait ? margin : margin + width * .48, portrait ? 68 : 32, width * .39)
+    ctx.fillText(`第${state.stage}海域　${story?.area ?? state.stageName}`, portrait ? margin : margin + width * .58,
+      portrait ? titleY + 25 : titleY, width * (portrait ? 1 : .42))
+    if (rank) this.drawRank(rank, portrait ? 76 : 42, width, w < 480 ? 13 : 15)
 
     const left = stacked ? width : width * .43
-    this.drawStatsPanel(ctx, margin, statsY, left, size, state, fontScale)
+    this.drawStatsPanel(ctx, margin, statsY, left, size, state, fontScale, reward?.scoreBonus)
     this.drawWeaponPanel(ctx, stacked ? margin : margin + left + 8,
       stacked ? statsY + size + 8 : statsY, stacked ? width : width - left - 8, size, state, fontScale, reward)
     if (reward) this.drawRewards(ctx, margin, rewardY, width, rewardHeight, reward)
@@ -188,6 +195,19 @@ export class ResultsScreen extends MissionScreen<ResultAction> {
     const btnW = (width - 10) * .64
     this.drawBtn(ctx, primary, margin, bottom, btnW, 48, 560, label, color, false)
     this.drawBtn(ctx, 'title', margin + btnW + 10, bottom, width - btnW - 10, 48, 560, 'タイトルへ', '#bae6fd', false)
+  }
+
+  private drawRank(rank: NonNullable<CampaignReward['rank']>, y: number, width: number, size: number) {
+    const title = rank.promoted ? `昇進！ ${rank.name}` : `階級 ${rank.name}`
+    const goal = rank.next ? `${rank.next}まであと${rank.remaining.toLocaleString('ja-JP')}点` : '最高位'
+    this.ctx.textAlign = 'center'
+    this.ctx.fillStyle = rank.promoted ? '#ffda75' : '#b5e5ff'
+    this.ctx.font = `bold ${size}px sans-serif`
+    const text = `${title}　累計 ${rank.total.toLocaleString('ja-JP')}点　${goal}`
+    const badge = Math.round(size * 1.65)
+    const span = Math.min(width - badge - 6, this.ctx.measureText(text).width)
+    this.ctx.drawImage(rankPatch(rank.index), (this.canvas.width - span - badge - 6) / 2, y - size * 1.2, badge, badge)
+    this.ctx.fillText(text, (this.canvas.width + badge + 6) / 2, y, span)
   }
 
   private drawRewards(
@@ -207,12 +227,15 @@ export class ResultsScreen extends MissionScreen<ResultAction> {
         reward.best.toLocaleString('ja-JP'), reward.newRecord ? '#ffda75' : '#7dd3fc'],
     ] as const
     const panelHeight = h
-    if (reward.report) {
+    const { grant = 0, allowance = 0 } = reward.rank ?? {}
+    const report = [reward.report, allowance > 0 && `勝利手当 +${allowance.toLocaleString('ja-JP')}`,
+      grant > 0 && `祝金 +${grant.toLocaleString('ja-JP')}`].filter(Boolean).join('　')
+    if (report) {
       const line = Math.max(15, Math.round(h * .24))
       h -= line
       ctx.fillStyle = '#89efd9'
       ctx.font = 'bold ' + Math.min(16, line - 3) + 'px sans-serif'
-      ctx.fillText(reward.report, x + w / 2, y + panelHeight - 4, w * .95)
+      ctx.fillText(report, x + w / 2, y + panelHeight - 4, w * .95)
     }
     let left = x
     for (const [fraction, label, value, color] of cells) {
@@ -240,14 +263,16 @@ export class ResultsScreen extends MissionScreen<ResultAction> {
   private drawStatsPanel(
     ctx: CanvasRenderingContext2D,
     x: number, y: number, w: number, h: number,
-    state: CombatState, H: number,
+    state: CombatState, H: number, bonus?: CampaignReward['scoreBonus'],
   ): void {
     drawMissionPanel(ctx, x, y, w, h)
 
     ctx.textAlign = 'left'
     ctx.fillStyle = '#c2d6e8'
     ctx.font = `${Math.round(H * 0.028)}px sans-serif`
-    ctx.fillText('戦果サマリー', x + w * 0.08, y + h * 0.115)
+    const score = state.rush?.score ?? 0
+    const summary = bonus ? `昇進スコア +${(score + bonus.mission + bonus.firstClear).toLocaleString('ja-JP')}点` : '戦果サマリー'
+    ctx.fillText(summary, x + w * 0.08, y + h * 0.115, w * .84)
     divider(ctx, x + w * 0.06, y + h * 0.165, w * 0.88)
 
     const { metrics: m, rush } = state
@@ -265,7 +290,7 @@ export class ResultsScreen extends MissionScreen<ResultAction> {
     const hitRate = totalShots > 0 ? Math.round(totalHits / totalShots * 100) : 0
 
     const rows: [string, string, string][] = [
-      ['スコア', (rush?.score ?? 0).toLocaleString('ja-JP'), '#ffda75'],
+      ['戦闘スコア', score.toLocaleString('ja-JP'), '#ffda75'],
       ['最大連続撃破', String(rush?.best ?? 0), '#ffda75'],
       ['撃破数',   `${m.enemiesDestroyed} 隻`,  '#22c55e'],
       ['作戦時間', duration,                      '#7dd3fc'],
@@ -274,17 +299,21 @@ export class ResultsScreen extends MissionScreen<ResultAction> {
       ['総命中率', `${hitRate}%`,                '#38bdf8'],
     ]
 
-    const rowH = h * 0.109
+    if (bonus) {
+      rows.splice(1, 0, ['任務達成', '+' + bonus.mission.toLocaleString('ja-JP'), '#65edc4'])
+      if (bonus.firstClear) rows.splice(2, 0, ['初突破', '+' + bonus.firstClear.toLocaleString('ja-JP'), '#65edc4'])
+    }
+    const rowH = h * .77 / rows.length
     for (let i = 0; i < rows.length; i++) {
       const [label, value, color] = rows[i]!
       const ry = y + h * 0.235 + i * rowH
       ctx.textAlign = 'left'
       ctx.fillStyle = '#a4bbcd'
-      ctx.font = `${Math.round(H * 0.026)}px sans-serif`
+      ctx.font = `${Math.round(Math.min(H * .026, rowH * .84))}px sans-serif`
       ctx.fillText(label, x + w * 0.08, ry, w * 0.43)
       ctx.textAlign = 'right'
       ctx.fillStyle = color
-      ctx.font = `bold ${Math.round(H * 0.030)}px monospace`
+      ctx.font = `bold ${Math.round(Math.min(H * .030, rowH * .9))}px monospace`
       ctx.fillText(value, x + w * 0.92, ry, w * 0.39)
     }
   }

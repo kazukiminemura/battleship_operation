@@ -44,6 +44,36 @@
   flex: 1;
 }
 .home-port h1 small { font: bold 12px Georgia, serif; letter-spacing: .23em; color: var(--brass); }
+.home-port > header .port-rank {
+  padding: 4px 12px;
+  font-size: 13px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.port-rank .rank-patch { float: left; margin: 2px 9px 0 0; }
+.rank-table tr th:first-child { text-align: left; }
+.rank-table tbody img { vertical-align: middle; margin-right: 5px; }
+.port-rank strong { color: var(--brass); margin-right: 8px; font-size: 16px; }
+.port-rank progress { display: block; height: 5px; width: calc(100% - 57px); margin: 3px 0; accent-color: var(--brass); }
+.port-rank small { font-size: 12px; color: #c4d9e8; }
+.sd-saves.rank-table { width: min(580px, calc(100% - 16px)); }
+.rank-scroll { max-height: 50dvh; margin: 12px 0; overflow: auto; }
+.rank-table table { width: 100%; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rank-table thead th { position: sticky; top: 0; background: #173746; }
+@media (max-width: 420px) {
+  .rank-table table { font-size: 12px; border-spacing: 0; }
+}
+.rank-table th, .rank-table td { padding: 4px 2px; border-bottom: 1px solid #294757; }
+.rank-table tr[aria-current=true] { color: #ffdc8b; background: #43371f; }
+.rank-table button { width: 100%; }
+@media (max-width: 880px) {
+  .home-port > header { flex-wrap: wrap; }
+  .home-port > header .port-rank { order: 1; flex: 1 0 100%; text-align: center; }
+  .port-rank progress { display: inline-block; width: 15vw; margin: 0 8px 3px; }
+}
+@media (max-width: 520px) {
+  .port-rank progress { display: block; width: calc(100% - 57px); margin: 2px 0; }
+}
 .home-port > header > span { margin-right: 1.5vw; color: #bdd3dc; }
 .home-port > header > span b { color: var(--brass); font-size: 18px; padding-left: 6px; }
 .port-flagship {

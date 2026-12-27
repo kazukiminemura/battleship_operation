@@ -24,7 +24,6 @@ import { getHullsByClass } from './data'
 import {
   HLG_PART_BY_ID,
   slotBarrels,
-  componentRect,
   hlgCellIsInsideHull,
   hlgCellZones,
   hlgGridSpec,
@@ -38,7 +37,7 @@ import {
 } from './hlg-system'
 import { inDesignArea, isSharedDeckPart } from './design-area'
 import { FiringArcOverlay } from './FiringArcOverlay'
-import { componentAtCell, clamp } from './grid-selection'
+import { componentAtCell, componentSelection, clamp } from './grid-selection'
 import { shortPartName } from './part-palette'
 
 export type PaletteDragState = { partId: string; x: number; y: number }
@@ -418,7 +417,12 @@ export function HLGGrid({
     barrels: mounted?.barrels ?? slotBarrels(design, activePart, selectedWeaponSlot ?? undefined),
   } : null)
   const gridStyle = (component: HLGComponentInstance, part: HLGPartDefinition) => {
-    const { top, left, w, h } = componentRect(component, part)
+    const { top, left, w, h, rise } = componentSelection(component, part, hull)
+    if (rise) return {
+      position: 'absolute' as const,
+      left: `${100 * (spec.rows - top - h) / spec.rows}%`, top: `${100 * left / spec.cols}%`,
+      width: `${100 * h / spec.rows}%`, height: `${100 * w / spec.cols}%`,
+    }
     const rows = Math.ceil(h)
     return {
       gridColumn: `${spec.rows - Math.floor(top) - rows + 1} / span ${rows}`,
@@ -599,7 +603,7 @@ export function HLGGrid({
           return (
             <div
               className={`sd-hlg-copy-ghost sd-hlg-component--${source.category}${drag.deleteCandidate ? ' sd-hlg-copy-ghost--delete' : ''}${!dragValid && !drag.deleteCandidate ? ' sd-hlg-copy-ghost--invalid' : ''}`}
-              style={gridStyle({ ...source, cell: drag.cell, rotation }, part)}
+              style={gridStyle({ ...source, cell: drag.cell, rotation, factoryGallery: false }, part)}
             >
               {layer === 'internal' && <PartPlanDrawing part={part} rotation={source.rotation} barrels={source.barrels} />}<span className="sd-plan-part-label">コピー</span>
             </div>

@@ -1,4 +1,5 @@
 import { weaponRange } from '../data/weapon-range'
+import { standardTorpedoReloadSeconds as torpedoReload } from '../data/default-armament'
 import { extendedWeapons, gunFlight, missileFlight, missileSpeed, muzzleSpeedMps, traceFor } from '../data/extended-weapons'
 import { mainGunRange } from '../data/main-gun-range'
 import { addGunMountAliases, ballisticProfile } from './gun-profiles'
@@ -84,8 +85,12 @@ export const WEAPON_AIM_ERRORS: Record<WeaponType, number> = {
 }
 
 const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
-  // The original rocket rack previously inherited the unscaled missile defaults.
-  'weapon.missile.rocket.20cm': { speed: 12 },
+  'weapon.torpedo.533mm.basic': { cooldown: cooldownSeconds(torpedoReload.basic533) },
+  'weapon.missile.rocket.20cm': { speed: 12, cooldown: cooldownSeconds(12) },
+  'weapon.missile.dimension': { cooldown: cooldownSeconds(18) },
+  'weapon.missile.vls.multiwarhead': { cooldown: cooldownSeconds(15) },
+  'weapon.missile.vls.special': { cooldown: cooldownSeconds(20) },
+  'weapon.missile.large': { cooldown: cooldownSeconds(20) },
   'weapon.gun.coastal': { speed: 20 },
   'weapon.gun.hayate.forward': {
     damageMin: 27, damageMax: 39, cooldown: cooldownSeconds(.7),
@@ -116,39 +121,39 @@ const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
     damageMin: 45, damageMax: 72, cooldown: cooldownSeconds(1.5), hitRadius: 20, maxHeight: 230,
   },
   'weapon.torpedo.610mm.dd': {
-    speed: 7, damageMin: 130, damageMax: 190, cooldown: cooldownSeconds(80), hitRadius: 33, maxHeight: 0,
+    speed: 7, damageMin: 130, damageMax: 190, cooldown: cooldownSeconds(torpedoReload.destroyer610), hitRadius: 33, maxHeight: 0,
   },
   'weapon.aa.20mm.dd': {
     speed: 30, damageMin: 7, damageMax: 13, cooldown: cooldownSeconds(0.4), hitRadius: 12, maxHeight: 95,
   },
   'weapon.missile.antiship.dd': {
-    speed: missileSpeed(11), damageMin: 50, damageMax: 80, cooldown: cooldownSeconds(30), hitRadius: 33, maxHeight: 380,
+    speed: missileSpeed(11), damageMin: 50, damageMax: 80, cooldown: cooldownSeconds(8), hitRadius: 33, maxHeight: 380,
   },
   'weapon.missile.sam.dd': {
-    speed: missileSpeed(19), damageMin: 30, damageMax: 50, cooldown: cooldownSeconds(12), hitRadius: 30, maxHeight: 520,
+    speed: missileSpeed(19), damageMin: 30, damageMax: 50, cooldown: cooldownSeconds(5), hitRadius: 30, maxHeight: 520,
   },
   // ── 巡洋艦 追加武器 ──────────────────────────────────────────────────
   'weapon.secondary.100mm.cl': {
     damageMin: 18, damageMax: 28, cooldown: cooldownSeconds(0.8), hitRadius: 17, maxHeight: 200,
   },
   'weapon.torpedo.610mm.cl': {
-    speed: 7, damageMin: 130, damageMax: 190, cooldown: cooldownSeconds(85), hitRadius: 33, maxHeight: 0,
+    speed: 7, damageMin: 130, damageMax: 190, cooldown: cooldownSeconds(torpedoReload.cruiser610), hitRadius: 33, maxHeight: 0,
   },
   'weapon.aa.sam.cl': {
-    speed: missileSpeed(20), damageMin: 45, damageMax: 70, cooldown: cooldownSeconds(10), hitRadius: 42, maxHeight: 620,
+    speed: missileSpeed(20), damageMin: 45, damageMax: 70, cooldown: cooldownSeconds(5), hitRadius: 42, maxHeight: 620,
   },
   'weapon.missile.cruise.cl': {
-    speed: missileSpeed(10), damageMin: 90, damageMax: 140, cooldown: cooldownSeconds(45), hitRadius: 48, maxHeight: 600,
+    speed: missileSpeed(10), damageMin: 90, damageMax: 140, cooldown: cooldownSeconds(18), hitRadius: 48, maxHeight: 600,
   },
   // ── 戦艦 追加武器 ─────────────────────────────────────────────────────
   'weapon.torpedo.610mm.bb': {
-    speed: 7, damageMin: 130, damageMax: 190, cooldown: cooldownSeconds(90), hitRadius: 33, maxHeight: 0,
+    speed: 7, damageMin: 130, damageMax: 190, cooldown: cooldownSeconds(torpedoReload.battleship610), hitRadius: 33, maxHeight: 0,
   },
   'weapon.aa.ciws.bb': {
     speed: 36, damageMin: 10, damageMax: 18, cooldown: cooldownSeconds(0.2), hitRadius: 14, maxHeight: 160,
   },
   'weapon.missile.antiship.bb': {
-    speed: missileSpeed(12), damageMin: 65, damageMax: 95, cooldown: cooldownSeconds(32), hitRadius: 42, maxHeight: 480,
+    speed: missileSpeed(12), damageMin: 65, damageMax: 95, cooldown: cooldownSeconds(12), hitRadius: 42, maxHeight: 480,
   },
   // Canonical IDs (position-agnostic) — used by player weapons from the prep screen
   'weapon.gun.152mm.twin': {
@@ -176,10 +181,10 @@ const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
     damageMin: 22, damageMax: 35, cooldown: cooldownSeconds(0.9), hitRadius: 18, maxHeight: 190,
   },
   'weapon.missile.cruiser.standard': {
-    speed: missileSpeed(13), damageMin: 55, damageMax: 85, cooldown: cooldownSeconds(28), hitRadius: 36, maxHeight: 420,
+    speed: missileSpeed(13), damageMin: 55, damageMax: 85, cooldown: cooldownSeconds(10), hitRadius: 36, maxHeight: 420,
   },
   'weapon.missile.battleship.longrange': {
-    speed: missileSpeed(14), damageMin: 80, damageMax: 120, cooldown: cooldownSeconds(40), hitRadius: 45, maxHeight: 560,
+    speed: missileSpeed(14), damageMin: 80, damageMax: 120, cooldown: cooldownSeconds(15), hitRadius: 45, maxHeight: 560,
   },
   'weapon.boss.460mm.twin.forward': {
     damageMin: 110, damageMax: 165, cooldown: cooldownSeconds(5), hitRadius: 22, maxHeight: 520,

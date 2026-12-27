@@ -26,7 +26,7 @@ export function oppositeWeapon(hull: HullCatalogEntry, design: HLGDesign, source
   const mirror = mirroredPlacementCell(hull, source.cell)
   if (!mirror || source.category === 'aux' || source.category === 'armor') return
   return design.components.find(c => c.cell.c === mirror.c && c.cell.r === mirror.r &&
-    c.partId === source.partId && c.weaponSlot === source.weaponSlot && c.barrels === source.barrels &&
+    c.partId === source.partId && !!c.factoryGallery === !!source.factoryGallery && c.weaponSlot === source.weaponSlot && c.barrels === source.barrels &&
     (c.mountHeight ?? 0) === (source.mountHeight ?? 0))
 }
 

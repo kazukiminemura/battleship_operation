@@ -6,6 +6,7 @@ import { loadProgress, saveProgress } from './game/campaign/storage'
 import { resetGameData } from './game/storage/reset-game-data'
 import { createResetControl } from './game/ui/reset-control'
 import { showEnding } from './game/ui/ending'
+import { showPromotion } from './game/ui/promotion'
 import { campaignMovies, movieAfterVictory } from './game/data/campaign-movies'
 import { BossAlert } from './game/ui/boss-alert'
 import { BattleSequence } from './game/ui/battle-sequence'
@@ -294,11 +295,16 @@ function main(): void {
     }
   }
 
+  let dismissPromotion: (() => void) | undefined
   const enterResults = (): void => {
     paused = false
     if (!debugMode && state.stage === 1) hud.guide.finish()
     screens.toResults(bgmEnabled, state.missionResult === 'completed')
-    if (reward?.lapComplete) showEnding()
+    const announce = () => {
+      if (screens.mode === 'results') dismissPromotion = showPromotion(reward?.rank)
+    }
+    if (reward?.lapComplete) showEnding(announce)
+    else announce()
   }
 
   const applyResultAction = (action: 'next' | 'retry' | 'title' | null): void => {
@@ -580,6 +586,10 @@ function main(): void {
     },
     onRender: (_alpha) => {
       const mode = screens.mode
+      if (dismissPromotion && mode !== 'results') {
+        dismissPromotion()
+        dismissPromotion = undefined
+      }
       const compact = battleViewport(canvas.width, canvas.height).compact
       audioSettings.element.hidden = compact && mode !== 'start' && !paused
       const hideZoom = mode !== 'combat' || paused || (compact && sequence.active)

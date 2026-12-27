@@ -1,3 +1,4 @@
+import { fitsHullClass } from './hlg-parts'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { engineSeries } from '../game/data/propulsion'
 import { exhaustSeries } from '../game/data/exhaust'
@@ -184,7 +185,7 @@ export function optimalOutfit(hull: HullCatalogEntry, current: HLGDesign, availa
   base.components.forEach((c, i) => { c.instanceId = 'optimal.' + i })
   base.armorPlan = current.armorPlan
   base.components.push(...current.components.filter(c => c.category === 'aux' || c.category === 'armor'))
-  const parts = available.filter(p => p.allowedShipClasses.includes(hull.shipType))
+  const parts = available.filter(p => fitsHullClass(p, hull))
   if (!base.components.every(c => parts.some(p => p.partId === c.partId))) return null
 
   const systems = upgradeSystems(hull, base, parts)

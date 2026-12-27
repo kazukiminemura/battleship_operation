@@ -186,5 +186,5 @@ for (const model of bridgeModels) {
 }
 
 export function bridgeShape(partId: string): BridgeShape | undefined {
-  return shapes.get(partId)
+  return shapes.get(partId.replace(/\.aa$/, ''))
 }

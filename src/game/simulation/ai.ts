@@ -5,6 +5,8 @@ import { getWeaponConfig, WEAPON_CONFIGS, WEAPON_AIM_ERRORS } from './weapon-str
 import { isOnLand, movementScale, WORLD_SIZE } from './movement'
 import { courseBlocked } from './shore-contact'
 import { coastalWaypoint } from './coastal-route'
+import { TRANSPORT_ID } from './escort-deployment'
+import { screenHeading, stationFor } from './escort-formation'
 import { shipContactDimensions } from './ship-contact'
 import { enemyCanDetectPlayer } from './detection'
 import { enemyTactics, isSubmerged } from './enemy-tactics'
@@ -36,16 +38,19 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
 
   const fleet: ShipEntity[] = [], enemies: ShipEntity[] = []
   for (const entity of state.entities.values()) {
-    if (!isShip(entity) || entity.destroyed || entity.hp <= 0) continue
-    if (entity.team === 'player') fleet.push(entity)
-    else enemies.push(entity)
+    if (!isShip(entity)) continue
+    // Keep sunk slots so a sinking cannot reassign the next wave or wing.
+    if (entity.team === 'enemy') enemies.push(entity)
+    else if (!entity.destroyed && entity.hp > 0) fleet.push(entity)
   }
   const player = fleet.find(ship => ship.id === 'ship.player') ?? fleet[0]
   if (!player) return commands
-  const transport = fleet.find(ship => ship.id === 'ship.transport')
-  const convoy = state.opening === 'convoy' ? enemies.filter(ship => ship.templateId === 'hull.enemy.transport') : []
+  const transport = fleet.find(ship => ship.id === TRANSPORT_ID)
+  const convoy = state.opening === 'convoy' ? enemies.filter(ship =>
+    ship.templateId === 'hull.enemy.transport' && !ship.destroyed && ship.hp > 0) : []
 
-  for (const enemy of enemies) {
+  for (const [index, enemy] of enemies.entries()) {
+    if (enemy.destroyed || enemy.hp <= 0) continue
     if (enemy.templateId === 'hull.enemy.transport') {
       // The northern shipping lane runs west to an anchorage. Stop before
       // the map edge even if the player never approaches the convoy.
@@ -57,15 +62,33 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
     const distance = (ship: ShipEntity) => Math.hypot(ship.pos.x - enemy.pos.x, ship.pos.y - enemy.pos.y)
     const flagshipDist = enemyCanDetectPlayer(enemy, player, state.weather) ? distance(player) : Infinity
     let closest = player, closestDist = flagshipDist
+    let blocker: ShipEntity | undefined, picket: ShipEntity | undefined
+    const dx = player.pos.x - enemy.pos.x, dy = player.pos.y - enemy.pos.y
+    let picketDist = Infinity, blockerDist = flagshipDist
+    let visibleEscorts = 0
     for (const escort of fleet) {
       if (escort === player || !enemyCanDetectPlayer(enemy, escort, state.weather)) continue
       const d = distance(escort)
       if (d < closestDist) { closest = escort; closestDist = d }
+      if (escort === transport) continue
+      visibleEscorts++
+      if (d < picketDist) { picket = escort; picketDist = d }
+      // A visible escort crossing the line of fire draws the salvo even
+      // when it isn't 25% closer than the flagship.
+      if (d >= blockerDist || !Number.isFinite(flagshipDist)) continue
+      const x = escort.pos.x - enemy.pos.x, y = escort.pos.y - enemy.pos.y
+      if (x * dx + y * dy > 0 && Math.abs(x * dy - y * dx) <= 150 * flagshipDist) {
+        blocker = escort
+        blockerDist = d
+      }
     }
     // The reserve holds outside combat until its wave, but reacts to a close approach.
-    const reserve = state.stage >= 11 && state.stage <= 60 && number && number % 3 === 0
-    const delay = state.operation?.kind === 'defend' ? 5 : 9
-    if (reserve && elapsed < delay * second * (number % 2 + 1) && closestDist > 3000) {
+    // At Battery Island alternate whole columns across class boundaries.
+    const reserve = state.stage === 38 ? index % 2 === 1 :
+      state.stage >= 11 && state.stage <= 60 && number && number % 3 === 0
+    const delay = state.stage === 38 ? (index % 4 === 1 ? 25 : 50) :
+      (state.operation?.kind === 'defend' ? 5 : 9) * (number % 2 + 1)
+    if (reserve && elapsed < delay * second && closestDist > 3000) {
       commands.push({ tick: state.tick, actorId: enemy.id, type: 'stop' })
       continue
     }
@@ -79,7 +102,13 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
     // Split the attack: cruisers hunt the transport while destroyers draw the screen.
     const raider = transport && (tactics?.role === 'raider' || enemy.templateId === 'hull.cruiser.basic') &&
       enemyCanDetectPlayer(enemy, transport, state.weather)
-    const focus = raider ? transport : closestDist <= flagshipDist * .75 ? closest : player
+    // Split a large visible screen in the last chapter. Wing ships engage
+    // its near edge while the centre keeps pressure on the flagship.
+    const wing = index % 3 !== 0
+    const flank = wing && state.stage >= 51 && state.stage <= 60 && visibleEscorts >= 4
+    const engageScreen = flank || (wing && state.stage === 38)
+    const priority = engageScreen && picketDist <= flagshipDist + 1200 ? picket : undefined
+    const focus = raider ? transport : blocker ?? priority ?? (closestDist <= flagshipDist * .75 ? closest : player)
     const screen = tactics?.role === 'screen' || enemy.templateId === 'hull.enemy.destroyer.basic'
     const anchor = state.operation?.kind === 'defend' && screen
       ? state.operation.target : undefined
@@ -110,7 +139,7 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
       const course = distant && elapsed >= 25 * second
         ? coastalWaypoint(enemy.pos, focus.pos, state.mapObstacles) : focus.pos
       maneuver = planGunRun(enemy, course, course === focus.pos ? range : 0)
-      if (course === focus.pos && distant) maneuver.heading += number % 2 ? .34 : -.34
+      if (course === focus.pos && distant) maneuver.heading += flank ? (index % 3 === 1 ? .65 : -.65) : (number % 2 ? .34 : -.34)
     } else maneuver = planGunRun(enemy, focus.pos, preferredRange)
     const avoidance = shipCollisionAvoidance(enemy, state)
     const coastEscape = elapsed >= 25 * second && enemy.speed < 1
@@ -244,24 +273,29 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
   const exit = state.extraction?.target
   const objective = exit ? undefined : state.operation
   const waypoint = exit ? undefined : state.entryPath?.[0]
-  // In a siege, close on the last visible defender when it is nearer than the
-  // installation. A long-range chase toward the port wastes shells on both.
+  // Keep the helm on the objective even when the gunners acquire a closer
+  // defender. The convoy moves away from the original rendezvous after entry.
   let destination = objective?.target
-  if (!waypoint && destination && objective?.kind === 'siege' && !state.flagshipGoal) {
-    const defenders = [...state.entities.values()].filter(e => isShip(e) && e.team === 'enemy' && !e.destroyed)
-    const last = defenders[0]
-    const distance = (pos: Vec3) => Math.hypot(ship.pos.x - pos.x, ship.pos.y - pos.y)
-    if (defenders.length === 1 && last?.kind === 'ship' && state.detectedByPlayer.has(last.id) &&
-      distance(last.pos) < distance(destination)) destination = last.pos
+  let cruiseSpeed = ship.maxSpeed
+  if (!waypoint && objective?.kind === 'escort') {
+    const convoy = state.entities.get(TRANSPORT_ID)
+    if (convoy?.kind === 'ship' && !convoy.destroyed) {
+      const station = stationFor(convoy, { forward: 620, side: 0 })
+      destination = station
+      if (Math.hypot(station.x - ship.pos.x, station.y - ship.pos.y) < 200) {
+        destination = stationFor(convoy, { forward: 1020, side: 0 })
+        cruiseSpeed = Math.min(cruiseSpeed, convoy.targetSpeed)
+      }
+    }
   }
   const target = waypoint ? { ...waypoint, z: 0 } : exit ?? destination ?? findTarget(state, ship) ?? searchPoint(state)
   if (!waypoint && objective?.target && (objective.kind === 'recon' || objective.kind === 'defend') &&
       Math.hypot(target.x - ship.pos.x, target.y - ship.pos.y) < 320) {
     return [{ tick, actorId, type: 'stop' }]
   }
-  const elapsed = tick - (state.engagementTick ?? 0)
-  const reroute = !waypoint && (exit || elapsed >= 60 * second || objective?.kind === 'defend')
-  const course = reroute ? coastalWaypoint(ship.pos, target, state.mapObstacles) : target
+  // Recheck the current leg from the actual position after a collision or
+  // evasion, including during entry and time-limited raids.
+  const course = coastalWaypoint(ship.pos, target, state.mapObstacles, ship)
   const bearing = Math.atan2(course.y - ship.pos.y, course.x - ship.pos.x)
   const avoidance = shipCollisionAvoidance(ship, state)
   const desired = avoidance ? ship.angle + avoidance.steer * ship.turnRate : bearing
@@ -293,7 +327,7 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
 
   // Slow down while turning hard to keep arc tight; always advance toward target
   const factor = Math.abs(angleDiff) > Math.PI / 2 ? 0.4 : 1.0
-  cmds.push({ tick, actorId, type: 'move', value: ship.maxSpeed * factor })
+  cmds.push({ tick, actorId, type: 'move', value: cruiseSpeed * factor })
 
   return cmds
 }
@@ -362,12 +396,14 @@ function findTarget(state: CombatState, ship: ShipEntity): Vec3 | undefined {
 export function shipCollisionAvoidance(ship: ShipEntity, state: CombatState): { steer: number; speedFactor: number } | null {
   const own = shipContactDimensions(ship)
   const fx = Math.cos(ship.angle), fy = Math.sin(ship.angle)
+  const hasRightOfWay = ship.id === 'ship.player' && screenHeading(state, ship) === undefined
   let nearest = Infinity, side = -1
   for (const entity of state.entities.values()) {
     if (!isShip(entity) || entity.id === ship.id || entity.destroyed) continue
-    // During extraction escorts yield to the flagship. Mutual avoidance
-    // otherwise alternates the exit turn with braking in a tight formation.
-    if (state.extraction && ship.id === 'ship.player' && entity.id.startsWith('ship.escort.')) continue
+    // Outside close combat escorts yield to their leader. Mutual avoidance can lock a
+    // dense screen into a circle. A ship ordered to hold cannot give way.
+    if (hasRightOfWay && entity.id.startsWith('ship.escort.') &&
+      (state.escortOrders?.[entity.id] ?? state.fleetOrder) !== 'hold') continue
     if (entity.team !== ship.team && (ship.team === 'player'
       ? !state.detectedByPlayer.has(entity.id)
       : !enemyCanDetectPlayer(ship, entity, state.weather))) continue

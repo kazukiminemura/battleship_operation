@@ -27,7 +27,7 @@ const prototypes: Record<string, { count: number; bridge: string }> = {
 }
 const barrels = { destroyer: 1, cruiser: 2, battleship: 3 }
 describe('complete standard armament', () => {
-  it('launches Yukimura with the original battleship outfit, working AA galleries and its snowman', () => {
+  it('launches Yukimura with the original battleship outfit, no prototype galleries and its snowman', () => {
     const hull = HULL_CATALOG.find(h => h.templateId === YUKIMURA_ID)!
     const prototype = HULL_CATALOG.find(h => h.templateId === PROTOTYPE_HULLS.battleship)!
     const design = defaultHLGDesign(hull)
@@ -42,10 +42,12 @@ describe('complete standard armament', () => {
     const launched = withTurretGeometry(outfitFleet(state, progress, design, calculateHLGStats(hull, design)))
     const ship = launched.entities.get('ship.player') as ShipEntity
     expect(ship.systems).toMatchObject({ radar: 20, sonar: 20 })
-    expect(ship.gallery).toHaveLength(32)
+    expect(ship.gallery).toHaveLength(0)
     expect(ship.weapons.map(w => w.id)).toEqual(getDefaultLoadout('battleship').map(w => w.id))
     const model = buildShip(combatShipPreviewConfig(ship))
-    for (const name of ['yukimura-snowman', 'green-hat-crown', 'yamato-bridge-fittings', 'yamato-funnel-fittings']) {
+    expect(model.getObjectByName('yamato-bridge-fittings')).toBeUndefined()
+    expect(model.getObjectByName('yamato-funnel-fittings')).toBeUndefined()
+    for (const name of ['yukimura-snowman', 'green-hat-crown']) {
       expect(model.getObjectByName(name)?.visible, name).toBe(true)
     }
   })

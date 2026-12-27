@@ -102,11 +102,15 @@ it('counts internal equipment without occupying space, even for an old radar pla
   expect(equipAuxiliary(hull, full, radar)).toBe(full)
 })
 
-it.each(['part.bridge.dd', 'part.bridge.dd.front.jp', 'part.bridge.dd.rear.us'])('keeps the full %s footprint amidships and repairs legacy positions', id => {
+it.each(['part.bridge.dd', 'part.bridge.dd.front.jp', 'part.bridge.dd.rear.us'])('keeps %s within its permitted deck zones and repairs invalid legacy positions', id => {
   const part = HLG_PART_BY_ID[id]
   if (!part) throw new Error(id)
   for (const fraction of [.2, .8]) {
     const cell = { c: spec.centerC, r: spec.topR + Math.round(spec.lengthCells * fraction) }
+    if (id === 'part.bridge.dd.rear.us' && fraction === .8) {
+      expect(canPlaceHLGPart(hull, blank, part, cell, 0)).toBe(true)
+      continue
+    }
     expect(canPlaceHLGPart(hull, blank, part, cell, 0)).toBe(false)
     const old = { ...blank, components: [makeComponent(part, cell, 0)] }
     expect(validateHLGDesign(hull, old).join()).toContain('船体中央部')

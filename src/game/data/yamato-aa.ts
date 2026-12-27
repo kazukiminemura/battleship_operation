@@ -26,9 +26,17 @@ export const galleryGuns = {
   triple: { id: 'weapon.aa.yamato.25mm', barrels: 3, damage: 1, range: airWeaponRange('weapon.aa.yamato.25mm')!, speed: 34, reload: .4, slew: 95, arc: 87, reserve: 2700, spread: .08 },
 } as const
 
-export function gallerySection(partId: string): Section | undefined {
-  if (partId.startsWith('part.funnel.large')) return 'funnel'
-  if (partId.startsWith('part.bridge.bb') && !partId.includes('.rear.')) return 'bridge'
+export function gallerySection(partId: string, factoryGallery = false): Section | undefined {
+  if (partId.endsWith('.aa')) {
+    if (/^part\.bridge\.(ca|bb)(\.front\.[^.]+(\.[^.]+)?)?\.aa$/.test(partId)) return 'bridge'
+    if (partId.startsWith('part.funnel.large.')) return 'funnel'
+  }
+  return factoryGallery ? factorySection(partId) : undefined
+}
+
+export function factorySection(partId: string): Section | undefined {
+  if (partId === 'part.funnel.large') return 'funnel'
+  if (partId === 'part.bridge.bb') return 'bridge'
 }
 
 export function galleryRating(section: Section) {

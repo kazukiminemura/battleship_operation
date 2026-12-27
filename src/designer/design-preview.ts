@@ -12,7 +12,7 @@ export function previewDesignMove(design: HLGDesign, preview: ComponentMovePrevi
   if (!part) return design
   const moved = { ...source, cell: { ...preview.cell }, rotation: placementRotation(spec, part, preview.cell, source.rotation) }
   return { ...design, components: preview.copying
-    ? [...design.components, { ...moved, instanceId: COPY_PREVIEW_ID }]
+    ? [...design.components, { ...moved, factoryGallery: undefined, instanceId: COPY_PREVIEW_ID }]
     : design.components.map(component => component.instanceId === source.instanceId ? moved : component) }
 }
 

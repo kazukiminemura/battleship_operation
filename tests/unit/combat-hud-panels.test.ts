@@ -1,11 +1,44 @@
 import { describe, expect, it } from 'vitest'
 import { HUD } from '../../src/game/ui/hud'
 import { galleryStatus } from '../../src/game/ui/gallery-status'
-import { commandLayout } from '../../src/game/ui/command-layout'
+import { commandLayout, hasEscortControls } from '../../src/game/ui/command-layout'
+import { drawOrders, plotOrders } from '../../src/game/ui/battle-orders'
+import { deployEscorts } from '../../src/game/simulation/escorts'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { systemRatings } from '../../src/game/data/system-ratings'
 
 describe('combat instrument panels', () => {
+  it('shows nine escorts in three rows and keeps radar and orders active for the last survivor', () => {
+    const state = deployEscorts({ ...createInitialState(), entryPath: [], bonus: undefined }, Array(9).fill('guard'))
+    const labels: string[] = [], dots: number[] = []
+    const drawing = {
+      canvas: { width: 1280, height: 720 },
+      save() {}, restore() {},
+      fillText(text: string) { labels.push(text) },
+      fillRect(x: number, _y: number, w: number) { if (w === 4) dots.push(x) },
+    }
+    const ctx = drawing as unknown as CanvasRenderingContext2D
+    drawOrders(ctx, state, [])
+    expect(labels.slice(-3)).toMatchObject([
+      expect.stringMatching(/護衛1 .*護衛2 .*護衛3 /),
+      expect.stringMatching(/護衛4 .*護衛5 .*護衛6 /),
+      expect.stringMatching(/護衛7 .*護衛8 .*護衛9 /),
+    ])
+    plotOrders(ctx, state, (x, y) => [x, y])
+    expect(dots).toHaveLength(9)
+    for (let i = 1; i <= 8; i++) {
+      const ship = state.entities.get('ship.escort.' + i)
+      if (ship?.kind !== 'ship') throw new Error('missing escort ' + i)
+      ship.destroyed = true
+    }
+    expect(hasEscortControls(state)).toBe(true)
+    drawing.canvas = { width: 640, height: 224 }
+    drawOrders(ctx, { ...state, selectedEscort: 'ship.escort.9' }, [])
+    expect(labels.at(-1)).toContain('生存 1/9　護衛9')
+    state.entities.delete('ship.escort.9')
+    expect(hasEscortControls(state)).toBe(false)
+  })
+
   it('counts automatic AA by type and tracks the next loaded mount without counting empty guns', () => {
     const mounts = [
       { type: 'twin', ready: 160, spent: 2 },

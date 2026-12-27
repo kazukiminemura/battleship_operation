@@ -1,7 +1,5 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import type { DesignedWeapon } from '../data/ship-design-layout'
-import { weaponMount } from './weapon-model'
 
 // One offscreen context per open research tree. Each card keeps just its pixels.
 export class WeaponStudio {
@@ -17,14 +15,14 @@ export class WeaponStudio {
     this.scene.add(key, rim, new THREE.HemisphereLight(0xe4f3ff, 0x7188a2, 2))
   }
 
-  show(weapon: DesignedWeapon, canvas: HTMLCanvasElement, interactive = false) {
+  show(id: string, build: () => THREE.Group, canvas: HTMLCanvasElement, interactive = false) {
     const renderer = this.renderer ??= new THREE.WebGLRenderer({ alpha: true, antialias: true })
-    let model = this.models.get(weapon.id)
+    let model = this.models.get(id)
     if (!model) {
-      model = weaponMount(weapon).mount
+      model = build()
       const bounds = new THREE.Box3().setFromObject(model, true)
       model.position.sub(bounds.getCenter(new THREE.Vector3()))
-      this.models.set(weapon.id, model)
+      this.models.set(id, model)
     }
     const { width, height } = canvas
     const ctx = canvas.getContext('2d')!

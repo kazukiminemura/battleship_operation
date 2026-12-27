@@ -28,12 +28,14 @@ function openWater(radar = false) {
 }
 
 describe('escorts', () => {
-  it('finds three separate water berths for the fleet in every sea', () => {
+  it('finds nine separate water berths in every sea and ignores excess requests', () => {
     for (const { stage } of STATIC_DATA.stages) {
       const initial = createInitialState('battleship', stage)
-      const fleet = deployEscorts(initial, ['guard', 'aa', 'torpedo', 'guard'])
+      const fleet = deployEscorts(initial, [
+        'guard', 'aa', 'torpedo', 'escort-1', 'escort-2', 'escort-3', 'escort-4', 'escort-5', 'guard', 'aa',
+      ])
       expect(escorts(initial)).toHaveLength(0)
-      expect(escorts(fleet), String(stage)).toHaveLength(3)
+      expect(escorts(fleet), String(stage)).toHaveLength(9)
       for (const ship of escorts(fleet)) {
         expect(ship.team).toBe('player')
         expect(hullTouchesLand(ship, ship.pos.x, ship.pos.y, fleet.mapObstacles)).toBe(false)

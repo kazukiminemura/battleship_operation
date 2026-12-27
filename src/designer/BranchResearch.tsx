@@ -84,8 +84,7 @@ const engines = equipmentTrees.find(tree => tree.id === 'engine')!.nodes.map(nod
 })
 
 const branches = {
-  engine: engines,
-  // Both entry points use the same exhaust levels and purchase history.
+  engine: engines.filter(group => group.levels[0]?.parts[0]?.category !== 'funnel'),
   funnel: engines.filter(group => group.levels[0]?.parts[0]?.category === 'funnel'),
   systems: auxiliary,
   machinegun: weaponGroups(weaponFamilies.machinegun.groups),
@@ -128,6 +127,9 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
   }
   const owned = (level: typeof levels[number]) => hasLevel(progress.equipment, level.id)
   const systems = family === 'systems'
+  const [previewId, setPreviewId] = useState('')
+  const preview = (systems || funnels) && (columns.flatMap(c => c.models).find(l => l.id === previewId)
+    ?? columns[0]!.models[0]!).parts[0]!
   // Greek-only and numbered branches start on the same row.
   const marks = systems
     ? selected.columns.reduce((longest, column) => column.models.length > longest.length
@@ -147,8 +149,9 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
           {option === 'small' ? '小型煙突' : '大型煙突'}
         </button>)}
     </div>}
+    <div className={preview ? 'sd-equipment-guide' : undefined}>
     {engine ? <p className="sd-lab-guide">
-      {selected === engines[0]
+      {family === 'engine'
         ? '原子力はボイラーと同じ枠で、併用できません。原子力とガスタービンは単独でも使えます。'
         : '煙突は同じ型式で統一し、必要な排煙能力を確保してください。原子力に煙突は不要です。'}
     </p> : family === 'machinegun' ? <p className="sd-lab-guide">
@@ -167,11 +170,13 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
         <strong>開発後、艦に搭載すると有効</strong>　「＋」の能力は合計100が上限です。散布界縮小率は最も高い装置だけが有効です。
         <div>合計は「手動設計 → 性能」で確認できます。{marks.length > 1 && '同じ系列の上位型へは換装で切り替えます。'}</div>
       </div>}
+    {preview && <div><strong>{preview.name}</strong><WeaponPreview part={preview} /></div>}
+    </div>
     <div className="sd-bridge-legend">
       <span>{engine ? '上から順に開発し、艦船設計局で搭載します。' : ranked ? '★ 同じ行で最大攻撃力・最長射程・最短装填・最軽量' : '★ 同じ行で最軽量・最小電力'}</span>
       <span role="status">{message}</span>
     </div>
-    {engine && selected === engines[0] && <div className="sd-engine-jump" role="group" aria-label="機関の列へ移動">
+    {family === 'engine' && <div className="sd-engine-jump" role="group" aria-label="機関の列へ移動">
       {selected.columns.map(column => <button key={column.key} type="button"
         onClick={() => reveal((column.models.find(model => !owned(model)) ?? column.models.at(-1)!).id)}>
         {column.name}
@@ -196,7 +201,9 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
             const short = level.cost - progress.credits
             const compatible = part.allowedShipClasses.includes(shipType)
             const parent = groups.find(g => g.levels.some(l => l.id === missing))
-            return <div key={level.id} tabIndex={-1} data-model={level.id} className="sd-national-row" data-owned={done}
+            return <div key={level.id} tabIndex={preview ? 0 : -1} data-model={level.id} className="sd-national-row" data-owned={done}
+              onFocus={preview ? () => setPreviewId(level.id) : undefined} onClick={preview ? () => setPreviewId(level.id) : undefined}
+              data-preview-active={preview === part}
               data-connected={systems ? rowIndex > 0 : mark !== '1' && mark !== '標準' && mark !== 'Ⅰ'}>
               <strong>{ranked && <span className="sd-model-mark">{mark}</span>}{displayName}
                 {funnels && <span className="sd-bridge-shape" aria-hidden="true">

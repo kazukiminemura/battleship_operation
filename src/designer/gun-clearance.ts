@@ -1,7 +1,6 @@
-import { yamatoBatteries } from '../game/rendering/yamato-aa'
+import { galleryScale, yamatoBatteries } from '../game/rendering/yamato-aa'
 import { gallerySection } from '../game/data/yamato-aa'
 import { yamatoDeckhouses } from '../game/rendering/yamato-fittings'
-import { BLENDER_REFERENCE_LENGTH } from '../game/rendering/blender-battleship'
 import { Box3, Group, Mesh, type Object3D } from 'three'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { hullMetres } from '../game/data/ship-dimensions'
@@ -152,9 +151,9 @@ export function gunClearance(component: HLGComponentInstance, part: HLGPartDefin
     const l = rotated ? part.footprint.w : part.footprint.h
     const h = part.category === 'bridge' ? 12 : part.category === 'funnel' ? 10 : 3
     const clearance: GunClearance = { body: { x: x - w / 2, y: y - l / 2, z, w, l, h }, barrels: [] }
-    const section = gallerySection(part.partId)
-    if (frame.profile.kind === 'battleship' && section) {
-      const scale = frame.l / BLENDER_REFERENCE_LENGTH
+    const section = gallerySection(part.partId, component.factoryGallery)
+    if (section) {
+      const scale = galleryScale(frame.l, frame.w, hull.shipType === 'cruiser')
       const across = scale * spec.beamCells / (2 * frame.w * MOUNT_BEAM_SCALE)
       const along = scale * (spec.lengthCells - 1) / (2 * frame.l * MOUNT_LENGTH_SCALE)
       const angle = component.rotation * Math.PI / 180
@@ -185,7 +184,9 @@ export function gunClearance(component: HLGComponentInstance, part: HLGPartDefin
 }
 
 export function bodiesInterfere(a: GunClearance, b: GunClearance): boolean {
-  return !!a.body && !!b.body && (hitsBody(a.body, b) || hitsBody(b.body, a))
+  if (!a.body || !b.body) return false
+  return hitsBody(a.body, b) || hitsBody(b.body, a) ||
+    !!a.decks?.some(left => b.decks?.some(right => intersects(left, right)))
 }
 
 function hitsBody(box: Box, other: GunClearance): boolean {

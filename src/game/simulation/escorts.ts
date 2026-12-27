@@ -1,7 +1,8 @@
 import { obstacleSteer, shipCollisionAvoidance } from './ai'
 import { TRANSPORT_ID } from './escort-deployment'
-import { formationOffset, stationFor, stations } from './escort-formation'
+import { formationOffset, screenHeading, stationFor, stations } from './escort-formation'
 import { movementScale } from './movement'
+import { hullTouchesLand } from './shore-contact'
 import { generateShipFireCommands } from './player-auto-commands'
 import type { CombatState, Command } from './types'
 
@@ -14,6 +15,8 @@ export function escortCommands(state: CombatState): Command[] {
   if (leader?.kind !== 'ship' || leader.destroyed || state.missionResult !== 'none') return []
   const commands: Command[] = []
   const convoy = state.entities.get(TRANSPORT_ID)
+  const heading = screenHeading(state, leader)
+  const emergency = !state.entryPath?.length && !state.extraction && leader.hp <= .4 * leader.maxHp
   const responseTicks = 60 * (1 - (leader.systems?.command ?? 0) / 200)
   for (const [index, station] of stations.entries()) {
     const ship = state.entities.get(station.id)
@@ -24,7 +27,21 @@ export function escortCommands(state: CombatState): Command[] {
       commands.push({ tick: state.tick, actorId: ship.id, type: 'stop' }, ...generateShipFireCommands(state, ship))
       continue
     }
-    const target = stationFor(anchor, formationOffset(station, index, order))
+    const following = !order || order === 'follow'
+    const closeGuard = following && emergency
+    let target = stationFor(anchor, formationOffset(station, index, closeGuard ? 'guard' : order))
+    // Keep explicit orders, especially transport guard and hold. Put one
+    // forward ship on the firing line and its partner on the near flank.
+    if (heading !== undefined && (order === 'screen' || following)) {
+      const front = closeGuard || order === 'screen' ? 0 : 2
+      if (index === front || index === front + 1) {
+        const point = stationFor({ ...leader, angle: heading }, {
+          forward: closeGuard ? 470 : order === 'screen' ? 1250 : 760,
+          side: index === front ? 0 : 370,
+        })
+        if (!hullTouchesLand(ship, point.x, point.y, state.mapObstacles)) target = point
+      }
+    }
     // Flagship command shortens the correction horizon without raising top speed.
     const vx = anchor.vel.x + (target.x - ship.pos.x) / responseTicks
     const vy = anchor.vel.y + (target.y - ship.pos.y) / responseTicks

@@ -5,6 +5,25 @@
   margin-top: 12px;
 }
 .sd-bridge-tabs > * { min-width: 0; min-height: 44px; }
+.sd-equipment-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 35%);
+  gap: 10px;
+  align-items: center;
+  margin-top: 8px;
+  --equipment-height: 146px;
+}
+.sd-bridge-research .sd-national-row[tabindex="0"] { cursor: pointer; }
+.sd-bridge-research .sd-national-row[data-preview-active="true"] { box-shadow: inset 0 0 0 2px #f6c56b; }
+@media (max-width: 700px) {
+  .sd-equipment-guide { grid-template-columns: minmax(0, 1fr); --equipment-height: 128px; }
+}
+.sd-bridge-models {
+  --comparison-rows: 5;
+  --equipment-height: clamp(122px, 18vh, 170px);
+}
+.sd-bridge-models .sd-bridge-shape svg { width: 38px; height: 38px; }
+.sd-bridge-models .sd-national-row:focus-within { border-color: #f6c56b; }
 .sd-bridge-legend {
   display: flex;
   justify-content: space-between;
@@ -43,7 +62,7 @@
 .sd-root .sd-bridge-research button[data-develop]:enabled:hover { background: #986528; }
 .sd-root .sd-bridge-research [data-owned="true"] button:disabled { background: #103734; color: #97f0d4; }
 @media (max-width: 700px) {
-  .sd-bridge-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sd-bridge-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
   .sd-bridge-tabs select { grid-column: 1 / -1; }
   .sd-tech .sd-bridge-tabs button { font-size: 13px; padding-inline: 2px; }
   .sd-bridge-research .sd-lab-guide::after { content: ' 横にスクロールして比較できます。'; }

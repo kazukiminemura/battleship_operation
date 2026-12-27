@@ -3,6 +3,8 @@ import { initialProgress, outfitFleet } from '../../src/game/campaign/progress'
 import { newCareer, sortieStage } from '../../src/game/campaign/career'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { WORLD_SIZE } from '../../src/game/simulation/movement'
+import { courseBlocked } from '../../src/game/simulation/shore-contact'
+import { deployEscorts } from '../../src/game/simulation/escorts'
 import { assignment, prepareOperation, stepOperation } from '../../src/game/simulation/operations'
 import { stepBonusMission } from '../../src/game/simulation/bonus-mission'
 import { TICKS_PER_SECOND as TPS } from '../../src/game/simulation/ticker'
@@ -30,7 +32,7 @@ it('moves every engagement closer to mid-map without clipping the shoreline', ()
   }
 })
 
-it('places all 180 starts offshore, over 20 km from enemy ships, with consistent enemy positions', () => {
+it('provides 180 shorter offshore approaches with a safe battleship course and room for nine escorts', () => {
   for (const chart of STATIC_DATA.stages) {
     const origins = new Set<string>()
     const positions = new Set<string>()
@@ -47,7 +49,20 @@ it('places all 180 starts offshore, over 20 km from enemy ships, with consistent
       const enemies = [...state.entities.values()].filter((e): e is ShipEntity => e.kind === 'ship' && e.team === 'enemy')
       positions.add(JSON.stringify(enemies.map(e => e.pos)))
       const nearest = Math.min(...enemies.map(e => Math.hypot(e.pos.x - player.pos.x, e.pos.y - player.pos.y)))
-      expect(nearest, chart.name + approach).toBeGreaterThan(20_000)
+      const label = chart.stage + ' ' + approach
+      expect(nearest, label).toBeGreaterThanOrEqual(10_000)
+      const fleet = deployEscorts(state, Array(9).fill('escort-5'))
+      expect(fleet.entities.size - state.entities.size, label).toBe(9)
+      let pos = player.pos
+      let length = 0
+      for (const point of state.entryPath!) {
+        const dx = point.x - pos.x, dy = point.y - pos.y
+        const distance = Math.hypot(dx, dy)
+        expect(courseBlocked({ ...player, pos }, Math.atan2(dy, dx), distance, state.mapObstacles), label).toBe(false)
+        length += distance
+        pos = { ...point, z: 0 }
+      }
+      expect(length, label).toBeLessThan(20_000)
       expect(state.entryPath!.at(-1)).toEqual({ x: chart.deployment.x, y: chart.deployment.y })
       expect(enemies[0]!.weapons[0]!.damageRate).toBe({ standard: 1, flank: .8, direct: 1.2 }[approach])
     }
