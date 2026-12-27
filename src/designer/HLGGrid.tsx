@@ -1,3 +1,4 @@
+import { usePlacementMap } from './usePlacementMap'
 import { placementTargets, COPY_PREVIEW_ID, type ComponentMovePreview } from './design-preview'
 import { drawingFrame, partDrawing } from './drawing-frame'
 import { gunObstructions } from './gun-obstructions'
@@ -9,6 +10,7 @@ import { createPortal } from 'react-dom'
 import { isGunMount, normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import { GunBarrelOverlay } from './GunBarrelOverlay'
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -74,6 +76,37 @@ function PartCursor({ part, barrels }: { part?: HLGPartDefinition; barrels?: num
     {part && <PartSymbol part={barrels ? { ...part, barrels } : part} />}
   </div>, document.body)
 }
+
+// Keep the keyboard-accessible buttons mounted while overlays and placement change.
+const HullCells = memo(function HullCells({ hull }: { hull: ReturnType<typeof getHullsByClass>[number] }) {
+  const spec = hlgGridSpec(hull)
+  const cells = []
+  for (let r = 0; r < spec.rows; r++) {
+    for (let c = 0; c < spec.cols; c++) {
+      const cell = { c, r }
+      const inside = hlgCellIsInsideHull(hull, cell)
+      const zones = hlgCellZones(hull, cell)
+      const edgeClass = inside ? [
+        !hlgCellIsInsideHull(hull, { c, r: r - 1 }) ? ' sd-hlg-cell--edge-fore' : '',
+        !hlgCellIsInsideHull(hull, { c, r: r + 1 }) ? ' sd-hlg-cell--edge-aft' : '',
+        !hlgCellIsInsideHull(hull, { c: c - 1, r }) ? ' sd-hlg-cell--edge-port' : '',
+        !hlgCellIsInsideHull(hull, { c: c + 1, r }) ? ' sd-hlg-cell--edge-starboard' : '',
+      ].join('') : ''
+      cells.push(
+        <button
+          key={`${c},${r}`}
+          className={`sd-hlg-cell${inside ? ' sd-hlg-cell--inside' : ''}${zones.includes('side') ? ' sd-hlg-cell--side' : ''}${edgeClass}`}
+          style={{ gridColumn: spec.rows - r, gridRow: c + 1 }}
+          value={r * spec.cols + c}
+          type="button"
+          aria-label={`${c},${r}`}
+        />,
+      )
+    }
+  }
+
+  return <>{cells}</>
+})
 
 export function HLGGrid({
   ctrlCopyMode,
@@ -146,7 +179,10 @@ export function HLGGrid({
   const dragRef = useRef<DragState | null>(null)
   const suppressDropClick = useRef(false)
   const [drag, setDrag] = useState<DragState | null>(null)
-  const [pointerTile, setPointerTile] = useState<HLGCell | null>(null)
+  const [pointerTile, updatePointerTile] = useState<HLGCell | null>(null)
+  const setPointerTile = useCallback((tile: HLGCell | null) => {
+    updatePointerTile(previous => previous?.c === tile?.c && previous?.r === tile?.r ? previous : tile)
+  }, [])
   const mounted = design.components.find(item => item.instanceId === selectedComponentId)
   const ctrlTap = useRef<HLGComponentInstance | null>(null)
   const activePart = selectedPart ?? (mounted && HLG_PART_BY_ID[mounted.partId])
@@ -290,7 +326,11 @@ export function HLGGrid({
 
   const updateDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const next = dragAtPointer(event)
-    if (next !== dragRef.current) setDragState(next)
+    const previous = dragRef.current
+    if (next === previous || (next && previous && next.cell.c === previous.cell.c && next.cell.r === previous.cell.r &&
+      next.moved === previous.moved && next.copying === previous.copying && next.blocked === previous.blocked &&
+      next.deleteCandidate === previous.deleteCandidate)) return
+    setDragState(next)
   }
 
   const finishDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -412,42 +452,15 @@ export function HLGGrid({
         fill="none" stroke="currentColor" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
     </svg>
   }
-  const cells = []
-  for (let r = 0; r < spec.rows; r++) {
-    for (let c = 0; c < spec.cols; c++) {
-      const cell = { c, r }
-      const inside = hlgCellIsInsideHull(hull, cell)
-      const zones = hlgCellZones(hull, cell)
-      const candidate = legalCells.has(r * spec.cols + c)
-      const vacant = vacantCells?.has(r * spec.cols + c)
-      const covered = targets.has(r * spec.cols + c)
-      const cellAction = selectedPart ? '配置' : '移動'
-      const edgeClass = inside ? [
-        !hlgCellIsInsideHull(hull, { c, r: r - 1 }) ? ' sd-hlg-cell--edge-fore' : '',
-        !hlgCellIsInsideHull(hull, { c, r: r + 1 }) ? ' sd-hlg-cell--edge-aft' : '',
-        !hlgCellIsInsideHull(hull, { c: c - 1, r }) ? ' sd-hlg-cell--edge-port' : '',
-        !hlgCellIsInsideHull(hull, { c: c + 1, r }) ? ' sd-hlg-cell--edge-starboard' : '',
-      ].join('') : ''
-      cells.push(
-        <button
-          key={`${c},${r}`}
-          data-vacant={vacant || undefined}
-          data-move-target={hoverCell?.r === r && hoverCell.c === c || undefined}
-          className={`sd-hlg-cell${inside ? ' sd-hlg-cell--inside' : ''}${zones.includes('side') ? ' sd-hlg-cell--side' : ''}${candidate ? selectedPart ? ' sd-hlg-cell--valid' : ' sd-hlg-cell--movable' : covered ? ' sd-hlg-cell--snap' : ''}${edgeClass}`}
-          style={{ gridColumn: spec.rows - r, gridRow: c + 1 }}
-          onMouseEnter={() => setPointerTile(cell)}
-          onFocus={() => setPointerTile(cell)}
-          onClick={() => {
-            setPointerTile(cell)
-            onCellClick(snap(cell))
-          }}
-          type="button"
-          aria-label={`${c},${r}`}
-          aria-description={covered ? `${cellAction}できます` : vacant ? '空きマス' : undefined}
-        />,
-      )
-    }
+  // Delegate to the tile layer so all buttons share the current snap targets.
+  const pointAtTile = (target: EventTarget) => {
+    if (!(target instanceof HTMLButtonElement)) return
+    const index = Number(target.value)
+    const cell = { c: index % spec.cols, r: Math.floor(index / spec.cols) }
+    setPointerTile(cell)
+    return cell
   }
+  const placementMap = usePlacementMap(gridRef, spec, legalCells, targets, vacantCells, !!selectedPart, hoverCell)
 
   return (
     <div className="sd-hlg-grid-wrap" style={{ width: `min(100cqw, ${100000 / (frame.beam + 70)}cqh)`, aspectRatio: `1000 / ${frame.beam + 70}` }}>
@@ -473,7 +486,14 @@ export function HLGGrid({
         {sideLayer && sidePreview && createPortal(
           <SideGhost frame={frame} component={sidePreview} valid={previewComponent ? placementValid : !!moving && moveValid} />, sideLayer)}
         <HullPlanOutline hull={hull} design={drawingDesign} refitPlan={refitPlan} selectedId={selectedComponentId} showMachinery={layer === 'deck'} />
-        {cells}
+        <div className="sd-hlg-tiles" onFocus={event => pointAtTile(event.target)}
+          onClick={event => {
+            const cell = pointAtTile(event.target)
+            if (cell) onCellClick(snap(cell))
+          }}>
+          <HullCells key={spec.cols} hull={hull} />
+        </div>
+        <canvas ref={placementMap} className="sd-placement-map" aria-hidden="true" />
         <VitalPartGuide spec={spec} components={previewComponent && placementValid
           ? [...drawingDesign.components, previewComponent] : drawingDesign.components} />
         {layer === 'deck' && <GunBarrelOverlay hull={hull} design={drawingDesign} selectedId={selectedComponentId}
@@ -548,6 +568,7 @@ export function HLGGrid({
               }}
               type="button"
               aria-pressed={selected}
+              data-move-source={selected && !!hoverCell && !!moving && !ctrlCopyMode && !drag?.copying || undefined}
               data-vital={vital}
               aria-description={vpLabel}
               data-blocked={blocked.has(component.instanceId) || undefined}

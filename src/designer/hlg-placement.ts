@@ -7,14 +7,14 @@ import {
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { MAX_WEAPON_SLOTS } from '../game/simulation/types'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
-import type { HLGDesign, HLGComponentInstance, HLGPartDefinition, HLGCell, HLGRotation } from './hlg-types'
+import type { HLGDesign, HLGComponentInstance, HLGPartDefinition, HLGCell, HLGRotation, HLGGridSpec } from './hlg-types'
 import {
   hlgGridSpec, componentRect, turretRing, depthMount, hlgCellZones, placementRotation,
   hlgCellIsInsideHull, clamp,
 } from './hlg-grid'
 import { fitsHullClass, HLG_PART_BY_ID } from './hlg-parts'
-import { calculateWeight } from './hlg-armor'
-import { makeComponent, slotBarrels, nextAvailableWeaponSlot } from './hlg-slots'
+import { calculateWeight, isVitalPart } from './hlg-armor'
+import { makeComponent, mountedWeight, slotBarrels, nextAvailableWeaponSlot } from './hlg-slots'
 
 export const MAX_AUX_SLOTS = 8
 
@@ -78,14 +78,29 @@ export function modelRestriction(design: HLGDesign, candidate: HLGPartDefinition
 }
 
 export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): string[] {
+  return [...new Set(inspectDesign(hull, design).warnings)]
+}
+
+function measurePlacement(hull: HullCatalogEntry, spec: HLGGridSpec, component: HLGComponentInstance, part: HLGPartDefinition) {
+  return {
+    component, part, clearance: gunClearance(component, part, hull, spec),
+    rect: componentRect(component, part), ring: turretRing(component, part),
+  }
+}
+
+type Placement = ReturnType<typeof measurePlacement>
+
+// A scan includes the moving component in the loadout checks, but defers its geometry.
+function inspectDesign(hull: HullCatalogEntry, design: HLGDesign, moving?: HLGComponentInstance) {
   const warnings: string[] = []
   const spec = hlgGridSpec(hull)
-  const placements = design.components
-    .map(component => ({ component, part: HLG_PART_BY_ID[component.partId] }))
-    .filter((item): item is { component: HLGComponentInstance; part: HLGPartDefinition } => !!item.part)
   const weaponSlots = new Map<number, string>()
   const installedModels = new Map<string, HLGPartDefinition>()
-  for (const { component, part } of placements) {
+  let auxiliaryCount = 0
+  for (const component of design.components) {
+    const part = HLG_PART_BY_ID[component.partId]
+    if (!part) continue
+    if (part.category === 'aux') auxiliaryCount++
     const group = modelGroup(part)
     if (group) {
       const previous = installedModels.get(group)
@@ -103,10 +118,13 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
     weaponSlots.set(slot, part.partId)
   }
   const auxiliarySeries = new Map<string, string>()
-  if (placements.filter(({ part }) => part.category === 'aux').length > MAX_AUX_SLOTS) {
+  if (auxiliaryCount > MAX_AUX_SLOTS) {
     warnings.push(`補助兵装は${MAX_AUX_SLOTS}基までです。超過分を外してください`)
   }
-  for (const { component, part } of placements) {
+  const checked: Placement[] = []
+  for (const component of design.components) {
+    const part = HLG_PART_BY_ID[component.partId]
+    if (!part) continue
     if (!fitsHullClass(part, hull)) warnings.push(`${part.name}はこの艦種に搭載できません`)
     if (part.category === 'aux') {
       if (part.seriesId) {
@@ -119,58 +137,60 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
       }
       continue
     }
+    if (component === moving) continue
     if (!isPlacementInsideHull(hull, component, part)) warnings.push(`${part.name}が船体外にはみ出しています`)
     if (!isZoneAllowed(hull, component, part)) {
       warnings.push(isMachinery(part.category) || part.category === 'bridge'
         ? `${part.name}の配置区画は船体中央部${part.allowedZones.includes('aft') ? '・後部' : ''}のみです`
         : `${part.name}の配置区画が不正です`)
     }
+    checked.push(measurePlacement(hull, spec, component, part))
   }
-  const checked = placements.filter(p => p.part.category !== 'aux').map(p => ({
-    ...p, clearance: gunClearance(p.component, p.part, hull, spec),
-    rect: componentRect(p.component, p.part), ring: turretRing(p.component, p.part),
-  }))
   for (const [i, a] of checked.entries()) {
-    // Pivot-mounted weapons still use their full geometry for collisions.
-    if (hull.shipType === 'cruiser' && a.clearance.decks?.some(deck => !weaponFitsHull(hull, spec, deck))) {
-      warnings.push(a.part.name + 'の対空砲座が船体外にはみ出します（船体中央へ移動）')
-    }
-    if (a.part.deckSupport === 'base' && a.clearance.body && !weaponFitsHull(hull, spec, a.clearance.body, a.ring)) {
-      warnings.push(`${a.part.name}の${a.ring ? '砲台下部' : '台座'}が船体外にはみ出します（船体中央へ移動）`)
-    }
-    const depth = depthMount(a.part)
-    if (depth && a.clearance.body) {
-      const { c, r } = a.component.cell
-      const mount = cellToMount(c, r, spec)
-      const side = Math.abs(firingArcForWeapon('torpedo', mount).center) === Math.PI / 2
-      if (depth === 'stern' && mount.y <= .5) warnings.push(`${a.part.name}は艦尾に配置してください`)
-      else if (depth === 'rocket' && !side && !hlgCellZones(hull, a.component.cell).includes('fore')) warnings.push(`${a.part.name}は艦首か舷側に配置してください`)
-      else {
-        const direction = placementRotation(spec, a.part, a.component.cell)
-        if (direction !== a.component.rotation) warnings.push(`${a.part.name}は投射方向に合わせて配置してください`)
-        const blocker = checked.find(b => a !== b && obstructsLaunch(a.clearance.body!, direction, b.clearance, spec))
-        if (blocker) warnings.push(`${a.part.name}の投射方向が${blocker.part.name}で塞がれています`)
-      }
-    }
-    for (let j = i + 1; j < checked.length; j++) {
-      const b = checked[j]
-      if (!b) continue
-      if (!componentsBlockEachOther(a.component, b.component)) {
-        const [gun, machine] = a.ring ? [a, b] : [b, a]
-        if (gun.ring && rectsOverlap(gun.ring, machine.rect)) {
-          warnings.push(`${gun.part.name}の旋回部が${machine.part.name}と干渉しています（位置を変更）`)
-        }
-        continue
-      }
-      if (barrelsInterfere(a.clearance, b.clearance)) {
-        warnings.push(`${a.part.name}と${b.part.name}の砲身・発射管が干渉しています（砲台高・向き・位置を変更）`)
-      }
-      if (rectsOverlap(a.rect, b.rect) || bodiesInterfere(a.clearance, b.clearance)) {
-        warnings.push(`${a.part.name}と${b.part.name}が重なっています`)
-      }
+    checkMount(hull, spec, a, checked, warnings)
+    for (let j = i + 1; j < checked.length; j++) interferes(a, checked[j]!, warnings)
+  }
+  return { warnings, checked }
+}
+
+function checkMount(hull: HullCatalogEntry, spec: HLGGridSpec, a: Placement, checked: Placement[], warnings: string[]) {
+  // Pivot-mounted weapons still use their full geometry for collisions.
+  if (hull.shipType === 'cruiser' && a.clearance.decks?.some(deck => !weaponFitsHull(hull, spec, deck))) {
+    warnings.push(a.part.name + 'の対空砲座が船体外にはみ出します（船体中央へ移動）')
+  }
+  if (a.part.deckSupport === 'base' && a.clearance.body && !weaponFitsHull(hull, spec, a.clearance.body, a.ring)) {
+    warnings.push(`${a.part.name}の${a.ring ? '砲台下部' : '台座'}が船体外にはみ出します（船体中央へ移動）`)
+  }
+  const depth = depthMount(a.part)
+  if (depth && a.clearance.body) {
+    const { c, r } = a.component.cell
+    const mount = cellToMount(c, r, spec)
+    const side = Math.abs(firingArcForWeapon('torpedo', mount).center) === Math.PI / 2
+    if (depth === 'stern' && mount.y <= .5) warnings.push(`${a.part.name}は艦尾に配置してください`)
+    else if (depth === 'rocket' && !side && !hlgCellZones(hull, a.component.cell).includes('fore')) warnings.push(`${a.part.name}は艦首か舷側に配置してください`)
+    else {
+      const direction = placementRotation(spec, a.part, a.component.cell)
+      if (direction !== a.component.rotation) warnings.push(`${a.part.name}は投射方向に合わせて配置してください`)
+      const blocker = checked.find(b => a !== b && obstructsLaunch(a.clearance.body!, direction, b.clearance, spec))
+      if (blocker) warnings.push(`${a.part.name}の投射方向が${blocker.part.name}で塞がれています`)
     }
   }
-  return [...new Set(warnings)]
+}
+
+function interferes(a: Placement, b: Placement, warnings?: string[]) {
+  if (!componentsBlockEachOther(a.component, b.component)) {
+    const [gun, machine] = a.ring ? [a, b] : [b, a]
+    if (!gun.ring || !rectsOverlap(gun.ring, machine.rect)) return false
+    warnings?.push(`${gun.part.name}の旋回部が${machine.part.name}と干渉しています（位置を変更）`)
+    return true
+  }
+  const overlapsCell = rectsOverlap(a.rect, b.rect)
+  if (!warnings && overlapsCell) return true
+  const barrels = barrelsInterfere(a.clearance, b.clearance)
+  if (barrels) warnings?.push(`${a.part.name}と${b.part.name}の砲身・発射管が干渉しています（砲台高・向き・位置を変更）`)
+  const overlap = overlapsCell || bodiesInterfere(a.clearance, b.clearance)
+  if (overlap) warnings?.push(`${a.part.name}と${b.part.name}が重なっています`)
+  return barrels || overlap
 }
 
 export function canPlaceHLGPart(...args: Parameters<typeof placementIssue>): boolean {
@@ -184,6 +204,79 @@ export function placementIssue(hull: HullCatalogEntry, design: HLGDesign, part: 
   const issue = validateHLGDesign(hull, temp)[0]
   if (issue) return issue
   if (calculateWeight(hull, temp) > designHullSize(hull.templateId).maxWeight) return '重量が上限を超えます'
+}
+
+/** Reuse the fixed loadout and its clearances while testing one part at many positions. */
+export function preparePlacement(
+  hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition,
+  weaponSlot?: number, mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot), factoryGallery = false,
+  mirror?: (rotation: HLGRotation) => HLGRotation,
+): (cell: HLGCell, rotation: HLGRotation) => boolean {
+  if (part.category === 'aux') return () => false
+  // The full validator resolves saved and custom definitions by ID.
+  if (HLG_PART_BY_ID[part.partId] !== part) {
+    return (cell, rotation) => {
+      if (!canPlaceHLGPart(hull, design, part, cell, rotation, weaponSlot, mountHeight, barrels, factoryGallery)) return false
+      const center = hlgGridSpec(hull).centerC
+      if (!mirror || cell.c === center) return true
+      const first = { ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels, factoryGallery }
+      return canPlaceHLGPart(hull, { ...design, components: [...design.components, first] }, part,
+        { c: center * 2 - cell.c, r: cell.r }, mirror(rotation), weaponSlot, mountHeight, barrels)
+    }
+  }
+  const moving = { ...makeComponent(part, { c: 0, r: 0 }, 0, weaponSlot), mountHeight, barrels, factoryGallery }
+  const trial = { ...design, components: [...design.components, moving] }
+  const { checked, warnings } = inspectDesign(hull, trial, moving)
+  if (warnings.length) return () => false
+  const spec = hlgGridSpec(hull)
+  const launchers = checked.filter(item => depthMount(item.part) && item.clearance.body)
+  const limit = designHullSize(hull.templateId).maxWeight
+  // Only a vital part's longitudinal span can change the armour weight.
+  const fixedWeight = isVitalPart(part) ? undefined : calculateWeight(hull, trial)
+  if (fixedWeight !== undefined && fixedWeight > limit) return () => false
+  const weights = new Map<string, number>()
+  const mate = mirror ? { ...moving, factoryGallery: false } : null
+  const mateWeight = mate ? mountedWeight(part, barrels) : 0
+  function trialWeight(candidate: Placement) {
+    if (fixedWeight !== undefined) return fixedWeight
+    const key = candidate.component.cell.r + '/' + candidate.rect.h
+    const cached = weights.get(key)
+    if (cached !== undefined) return cached
+    const weight = calculateWeight(hull, trial)
+    weights.set(key, weight)
+    return weight
+  }
+  function clear(candidate: Placement) {
+    warnings.length = 0
+    checkMount(hull, spec, candidate, checked, warnings)
+    if (warnings.length) return false
+    // An existing rack must also retain its previously clear launch path.
+    for (const launcher of launchers) {
+      if (obstructsLaunch(launcher.clearance.body!, launcher.component.rotation, candidate.clearance, spec)) return false
+    }
+    for (const other of checked) if (interferes(other, candidate)) return false
+    return true
+  }
+  return (cell, rotation) => {
+    moving.cell = cell
+    moving.rotation = part.fixedRotation ?? rotation
+    if (!isPlacementInsideHull(hull, moving, part) || !isZoneAllowed(hull, moving, part)) return false
+    const candidate = measurePlacement(hull, spec, moving, part)
+    const weight = trialWeight(candidate)
+    if (weight > limit || !clear(candidate)) return false
+    if (!mate || !mirror || cell.c === spec.centerC) return true
+    // A mirrored mount shares the same longitudinal armour span.
+    if (weight + mateWeight > limit) return false
+    mate.cell = { c: spec.centerC * 2 - cell.c, r: cell.r }
+    mate.rotation = part.fixedRotation ?? mirror(rotation)
+    const opposite = measurePlacement(hull, spec, mate, part)
+    if (!clear(opposite) || interferes(candidate, opposite)) return false
+    if (depthMount(part)) {
+      checkMount(hull, spec, candidate, [opposite], warnings)
+      checkMount(hull, spec, opposite, [candidate], warnings)
+    }
+    return !warnings.length
+  }
 }
 
 export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, preferred: HLGCell, rotation?: HLGRotation, weaponSlot = nextAvailableWeaponSlot(design.components), mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot), factoryGallery = false): HLGCell | null {
@@ -203,15 +296,18 @@ export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, 
   }
   const distance = (cell: HLGCell) => (cell.r - clamped.r) ** 2 + (cell.c - clamped.c) ** 2
   candidates.sort((a, b) => distance(a) - distance(b))
-  return candidates.find(cell => canPlaceHLGPart(hull, design, part, cell, rotation ?? placementRotation(spec, part, cell), weaponSlot, mountHeight, barrels, factoryGallery)) ?? null
+  const accepts = preparePlacement(hull, design, part, weaponSlot, mountHeight, barrels, factoryGallery)
+  return candidates.find(cell => accepts(cell, rotation ?? placementRotation(spec, part, cell))) ?? null
 }
 
 export function isPlacementInsideHull(hull: HullCatalogEntry, component: HLGComponentInstance, part: HLGPartDefinition): boolean {
   const rect = componentRect(component, part)
+  // Each transverse slice is a single interval centred on the keel.
+  const left = Math.floor(rect.left), right = Math.ceil(rect.left + rect.w) - 1
+  const center = hlgGridSpec(hull).centerC
+  const c = center - left > right - center ? left : right
   for (let r = Math.floor(rect.top); r < Math.ceil(rect.top + rect.h); r++) {
-    for (let c = Math.floor(rect.left); c < Math.ceil(rect.left + rect.w); c++) {
-      if (!hlgCellIsInsideHull(hull, { c, r }, !part.type)) return false
-    }
+    if (!hlgCellIsInsideHull(hull, { c, r }, !part.type)) return false
   }
   return true
 }
@@ -219,11 +315,17 @@ export function isPlacementInsideHull(hull: HullCatalogEntry, component: HLGComp
 export function isZoneAllowed(hull: HullCatalogEntry, component: HLGComponentInstance, part: HLGPartDefinition): boolean {
   const rect = componentRect(component, part)
   const hasLengthLimit = part.allowedZones.some(zone => zone === 'fore' || zone === 'mid' || zone === 'aft')
-  for (let r = Math.floor(rect.top); r < Math.ceil(rect.top + rect.h); r++) {
+  // Longitudinal limits take priority. Otherwise zone membership depends
+  // only on the column, and every column admits internal equipment.
+  if (hasLengthLimit) {
+    for (let r = Math.floor(rect.top); r < Math.ceil(rect.top + rect.h); r++) {
+      const zone = hlgCellZones(hull, { c: 0, r })[0]!
+      if (!part.allowedZones.includes(zone)) return false
+    }
+  } else if (!part.allowedZones.includes('internal')) {
     for (let c = Math.floor(rect.left); c < Math.ceil(rect.left + rect.w); c++) {
-      const zones = hlgCellZones(hull, { c, r })
-      if (hasLengthLimit && !zones.some(zone => (zone === 'fore' || zone === 'mid' || zone === 'aft') && part.allowedZones.includes(zone))) return false
-      if (!zones.some(zone => part.allowedZones.includes(zone))) return false
+      const zone = hlgCellZones(hull, { c, r: 0 })[1]!
+      if (!part.allowedZones.includes(zone)) return false
     }
   }
   return true

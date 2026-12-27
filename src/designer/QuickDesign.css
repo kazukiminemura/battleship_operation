@@ -72,27 +72,26 @@
 .sd-root--design .sd-hlg-grid .sd-hlg-cell--inside {
   border: 0;
 }
-/* Keep the grid under the brighter placement marks, including snap-only cells. */
-.sd-root--design .sd-hlg-grid .sd-hlg-cell--inside:is(.sd-hlg-cell--valid, .sd-hlg-cell--movable, .sd-hlg-cell--snap) {
-  position: relative;
-  z-index: 1;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  cursor: pointer;
+/* Draw equipment above the candidate map, hover cells and barrel clearances.
+   Keep the active placement ghost and interaction labels on top. */
+.sd-hlg-grid .sd-plan-equipment { z-index: 7; }
+.sd-hlg-grid .sd-hlg-component { z-index: 8; }
+.sd-hlg-grid .sd-hlg-component.sd-hlg-component--selected { z-index: 36; }
+.sd-plan-equipment [data-selected-part], .sd-blueprint [data-selected-part] {
+  filter: drop-shadow(0 0 1px #02161f);
 }
-.sd-root--design .sd-hlg-grid .sd-hlg-cell--inside[data-vacant] {
-  background: #29ce8180;
-}
-.sd-root--design .sd-hlg-grid .sd-hlg-cell:is(.sd-hlg-cell--valid, .sd-hlg-cell--movable)::before {
-  content: "";
+.sd-placement-map {
   position: absolute;
   inset: 0;
-  background: #51efa1;
-  box-shadow: inset 1px 1px #073b4759;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
   pointer-events: none;
 }
-.sd-root--design .sd-hlg-grid .sd-hlg-cell:is(.sd-hlg-cell--valid, .sd-hlg-cell--movable):is(:hover, :focus-visible, [data-move-target])::before {
+.sd-root--design .sd-hlg-grid .sd-hlg-cell:is(:hover, :focus-visible, [data-move-target]):is(.sd-hlg-cell--valid, .sd-hlg-cell--movable) {
+  position: relative;
+  z-index: 2;
+  cursor: pointer;
   background: #deffeb;
   box-shadow: inset 0 0 0 1px #fff;
 }
@@ -109,6 +108,8 @@
   white-space: nowrap;
 }
 .sd-legal-key::before { content: '■ '; }
+/* Keep the original hit area for cancel/reselect, but draw only the destination. */
+.sd-root--design .sd-hlg-component[data-move-source] { opacity: 0; }
 .sd-root--design .sd-hlg-component--selected { outline: 2px solid #fff1ac; outline-offset: -2px; background: #ffca5455; }
 .sd-root--design .sd-mode-nav button { font-size: 13px; min-height: 32px; }
 .sd-root--design .sd-selection-toolbar .sd-context { font-size: 13px; overflow: hidden; text-overflow: ellipsis; flex: 1; }

@@ -1,6 +1,6 @@
 import { PartOutline } from './PartOutline'
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { sideDragCell, type ComponentMovePreview } from './design-preview'
+import { drawingOrder, sideDragCell, type ComponentMovePreview } from './design-preview'
 import { PartElevation } from './PartDrawing'
 import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import { DRAWING_HEIGHT, drawingFrame, deckDrawing, hullDrawing, partDrawing } from './drawing-frame'
@@ -79,6 +79,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
   const cell = pointerRow === null ? null : target(pointerRow)
   const part = source && HLG_PART_BY_ID[source.partId]
   const preview = source && part && cell ? { ...source, cell, rotation: placementRotation(spec, part, cell, source.rotation) } : null
+  const movingAway = preview && !placement && !dragRef.current?.copying && preview.cell.r !== source?.cell.r
   const stationPath = (rows: Set<number>) => Array.from(rows, row =>
     `M${frame.left + (spec.rows - row - 1) * pitch} 260h${pitch}v6h${-pitch}Z`).join(' ')
   const size = hullMetres(hull.templateId, hull.shipType)
@@ -119,6 +120,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
       return
     }
     cell.r = target(cell.r).r
+    if (cell.r === drag.cell.r) return
     drag.cell = cell
     onMovePreview?.(stations.has(cell.r) ? { instanceId: drag.id, cell } : null)
   }
@@ -162,7 +164,11 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
       <path d={deckDrawing(frame, design).side} transform={`translate(500 ${waterline})`} fill="none" stroke="#afd3d7" strokeWidth=".55" />
       {refitSide && <path data-refit-view="side" d={refitSide} transform={`translate(500 ${waterline})`} fill="none" stroke="#7ce6db" strokeWidth=".85" pointerEvents="none" />}
       <path d={`M10 ${waterline}H990`} stroke="#6ed3fc" strokeDasharray="8 4" />
-      {design.components.map(component => {
+      {freeStations.size > 0 && <path className="sd-free-stations" pointerEvents="none" d={stationPath(freeStations)}
+        fill="#339b75" stroke="#073b4759" strokeWidth=".8" shapeRendering="crispEdges" />}
+      {stations.size > 0 && <path className="sd-placement-stations" pointerEvents="none" d={stationPath(stations)}
+        fill="#51efa1" stroke="#073b4759" strokeWidth=".8" shapeRendering="crispEdges" />}
+      {drawingOrder(design, selectedId).map(component => {
         const part = HLG_PART_BY_ID[component.partId]
         if (!part || part.category === 'aux') return null
         const { x, deck, left, width, y, height, internal, mountHeight } = sideSelection(frame, component, part)
@@ -189,7 +195,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
         } : { 'aria-hidden': true, opacity: .35 }
         return <g key={component.instanceId} className={active ? 'sd-blueprint-part' : 'sd-blueprint-context'} data-selected={selected} {...controls}
           stroke={selected ? '#fff6b2' : internal ? '#cd8375' : '#d7bf62'} strokeWidth={selected ? 2.2 : 1}>
-          <rect className="sd-blueprint-hitbox" x={x + left} y={y} width={width} height={height} fill="transparent" stroke={selected ? '#fff0a1' : 'none'} strokeDasharray="3 2" strokeWidth=".7" pointerEvents="all" />
+          <rect className="sd-blueprint-hitbox" x={x + left} y={y} width={width} height={height} fill="transparent" stroke={selected && !movingAway ? '#fff0a1' : 'none'} strokeDasharray="3 2" strokeWidth=".7" pointerEvents="all" />
           <title>{`${part.name} / ${mountedWeight(part, component.barrels)}t / 砲台高 ${mountHeight}m`}</title>
           {ring && <g data-turret-ring="side" transform={`translate(${x} ${deck})`} pointerEvents="none"
             stroke={selected ? '#fff5be' : '#e3ad60'} strokeWidth=".85" fill="#d4933826">
@@ -203,10 +209,6 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
           {mountHeight > 0 && <text x={x} y={y - 14} textAnchor="middle" stroke="none" fill="#f4dfa1" fontSize="10">+{mountHeight}m</text>}
         </g>
       })}
-      {freeStations.size > 0 && <path className="sd-free-stations" pointerEvents="none" d={stationPath(freeStations)}
-        fill="#339b75" stroke="#073b4759" strokeWidth=".8" shapeRendering="crispEdges" />}
-      {stations.size > 0 && <path className="sd-placement-stations" pointerEvents="none" d={stationPath(stations)}
-        fill="#51efa1" stroke="#073b4759" strokeWidth=".8" shapeRendering="crispEdges" />}
       <path d="M20 270v10m0-5H980m0-5v10" stroke="#638c90" fill="none" />
       {frame.model.shape !== 'yukimura' && <text x="500" y="292" textAnchor="middle" fill="#bad6d8" fontSize="11">全長 {size.length} m ／ 全幅 {size.beam} m ／ 喫水 {size.draft} m</text>}
       <g ref={planLayer} pointerEvents="none" aria-hidden="true" />

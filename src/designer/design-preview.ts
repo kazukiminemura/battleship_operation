@@ -1,5 +1,13 @@
 import { HLG_PART_BY_ID, placementRotation, type HLGGridSpec, type HLGFootprint, type HLGCell, type HLGDesign } from './hlg-system'
 
+// SVG paints later siblings on top. Never reorder the saved layout.
+export function drawingOrder(design: HLGDesign, selectedId: string | null) {
+  const items = design.components
+  const index = selectedId ? items.findIndex(item => item.instanceId === selectedId) : -1
+  if (index < 0 || index === items.length - 1) return items
+  return [...items.slice(0, index), ...items.slice(index + 1), items[index]!]
+}
+
 export interface ComponentMovePreview { instanceId: string; cell: HLGCell; copying?: boolean; hovering?: boolean; hidden?: boolean }
 export const COPY_PREVIEW_ID = 'design-copy-preview'
 

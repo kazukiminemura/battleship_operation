@@ -1,4 +1,37 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
+
+const mapColors = {
+  valid: [81, 239, 161, 255],
+  vacant: [41, 206, 129, 128],
+  clear: [0, 0, 0, 0],
+}
+
+export async function expectPlacementColor(tiles: Locator, color: keyof typeof mapColors) {
+  await expect(tiles.first()).toBeVisible()
+  await expect(tiles.page().locator('canvas.sd-placement-map')).toBeVisible()
+  await expect.poll(() => tiles.evaluateAll((cells, expected) => {
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas.sd-placement-map')!
+    const bounds = canvas.getBoundingClientRect()
+    const { width, height } = canvas
+    const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data
+    for (const cell of cells) {
+      const rect = cell.getBoundingClientRect()
+      // Sample across larger tiles to detect gaps after UI scaling or zoom.
+      const points = Math.min(rect.width, rect.height) >= 12 ? [0.25, 0.5, 0.75] : [0.5]
+      for (const point of points) {
+        const x = Math.floor((rect.left + rect.width * point - bounds.left) * width / bounds.width)
+        const y = Math.floor((rect.top + rect.height * point - bounds.top) * height / bounds.height)
+        const offset = (y * width + x) * 4
+        const actual = pixels.slice(offset, offset + 4)
+        // Translucent colours can round by one channel value during alpha conversion.
+        if (!expected.every((value, i) => Math.abs(actual[i]! - value) <= 1)) {
+          return { tile: cell.getAttribute('aria-label'), x, y, actual: [...actual], expected }
+        }
+      }
+    }
+    return cells.length ? null : 'missing tiles'
+  }, mapColors[color])).toBeNull()
+}
 
 export async function openPort(page: Page, shipClass?: 'cruiser' | 'battleship'): Promise<void> {
   if (shipClass) await page.addInitScript(type => {

@@ -1,4 +1,4 @@
-import { openDesigner, selectHull, openPartShortcuts } from './designer-helpers'
+import { expectPlacementColor, openDesigner, selectHull, openPartShortcuts } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
 for (const [area, name, finishWithEscape] of [
@@ -19,8 +19,7 @@ for (const [area, name, finishWithEscape] of [
     if (area === '兵装設計') await page.getByLabel('左右対称配置').uncheck()
 
     const valid = page.locator('.sd-hlg-cell--valid')
-    await expect(valid.first()).toBeVisible()
-    expect(await valid.first().evaluate(tile => getComputedStyle(tile, '::before').backgroundColor)).toBe('rgb(81, 239, 161)')
+    await expectPlacementColor(valid, 'valid')
     if (area === '機関設計') {
       // The starter destroyer has enough beam here, but the stern is outside the engine room.
       const stern = page.locator('.sd-hlg-cell[aria-label="7,95"]')

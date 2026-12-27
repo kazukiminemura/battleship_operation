@@ -442,6 +442,16 @@
   color: #e6ffe9;
 }
 
+/* Keep the dense button grid out of the moving overlay layout. */
+.sd-hlg-tiles {
+  display: grid;
+  position: absolute;
+  inset: 0;
+  grid-template-columns: inherit;
+  grid-template-rows: inherit;
+  gap: inherit;
+}
+
 .sd-hlg-cell {
   min-width: 0;
   min-height: 0;

@@ -1,4 +1,4 @@
-import { openPartShortcuts } from './designer-helpers'
+import { expectPlacementColor, openPartShortcuts } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
 test('the hull grid stays visible when switching from free space to exact mount locations', async ({ page }) => {
@@ -10,7 +10,7 @@ test('the hull grid stays visible when switching from free space to exact mount 
   const free = page.locator('.sd-hlg-cell[data-vacant]')
   await expect(grid).toBeVisible()
   await expect(grid).toHaveAttribute('fill', /^url\(#/)
-  await expect(free.first()).toHaveCSS('background-color', 'rgba(41, 206, 129, 0.5)')
+  await expectPlacementColor(free, 'vacant')
   const deck = await free.count()
   expect(deck).toBeLessThan(await page.locator('.sd-hlg-cell--inside').count())
   await page.getByRole('button', { name: '機関設計' }).click()
@@ -23,8 +23,20 @@ test('the hull grid stays visible when switching from free space to exact mount 
   await expect(grid).toBeVisible()
   await expect(free).toHaveCount(0)
   await expect(page.locator('.sd-hlg-cell--valid').first()).toBeVisible()
+  const equipment = page.locator('.sd-plan-equipment')
+  await expect(equipment.locator('path').first()).toBeVisible()
+  await expect(equipment).toHaveCSS('pointer-events', 'none')
+  expect(await equipment.evaluate(layer => {
+    const z = (element: Element) => Number(getComputedStyle(element).zIndex)
+    return ['.sd-placement-map', '.sd-barrel-overlay', '.sd-hull-plan-outline:not(.sd-plan-equipment)']
+      .every(selector => z(layer) > z(layer.parentElement!.querySelector(selector)!))
+  })).toBe(true)
+  expect(await page.locator('.sd-placement-stations').evaluate(stations =>
+    !!(stations.compareDocumentPosition((stations as SVGPathElement).ownerSVGElement!.querySelector('.sd-blueprint-part')!) & Node.DOCUMENT_POSITION_FOLLOWING)
+  )).toBe(true)
   await page.getByRole('button', { name: '配置を終了' }).click()
   await expect(free).toHaveCount(deck)
+  await expectPlacementColor(free, 'vacant')
 })
 
 test('engine and weapon design switch the drawing, parts and mounted equipment together', async ({ page }, info) => {
@@ -335,22 +347,10 @@ test('gun, torpedo, turbine and boiler show bright centres over the appropriate 
     if (name === 'タービン') await page.getByRole('button', { name: '機関設計' }).click()
     await page.locator(`button.sd-hlg-component[aria-label^="${name}"]`).first().click()
     const marked = page.locator('.sd-hlg-cell--movable')
-    await expect(marked.first()).toBeVisible()
-    const connected = await marked.evaluateAll(tiles => tiles.every(tile => {
-      const style = getComputedStyle(tile, '::before')
-      // Both dimensions must use CSS pixels before the large-screen zoom.
-      const cell = getComputedStyle(tile)
-      return style.width === cell.width && style.height === cell.height &&
-        style.left === '0px' && style.top === '0px'
-    }))
-    expect(connected).toBe(true)
+    await expectPlacementColor(marked, 'valid')
     await expect(page.locator('.sd-hlg-grid')).toHaveCSS('gap', '0px')
     const fringe = page.locator('.sd-hlg-cell--snap')
-    await expect(fringe.first()).toBeAttached()
-    const background = name === 'タービン' || name === 'ボイラー' ? 'rgba(41, 206, 129, 0.5)' : 'rgba(0, 0, 0, 0)'
-    expect(await fringe.evaluateAll((tiles, color) => tiles.every(tile =>
-      getComputedStyle(tile).backgroundColor === color &&
-      getComputedStyle(tile, '::before').content === 'none'), background)).toBe(true)
+    await expectPlacementColor(fringe, name === 'タービン' || name === 'ボイラー' ? 'vacant' : 'clear')
   }
 })
 

@@ -1,3 +1,4 @@
+import { preparePlacement } from './hlg-placement'
 import { gallerySection } from '../game/data/yamato-aa'
 import { fitsHullClass, galleryOptions } from './hlg-parts'
 import { armamentQuote, buyArmaments } from './armament-cost'
@@ -158,9 +159,11 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       ?? options[savedHullIndex(options, 1)] ?? options[0]!
   })
   const initialShipType = initialHull.shipType
-  const canResume = initialHull.templateId === initialResult?.templateId && initialResult.shipType === initialShipType
-  const initialDesign = canResume
-    ? createDesignFromPrepResult(initialResult) : loadDesignerState(initialHull, 1, progress).design
+  const [initialDesign] = useState(() => {
+    const canResume = initialHull.templateId === initialResult?.templateId && initialResult.shipType === initialShipType
+    const saved = canResume ? createDesignFromPrepResult(initialResult) : loadDesignerState(initialHull, 1, progress).design
+    return createDesignForHull(initialHull, saved)
+  })
 
   const [step, setStep] = useState<Destination>(startAtPort ? 'port' : 'design')
   const previousStep = useRef(step)
@@ -174,7 +177,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
 
   const [shipType, setShipType] = useState<PlayerShipType>(initialShipType)
   const hullDrafts = useRef(new Map<string, { design: HLGDesign; mode?: OutfitMode }>())
-  const { design, mode: outfitMode, setDesign, resetDesign, undo, redo, canUndo, canRedo } = useDesignHistory(createDesignForHull(initialHull, initialDesign))
+  const { design, mode: outfitMode, setDesign, resetDesign, undo, redo, canUndo, canRedo } = useDesignHistory(initialDesign)
   const [sideTab, setSideTab] = useState<'quick' | 'add' | 'parts' | 'loadout' | 'stats' | 'armor'>('quick')
   const quick = sideTab === 'quick'
   const [notice, setNotice] = useState('')
@@ -303,12 +306,17 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const selectedMate = mirrorPlacement && !movePreviewCopy && !placementPart ? partner : null
   const mateId = selectedMate?.instanceId
   const placementRestriction = placementPart && modelRestriction(design, placementPart)
+  // A history edit changes the design identity. Keep only recent selections on this layout.
+  const placementCache = useMemo(() => new Map<string, Set<number>>(), [hull, design])
   // Pointer movement changes the ghost, not the set of legal cells.
   const legalCells = useMemo(() => {
     const valid = new Set<number>()
     const source = placementPart ? null : selectedComponent
     const part = placementPart ?? selectedDefinition
     if (!part || placementRestriction || part.category === 'aux' || (!source && part.type && selectedPlacementSlot == null)) return valid
+    const key = JSON.stringify([part.partId, source?.instanceId, mateId, movePreviewCopy, selectedPlacementSlot, placementHeight, copyRotation])
+    const cached = placementCache.get(key)
+    if (cached) return cached
     const spec = hlgGridSpec(hull)
     const base = source && !movePreviewCopy
       ? { ...design, components: design.components.filter(item => item !== source && item !== selectedMate) }
@@ -316,18 +324,25 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     const slot = source ? source.weaponSlot : selectedPlacementSlot ?? undefined
     const height = source ? source.mountHeight : placementHeight
     const barrels = source?.barrels ?? slotBarrels(design, part, slot)
+    const mirror = selectedMate ? (rotation: HLGRotation) => mirroredRotation(part, rotation) : undefined
+    const accepts = preparePlacement(hull, base, part, slot, height, barrels, !movePreviewCopy && source?.factoryGallery, mirror)
     for (let r = 0; r < spec.rows; r++) {
       for (let c = 0; c < spec.cols; c++) {
         const cell = { c, r }
         if (!hlgCellIsInsideHull(hull, cell)) continue
         const rotation = placementRotation(spec, part, cell, source?.rotation ?? copyRotation)
-        if (!canPlaceHLGPart(hull, base, part, cell, rotation, slot, height, barrels, !movePreviewCopy && source?.factoryGallery)) continue
-        if (selectedMate && source && mirrorWeaponEdit(hull, design, source, cell, true).status === 'blocked') continue
+        // An unmoved pair retains its manually set facing, even on a cell that normally auto-rotates.
+        if (selectedMate && source && cell.r === source.cell.r && cell.c === source.cell.c && rotation !== source.rotation) {
+          if (!canPlaceHLGPart(hull, base, part, cell, rotation, slot, height, barrels, source.factoryGallery) ||
+            mirrorWeaponEdit(hull, design, source, cell, true).status === 'blocked') continue
+        } else if (!accepts(cell, rotation)) continue
         valid.add(r * spec.cols + c)
       }
     }
+    if (placementCache.size >= 8) placementCache.delete(placementCache.keys().next().value!)
+    placementCache.set(key, valid)
     return valid
-  }, [hull, design, placementPart, placementRestriction, selectedComponent, selectedDefinition, selectedPlacementSlot, placementHeight, selectedMate, movePreviewCopy, copyRotation])
+  }, [hull, design, placementPart, placementRestriction, selectedComponent, selectedDefinition, selectedPlacementSlot, placementHeight, selectedMate, movePreviewCopy, copyRotation, mateId, placementCache])
 
   // Empty space is only a visual guide. Snapping always uses the selected part's legal cells.
   const vacantCells = useMemo(() => {
@@ -384,8 +399,16 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
 
   useEffect(() => {
     if (!draggingPartId) return
+    let frame = 0
+    let x = 0, y = 0
     const handlePointerMove = (event: PointerEvent) => {
-      setPaletteDrag(current => current ? { ...current, x: event.clientX, y: event.clientY } : null)
+      x = event.clientX
+      y = event.clientY
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        setPaletteDrag(current => current && (current.x !== x || current.y !== y) ? { ...current, x, y } : current)
+      })
     }
     const finishPaletteDrag = (event: PointerEvent) => {
       if (event.type === 'pointerup') {
@@ -397,6 +420,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     window.addEventListener('pointerup', finishPaletteDrag, { once: true })
     window.addEventListener('pointercancel', finishPaletteDrag, { once: true })
     return () => {
+      cancelAnimationFrame(frame)
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', finishPaletteDrag)
       window.removeEventListener('pointercancel', finishPaletteDrag)
