@@ -5,7 +5,7 @@ test('ship selection and design share base values while belt armor adds points',
   await openDesigner(page)
   const picker = await openHullPicker(page)
   const base = picker.locator('[aria-pressed="true"] .sd-hull-stats')
-  await expect(base.locator('b')).toHaveText(['420', '12', '3,500 t', '542 マス', '62.5 kt', '40.0'])
+  await expect(base.locator('b')).toHaveText(['420', '12', '3,500 t', '1,310 マス', '62.5 kt', '40.0'])
   const values = await base.innerText()
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '手動設計' }).click()

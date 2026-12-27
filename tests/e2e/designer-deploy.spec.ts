@@ -83,6 +83,8 @@ test('remove all equipment leaves a bare hull and supports undo and automatic re
   await expect(deck).toHaveCount(0)
   await page.getByRole('button', { name: '一括操作' }).click()
   await page.getByRole('button', { name: '初期化', exact: true }).click()
+  await expect(page.locator('button.sd-hlg-component--turbine')).toBeVisible()
+  await page.getByRole('button', { name: '兵装設計', exact: true }).click()
   await expect(deck).toHaveCount(installed)
 })
 

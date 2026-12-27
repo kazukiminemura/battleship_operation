@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { openPort } from './designer-helpers'
 
 test('inspect and rotate locked weapons without developing them or closing the tree', async ({ page }) => {
@@ -9,17 +9,19 @@ test('inspect and rotate locked weapons without developing them or closing the t
   await page.locator('[data-panel=tech]').click()
   const balance = page.locator('.sd-campaign-summary strong')
   const credits = await balance.innerText()
-  const snapshot = (selector: string) => page.locator(selector).first().evaluate(node => {
+  const snapshot = (preview: Locator) => preview.locator('canvas').evaluate(node => {
     const canvas = node as HTMLCanvasElement
     const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
     return data.reduce((sum, n, i) => i % 4 === 3 ? sum + n : sum, 0)
   })
-  await expect.poll(() => snapshot('.sd-gun-steps [data-preview] canvas')).toBeGreaterThan(0)
   const gun = page.locator('.sd-direct-project:has([data-reward="artillery-2.1"]) [data-preview]')
+  // Thumbnails are rendered only when the preview intersects the viewport.
+  await gun.scrollIntoViewIfNeeded()
+  await expect.poll(() => snapshot(gun)).toBeGreaterThan(0)
   await gun.click()
   const viewer = page.locator('dialog.sd-weapon-viewer')
   await expect(viewer).toContainText('25.4cm')
-  const frame = () => snapshot('.sd-weapon-viewer canvas')
+  const frame = () => snapshot(viewer)
   const initial = await frame()
   expect(initial).toBeGreaterThan(0)
   await viewer.getByText('右回転').click()

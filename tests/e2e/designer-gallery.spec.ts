@@ -20,13 +20,19 @@ test('selects both prototype structures from their outboard AA and encloses the 
   for (const battery of await batteries.all()) {
     const aa = (await battery.boundingBox())!
     await page.mouse.click(aa.x + aa.width / 2, aa.y + aa.height * .15)
+    // Move off the plan so both drawings show the installed guns, not the move preview.
+    await page.mouse.move(0, 0)
+    await expect(page.locator('.sd-move-ghost')).toHaveCount(0)
     const button = page.locator('.sd-hlg-component--selected')
     await expect(button).toHaveCount(1)
     names.add(await button.getAttribute('aria-label'))
     await page.screenshot({ path: info.outputPath(`gallery-${names.size}.png`) })
-    await expectContained(button, battery)
+    // Selection paints this structure last, so the previous index now points to another battery.
+    await expectContained(button, page.locator('.sd-hull-plan-outline [data-selected-part] path[data-battery]'))
     const side = page.locator('.sd-blueprint-part[data-selected="true"]')
     await expectContained(side.locator('.sd-blueprint-hitbox'), side.locator('path[data-battery]'))
+    await page.keyboard.press('Escape')
+    await expect(button).toHaveCount(0)
   }
   expect(names.size).toBe(2)
   const aa = (await batteries.first().boundingBox())!

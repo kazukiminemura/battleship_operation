@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test('4K battle controls respond at the positions of the enlarged labels', async ({ page }) => {
+  test.setTimeout(60_000) // Software rendering at 4K can take over 30 seconds.
   await page.setViewportSize({ width: 3840, height: 2160 })
   // Measure the painted labels independently of the game's hit regions.
   await page.addInitScript(() => {

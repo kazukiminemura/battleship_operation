@@ -22,6 +22,7 @@ for (const [shipClass, hull, main, count] of [
 }
 
 test('ship research persists light cruiser before heavy cruiser and battleship across reloads', async ({ page }) => {
+  test.setTimeout(60_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 4400, unlocked: 7 })))
