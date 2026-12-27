@@ -5,7 +5,7 @@ import { battleViewport } from './battle-viewport'
 import { drawSensorRings, sensorRanges } from './sensor-ranges'
 
 /** Minimal projection context required by the fog renderer. */
-export interface FogRenderContext {
+interface FogRenderContext {
   ctx: CanvasRenderingContext2D
   canvasWidth: number
   canvasHeight: number

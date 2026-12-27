@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { HAYATE_HULL, HAYATE_PIVOTS, HAYATE_SIZE, HAYATE_WEAPONS } from '../data/hayate'
 import { MODEL_UNITS_PER_METRE } from '../data/ship-dimensions'
-import parts from './assets/hayate-07.json'
+import { hayate as parts } from './ship-models'
 
 const unit = MODEL_UNITS_PER_METRE
 const steel = new Map<string, THREE.MeshStandardMaterial>()

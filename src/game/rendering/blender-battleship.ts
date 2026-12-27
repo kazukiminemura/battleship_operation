@@ -1,8 +1,6 @@
 import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js'
 import * as THREE from 'three'
-import destroyer from './assets/destroyer-kit.json'
-import cruiser from './assets/cruiser-kit.json'
-import battleship from './assets/battleship-kit.json'
+import { destroyer, cruiser, battleship } from './ship-models'
 import { timberTexture } from './naval-geometry'
 import { broadsideFinish, navalFinishTexture } from './naval-finish'
 

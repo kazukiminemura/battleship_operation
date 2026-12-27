@@ -79,10 +79,6 @@ export class CanvasRenderer {
     this.tiltAngle = Math.max(0.3, Math.min(1.2, angle))
   }
 
-  getTilt(): number {
-    return this.tiltAngle
-  }
-
   private resize(): void {
     this.canvas.width = window.innerWidth
     this.canvas.height = window.innerHeight

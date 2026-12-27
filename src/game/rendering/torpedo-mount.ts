@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { MODEL_UNITS_PER_METRE } from '../data/ship-dimensions'
-import kit from './assets/armament-kit.json'
+import { armament as kit } from './ship-models'
 import { barrelCount } from './barrel-layout'
 import { blenderEquipment } from './blender-battleship'
 import { MountParts } from './mount-parts'

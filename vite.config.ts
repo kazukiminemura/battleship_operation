@@ -8,10 +8,22 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: 'dist',
     target: 'es2022',
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         main: 'index.html',
         effects: 'effects.html',
+      },
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'three-core', test: /three\.core\.js$/ },
+            { name: 'three', test: /node_modules\/three\// },
+            { name: 'ui', test: /node_modules/ },
+            { name: 'coasts', test: /campaign-coasts\.json$/ },
+            { name: 'models', entriesAware: true, test: /\.json$/ },
+            { name: 'designer', entriesAware: true, test: /\/designer\// },
+          ],
+        },
       },
     },
   },

@@ -11,18 +11,15 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { buildYukimuraSnowman } from './yukimura-snowman'
 import { addHistoricalSuperstructure } from './historical-superstructure'
 import { addDesignedStructures } from './designed-structures'
-import type { DesignedStructure } from '../data/ship-design-layout'
+import type { DesignedStructure, DesignedWeapon } from '../data/ship-design-layout'
 import type { HullCatalogEntry } from '../data/hull-catalog'
 import { addWeapon, shipFrame, MATERIALS, MOUNT_LENGTH_SCALE, MOUNT_BEAM_SCALE } from './weapon-model'
 import { enemyDeckLayout, finishedHull, flightDeckHeight, hasFlightDeck } from './national-fittings'
-import type { DesignedWeapon as ShipDesignerPreviewWeapon } from '../data/ship-design-layout'
-
-export type { ShipDesignerPreviewWeapon }
 
 export interface ShipDesignerPreviewConfig {
   hull: HullCatalogEntry
   refits?: readonly string[]
-  weapons: ShipDesignerPreviewWeapon[]
+  weapons: DesignedWeapon[]
   towerMount: { x: number; y: number }
   armorBonus: number
   structures?: DesignedStructure[]
@@ -56,7 +53,6 @@ export class ThreeShipDesignerRenderer {
   }
   private currentKey = ''
   private framedHull = ''
-  private visible = false
 
   constructor() {
     this.container = document.createElement('div')
@@ -68,7 +64,6 @@ export class ThreeShipDesignerRenderer {
     this.container.style.height = '1px'
     this.container.style.zIndex = '110'
     this.container.style.pointerEvents = 'auto'
-    this.container.style.display = 'none'
     document.body.appendChild(this.container)
 
     this.scene.background = this.createSkyTexture()
@@ -105,17 +100,6 @@ export class ThreeShipDesignerRenderer {
     window.addEventListener('resize', this.onResizeRef)
   }
 
-  setViewportFromCanvas(canvas: HTMLCanvasElement, x: number, y: number, w: number, h: number): void {
-    const rect = canvas.getBoundingClientRect()
-    const scaleX = rect.width / Math.max(1, canvas.width)
-    const scaleY = rect.height / Math.max(1, canvas.height)
-    this.container.style.left = `${rect.left + x * scaleX}px`
-    this.container.style.top = `${rect.top + y * scaleY}px`
-    this.container.style.width = `${Math.max(1, w * scaleX)}px`
-    this.container.style.height = `${Math.max(1, h * scaleY)}px`
-    this.resize()
-  }
-
   setViewportFromElement(element: HTMLElement): void {
     const rect = element.getBoundingClientRect()
     this.container.style.left = `${rect.left}px`
@@ -126,8 +110,6 @@ export class ThreeShipDesignerRenderer {
   }
 
   show(config: ShipDesignerPreviewConfig): void {
-    this.visible = true
-    this.container.style.display = 'block'
     this.resize()
     const key = previewKey(config)
     if (key !== this.currentKey) {
@@ -136,13 +118,7 @@ export class ThreeShipDesignerRenderer {
     }
   }
 
-  hide(): void {
-    this.visible = false
-    this.container.style.display = 'none'
-  }
-
   update(): void {
-    if (!this.visible) return
     const elapsed = this.clock.getElapsedTime()
     this.waterUniforms.time.value = elapsed * .36
     this.shipRoot.rotation.y = Math.sin(elapsed * 0.18) * 0.05

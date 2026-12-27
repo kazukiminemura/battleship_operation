@@ -16,7 +16,7 @@ interface SternTrailPoint {
 
 const TRAIL_HISTORY = 84
 const TRAIL_RECORD_INTERVAL = 2
-export type WaterlinePoint = (ship: ShipEntity, longitudinal: number, lateral?: number) => { x: number; y: number } | undefined
+type WaterlinePoint = (ship: ShipEntity, longitudinal: number, lateral?: number) => { x: number; y: number } | undefined
 
 export class ShipWakeRenderer {
   private trails = new Map<string, SternTrailPoint[]>()
