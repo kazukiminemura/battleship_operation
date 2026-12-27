@@ -5,6 +5,29 @@ import { HULL_CATALOG, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
 import { finishedHull } from '../../src/game/rendering/national-fittings'
 import { buildShip } from '../../src/game/rendering/three-ship-designer-renderer'
 import { shipFrame } from '../../src/game/rendering/weapon-model'
+import { blenderShipPart } from '../../src/game/rendering/blender-battleship'
+
+it.each(['battleship', 'cruiser', 'destroyer'] as const)('keeps a continuous weather deck on %s', kind => {
+  const ship = blenderShipPart(kind, 'hull')
+  const steel = ship.getObjectByName('blender-surface-hull-deck') as Mesh
+  const wood = ship.getObjectByName('blender-surface-hull-timber') as Mesh | undefined
+  const belt = ship.getObjectByName('waterline-armour')
+  if (kind === 'destroyer') {
+    expect(wood).toBeUndefined()
+    expect(belt).toBeUndefined()
+    expect(steel.geometry.index!.count).toBeGreaterThan(0)
+    return
+  }
+  expect(belt).toBeDefined()
+  for (const key of ['position', 'normal', 'uv']) {
+    expect(steel.geometry.getAttribute(key)).toBe(wood!.geometry.getAttribute(key))
+  }
+  const longitudinal = (mesh: Mesh) => Array.from(mesh.geometry.index!.array,
+    index => mesh.geometry.getAttribute('position').getX(index))
+  const joint = Math.min(...longitudinal(steel))
+  expect(joint).toBeGreaterThan(0)
+  expect(joint).toEqual(Math.max(...longitudinal(wood!)))
+})
 
 function byName(name: string) {
   const hull = NATIONAL_HULLS.find(h => h.name === name)

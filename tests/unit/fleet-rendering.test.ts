@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createDebugState } from '../../src/game/data/masterdata'
 import { createShipVisual, rescaleShipVisual, useTacticalModel } from '../../src/game/rendering/combat-ship-visual'
 import { shipInViewport } from '../../src/game/rendering/ship-projection'
+import { batchRigidMeshes, disposeInstances } from '../../src/game/rendering/mount-parts'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
 const state = createDebugState()
@@ -18,6 +19,36 @@ function triangles(model: THREE.Object3D) {
 }
 
 describe('fleet rendering', () => {
+  it('draws repeated barrels together while retaining their positions after traverse', () => {
+    const mount = new THREE.Group()
+    mount.scale.setScalar(.45)
+    mount.rotation.y = .5
+    const housing = new THREE.Group()
+    housing.position.set(1, 2, 3)
+    mount.add(housing)
+    const tube = new THREE.Mesh(new THREE.BoxGeometry())
+    for (const x of [-1, 0, 1]) {
+      const part = tube.clone()
+      part.position.x = x
+      housing.add(part)
+    }
+    const reference = mount.clone()
+    batchRigidMeshes(mount)
+    const batch = mount.children.find(child => child instanceof THREE.InstancedMesh)!
+    expect(batch.count).toBe(3)
+    mount.rotation.y = reference.rotation.y = 1.2
+    const matrix = new THREE.Matrix4()
+    for (const [i, original] of reference.children[0]!.children.entries()) {
+      batch.getMatrixAt(i, matrix)
+      const point = batch.localToWorld(new THREE.Vector3().setFromMatrixPosition(matrix))
+      expect(point.distanceTo(original.getWorldPosition(new THREE.Vector3()))).toBeLessThan(1e-5)
+    }
+    let disposed = false
+    batch.addEventListener('dispose', () => { disposed = true })
+    disposeInstances(mount)
+    expect(disposed).toBe(true)
+  })
+
   it('keeps partially visible ships and their labels at every edge', () => {
     for (const xy of [[-30, 100], [1300, 360], [640, -24], [640, 744]] as const) {
       expect(shipInViewport(enemy, [...xy], .2, 1280, 720)).toBe(true)

@@ -68,14 +68,30 @@ export function wartimeHousing(mm: number, w: number, h: number, d: number, axes
   shell.name = light ? 'destroyer-shield' : !heavy ? 'cruiser-armor' : quad ? 'quad-armor' : massive ? 'superheavy-armor' : 'heavy-armor'
   const box = (material: THREE.Material, x: number, y: number, z: number, width: number, height: number, depth: number) =>
     parts.box(material, width * w, height * h, depth * d, x * w, y * h, z * d)
+  // Clipped corners leave room for the adjacent sight hoods and hatches.
+  const lid = (material: THREE.Material, x: number, y: number, z: number, width: number, height: number, depth: number) => {
+    const plate = new THREE.CylinderGeometry(1, 1, height * h, 8, 1, false, Math.PI / 8)
+    const diameter = 2 * Math.cos(Math.PI / 8)
+    parts.add(material, plate.scale(width * w / diameter, 1, depth * d / diameter), x * w, y * h, z * d)
+  }
+  const slot = mm * .00555 / w
+  const rise = (light ? .22 : .35) * h, run = (.45 - slope) * d
+  const stripHeight = Math.hypot(rise, run), stripAngle = Math.atan2(run, rise)
+  const faceStrip = (material: THREE.Material, x: number, width: number, depth: number) => {
+    const strip = new THREE.BoxGeometry(width * slot * w, stripHeight, depth * d)
+    parts.add(material, strip.rotateX(stripAngle), x, (light ? .89 : .825) * h, -(.45 + slope) * d / 2)
+  }
   for (const axis of axes) {
-    const x = axis / w, slot = mm * .00555 / w
+    const x = axis / w
     // A dark embrasure surrounds the canvas blast bag and follows the face slope.
     box(dark, x, .59, -.454, slot, light ? .38 : .28, .058)
-    const rise = (light ? .22 : .35) * h, run = (.45 - slope) * d
-    const slotPlate = new THREE.BoxGeometry(slot * w, Math.hypot(rise, run), .024 * d)
-    parts.add(edge, slotPlate.rotateX(Math.atan2(run, rise)), axis, (light ? .89 : .825) * h, -(.45 + slope) * d / 2)
-    if (!light) box(edge, x, 1.009, -.11, slot * .68, .021, .112)
+    faceStrip(edge, axis, 1, .017)
+    for (const side of [-1, 1]) faceStrip(roof, axis + side * .461 * slot * w, .078, .032)
+    if (!light) {
+      lid(edge, x, 1.009, -.136, slot * .68, .021, .112)
+      lid(paint, x, 1.022, -.136, slot * .56, .01, .092)
+      box(edge, x, 1.028, -.08, slot * .33, .018, .015)
+    }
   }
   if (light) {
     // Individual sighting hood and hinged access hatch on the roof.
@@ -84,6 +100,8 @@ export function wartimeHousing(mm: number, w: number, h: number, d: number, axes
     box(roof, -.22, 1.094, .025, .2, .020, .25)
     for (let i = -3; i <= 3; i++) box(dark, .066 * i, .39, .495, .014, .18, .019)
     parts.add(edge, new THREE.CylinderGeometry(.097 * w, .097 * w, .042 * h, 16), .17 * w, 1.02 * h, .19 * d)
+    parts.add(roof, new THREE.CylinderGeometry(.082 * w, .082 * w, .021 * h, 16), .17 * w, 1.05 * h, .19 * d)
+    box(edge, .17, 1.07, .19, .068, .021, .021)
     for (const x of [-.31, .31]) box(edge, x, 1.022, .24, .016, .05, .25)
   } else {
     // Protected sighting stations and transverse rangefinder with end windows.
@@ -91,17 +109,23 @@ export function wartimeHousing(mm: number, w: number, h: number, d: number, axes
     const z = massive ? .3 : .22
     box(edge, 0, y, z, 1, .18, .13)
     for (const side of [-1, 1]) {
-      box(paint, side * .48, y, z, .17, .265, .19)
-      box(dark, side * .5, y + .03, z - .099, .098, .093, .012)
-      box(roof, side * .48, y + .14, z, .17, .022, .205)
+      lid(edge, side * .48, y - .126, z, .158, .057, .18)
+      lid(paint, side * .48, y, z, .17, .265, .19)
+      lid(roof, side * .48, y + .14, z, .17, .022, .205)
+      const lens = .062 * h
+      const hood = new THREE.CylinderGeometry(lens, lens * 1.3, .048 * d, 10)
+      parts.add(edge, hood.rotateX(-Math.PI / 2), side * .505 * w, (y + .022) * h, (z - .102) * d)
+      parts.add(dark, new THREE.CylinderGeometry(lens * .78, lens * .78, .01 * d, 10).rotateX(-Math.PI / 2),
+        side * .505 * w, (y + .022) * h, (z - .122) * d)
       const x = side * (massive ? .29 : .315)
       box(paint, x, 1.039, .01, .092, .096, .167)
       box(dark, x, 1.054, -.076, .065, .035, .009)
       box(roof, x, 1.096, .01, .1, .02, .19)
     }
     if (heavy) {
-      box(edge, 0, 1.028, z, .59, .063, .149)
-      box(paint, 0, 1.06, z, .55, .025, .127)
+      lid(edge, 0, 1.028, z, .59, .063, .149)
+      lid(paint, 0, 1.06, z, .55, .025, .127)
+      for (const x of [-.18, .18]) box(roof, x, 1.074, z, .019, .025, .13)
       for (const x of quad ? [-.145, .145] : [0]) box(edge, x, 1.018, .05, .112, .04, .125)
     } else {
       for (let i = 0; i < 4; i++) box(edge, 0, 1.02, .17 + i * .046, .24, .044, .023)
@@ -111,6 +135,8 @@ export function wartimeHousing(mm: number, w: number, h: number, d: number, axes
     // Side access door, coaming and ladder rungs below the roof overhang.
     box(edge, side * .498, .432, .19, .004, .31, .145)
     box(paint, side * .5, .432, .19, .006, .276, .125)
+    for (const y of [.35, .51]) box(edge, side * .505, y, .251, .012, .048, .019)
+    box(edge, side * .505, .432, .154, .013, .022, .044)
     // Keep the hand clearance of the destroyer kit's outboard ladder.
     const rung = light ? .52 : .51
     for (let i = 0; i < 4; i++) {

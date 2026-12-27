@@ -1,3 +1,4 @@
+import { batchRigidMeshes, disposeInstances } from './mount-parts'
 import { buildRefitModel } from './refit-model'
 import { HAYATE_ID } from '../data/hayate'
 import { buildHayate } from './hayate-model'
@@ -32,7 +33,7 @@ export class ThreeShipDesignerRenderer {
   private readonly camera: THREE.PerspectiveCamera
   private readonly controls: OrbitControls
   private readonly shipRoot = new THREE.Group()
-  private readonly clock = new THREE.Clock()
+  private readonly started = performance.now()
   private readonly ocean = new Water(new THREE.PlaneGeometry(220, 220), {
     waterNormals: seaNormals(), waterColor: 0x17617a, sunColor: 0x93adbc,
     sunDirection: new THREE.Vector3(9, 14, 7).normalize(), distortionScale: 1.05, fog: true,
@@ -43,7 +44,6 @@ export class ThreeShipDesignerRenderer {
     normalSampler: THREE.IUniform<THREE.Texture>
     mirrorSampler: THREE.IUniform<THREE.Texture>
   }
-  private readonly onResizeRef = () => this.resize()
   private readonly resetView = () => {
     // Flush inertia before restoring the saved framing.
     this.controls.enableDamping = false
@@ -51,6 +51,7 @@ export class ThreeShipDesignerRenderer {
     this.controls.reset()
     this.controls.enableDamping = true
   }
+  private viewport?: DOMRect
   private currentKey = ''
   private framedHull = ''
 
@@ -75,7 +76,7 @@ export class ThreeShipDesignerRenderer {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 0.92
@@ -97,20 +98,25 @@ export class ThreeShipDesignerRenderer {
     this.setupLighting()
     this.setupOcean()
     this.scene.add(this.shipRoot)
-    window.addEventListener('resize', this.onResizeRef)
   }
 
   setViewportFromElement(element: HTMLElement): void {
     const rect = element.getBoundingClientRect()
-    this.container.style.left = `${rect.left}px`
-    this.container.style.top = `${rect.top}px`
-    this.container.style.width = `${Math.max(1, rect.width)}px`
-    this.container.style.height = `${Math.max(1, rect.height)}px`
-    this.resize()
+    const previous = this.viewport
+    this.viewport = rect
+    const style = this.container.style
+    if (rect.left !== previous?.left) style.left = `${rect.left}px`
+    if (rect.top !== previous?.top) style.top = `${rect.top}px`
+    if (rect.width === previous?.width && rect.height === previous.height) return
+    const width = Math.max(1, rect.width), height = Math.max(1, rect.height)
+    style.width = `${width}px`
+    style.height = `${height}px`
+    this.camera.aspect = width / height
+    this.camera.updateProjectionMatrix()
+    this.renderer.setSize(width, height, false)
   }
 
   show(config: ShipDesignerPreviewConfig): void {
-    this.resize()
     const key = previewKey(config)
     if (key !== this.currentKey) {
       this.currentKey = key
@@ -119,7 +125,7 @@ export class ThreeShipDesignerRenderer {
   }
 
   update(): void {
-    const elapsed = this.clock.getElapsedTime()
+    const elapsed = (performance.now() - this.started) / 1000
     this.waterUniforms.time.value = elapsed * .36
     this.shipRoot.rotation.y = Math.sin(elapsed * 0.18) * 0.05
     this.controls.update()
@@ -127,13 +133,14 @@ export class ThreeShipDesignerRenderer {
   }
 
   dispose(): void {
-    window.removeEventListener('resize', this.onResizeRef)
+    this.clearShip()
     this.renderer.domElement.removeEventListener('dblclick', this.resetView)
     this.controls.dispose()
     this.ocean.geometry.dispose()
     this.waterUniforms.normalSampler.value.dispose()
     this.waterUniforms.mirrorSampler.value.renderTarget?.dispose()
     this.ocean.material.dispose()
+    if (this.scene.background instanceof THREE.Texture) this.scene.background.dispose()
     this.renderer.dispose()
     this.container.remove()
   }
@@ -167,10 +174,14 @@ export class ThreeShipDesignerRenderer {
     this.scene.add(ocean)
   }
 
-  private rebuildShip(config: ShipDesignerPreviewConfig): void {
+  private clearShip(): void {
+    disposeInstances(this.shipRoot)
     this.shipRoot.clear()
+  }
+
+  private rebuildShip(config: ShipDesignerPreviewConfig): void {
+    this.clearShip()
     const ship = buildShip(config)
-    this.shipRoot.add(ship)
     if (this.framedHull !== config.hull.templateId) {
       this.framedHull = config.hull.templateId
       const bounds = new THREE.Box3().setFromObject(ship)
@@ -185,14 +196,8 @@ export class ThreeShipDesignerRenderer {
       this.controls.update()
       this.controls.saveState()
     }
-  }
-
-  private resize(): void {
-    const rect = this.container.getBoundingClientRect()
-    if (rect.width <= 1 || rect.height <= 1) return
-    this.camera.aspect = rect.width / rect.height
-    this.camera.updateProjectionMatrix()
-    this.renderer.setSize(rect.width, rect.height, false)
+    batchRigidMeshes(ship)
+    this.shipRoot.add(ship)
   }
 
   private createSkyTexture(): THREE.CanvasTexture {

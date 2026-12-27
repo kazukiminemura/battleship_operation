@@ -30,24 +30,30 @@ export function broadsideFinish(length: number, freeboard: number): THREE.DataTe
     const n = Math.imul(x + 31, 374761393) ^ Math.imul(y + 7, 668265263)
     return ((Math.imul(n ^ (n >>> 13), 1274126177) >>> 0) / 4294967296)
   }
+  const outlet = freeboard * width * .045 / .44
   for (let x = 0; x < width; x++) {
     const u = x / width
     const t = THREE.MathUtils.clamp((u - .60) / .28, 0, 1)
     const deck = length * freeboard * (1 + .14 / .44 * t * t * (3 - 2 * t))
     const port = Math.round((u - .12) / .022)
     const dx = (u - .12 - port * .022) * width
-    const drain = port >= 0 && port < 34 ? Math.exp(-dx * dx / 10) : 0
+    const wear = noise(port, 43)
+    const drain = port >= 0 && port < 34 ? wear ** 2 * Math.exp(-dx * dx / (2 + 11 * wear)) : 0
+    const beltTop = freeboard * width * .16 / .44 + (deck / length - freeboard) * width * .5
+    const wetHeight = 10 + noise(x, 1) * 5
+    const stain = .45 + noise(x, 3)
+    const grain = noise(x, 9) * 7
     for (let y = 0; y < height; y++) {
       const depth = (deck - y * length / width) * width / length
       const row = Math.floor(y / 14)
       const joint = (x + row * 29) % 83
       const plate = noise(Math.floor((x + row * 29) / 83), row)
       const seam = y % 14 === 0 || joint === 0
-      const belt = u > .17 && u < .81 && y < 29
-      const wet = Math.max(0, 1 - y / (10 + noise(x, 1) * 5))
-      const rust = depth > 16 ? drain * Math.exp(-(depth - 16) / 18) * (.4 + noise(x, 3)) : 0
-      const shade = 118 + plate * 12 + noise(x, y) * 7 - (seam ? 16 : 0)
-        - (belt ? 17 : 0) - wet * 46 - (depth < 2 ? 28 : 0) - noise(x, 9) * 8
+      const belt = u > .16 && u < .84 && y < beltTop
+      const wet = Math.max(0, 1 - y / wetHeight)
+      const rust = drain && depth > outlet ? drain * Math.exp(-(depth - outlet) / (6 + 19 * wear)) * stain : 0
+      const shade = 116 + plate * 9 + noise(x, y) * 7 - (seam ? 12 : 0)
+        - (belt ? 19 : 0) - wet * 48 - (depth < 2 ? 28 : 0) - grain
       const i = (y * width + x) * 4
       pixels[i] = shade - rust * 9
       pixels[i + 1] = shade + 10 - rust * 50

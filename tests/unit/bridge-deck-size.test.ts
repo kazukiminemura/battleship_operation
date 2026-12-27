@@ -23,6 +23,8 @@ it.each([['dd', 'destroyer'], ['ca', 'cruiser'], ['bb', 'battleship']] as const)
         root.updateMatrixWorld(true)
         // The battleship's independent AA battery has separate clearance boxes.
         const bridge = root.getObjectByName('national-bridge')!
+        // Wing fittings share the five palette materials and the raised rim.
+        expect(bridge.children.length).toBeLessThanOrEqual(6)
         const bounds = new Box3().setFromObject(bridge, true)
         const center = bridge.parent!.position
         for (const [axis, span] of [['x', rect.h * pitch / scale], ['z', rect.w * across / scale]] as const) {

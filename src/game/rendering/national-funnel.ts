@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { MountParts } from './mount-parts'
 import type { FunnelShape } from '../data/funnel-shape'
 import type { DesignedStructure } from '../data/ship-design-layout'
 import { MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE } from './weapon-model'
@@ -49,22 +49,17 @@ function scaled(ring: Ring, ratio: number, y = ring.y): Ring {
 
 function build(shape: FunnelShape, m: Palette) {
   const { rings } = shape
-  const batches = new Map<THREE.Material, THREE.BufferGeometry[]>()
-  function add(material: THREE.Material, geometry: THREE.BufferGeometry) {
-    if (!batches.has(material)) batches.set(material, [])
-    batches.get(material)!.push(geometry.deleteAttribute('uv'))
-  }
+  const parts = new MountParts()
   function rod(a: Point, b: Point, radius: number, material: THREE.Material) {
-    const dir = new THREE.Vector3(...b).sub(new THREE.Vector3(...a))
-    const g = new THREE.CylinderGeometry(radius, radius, dir.length(), radius > .01 ? 8 : 4)
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()))
-    add(material, g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2))
+    // The thin rails and ladder rungs meet at their ends. Cap only steam pipes.
+    const rail = radius <= .01
+    parts.rod(material, a, b, radius, rail ? 4 : 8, rail)
   }
   const reversed = THREE.ShapeUtils.isClockWise(rings[0]!.outline.map(([x, z]) => new THREE.Vector2(x, z)))
-  function skin(a: Ring, b: Ring, material: THREE.Material) {
+  function skin(a: Ring, b: Ring, material: THREE.Material, closed = true) {
     const vertices = [a, b].flatMap(r => r.outline.flatMap(([x, z]) => [x, r.y, z]))
     const n = a.outline.length, indices: number[] = []
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
       const j = (i + 1) % n
       indices.push(i, i + n, j)
       if (b.outline[i]![0] !== b.outline[j]![0] || b.outline[i]![1] !== b.outline[j]![1]) {
@@ -75,7 +70,35 @@ function build(shape: FunnelShape, m: Palette) {
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
     geometry.setIndex(reversed ? indices.reverse() : indices)
     geometry.computeVertexNormals()
-    add(material, geometry)
+    parts.add(material, geometry)
+  }
+
+  function inspectionGallery(y: number) {
+    // The first point is the bow. Leave the two adjacent segments clear
+    // for the ladder and carry the deck round the sides and aft.
+    const ring = section(rings, y)
+    const inner = { y, outline: ring.outline.slice(1) }
+    const ledge = scaled(ring, shape.size === 'large' ? 1.17 : 1.14)
+    const outer = { y, outline: ledge.outline.slice(1) }
+    const bottom = { ...outer, y: y - .014 }
+    skin(inner, bottom, m.armor, false)
+    skin(bottom, outer, edge, false)
+    skin(outer, inner, m.metal, false)
+    const height = y + .052
+    const footing = section(rings, y - .065)
+    for (let i = 0; i < outer.outline.length; i += 2) {
+      const [x, z] = outer.outline[i]!
+      const post: Point = [x, height, z]
+      rod([x, y, z], post, .006, edge)
+      if (i > 0) {
+        const [u, v] = outer.outline[i - 2]!
+        rod([u, height, v], post, .006, edge)
+      }
+      if (i % 4 === 0) {
+        const [u, v] = footing.outline[i + 1]!
+        rod([u, footing.y, v], [x, bottom.y, z], .009, m.metal)
+      }
+    }
   }
 
   const lip = rings.at(-1)!
@@ -97,7 +120,7 @@ function build(shape: FunnelShape, m: Palette) {
     for (const side of [-1, 1]) {
       const recess = new THREE.BoxGeometry(Math.hypot(b.x - a.x, b.width - a.width), .044, .009)
       recess.rotateY(-side * Math.atan2(b.width - a.width, b.x - a.x))
-      add(m.dark, recess.translate((a.x + b.x) / 2, .036, side * (a.width + b.width) / 2))
+      parts.add(m.dark, recess, (a.x + b.x) / 2, .036, side * (a.width + b.width) / 2)
     }
   }
   // The recessed opening and its baffles are visible from above in the dock.
@@ -108,9 +131,16 @@ function build(shape: FunnelShape, m: Palette) {
   skin(well, scaled(well, 0, well.y - .02), m.dark)
   for (let i = 1; i <= shape.dividers; i++) {
     const { x, width } = rail(rim, i / (shape.dividers + 1))
-    add(m.armor, new THREE.BoxGeometry(.018, .105, width * 2).translate(x, lip.y - .0525, 0))
+    parts.box(m.armor, .018, .105, width * 2, x, lip.y - .0525, 0)
   }
   const bars = shape.size === 'small' ? 4 : 7
+  const { stern, bow, length } = extremes(lip)
+  const spacing = length / (bars + 1)
+  const aft: Point = [stern + spacing, lip.y + .024, 0]
+  const forward: Point = [bow - spacing, lip.y + .024, 0]
+  rod([stern, lip.y, 0], aft, .007, m.metal)
+  rod(aft, forward, .007, m.metal)
+  rod(forward, [bow, lip.y, 0], .007, m.metal)
   for (let i = 1; i <= bars; i++) {
     const { x, width } = rail(lip, i / (bars + 1))
     const crown: Point = [x, lip.y + .024, 0]
@@ -118,6 +148,10 @@ function build(shape: FunnelShape, m: Palette) {
     rod(crown, [x, lip.y, width], .006, m.metal)
   }
   for (const y of shape.bandHeights) {
+    if (y === shape.bandHeights.at(-1)) {
+      inspectionGallery(y)
+      continue
+    }
     const lower = section(rings, y - .006), upper = section(rings, y + .006)
     skin(scaled(lower, 1.045), scaled(upper, 1.045), edge)
     skin(scaled(upper, 1.045), upper, m.metal)
@@ -148,14 +182,8 @@ function build(shape: FunnelShape, m: Palette) {
     if (last) for (const z of [-.07, .07]) rod([last[0], last[1], z], [x, y, z], .007, m.metal)
     last = [x, y, 0]
   }
-  const group = new THREE.Group()
-  group.name = 'national-funnel'
+  const group = parts.build('national-funnel')
   group.userData.hullKind = shape.size === 'small' ? 'destroyer' : 'battleship'
-  for (const [material, geometries] of batches) {
-    const mesh = new THREE.Mesh(mergeGeometries(geometries), material)
-    mesh.receiveShadow = mesh.castShadow = true
-    group.add(mesh)
-  }
   return group
 }
 

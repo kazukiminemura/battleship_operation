@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { MountParts } from './mount-parts'
 import type { BridgeShape } from '../data/bridge-shape'
 import type { DesignedStructure } from '../data/ship-design-layout'
 import { MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE } from './weapon-model'
@@ -17,23 +17,37 @@ const rim = new THREE.MeshStandardMaterial({ color: 0x9aa6a8, roughness: .64, me
 const templates = new WeakMap<Palette, Map<string, THREE.Group>>()
 
 function buildBridge(shape: BridgeShape, m: Palette) {
-  const batches = new Map<THREE.Material, THREE.BufferGeometry[]>()
+  const parts = new MountParts()
   function place(g: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z = 0) {
-    if (!batches.has(material)) batches.set(material, [])
-    batches.get(material)!.push((g.index ? g.toNonIndexed() : g).translate(x, y, z))
+    parts.add(material, g, x, y, z)
   }
   function box(x: number, y: number, z: number, l: number, h: number, w: number, material = m.hull) {
-    place(new THREE.BoxGeometry(l, h, w), material, x, y, z)
+    parts.box(material, l, h, w, x, y, z)
   }
   function stay(a: Point, b: Point, radius: number, material = m.metal) {
-    const v = new THREE.Vector3(...b).sub(new THREE.Vector3(...a))
     // Open ends meet the supporting structure. Thin wires use square sections.
-    const rod = new THREE.CylinderGeometry(radius, radius, v.length(), radius < .01 ? 4 : 6, 1, true)
-    rod.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()))
-    place(rod, material, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+    parts.rod(material, a, b, radius, radius < .01 ? 4 : 6)
   }
   function drum(x: number, y: number, z: number, r: number, h: number, material = m.hull, foot = r) {
     place(new THREE.CylinderGeometry(r, foot, h, 10), material, x, y, z)
+  }
+
+  // A trunnion on each side of the lamp holds the barrel above the wing's
+  // windbreak. Compensate for the vertical stretch of the bridge template.
+  function signalLamp(x: number, deckY: number, z: number, side: number) {
+    const y = deckY + .061
+    drum(x, deckY + .017, z, .032, .034, m.armor, .047)
+    box(x, deckY + .035, z, .102, .009, .028, rim)
+    for (const dx of [-.047, .047]) {
+      box(x + dx, y - .012, z, .009, .038, .025, m.metal)
+    }
+    const barrel = new THREE.CylinderGeometry(.044, .035, .076, 10, 1, true)
+    place(barrel.rotateX(side * Math.PI / 2).scale(1, .5, 1), m.hull, x, y, z)
+    const front = z + side * .038
+    const angle = side > 0 ? 0 : Math.PI
+    place(new THREE.RingGeometry(.032, .045, 10).rotateY(angle).scale(1, .5, 1), rim, x, y, front)
+    place(new THREE.CircleGeometry(.035, 10).rotateY(angle).scale(1, .5, 1), m.glass, x, y, front - side * .005)
+    place(new THREE.CircleGeometry(.035, 10).rotateY(angle + Math.PI).scale(1, .5, 1), m.metal, x, y, z - side * .038)
   }
 
   const roof = shape.tiers[shape.tiers.length - 1]!.top
@@ -102,10 +116,7 @@ function buildBridge(shape: BridgeShape, m: Palette) {
       }
       box(wingX, top + .014, s * (edge - .008), wingLength, .028, .016, rim)
       box(wingX + wingLength / 2 - .007, top + .014, s * edge * .8, .014, .028, edge * .4, m.hull)
-      const z = s * (edge - .062)
-      drum(wingX, top + .017, z, .045, .034, m.hull, .031)
-      drum(wingX, top + .044, z, .026, .02, m.armor)
-      box(wingX + .01, top + .057, z, .058, .011, .031, rim)
+      signalLamp(wingX, top, s * (edge - .062), s)
     }
   }
 
@@ -127,6 +138,11 @@ function buildBridge(shape: BridgeShape, m: Palette) {
       const z = (width / 2 - .032) * s
       box(x, y, z, .095, .047, .064)
       box(x + .049, y, z, .006, .028, .043, m.dark)
+      // Overhanging visor and cheek plates shade the forward aperture.
+      box(x + .024, y + .025, z, .094, .006, .071, rim)
+      for (const offset of [-.026, .026]) {
+        box(x + .056, y + .005, z + offset, .021, .034, .009, m.armor)
+      }
     }
   }
 
@@ -189,14 +205,8 @@ function buildBridge(shape: BridgeShape, m: Palette) {
   opticalDirector()
   signalMast()
 
-  const root = new THREE.Group()
-  root.name = 'national-bridge'
+  const root = parts.build('national-bridge')
   root.userData.hullKind = ({ dd: 'destroyer', ca: 'cruiser', bb: 'battleship' } as const)[shape.hull]
-  for (const [material, geometries] of batches) {
-    const mesh = new THREE.Mesh(mergeGeometries(geometries), material)
-    mesh.castShadow = mesh.receiveShadow = true
-    root.add(mesh)
-  }
   return root
 }
 

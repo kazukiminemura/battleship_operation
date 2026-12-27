@@ -36,6 +36,7 @@ it.each([
     expect(guns.reduce((sum, gun) => sum + gun.position.x, 0)).toBeCloseTo(0)
     for (const gun of guns) expect(muzzleDiameter(gun)).toBeCloseTo(bore, 2)
     const housing = battery.getObjectByName('gun-turret-housing')!
+    expect(housing.children.length).toBeLessThanOrEqual(3)
     const width = new THREE.Box3().setFromObject(housing, true).getSize(new THREE.Vector3()).x
     expect(width).toBeGreaterThan(previous)
     previous = width

@@ -15,36 +15,86 @@ const palette: Record<string, THREE.Material> = {
   edge: new THREE.MeshStandardMaterial({ color: 0x9ba5a6, map: steelFinish, roughness: 0.65, metalness: 0.35 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x20292a, roughness: 0.60, metalness: 0.35 }),
   red: new THREE.MeshStandardMaterial({ color: 0x702d25, roughness: 0.82, metalness: 0.1 }),
-  deck: new THREE.MeshStandardMaterial({ color: 0x606d72, map: steelFinish, roughness: .8 }),
+  deck: new THREE.MeshStandardMaterial({ color: 0x606d72, map: steelFinish, bumpMap: steelFinish, bumpScale: .004, roughness: .8 }),
   timber: new THREE.MeshStandardMaterial({ color: 0xeee4d5, map: timberTexture(), roughness: 0.9 }),
   glass: new THREE.MeshStandardMaterial({ color: 0x244951, roughness: 0.2, metalness: 0.6 }),
 }
 
 type Surface = typeof battleship.parts.hull[number]
 
-function blenderGeometry(data: Surface): THREE.BufferGeometry {
+// Split only the triangle indices at the windlasses. Both deck materials use
+// the same immutable vertex buffers, including the seam on the rising bow.
+function weatherDeck(data: Surface, length: number) {
+  const planks: number[] = [], steel: number[] = []
+  const seam = length * .37
+  const x = (vertex: number) => data.positions[3 * vertex]!
+  for (let i = 0; i < data.indices.length; i += 3) {
+    const a = data.indices[i]!, b = data.indices[i + 1]!, c = data.indices[i + 2]!
+    const target = Math.min(x(a), x(b), x(c)) >= seam ? steel : planks
+    target.push(a, b, c)
+  }
+  const timber = blenderGeometry(data, planks)
+  const bow = new THREE.BufferGeometry().setIndex(steel)
+  for (const [key, attribute] of Object.entries(timber.attributes)) bow.setAttribute(key, attribute)
+  return [surfaceMesh(timber, 'timber', 'hull'), surfaceMesh(bow, 'deck', 'hull')]
+}
+
+function blenderGeometry(data: Surface, indices = data.indices): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3))
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3))
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(data.uv, 2))
-  geometry.setIndex(data.indices)
+  geometry.setIndex(indices)
   geometry.computeBoundingSphere()
   return geometry
+}
+
+function surfaceMesh(geometry: THREE.BufferGeometry, finish: string, part?: Part, material = palette[finish]) {
+  if (!material) throw new Error(`Unknown Blender material: ${finish}`)
+  const mesh = new THREE.Mesh(geometry, material)
+  if (part) mesh.name = `blender-surface-${part}-${finish}`
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  return mesh
 }
 
 export function blenderEquipment(name: string, surfaces: Surface[]): THREE.Group {
   const group = new THREE.Group()
   group.name = name
   group.userData.assetSource = 'Blender'
-  for (const data of surfaces) {
-    const material = palette[data.material]
-    if (!material) throw new Error(`Unknown Blender material: ${data.material}`)
-    const mesh = new THREE.Mesh(blenderGeometry(data), material)
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-    group.add(mesh)
-  }
+  for (const data of surfaces) group.add(surfaceMesh(blenderGeometry(data), data.material))
   return group
+}
+
+// Raised armour over the parallel midbody, tapering into the shell before
+// the bow sheer. Widths follow the waterline and first strake in the loft.
+function armourBelt(kit: typeof battleship, thickness: number) {
+  const { referenceLength: length, dimensions } = kit
+  const beam = length * dimensions.beam / dimensions.length / 2
+  const height = length * kit.freeboardRatio / .44
+  const positions: number[] = [], indices: number[] = []
+  for (const side of [-1, 1]) {
+    for (const [u, taper] of [[.22, 0], [.26, 1], [.57, 1], [.60, 0]] as const) {
+      const offset = beam * thickness * taper
+      const start = positions.length / 3
+      for (const [level, width, lip] of [[0, .944, 0], [.018, .947, 1], [.148, .968, 1], [.16, .969, 0]] as const) {
+        positions.push((u - .5) * length, level * height, side * (beam * width + lip * offset))
+      }
+      if (u === .22) continue
+      for (let i = start; i < start + 3; i++) {
+        const face = [i - 4, i, i + 1, i - 4, i + 1, i - 3]
+        indices.push(...(side > 0 ? face : face.reverse()))
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  const belt = new THREE.Mesh(geometry, palette['steel'])
+  belt.name = 'waterline-armour'
+  belt.receiveShadow = true
+  return belt
 }
 
 // Immutable, shared GPU buffers: creating another ship does not reparse/rebuild
@@ -60,10 +110,13 @@ export function blenderShipPart(kind: FleetKind, part: Part, scale = 1): THREE.G
     template.userData.hullKind = kind
     template.userData.assetSource = 'Blender'
     for (const data of kit.parts[part]) {
+      if (part === 'hull' && data.material === 'timber') {
+        template.add(...weatherDeck(data, kit.referenceLength))
+        continue
+      }
       const geometry = blenderGeometry(data)
-      let material = palette[data.material]
-      const isShell = part === 'hull' && data.material === 'paint'
-      if (isShell) {
+      let material: THREE.Material | undefined
+      if (part === 'hull' && data.material === 'paint') {
         // Project both sides along the beam, including the curved bow and stern.
         const uv = geometry.getAttribute('uv')
         const pos = geometry.getAttribute('position')
@@ -72,10 +125,10 @@ export function blenderShipPart(kind: FleetKind, part: Part, scale = 1): THREE.G
         const shell = broadsideFinish(kit.referenceLength, kit.freeboardRatio)
         material = new THREE.MeshStandardMaterial({ map: shell, bumpMap: shell, bumpScale: .006, roughness: .63, metalness: .12 })
       }
-      const mesh = new THREE.Mesh(geometry, material)
-      mesh.name = `blender-surface-${part}-${data.material}`
-      mesh.castShadow = true; mesh.receiveShadow = true
-      template.add(mesh)
+      template.add(surfaceMesh(geometry, data.material, part, material))
+    }
+    if (part === 'hull' && kind !== 'destroyer') {
+      template.add(armourBelt(kit, kind === 'battleship' ? .021 : .012))
     }
     templates.set(key, template)
   }

@@ -1,3 +1,4 @@
+import { batchRigidMeshes, disposeInstances } from './mount-parts'
 import { ShipWakeRenderer, buildWakeAtlas } from './wake-renderer'
 import { FoamBatch } from './foam-batch'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
@@ -45,8 +46,6 @@ export class ThreeBattlefieldRenderer {
     })
     this.renderer.setClearColor(0x000000, 0)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 0.9
 
@@ -56,7 +55,6 @@ export class ThreeBattlefieldRenderer {
 
     const directionalLight = new THREE.DirectionalLight(0xfff0d2, 1.35)
     directionalLight.position.set(200, 300, 400)
-    directionalLight.castShadow = false
     this.scene.add(directionalLight)
 
     const hemisphereLight = new THREE.HemisphereLight(0xa7cff0, 0x102032, 0.52)
@@ -122,8 +120,9 @@ export class ThreeBattlefieldRenderer {
       const key = shipDesignKey(ship)
       const compact = useTacticalModel(ship, iso.scale, state.stage >= 90)
       if (!visual || visual.templateId !== ship.templateId || visual.compact !== compact || visual.team !== ship.team || visual.designKey !== key) {
-        if (visual) this.scene.remove(visual.group)
+        if (visual) this.removeShip(visual)
         visual = createShipVisual(ship, iso.scale, key, compact)
+        if (!compact) visual.weaponMounts.forEach(batchRigidMeshes)
         this.shipVisuals.set(ship.id, visual)
         this.scene.add(visual.group)
       }
@@ -145,7 +144,7 @@ export class ThreeBattlefieldRenderer {
 
     for (const [id, visual] of this.shipVisuals) {
       if (visibleIds.has(id)) continue
-      this.scene.remove(visual.group)
+      this.removeShip(visual)
       this.shipVisuals.delete(id)
     }
 
@@ -163,6 +162,11 @@ export class ThreeBattlefieldRenderer {
       this.foamState = state
     }
     this.renderer.render(this.scene, this.camera)
+  }
+
+  private removeShip(visual: ShipVisual) {
+    disposeInstances(visual.group)
+    this.scene.remove(visual.group)
   }
 
   bowProfile(id: string, direction: number) {

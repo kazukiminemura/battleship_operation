@@ -19,6 +19,19 @@ const steel = new THREE.MeshStandardMaterial({ color: 0x424e54, roughness: .54, 
 const black = new THREE.MeshStandardMaterial({ color: 0x20282d, roughness: .5, metalness: .37 })
 const brass = new THREE.MeshStandardMaterial({ color: 0xad8241, roughness: .54, metalness: .53 })
 
+function shieldWing(width: number, side: number) {
+  // Clip the upper corner above the folded return plate.
+  const panel = new THREE.BoxGeometry(width, .62, .048, 2)
+  const vertices = panel.getAttribute('position')
+  for (let i = 0; i < vertices.count; i++) {
+    const x = side * vertices.getX(i)
+    if (x === 0) vertices.setX(i, side * width * .21)
+    if (x > 0 && vertices.getY(i) > 0) vertices.setY(i, .172)
+  }
+  panel.computeVertexNormals()
+  return panel
+}
+
 // Source geometry is in metres. Each small family keeps its own feed system
 // and jacket while the bore and barrel pitch remain unchanged across counts.
 function buildBattery(mm: number, count: number) {
@@ -32,7 +45,6 @@ function buildBattery(mm: number, count: number) {
   const width = span + (single ? 1.16 : waterCooled ? 1.92 : 1.54)
   const radius = Math.min(width * .45, waterCooled ? 1.31 : .92)
   const base = new MountParts()
-  const tube = new MountParts()
   const bearing = (r: number, h: number, y: number, material: THREE.Material) =>
     base.add(material, new THREE.CylinderGeometry(r, r, h, 24), 0, y, 0)
   bearing(single ? .32 : radius * .82, .13, .065, steel)
@@ -58,12 +70,25 @@ function buildBattery(mm: number, count: number) {
   for (const side of [-1, 1]) {
     const x = side * (span + pitch) / 2
     base.box(steel, .071, .083, -face, x * .82, axis - .316, face / 2)
-    base.box(shield, wing, .62, .048, side * (width - wing) / 2, axis + .061, face)
+    const wingX = side * (width - wing) / 2
+    const slitX = wingX - side * wing * .07
+    base.add(shield, shieldWing(wing, side), wingX, axis + .061, face)
+    base.box(steel, .032, .61, .025, wingX - side * (wing / 2 - .02), axis + .06, face - .033)
+    base.box(steel, wing * .48, .084, .031, slitX, axis + .176, face - .03)
+    base.box(black, wing * .41, .044, .013, slitX, axis + .176, face - .048)
+    base.box(shield, wing * .54, .023, .082, slitX, axis + .224, face - .053)
+    for (const offset of [-.33, .33]) {
+      base.add(steel, new THREE.CylinderGeometry(.029, .029, .024, 6).rotateX(Math.PI / 2),
+        wingX + offset * wing, axis - .399, face - .032)
+    }
     base.add(shield, new THREE.BoxGeometry(.044, .85, .32).rotateY(-side * .47),
       side * (width / 2 - .072), axis - .112, face + .135)
     base.box(steel, .085, .42, .24, x, axis - .116, 0)
-    base.add(black, new THREE.TorusGeometry(.127, .016, 5, 14).rotateY(Math.PI / 2), x + side * .072, axis - .06, 0)
-    base.box(black, .038, .25, .022, x + side * .072, axis - .06, 0)
+    const wheelX = x + side * .072
+    base.add(black, new THREE.TorusGeometry(.127, .016, 5, 14).rotateY(Math.PI / 2), wheelX, axis - .06, 0)
+    base.box(black, .038, .25, .022, wheelX, axis - .06, 0)
+    base.box(black, .038, .022, .25, wheelX, axis - .06, 0)
+    base.box(steel, .095, .034, .034, x + side * .108, axis - .06, .115)
     if (!single) {
       base.box(steel, .09, .42, .09, x + side * .26, .45, .35)
       base.box(black, .31, .062, .34, x + side * .26, .68, .35)
@@ -76,7 +101,31 @@ function buildBattery(mm: number, count: number) {
   base.box(steel, .035, .38, .04, sightX, axis + .25, .06)
   base.add(black, new THREE.TorusGeometry(.099, .012, 5, 16), sightX, axis + .49, .06)
   base.box(black, .19, .009, .009, sightX, axis + .49, .06)
+  base.box(black, .009, .19, .009, sightX, axis + .49, .06)
 
+  const model = new THREE.Group()
+  model.name = drum ? 'aa-drum' : waterCooled ? 'aa-clip' : 'aa-magazine'
+  model.add(base.build('gun-turret-housing'))
+  const channel = barrelTemplate(diameter, axis, { single, drum, waterCooled })
+  for (let i = 0; i < count; i++) {
+    const unit = channel.clone()
+    unit.name = 'gun-barrel-' + (i + 1)
+    unit.position.x = i * pitch - span / 2
+    model.add(unit)
+  }
+  model.scale.setScalar(MODEL_UNITS_PER_METRE)
+  return { model, width: radius * 2 * MODEL_UNITS_PER_METRE }
+}
+
+// Changing barrel count widens the carriage, but only a single drum gun
+// changes its axis and adds hand grips.
+const barrels = new Map<string, THREE.Group>()
+function barrelTemplate(diameter: number, axis: number, feed: { single: boolean; drum: boolean; waterCooled: boolean }) {
+  const key = diameter + '/' + axis
+  const cached = barrels.get(key)
+  if (cached) return cached
+  const tube = new MountParts()
+  const { single, drum, waterCooled } = feed
   const length = diameter * (drum ? 70 : waterCooled ? 56.25 : 60)
   const receiverLength = drum ? .81 : waterCooled ? 1.44 : .796
   const root = waterCooled ? -.32 : -.16
@@ -109,18 +158,9 @@ function buildBattery(mm: number, count: number) {
       tube.box(steel, .162, .085, .27, 0, axis + .124, .167)
     }
   }
-  const model = new THREE.Group()
-  model.name = drum ? 'aa-drum' : waterCooled ? 'aa-clip' : 'aa-magazine'
-  model.add(base.build('gun-turret-housing'))
   const channel = tube.build('gun-barrel-1')
-  for (let i = 0; i < count; i++) {
-    const unit = channel.clone()
-    unit.name = 'gun-barrel-' + (i + 1)
-    unit.position.x = i * pitch - span / 2
-    model.add(unit)
-  }
-  model.scale.setScalar(MODEL_UNITS_PER_METRE)
-  return { model, width: radius * 2 * MODEL_UNITS_PER_METRE }
+  barrels.set(key, channel)
+  return channel
 }
 
 const templates = new Map<string, ReturnType<typeof buildBattery>>()

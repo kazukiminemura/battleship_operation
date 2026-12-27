@@ -16,6 +16,10 @@ describe('Blender armament at hull scale', () => {
     ['460mm', 3, 'superheavy-armor'],
   ] as const)('builds a closed armour profile for %s', (id, count, name) => {
     const housing = metricArmament('weapon.gun.' + id, count)!.model.getObjectByName('gun-turret-housing')!
+    // All fixed details share four finishes, in addition to the armour shell.
+    expect(housing.children.length).toBeLessThanOrEqual(5)
+    const size = new THREE.Box3().setFromObject(housing, true).getSize(new THREE.Vector3())
+    expect(size.toArray().every(value => Number.isFinite(value) && value > 0)).toBe(true)
     const profile = housing.getObjectByName(name) as THREE.Mesh
     const vertices = profile.geometry.getAttribute('position')
     const bounds = new THREE.Box3().setFromObject(profile.clone(), true)

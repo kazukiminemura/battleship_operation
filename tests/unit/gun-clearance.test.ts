@@ -199,7 +199,10 @@ describe('height-aware gun clearance', () => {
     const lowerMount = lowerModel.children.find(p => p.userData['designInstanceId'] === rear.instanceId)!
     // Pedestals and tubes use hull metres, independent of deck grid compression.
     expect(raisedMount.position.y - lowerMount.position.y).toBeCloseTo(4 * MODEL_UNITS_PER_METRE)
-    expect(raisedModel.getObjectByName(`gun-pedestal-${rear.instanceId}`)).toBeDefined()
+    const pedestal = raisedModel.getObjectByName(`gun-pedestal-${rear.instanceId}`) as THREE.Mesh
+    const bounds = new THREE.Box3().setFromObject(pedestal)
+    expect(bounds.max.y - bounds.min.y).toBeCloseTo(4 * MODEL_UNITS_PER_METRE)
+    expect(bounds.max.y).toBeCloseTo(raisedMount.position.y)
     // The metric tube includes its breech, inside the armoured housing.
     const local = raisedMount.clone()
     local.rotation.set(0, 0, 0)
