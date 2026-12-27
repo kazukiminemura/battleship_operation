@@ -195,11 +195,18 @@ describe('complete standard armament', () => {
   })
 })
 
-it('replaces the retired player HE guns in place on load without changing the source design', () => {
+// The old HE twin had a fixed barrel count. Pounders carried player-purchased barrels.
+it.each([
+  ['127mm.twin', 1],
+  ['68lb', 2],
+  ['90lb', 2],
+  ['110lb', 2],
+] as const)('migrates both %s mounts in place without mutating the save', (key, barrels) => {
   const hull = HULL_CATALOG.find(h => h.shipType === 'destroyer')!
   const saved = defaultHLGDesign(hull)
   const expectedDesign = structuredClone(saved)
-  const old = 'part.weapon.weapon.gun.127mm.twin'
+  for (const c of expectedDesign.components) if (c.weaponSlot === 0) c.barrels = barrels
+  const old = 'part.weapon.weapon.gun.' + key
   expect(HLG_PART_BY_ID[old]).toBeUndefined()
   for (const c of saved.components.filter(c => c.weaponSlot === 0)) {
     c.partId = old
@@ -208,6 +215,7 @@ it('replaces the retired player HE guns in place on load without changing the so
   const restored = normalizeHLGDesign(hull, saved)
   expect(restored.components).toEqual(expectedDesign.components)
   expect(saved.components.filter(c => c.partId === old)).toHaveLength(2)
-  expect(hlgDesignToLoadout(hull, restored)[3]?.id).toBe('weapon.gun.127mm.l30')
-  expect(hlgDesignToLoadout(hull, restored)[0]).toMatchObject({ id: 'weapon.gun.100mm.l30', barrels: 1 })
+  const loadout = hlgDesignToLoadout(hull, restored)
+  expect(loadout[3]?.id).toBe('weapon.gun.127mm.l30')
+  expect(loadout[0]).toMatchObject({ id: 'weapon.gun.100mm.l30', barrels })
 })

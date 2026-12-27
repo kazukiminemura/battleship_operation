@@ -18,7 +18,6 @@ function mount(key: string, bore: number, length: number) {
 }
 
 for (const { key, bore, step } of gunSizes()) mount(key, bore, step)
-for (const key of ['68lb', '90lb', '110lb']) mount(key, 0, 0)
 mount('127mm.ap', 0, 2)
 mount('152mm.twin', 2, 5)
 mount('203mm', 3, 5)

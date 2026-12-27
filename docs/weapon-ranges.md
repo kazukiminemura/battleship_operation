@@ -5,7 +5,7 @@
 ## 系統別資料
 
 - [通常主砲と超大口径砲](main-gun-ranges.md)
-- [旧式砲・光学・粒子・特殊兵装](special-weapon-ranges.md)
+- [光学・粒子・特殊兵装](special-weapon-ranges.md)
 - [機銃・対空砲・ミサイル・噴進砲](air-weapon-ranges.md)
 - [魚雷・爆雷・機雷](undersea-weapon-ranges.md)
 

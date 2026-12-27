@@ -7,7 +7,7 @@ import { generateAutoFireCommands, generateShipFireCommands } from '../../src/ga
 import { createRngStreams } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
-function encounter(distances: number[]) {
+function encounter(distances: number[], thirdWeapon?: string) {
   const state = createDebugState('battleship')
   const ship = state.entities.get('ship.player') as ShipEntity
   const template = [...state.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy') as ShipEntity
@@ -18,6 +18,7 @@ function encounter(distances: number[]) {
   ship.autoPilot = false
   ship.systems = systemRatings([{ partId: 'part.aux.radar' }])
   ship.weapons = ship.weapons.slice(0, 3).map(w => ({ ...w, autoFire: true }))
+  if (thirdWeapon) ship.weapons[2]!.id = thirdWeapon
   state.entities.set(ship.id, ship)
   const enemies = distances.map((d, i) => {
     const e = { ...template, id: 'enemy.' + i, pos: { ...ship.pos, x: ship.pos.x + d }, vel: { x: 0, y: 0, z: 0 } }
@@ -45,10 +46,9 @@ it('concentrates flagship and escort fire on a locked boss before focus and dist
 })
 
 it('falls back per weapon when the boss is unreachable, no longer locked or sunk', () => {
-  const { state, ship, enemies } = encounter([900, 3800])
+  const { state, enemies } = encounter([900, 3800], 'weapon.gun.laser.band0')
   const near = enemies[0]!, boss = enemies[1]!
   boss.templateId = 'hull.enemy.boss.dreadnought'
-  ship.weapons[2]!.id = 'weapon.gun.68lb'
   const targets = () => generateAutoFireCommands(state).map(c => c.target)
   expect(targets()).toEqual([boss.pos, boss.pos, near.pos])
   state.radarLocks.delete(boss.id)
@@ -59,9 +59,8 @@ it('falls back per weapon when the boss is unreachable, no longer locked or sunk
 })
 
 it('uses three separate targets on the same tick, reserving close targets for shorter ranges', () => {
-  const { state, ship, enemies } = encounter([900, 3800, 6000])
-  // The 68-pounder can reach only the nearest ship, the laser the first two.
-  ship.weapons[2]!.id = 'weapon.gun.68lb'
+  const { state, ship, enemies } = encounter([900, 3800, 6000], 'weapon.gun.laser.band0')
+  // The 2 km laser reaches only the nearest ship, the longer-range laser the first two.
   const next = combatStep(withTurretGeometry(state), [], createRngStreams(12), STATIC_DATA)
   const fired = next.eventLog.filter(e => e.type === 'weapon.fired' && e.sourceId === ship.id)
   expect(fired).toHaveLength(3)

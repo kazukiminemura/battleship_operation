@@ -31,7 +31,6 @@ const traditionalLengths: Record<string, number> = {
 }
 const estimatedBores: Record<string, number> = {
   'weapon.gun.40mm.boat': 40, 'weapon.gun.76mm.patrol': 76,
-  'weapon.gun.68lb': 206, 'weapon.gun.90lb': 226, 'weapon.gun.110lb': 242,
 }
 
 type GunKit = 'highAngle' | 'light' | 'medium' | 'heavy'

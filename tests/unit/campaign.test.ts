@@ -248,11 +248,29 @@ describe('research specialties', () => {
     }
   })
 })
+function stubCampaignStorage() {
+  const store = new Map<string, string>()
+  vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) })
+  return store
+}
+
 describe('campaign storage', () => {
   afterEach(() => { vi.unstubAllGlobals() })
+  it('combines retired guns and tubes with existing stock exactly once', () => {
+    const store = stubCampaignStorage()
+    const gun = 'part.weapon.weapon.gun.'
+    const stock = { [gun + '100mm.l30']: 2, [gun + '68lb']: 1, [gun + '90lb']: 3,
+      [gun + '110lb']: 1, [gun + '90lb:tube']: 2, [gun + '100mm.l30:tube']: 1 }
+    const career = { weapons: ['weapon.gun.68lb', 'weapon.gun.110lb', 'unknown'] }
+    store.set(campaignKey, JSON.stringify({ armaments: stock, career }))
+    const restored = loadProgress()
+    expect(restored.career?.weapons).toEqual(['weapon.gun.100mm.l30'])
+    expect(restored.armaments).toEqual({ [gun + '100mm.l30']: 7, [gun + '100mm.l30:tube']: 3 })
+    expect(saveProgress(restored)).toBe(true)
+    expect(loadProgress().armaments).toEqual(restored.armaments)
+  })
   it('retains purchased specialties in order and removes duplicates, unknowns and locked entries', () => {
-    const store = new Map<string, string>()
-    vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) })
+    const store = stubCampaignStorage()
     const p = { ...initialProgress(), levels: { guns: 2, hull: 1, reload: 5 }, specialties: ['missile-loader', 'main-shell'] }
     expect(saveProgress(p)).toBe(true)
     expect(loadProgress()).toEqual(p)
@@ -300,8 +318,7 @@ describe('campaign storage', () => {
     expect(loadProgress().unlocked).toBe(30)
   })
   it('round trips progress and ignores invalid references and malformed saves', () => {
-    const store = new Map<string, string>()
-    vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) })
+    const store = stubCampaignStorage()
     const p = settleMission(initialProgress(), victory())!.progress
     expect(saveProgress(p)).toBe(true)
     expect(loadProgress()).toEqual(p)

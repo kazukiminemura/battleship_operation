@@ -5,7 +5,7 @@ import { starterSensors } from '../game/data/equipment-series'
 import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { WeaponTemplate, PlayerShipType } from '../game/data/masterdata'
-import { starterLoadout, getDefaultLoadout, retiredGunId, starterGunPart, starterGun } from '../game/data/weapon-catalog'
+import { starterLoadout, getDefaultLoadout, retiredGunId, currentGunPart, currentWeaponId, starterGun } from '../game/data/weapon-catalog'
 import type { HLGDesign, HLGGridSpec, HLGCell } from './hlg-types'
 import { hlgGridSpec, clamp, componentRect, depthMount, placementRotation } from './hlg-grid'
 import { HLG_PART_BY_ID, FOOTPRINT_SCALE } from './hlg-parts'
@@ -65,10 +65,8 @@ export function normalizeHLGDesign(hull: HullCatalogEntry, design: HLGDesign): H
       component.factoryGallery = true
       galleries.add(component.partId)
     } else delete component.factoryGallery
-    if (component.partId === 'part.weapon.' + retiredGunId) {
-      component.partId = starterGunPart
-      component.barrels = starterGun.barrels
-    }
+    if (component.partId === 'part.weapon.' + retiredGunId) component.barrels = starterGun.barrels
+    component.partId = currentGunPart(component.partId)
     const part = HLG_PART_BY_ID[component.partId]
     if (part?.type === 'gun') component.barrels = mainGunCount(part, component.barrels)
     if (component.mountHeight !== undefined) component.mountHeight = normalizedMountHeight(component.mountHeight)
@@ -200,7 +198,7 @@ export function migrateLegacyDesignerState(hull: HullCatalogEntry, legacy: unkno
     const entry = record.design?.[slot.id]
     const weaponId = typeof entry === 'string' ? entry : entry?.weaponId
     if (!weaponId) continue
-    const part = HLG_PART_BY_ID[weaponId === retiredGunId ? starterGunPart : 'part.weapon.' + weaponId]
+    const part = HLG_PART_BY_ID['part.weapon.' + currentWeaponId(weaponId)]
     if (!part) continue
     const saved = record.layout?.slotCells?.[slot.id]
     const preferred = saved ? migrateGridCell(spec, saved) : legacySlotToCell(spec, slot.x, slot.y)

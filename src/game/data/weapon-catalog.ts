@@ -9,6 +9,17 @@ export const retiredGunId = 'weapon.gun.127mm.twin'
 export const starterGun = specifications.get('weapon.gun.100mm.l30')!
 export const starterGunPart = 'part.weapon.' + starterGun.id
 
+const retiredGuns = new Set([retiredGunId, 'weapon.gun.68lb', 'weapon.gun.90lb', 'weapon.gun.110lb'])
+
+export function currentWeaponId(id: string) {
+  return retiredGuns.has(id) ? starterGun.id : id
+}
+
+export function currentGunPart(id: string) {
+  const prefix = 'part.weapon.'
+  return id.startsWith(prefix) && retiredGuns.has(id.slice(prefix.length)) ? starterGunPart : id
+}
+
 export const starterWeapons = {
   gun: starterGun,
   gun127: specifications.get('weapon.gun.127mm.l30')!,

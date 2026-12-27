@@ -8,6 +8,8 @@ test('weapon family search accepts full-width input and reveals matching mounts'
   await selectHull(page, 'hull.battleship.basic')
   await page.getByRole('button', { name: '手動設計' }).click()
   const search = page.getByRole('searchbox')
+  await search.fill('ポンド砲')
+  await expect(page.locator('button.sd-hlg-part')).toHaveCount(0)
   await search.fill('４６ｃｍ ６５口径')
   await expect(page.locator('button.sd-hlg-part')).toHaveCount(0)
   await expect(page.locator('.sd-hlg-part-list')).toContainText('主砲 → 大口径砲')
@@ -122,19 +124,23 @@ test('manual design explains unavailable locations and offers valid ones at a hi
     await starter.click()
   }
   await expect(page.locator('.sd-placing')).toContainText('砲台高を変更')
-  // With the deck filled, the next starter gun needs to clear the raised battery.
+  // The prototype has two mirrored positions that clear the deck at 2 m and above.
   const height = page.getByLabel('新規砲台高')
-  for (const level of ['2', '4']) {
+  const valid = page.locator('.sd-hlg-cell--valid')
+  await expect(height).toHaveValue('0')
+  await expect(suggested).toHaveCount(0)
+  await expect(valid).toHaveCount(0)
+  for (const level of ['6', '4', '2']) {
     await height.selectOption(level)
-    await expect(suggested).toHaveCount(0)
+    await expect(suggested).toBeVisible()
+    await expect(valid).toHaveCount(2)
   }
-  await height.selectOption('6')
   const mounts = page.locator('button.sd-hlg-component--weapon')
   const count = await mounts.count()
-  await page.getByRole('button', { name: '候補に置く' }).click()
-  await expect(page.locator('#sd-toast')).toContainText('基追加')
-  expect(await mounts.count()).toBeGreaterThan(count)
-  await expect(page.locator('.sd-hlg-cell--valid')).toHaveCount(0)
+  await suggested.click()
+  await expect(page.locator('#sd-toast')).toContainText('2基追加')
+  await expect(mounts).toHaveCount(count + 2)
+  await expect(valid).toHaveCount(0)
 })
 
 test('manual filters live in one place and controls follow the selected part', async ({ page }) => {

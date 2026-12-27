@@ -28,7 +28,7 @@ for (const [panel, width, height] of [
 
 test('a station uses the same purchase confirmation and returns to the original panel on cancel', async ({ page }) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true })
-  await button('艦船設計局').click()
+  await button('艦船設計').click()
   await openPartShortcuts(page)
   await button('主砲を1基追加').click()
   await button('技術開発').click()
@@ -45,7 +45,7 @@ test('a station uses the same purchase confirmation and returns to the original 
 
 test('a station sends a broken design to the workshop for repair', async ({ page }) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true })
-  await button('艦船設計局').click()
+  await button('艦船設計').click()
   await button('一括操作').click()
   await button('全装備を外す').click()
   await button('艦隊編成').click()

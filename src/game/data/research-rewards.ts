@@ -3,7 +3,7 @@
 type Reward = readonly [name: string, parts: string]
 export const researchRewards: Record<string, readonly [Reward, Reward, Reward]> = {
   'artillery-1': [
-    ['連装砲・旧式砲', 'gun.127mm.ap gun.152mm.twin gun.68lb gun.90lb gun.110lb'],
+    ['連装砲・徹甲弾砲', 'gun.127mm.ap gun.152mm.twin'],
     ['60口径砲', 'gun.100mm.l60 gun.127mm.l60 gun.140mm.l60 gun.152mm.l60 gun.155mm.l60'],
     ['65口径砲', 'gun.100mm.l65 gun.127mm.l65 gun.140mm.l65 gun.152mm.l65 gun.155mm.l65'],
   ],

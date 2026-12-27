@@ -5,10 +5,6 @@ const nauticalMile = 1852
 const laserTrial = 2_000
 
 const ranges = new Map<string, number>([
-  ['weapon.gun.68lb', 3_310],
-  ['weapon.gun.90lb', 3_492],
-  ['weapon.gun.110lb', 3_658],
-
   ['weapon.secondary.arrow', 183],
   ['weapon.secondary.arrow.heavy', 460],
   ['weapon.secondary.flame', 110],

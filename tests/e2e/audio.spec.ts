@@ -122,7 +122,7 @@ test('button sample plays once per activation and respects mute and effects leve
   await expect(page.locator('.home-port')).toBeVisible()
   await expect.poll(count).toBe(3)
   // Space distinct activations beyond SoundSystem's 35 ms duplicate suppression.
-  await page.getByRole('button', { name: '艦船設計局', exact: true }).click({ delay: 75 })
+  await page.getByRole('button', { name: '艦船設計', exact: true }).click({ delay: 75 })
   await expect.poll(count).toBe(4)
   await page.getByRole('button', { name: /取り消し/, disabled: true }).click({ force: true })
   expect(await count()).toBe(4)

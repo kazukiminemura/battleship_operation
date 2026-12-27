@@ -173,7 +173,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
     {preview && <div><strong>{preview.name}</strong><WeaponPreview part={preview} /></div>}
     </div>
     <div className="sd-bridge-legend">
-      <span>{engine ? '上から順に開発し、艦船設計局で搭載します。' : ranked ? '★ 同じ行で最大攻撃力・最長射程・最短装填・最軽量' : '★ 同じ行で最軽量・最小電力'}</span>
+      <span>{engine ? '上から順に開発し、艦船設計で搭載します。' : ranked ? '★ 同じ行で最大攻撃力・最長射程・最短装填・最軽量' : '★ 同じ行で最軽量・最小電力'}</span>
       <span role="status">{message}</span>
     </div>
     {family === 'engine' && <div className="sd-engine-jump" role="group" aria-label="機関の列へ移動">

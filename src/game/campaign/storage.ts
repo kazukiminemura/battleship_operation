@@ -2,7 +2,7 @@ import { eligibleEscorts, initialProgress, MAX_LEVEL, relics, specialties, speci
 import { restoreHullLevels, restoreNationalHulls } from './hull-research'
 import { activeRefits, restoreEquipment } from './equipment'
 import { campaignKey } from '../storage/save-keys'
-import { retiredGunId, starterGun } from '../data/weapon-catalog'
+import { currentGunPart, currentWeaponId } from '../data/weapon-catalog'
 import { WEAPON_SHOP } from '../data/weapon-shop'
 import { enemies, type Career } from './career'
 
@@ -25,8 +25,7 @@ function restoreCareer(data: Career, p: CampaignProgress): Career {
       bosses: integer(row.bosses, Math.min(kills, sorties)), escapes: integer(row.escapes, victories) })
     seen.add(row.key)
   }
-  const weapons = new Set(Array.isArray(data.weapons) ? data.weapons : [])
-  if (weapons.has(retiredGunId)) weapons.add(starterGun.id)
+  const weapons = new Set(Array.isArray(data.weapons) ? data.weapons.map(currentWeaponId) : [])
   return {
     records, victories: integer(data.victories), scrap: integer(data.scrap), plans: integer(data.plans),
     difficulty: data.difficulty === 'solo' || data.difficulty === 'elite' || (data.difficulty === 'night' && p.laps > 0) ? data.difficulty : 'normal',
@@ -47,9 +46,15 @@ export function loadProgress(): CampaignProgress {
     if (data.gameLevel === 'easy' || data.gameLevel === 'threat') p.gameLevel = data.gameLevel
     p.credits = integer(data.credits)
     if (data.armaments && typeof data.armaments === 'object') {
-      const stock = Object.entries(data.armaments).filter(([id, count]) =>
-        /^part\.(weapon|aux)\.[\w.-]{1,128}(:tube)?$/.test(id) && integer(count) > 0)
-      if (stock.length) p.armaments = Object.fromEntries(stock)
+      const stock: Record<string, number> = {}
+      for (const [key, value] of Object.entries(data.armaments)) {
+        const count = integer(value)
+        const match = /^(part\.(?:weapon|aux)\.[\w.-]{1,128})(:tube)?$/.exec(key)
+        if (!match || !count) continue
+        const id = currentGunPart(match[1]!) + (match[2] ?? '')
+        stock[id] = Math.min(Number.MAX_SAFE_INTEGER, (stock[id] ?? 0) + count)
+      }
+      if (Object.keys(stock).length) p.armaments = stock
     }
     if (data.approach === 'flank' || data.approach === 'direct' || data.approach === 'standard') {
       p.approach = data.approach

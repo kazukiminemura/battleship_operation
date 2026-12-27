@@ -186,8 +186,6 @@ series('gun', '特殊兵装', {
 register('gun', '特殊兵装', 'coil.small', '小型レールガン', {speed: 180, power: 85, reload: 2, mass: 420, trace: 'rail'})
 series('gun', '特殊兵装', {'gravity': '重力砲', 'photon': '光子榴弾砲'},
   {speed: 98, power: 470, reload: 12, mass: 4100, trace: 'rail'})
-for (const lb of [68,90,110]) register('gun', '旧式兵装', lb + 'lb', lb + 'ポンド砲',
-  {speed: 15, power: lb, reload: 2, mass: lb * 2})
 series('secondary', '特殊投射兵装', {'arrow': '連射弓砲'},
   {speed: 21, power: 16, reload: .24, mass: 90, usage: '近接攻撃用'})
 register('secondary', '特殊投射兵装', 'flame', '火炎放射砲',

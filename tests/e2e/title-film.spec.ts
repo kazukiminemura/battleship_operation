@@ -130,7 +130,7 @@ test('each port facility opens under the doors and returns through them', async 
   await page.keyboard.press('Enter')
   await expect(page.locator('.home-port')).toBeVisible()
   await expect(gate).toHaveCount(0)
-  for (const name of ['艦船設計局', '艦隊編成', '技術開発', '作戦海図']) {
+  for (const name of ['艦船設計', '艦隊編成', '技術開発', '作戦海図']) {
     const station = page.getByRole('button', { name, exact: true })
     await station.click()
     await expect(gate.locator('strong')).toHaveText(name)
@@ -150,7 +150,7 @@ test('each port facility opens under the doors and returns through them', async 
     await page.keyboard.press('Space')
     await expect(gate).toHaveCount(0)
     await expect(station).toBeVisible()
-    if (name !== '艦船設計局') await expect(station).toBeFocused()
+    if (name !== '艦船設計') await expect(station).toBeFocused()
   }
   await page.getByRole('button', { name: '出撃', exact: true }).click()
   await skipOpening(page)

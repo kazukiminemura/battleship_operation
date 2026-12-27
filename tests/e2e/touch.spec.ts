@@ -30,7 +30,7 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     await expect(canvas).toHaveAttribute('data-action', 'スタート')
     await tap(width / 2, height * .67)
     await expect(page.locator('.home-port')).toBeVisible()
-    await page.getByRole('button', { name: '艦船設計局', exact: true }).tap()
+    await page.getByRole('button', { name: '艦船設計', exact: true }).tap()
     await expect(page.locator('.sd-root--design')).toBeVisible()
     for (const slot of withRadar ? [] : ['補助兵装スロット2 電波探信儀I', '補助兵装スロット1 音波探信儀I']) {
       await page.getByRole('button', { name: slot, exact: true }).tap()

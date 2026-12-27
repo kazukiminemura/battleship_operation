@@ -1,14 +1,17 @@
 import { useState } from 'react'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { portGuideKey } from '../game/storage/save-keys'
-import { stations, type Destination, type Station } from './StationNav'
+import { portActionLabel, stations, type Destination, type Station } from './StationNav'
 import './PortGuide.css'
 
 function readVisits(progress: CampaignProgress): Station[] | null {
   try {
     const saved = localStorage.getItem(portGuideKey)
     if (saved === 'done') return null
-    if (saved !== null) return stations.map(([id]) => id).filter(id => saved.split(',').includes(id))
+    if (saved !== null) {
+      const visited = saved.split(',')
+      return stations.map(([id]) => id).filter(id => visited.includes(id))
+    }
   } catch { /* Storage is optional. */ }
   return progress.unlocked > 1 || progress.laps || progress.career?.records.length ? null : []
 }
@@ -46,10 +49,11 @@ export function PortGuide({ guide, step, visit, ready, progress }: Props) {
     ? <button type="button" className="sd-guide-replay" onClick={guide.replay}>母港ガイド</button>
     : null
   const complete = !next && step === 'port'
+  const action = portActionLabel(ready)
   const tips = {
     port: next
       ? (visits.length ? '残りの施設を見てみましょう。' : 'まずは旗艦の装備を確認。') + (ready ? 'すぐに出撃もできます。' : '')
-      : ready ? '準備完了！「出撃」で作戦説明へ進みましょう。' : '「設計を修正」で出撃前の警告を確認しましょう。',
+      : ready ? `準備完了！「${action}」で作戦説明へ進みましょう。` : `「${action}」で出撃前の警告を確認しましょう。`,
     design: ready ? '「おまかせ」で一括配置、個別の調整は「手動設計」で行えます。'
       : '「かんたん設計」で警告を確認し、装備を見直しましょう。',
     fleet: progress.career?.difficulty === 'solo' ? '単艦挑戦では僚艦は母港に待機します。'

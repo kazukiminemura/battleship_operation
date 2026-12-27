@@ -6,7 +6,7 @@ import { gameLevels } from '../game/campaign/game-level'
 import { difficultyOf } from '../game/campaign/career'
 import { campaignStory } from '../game/data/campaign-story'
 import { approachLabels } from '../game/ui/approach-labels'
-import { stations, type Station } from './StationNav'
+import { portActionLabel, stations, type Station } from './StationNav'
 import './HomePort.css'
 
 interface Props {
@@ -81,7 +81,7 @@ export function HomePort({ progress, ship, flagship, guide, recommended, speed, 
       <div><small>第{progress.stage}海域　{mission.area}</small><strong>{nightRoute ? '双礁水道' : mission.title}</strong>
         <span>敵レベル {gameLevels[progress.gameLevel ?? 'normal'].label}　進入 {approachLabels[progress.approach ?? 'standard']}　{difficultyLabel}</span>
       </div>
-      {onDeploy && <button type="button" onClick={onDeploy}>{ready ? '出撃' : '設計を修正'}</button>}
+      {onDeploy && <button type="button" onClick={onDeploy}>{portActionLabel(ready)}</button>}
     </footer>
   </main>
 }

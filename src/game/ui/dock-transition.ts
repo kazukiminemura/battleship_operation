@@ -2,13 +2,17 @@ import { flushSync } from 'react-dom'
 import './dock-transition.css'
 
 const destinations = {
-  port: ['母港', 'HOME PORT'], design: ['艦船設計局', 'SHIP DESIGN'],
+  port: ['母港', 'HOME PORT'], design: ['艦船設計', 'SHIP DESIGN'],
   fleet: ['艦隊編成', 'FLEET'], tech: ['技術開発', 'RESEARCH'], sea: ['作戦海図', 'OPERATION CHART'],
   briefing: ['作戦説明', 'BRIEFING'], combat: ['出撃', 'SORTIE'], results: ['戦果', 'RESULTS'],
   title: ['タイトル', 'TITLE'],
 } as const
 
 export type Destination = keyof typeof destinations
+
+export function dockLabel(destination: Destination): string {
+  return destinations[destination][0]
+}
 
 export async function enterDock(destination: Destination, changeScreen: () => void,
   playDoor: (action: 'close' | 'open') => void, short: boolean): Promise<void> {

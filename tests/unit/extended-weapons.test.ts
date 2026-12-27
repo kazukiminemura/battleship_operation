@@ -16,9 +16,6 @@ import type { ShipEntity } from '../../src/game/simulation/types'
 
 describe('expanded designer arsenal', () => {
   it.each([
-    ['weapon.gun.68lb', 3310],
-    ['weapon.gun.90lb', 3492],
-    ['weapon.gun.110lb', 3658],
     ['weapon.gun.100mm.l65', 19500],
     ['weapon.gun.127mm.l50', 18380],
     ['weapon.gun.155mm.l60', 27400],

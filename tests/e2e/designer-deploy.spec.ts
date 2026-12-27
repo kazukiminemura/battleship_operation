@@ -32,6 +32,16 @@ test('initialise restores only the current hull and supports undo in both design
   await expect(ready).toContainText('主機がありません')
 })
 
+test('port offers ship design when the flagship cannot deploy', async ({ page }) => {
+  await openDesigner(page)
+  await page.getByRole('button', { name: '一括操作' }).click()
+  await page.getByRole('button', { name: '全装備を外す' }).click()
+  await returnToPort(page)
+  await page.locator('.home-port footer').getByRole('button', { name: '艦船設計', exact: true }).click()
+  await expect(page.locator('.sd-root--design')).toBeVisible()
+  await expect(page.locator('.sd-btn-deploy')).toHaveText('要修正')
+})
+
 test('remove all equipment leaves a bare hull and supports undo and automatic refit', async ({ page }, testInfo) => {
   await openFundedDesigner(page)
   const clear = page.getByRole('button', { name: '全装備を外す' })
