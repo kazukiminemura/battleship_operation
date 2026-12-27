@@ -3,11 +3,11 @@ import { systemRatings } from '../game/data/system-ratings'
 import { gallerySection, galleryRating } from '../game/data/yamato-aa'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { PlayerShipType } from '../game/data/masterdata'
-import type { HLGDesign, HLGStats } from './hlg-types'
+import type { HLGDesign, HLGPartDefinition, HLGStats } from './hlg-types'
 import { HLG_PART_BY_ID } from './hlg-parts'
 import { calculateArmorStats } from './hlg-armor'
 import { mountedWeight, isTorpedoRack, mountCount } from './hlg-slots'
-import { validateHLGDesign, equipmentCategory } from './hlg-placement'
+import { validateHLGDesign } from './hlg-placement'
 
 export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HLGStats {
   const warnings = validateHLGDesign(hull, design)
@@ -18,13 +18,7 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
   let totalAntiAir = 0
   let accuracySum = 0
   let weaponCount = 0
-  let powerProvided = 0
-  let powerRequired = 0
-  let hasBoiler = false
-  let boilerPowerProvided = 0
-  let turbinePowerRequired = 0
-  let turbinePowerProvided = 0
-  let auxPowerRequired = 0
+  const plant = propulsionPlant([])
   let smokeProvided = 0
   let smokeRequired = 0
   const systems = systemRatings(design.components)
@@ -42,29 +36,18 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
       accuracySum += part.accuracy ?? 0.75
       weaponCount++
     }
-    powerProvided += part.provides?.power ?? 0
+    addPower(plant, part)
     smokeProvided += part.provides?.smokeExhaust ?? 0
-    powerRequired += part.requires?.power ?? 0
     smokeRequired += part.requires?.funnelCapacity ?? 0
-    // Self-contained engines supply their own power. Count their output once.
-    if (part.engineType === 'turbine') {
-      turbinePowerRequired += part.requires?.power ?? 0
-      turbinePowerProvided += part.provides?.power ?? 0
-    } else {
-      if (equipmentCategory(part) === 'boiler') hasBoiler = true
-      if (part.engineType) boilerPowerProvided += part.provides?.power ?? 0
-      auxPowerRequired += part.requires?.power ?? 0
-    }
   }
 
   const maxWeight = designHullSize(hull.templateId).maxWeight
   const weightRatio = Math.min(1.5, totalWeight / maxWeight)
+  const { steamSupply, nuclearOutput, gasOutput, turbineDemand: turbinePowerRequired,
+    turbineOutput: turbinePowerProvided, auxPowerRequired } = plant
+  const boilerPowerProvided = steamSupply + nuclearOutput + gasOutput
   const needsSteam = turbinePowerRequired > 0
-  const hasPowerSource = hasBoiler || (!needsSteam && boilerPowerProvided > 0)
-  const hasTurbine = design.components.some(c => c.category === 'turbine')
-  const speed = hasPowerSource && hasTurbine
-    ? propulsionSpeed(hull, powerProvided - powerRequired, weightRatio)
-    : 0
+  const { hasPowerSource, hasTurbine, shaftPower, speed } = propulsion(hull, plant, weightRatio)
   const turnRate = Math.max(0.4, hull.turnRate * 1000 * (1 - Math.min(0.55, weightRatio * 0.34)))
   const systemWarnings = [
     systems.command <= 0 ? '艦橋がありません' : null,
@@ -84,8 +67,9 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
     avgAccuracy: weaponCount ? accuracySum / weaponCount : 0,
     speed,
     turnRate: turnRate * (1 + systems.steering / 200),
-    powerRequired,
-    powerProvided,
+    powerRequired: turbinePowerRequired + auxPowerRequired,
+    powerProvided: boilerPowerProvided,
+    steamSupply, nuclearOutput, gasOutput, shaftPower,
     boilerPowerProvided,
     turbinePowerRequired,
     turbinePowerProvided,
@@ -106,14 +90,61 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
   }
 }
 
-export function propulsionSpeed(hull: HullCatalogEntry, netPower: number, weightRatio: number) {
-  const propulsionRatio = Math.min(maxPropulsionRatio, Math.max(0, netPower) / propulsionTarget(hull.shipType))
-  return Math.max(4, hull.maxSpeed * 10 * (0.42 + propulsionRatio * 0.72) * (1 - Math.min(0.45, weightRatio * 0.28)))
+const emptyPlant = { steamSupply: 0, turbineDemand: 0, turbineOutput: 0, nuclearOutput: 0, gasOutput: 0, auxPowerRequired: 0 }
+type Plant = typeof emptyPlant
+
+export function propulsionPlant(parts: Iterable<HLGPartDefinition>, base = emptyPlant) {
+  const plant = { ...base }
+  for (const part of parts) addPower(plant, part)
+  return plant
 }
 
-const maxPropulsionRatio = 1.25
-export function propulsionCap(shipClass: PlayerShipType) {
-  return maxPropulsionRatio * propulsionTarget(shipClass)
+function addPower(plant: Plant, part: HLGPartDefinition) {
+  const output = part.provides?.power ?? 0
+  switch (part.engineType) {
+    case 'boiler': plant.steamSupply += output; break
+    case 'nuclear': plant.nuclearOutput += output; break
+    case 'gas': plant.gasOutput += output; break
+    case 'turbine':
+      plant.turbineDemand += part.requires?.power ?? 0
+      plant.turbineOutput += output
+      return
+  }
+  plant.auxPowerRequired += part.requires?.power ?? 0
+}
+
+// Calibrate a starter turbine (20) to the original starter pair's 45 power.
+const starterShaftPower = 45
+const steamDriveScale = starterShaftPower / 20
+
+function propulsion(hull: HullCatalogEntry, plant: Plant, weightRatio: number) {
+  const { steamSupply, turbineDemand, turbineOutput, gasOutput, nuclearOutput, auxPowerRequired } = plant
+  const hasPowerSource = steamSupply + nuclearOutput > 0 || (!turbineDemand && gasOutput > 0)
+  const hasTurbine = turbineOutput + nuclearOutput + gasOutput > 0
+  if (!hasPowerSource || !hasTurbine) return { hasPowerSource, hasTurbine, shaftPower: 0, speed: 0 }
+  // Supply auxiliaries from the boiler first, then from the direct drives.
+  const steam = Math.max(0, steamSupply - auxPowerRequired)
+  const direct = Math.max(0, gasOutput + nuclearOutput - Math.max(0, auxPowerRequired - steamSupply))
+  // Reactor power routed through a steam turbine cannot also drive the shaft directly.
+  const diverted = Math.min(nuclearOutput, direct, Math.max(0, turbineDemand - steam))
+  const utilization = turbineDemand ? Math.min(1, (steam + diverted) / turbineDemand) : 0
+  const shaftPower = direct - diverted + steamDriveScale * turbineOutput * utilization
+  return { hasPowerSource, hasTurbine, shaftPower, speed: speedForPower(hull, shaftPower, weightRatio) }
+}
+
+export function propulsionSpeed(hull: HullCatalogEntry, plant: Plant, weightRatio: number) {
+  return propulsion(hull, plant, weightRatio).speed
+}
+
+function speedForPower(hull: HullCatalogEntry, power: number, weightRatio: number) {
+  // An installed drive retains its base speed even when auxiliaries consume the entire supply.
+  const target = propulsionTarget(hull.shipType)
+  // Preserve starter speeds while tapering each additional unit of shaft power.
+  const starter = starterShaftPower / target
+  const drive = starter * Math.log1p(power / target) / Math.log1p(starter)
+  // Above rated output, hull resistance increasingly offsets extra thrust.
+  const ratio = drive <= 1 ? drive : 1 + Math.log1p(3 * (drive - 1)) / 3
+  return hull.maxSpeed * 10 * (0.42 + ratio * 0.72) * (1 - Math.min(0.45, weightRatio * 0.28))
 }
 
 function propulsionTarget(shipClass: PlayerShipType): number {

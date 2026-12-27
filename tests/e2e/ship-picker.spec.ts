@@ -56,7 +56,7 @@ test('hull tree separates families and countries and restores keyboard focus', a
   await expect(carrier.locator('[data-hull-id="hull.national.us.cv.1"]')).toBeHidden()
   await leaf.press('Enter')
   await expect(trigger).toContainText('空母Ⅰ(日)')
-  await expect(page.locator('.sd-design-status')).toContainText('空母Ⅰ(日)')
+  await expect(page.locator('.sd-ship-picker')).toContainText('空母Ⅰ(日)')
   await openHullPicker(page)
   await expect(leaf).toBeFocused()
   await expect(leaf).toHaveAttribute('aria-pressed', 'true')

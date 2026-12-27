@@ -75,9 +75,13 @@ const enemyFittings: Record<string, { family: string; bands: number }> = {
   'hull.enemy.submarine-carrier': { family: '潜水空母', bands: 2 },
 }
 
-export function hasFlightDeck(hull: HullCatalogEntry) {
+export function runwayEnd(hull: HullCatalogEntry) {
   const family = (hull.national ?? enemyFittings[hull.templateId])?.family
-  return family === '空母' || family === '航空戦艦' || family === '潜水空母'
+  return family === '空母' ? .45 : family === '航空戦艦' || family === '潜水空母' ? -.1 : undefined
+}
+
+export function hasFlightDeck(hull: HullCatalogEntry) {
+  return runwayEnd(hull) !== undefined
 }
 
 export function enemyDeckLayout(hull: HullCatalogEntry) {
@@ -173,12 +177,12 @@ export function finishedHull(hull: HullCatalogEntry, frame: Frame) {
     add('search-radar', -.045, 4.65, 0, .017, .53, .85, MATERIALS.armor)
     add('radar-edge', -.045, 4.94, 0, .018, .05, .86, white)
   }
-  const flight = hasFlightDeck(hull)
+  const end = runwayEnd(hull)
+  const flight = end !== undefined
   const layout = enemyDeckLayout(hull)
   const flat = flight && layout !== undefined
   const lift = flat ? flightDeckHeight(layout) - 1.015 : 0
   if (flight) {
-    const end = info.family === '空母' ? .45 : -.1
     const length = end + .47
     function runway(name: string, start: number, stop: number, y: number, z: number,
       height: number, width: number, material: THREE.Material) {

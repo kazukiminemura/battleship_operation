@@ -1,13 +1,106 @@
 import { expect, it } from 'vitest'
+import { engineUpgrades, refitEngines } from '../../src/designer/engine-refit'
+import { propulsionPlant, propulsionSpeed } from '../../src/designer/hlg-stats'
 import {
-  calculateHLGStats, defaultHLGDesign, designLayoutFromHLG, HLG_PART_BY_ID, hlgDesignToLoadout,
+  calculateHLGStats, defaultHLGDesign, rotateFootprint, validateHLGDesign, designLayoutFromHLG, HLG_PART_BY_ID, hlgDesignToLoadout,
 } from '../../src/designer/hlg-system'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { engineSeries } from '../../src/game/data/propulsion'
 import { KNOTS_PER_UNIT } from '../../src/game/simulation/movement'
+import { initialDesignHistory, reduceDesignHistory } from '../../src/designer/design-history'
+import { spareFunnels } from '../../src/designer/funnel-stock'
 
 const battleship = HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
+
+it('uses installed dimensions after rotation and keeps compact grades within the older footprints', () => {
+  for (const series of engineSeries) {
+    for (const [i, model] of series.models.entries()) {
+      const part = HLG_PART_BY_ID[model.partId]!
+      const size = rotateFootprint(part.footprint, part.fixedRotation ?? 0)
+      expect(size).toEqual({ w: model.width, h: model.length })
+      if (i >= 2) {
+        expect(size.w).toBeLessThanOrEqual(series.models[i - 1]!.width)
+        expect(size.h).toBeLessThanOrEqual(series.models[i - 1]!.length)
+      }
+    }
+  }
+})
+
+it('only offers researched upgrades of the same series and leaves the original intact', () => {
+  const initial = defaultHLGDesign(battleship)
+  const boiler = initial.components.find(c => c.category === 'boiler')!
+  const upgrade = HLG_PART_BY_ID['part.boiler.7']!
+  const choices = [upgrade, HLG_PART_BY_ID['part.boiler.light']!, HLG_PART_BY_ID['part.turbine.7']!]
+  expect(engineUpgrades(HLG_PART_BY_ID[boiler.partId]!, choices)).toEqual([upgrade])
+  expect(engineUpgrades(upgrade, choices)).toEqual([])
+  const next = refitEngines(battleship, initial, upgrade)!
+  expect(validateHLGDesign(battleship, next)).toEqual([])
+  expect(next.components.find(c => c.instanceId === boiler.instanceId)).toMatchObject({ partId: upgrade.partId, cell: boiler.cell })
+  expect(boiler.partId).toBe('part.boiler.light')
+  const destroyer = HULL_CATALOG.find(h => h.shipType === 'destroyer')!
+  const crowded = defaultHLGDesign(destroyer)
+  const existing = crowded.components.find(c => c.category === 'boiler')!
+  crowded.components.push({ ...existing, instanceId: 'b2' }, { ...existing, instanceId: 'b3' })
+  const original = structuredClone(crowded)
+  expect(refitEngines(destroyer, crowded, HLG_PART_BY_ID['part.boiler.heavy']!)).toBeUndefined()
+  expect(crowded).toEqual(original)
+})
+
+it('matches steam demand, charges auxiliary loads first and does not reuse reactor power', () => {
+  const design = defaultHLGDesign(battleship)
+  const drive = (...ids: string[]) => calculateHLGStats(battleship, {
+    ...design, components: ids.map((id, i) => ({
+      ...design.components[0]!, instanceId: String(i), partId: 'part.' + id, category: HLG_PART_BY_ID['part.' + id]!.category,
+    })),
+  })
+  const boiler = 'boiler.light', turbine = 'turbine.light'
+  const single = drive(boiler, turbine)
+  const extraBoiler = drive(boiler, boiler, turbine)
+  const limited = drive(boiler, turbine, turbine)
+  const pair = drive(boiler, boiler, turbine, turbine)
+  expect(single.shaftPower).toBe(45)
+  expect(extraBoiler.shaftPower).toBe(single.shaftPower)
+  expect(extraBoiler.speed).toBeLessThan(single.speed)
+  expect(limited.shaftPower).toBeCloseTo(90 * 55 / 60)
+  expect(limited.speed).toBeGreaterThan(single.speed)
+  expect(pair.shaftPower).toBe(90)
+  expect(pair.speed).toBeGreaterThan(limited.speed)
+  expect(drive(boiler, turbine, 'aux.em-barrier').shaftPower).toBeCloseTo(45 * 20 / 30)
+  expect(drive('nuclear.1', turbine).shaftPower).toBe(135 - 30 + 45)
+  expect(drive(boiler, 'gas.1').shaftPower).toBe(70)
+  expect(drive('gas.1', turbine).speed).toBe(0)
+})
+
+it('keeps increasing speed above the former power cap with diminishing gains', () => {
+  const pair = [HLG_PART_BY_ID['part.boiler.7']!, HLG_PART_BY_ID['part.turbine.7']!]
+  const speed = (count: number) => propulsionSpeed(battleship, propulsionPlant(Array(count).fill(pair).flat()), .7)
+  const first = speed(1), second = speed(2), third = speed(3)
+  expect(second).toBeGreaterThan(first)
+  expect(third).toBeGreaterThan(second)
+  expect(third - second).toBeLessThan(second - first)
+})
+
+it('returns all funnels on a nuclear refit and reuses them without duplicating stock', () => {
+  const design = defaultHLGDesign(battleship)
+  const funnel = design.components.find(c => c.category === 'funnel')!
+  const second = { ...funnel, instanceId: 'second-stack' }
+  const stacks = [funnel, second]
+  const reactor = { ...design.components.find(c => c.category === 'turbine')!, partId: 'part.nuclear.1' }
+  const gas = { ...reactor, instanceId: 'gas', partId: 'part.gas.1' }
+  const history = initialDesignHistory({ ...design, components: stacks })
+  const mixed = reduceDesignHistory(history, { type: 'edit', update: { ...design, components: [...stacks, reactor, gas] } })
+  expect(mixed.present.components).toContainEqual(funnel)
+  expect(spareFunnels(mixed.present)).toEqual([])
+  const pure = reduceDesignHistory(mixed, { type: 'edit', update: { ...design, components: [...stacks, reactor] } })
+  expect(pure.present.components).toEqual([reactor])
+  expect(spareFunnels(pure.present)).toMatchObject([{ id: funnel.partId, available: 2 }])
+  const restored = initialDesignHistory(JSON.parse(JSON.stringify(pure.present)))
+  const reuse = reduceDesignHistory(restored, { type: 'edit', update: prev => ({ ...prev, components: [gas, funnel] }) })
+  expect(spareFunnels(reuse.present)).toMatchObject([{ available: 1 }])
+  const automatic = reduceDesignHistory(reuse, { type: 'edit', update: prev => ({ ...prev, components: [reactor] }) })
+  expect(spareFunnels(automatic.present)).toMatchObject([{ available: 2 }])
+})
 
 it('keeps every engine compatible with all three classes and preserves the old steam IDs', () => {
   expect(engineSeries.map(s => [s.key, s.models.length])).toEqual([
@@ -61,6 +154,7 @@ it.each(engineSeries.filter(s => s.key === 'gas' || s.key === 'nuclear'))(
       engine.partId = model.partId
       const stats = calculateHLGStats(battleship, design)
       expect(stats.warnings).toEqual([])
+      if (key === 'nuclear') expect(stats).toMatchObject({ canDeploy: true, smokeRequired: 0, smokeProvided: 0 })
       expect(stats.powerProvided).toBe(model.power)
       expect(stats.speed).toBeGreaterThan(previous)
       previous = stats.speed

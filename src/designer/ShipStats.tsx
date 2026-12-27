@@ -31,7 +31,7 @@ export function HLGStatsPanel({ hull, stats, totalScore }: { hull: HullCatalogEn
         <StatRow label="推定速力" value={`${stats.speed.toFixed(1)} kt`} color="#a78bfa" />
         <StatRow label="旋回性能" value={stats.turnRate.toFixed(1)} color="#fb923c" />
         <StatRow label="機関出力" value={`${stats.powerProvided}/${stats.powerRequired}`} color="#22c55e" />
-        <StatRow label="排煙能力" value={`${stats.smokeProvided}/${stats.smokeRequired}`} color="#eab308" />
+        <StatRow label="排煙能力" value={stats.smokeRequired ? `${stats.smokeProvided}/${stats.smokeRequired}` : '不要'} color="#eab308" />
       </div>
       <div className="sd-section-title">防御・重量</div>
       <div className="sd-stats-grid">
@@ -130,7 +130,8 @@ export function armorSelectValue(value: HLGDesign['armorPlan']['belt']): ArmorDe
 }
 
 export function EngineBalancePanel({ stats }: { stats: ReturnType<typeof calcStats> }) {
-  const boilerBalance = stats.boilerPowerProvided - stats.turbinePowerRequired - stats.auxPowerRequired
+  const boilerBalance = stats.powerProvided - stats.powerRequired
+  const availableSteam = Math.max(0, Math.min(stats.steamSupply + stats.nuclearOutput, stats.powerProvided - stats.auxPowerRequired))
   const smokeBalance = stats.smokeProvided - stats.smokeRequired
   const boilerDemand = Math.max(1, stats.turbinePowerRequired + stats.auxPowerRequired)
   const smokeDemand = Math.max(1, stats.smokeRequired)
@@ -143,20 +144,21 @@ export function EngineBalancePanel({ stats }: { stats: ReturnType<typeof calcSta
         balance={boilerBalance}
         ratio={stats.boilerPowerProvided / boilerDemand}
       />
-      <EngineBalanceRow
+      {stats.turbinePowerRequired > 0 && <EngineBalanceRow
         label="蒸気タービン"
-        value={`要求 ${stats.turbinePowerRequired} / 推進 +${stats.turbinePowerProvided}`}
-        balance={stats.boilerPowerProvided - stats.turbinePowerRequired}
-        ratio={stats.turbinePowerRequired ? stats.boilerPowerProvided / stats.turbinePowerRequired : 1}
-      />
-      <EngineBalanceRow
+        value={`供給可能 ${availableSteam} / 要求 ${stats.turbinePowerRequired}`}
+        balance={availableSteam - stats.turbinePowerRequired}
+        ratio={availableSteam / stats.turbinePowerRequired}
+      />}
+      <div className="sd-engine-note">推進力 {stats.shaftPower.toFixed(1)} ／ 速力 {stats.speed.toFixed(1)} kt</div>
+      {stats.smokeRequired === 0 ? <div className="sd-engine-note">煙突不要</div> : <EngineBalanceRow
         label="煙突排煙"
         value={`${stats.smokeProvided} / 要求 ${stats.smokeRequired}`}
         balance={smokeBalance}
         ratio={stats.smokeProvided / smokeDemand}
-      />
+      />}
       <div className="sd-engine-note">
-        蒸気タービンにはボイラーか原子力のどちらかを搭載します。原子力とガスタービンは単独でも使えます。
+        蒸気が不足するとタービンの出力が下がります。余った蒸気はタービンを増やすと活用できます。原子力とガスタービンは単独でも使えます。
       </div>
     </div>
   )

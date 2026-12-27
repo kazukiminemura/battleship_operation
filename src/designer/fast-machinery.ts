@@ -1,37 +1,36 @@
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import { fitsHullClass } from './hlg-parts'
+import { fitsHullClass, HLG_PART_BY_ID } from './hlg-parts'
 import { isMachinery } from './design-area'
-import { hlgGridSpec } from './hlg-grid'
+import { hlgCellZones, hlgGridSpec, rotateFootprint } from './hlg-grid'
 import { findNearestValidCell } from './hlg-placement'
 import { makeComponent } from './hlg-slots'
-import { calculateHLGStats, propulsionCap, propulsionSpeed } from './hlg-stats'
+import { calculateHLGStats, propulsionPlant, propulsionSpeed } from './hlg-stats'
 import type { HLGDesign, HLGPartDefinition as Part, HLGStats } from './hlg-types'
 
-const power = (part: Part) => (part.provides?.power ?? 0) - (part.requires?.power ?? 0)
 // Deployment validation alone does not check power for auxiliary equipment.
 export function hasOperatingPower(stats: HLGStats) {
-  return stats.canDeploy && stats.boilerPowerProvided >= stats.turbinePowerRequired + stats.auxPowerRequired
+  return stats.canDeploy && stats.powerProvided >= stats.powerRequired
+    && stats.steamSupply + stats.nuclearOutput >= stats.turbinePowerRequired
 }
 
-// Extra steam turbines consume boiler capacity. A self-contained drive can
-// instead be repeated until the speed cap, beyond which weight only hurts.
-function* plants(parts: Part[], demand: number, target: number) {
+// Keep a single central line of machinery for the organized layout. Surplus boiler steam
+// cannot turn the shafts faster, so size each set for its turbine count.
+function* plants(parts: Part[], demand: number, budget: number, room: number) {
   const boilers = parts.filter(p => p.engineType === 'boiler' || p.engineType === 'nuclear')
   for (const engine of parts.filter(p => p.category === 'turbine')) {
-    const steam = engine.engineType === 'turbine'
-    const limit = steam ? 1 : Math.ceil((target + demand) / power(engine))
-    for (let n = 1; n <= limit; n++) {
-      const drives = Array<Part>(n).fill(engine)
-      const net = power(engine) * n - demand
-      if (!steam && net >= 0) yield drives
-      if (engine.engineType === 'nuclear' || net >= target) continue
-      for (const boiler of boilers) {
-        const required = demand + n * (engine.requires?.power ?? 0)
-        const min = steam ? Math.ceil(required / power(boiler)) : 1
-        const max = Math.max(min, Math.ceil((target - net) / power(boiler)))
-        for (let count = min; count <= max; count++) {
-          if (net + count * power(boiler) >= 0) yield [...drives, ...Array<Part>(count).fill(boiler)]
-        }
+    const length = rotateFootprint(engine.footprint, engine.fixedRotation ?? 0).h
+    if (engine.engineType !== 'turbine') {
+      for (let n = 1; n * engine.weight <= budget && n * length <= room; n++) {
+        if (n * engine.provides!.power! >= demand) yield Array<Part>(n).fill(engine)
+      }
+      continue
+    }
+    for (const boiler of boilers) {
+      for (let n = 1; ; n++) {
+        const required = demand + n * engine.requires!.power!
+        const count = Math.ceil(required / boiler.provides!.power!)
+        if (n * engine.weight + count * boiler.weight > budget || n * length + count * boiler.footprint.h > room) break
+        yield [...Array<Part>(n).fill(engine), ...Array<Part>(count).fill(boiler)]
       }
     }
   }
@@ -69,18 +68,21 @@ export function fastMachinery(hull: HullCatalogEntry, design: HLGDesign, parts: 
   const funnels = parts.filter(p => p.category === 'funnel' && fitsHullClass(p, hull))
   const stacksBySmoke = new Map<number, Part[][]>()
   const candidates = []
-  const engines = keepEngines ? [[]] : plants(parts, stats.auxPowerRequired, propulsionCap(hull.shipType))
+  const retained = propulsionPlant(base.components.map(c => HLG_PART_BY_ID[c.partId]!).filter(Boolean))
+  let room = 0
+  for (let r = 0; r < spec.rows; r++) if (hlgCellZones(hull, { c: spec.centerC, r }).includes('mid')) room++
+  const engines = keepEngines ? [[]] : plants(parts, stats.auxPowerRequired, stats.maxWeight - stats.totalWeight, room)
   for (const plant of engines) {
     const smoke = plant.reduce((sum, p) => sum + (p.requires?.funnelCapacity ?? 0), stats.smokeRequired)
-    const net = plant.reduce((sum, p) => sum + power(p), stats.powerProvided - stats.powerRequired)
+    const power = propulsionPlant(plant, retained)
+    const plantWeight = plant.reduce((sum, p) => sum + p.weight, stats.totalWeight)
     const options = stacksBySmoke.get(smoke) ?? vents(funnels, smoke)
     stacksBySmoke.set(smoke, options)
     for (const stacks of options) {
-      const systems = [...plant, ...stacks]
-      const weight = systems.reduce((sum, p) => sum + p.weight, stats.totalWeight)
+      const weight = stacks.reduce((sum, p) => sum + p.weight, plantWeight)
       if (weight > stats.maxWeight) continue
       // Installing machinery can only extend the armored span of the retained equipment.
-      candidates.push({ systems, stackCount: stacks.length, bound: propulsionSpeed(hull, net, weight / stats.maxWeight) })
+      candidates.push({ systems: [...plant, ...stacks], stackCount: stacks.length, bound: propulsionSpeed(hull, power, weight / stats.maxWeight) })
     }
   }
   // Compare every option to the actual fastest fit, never to a succession
@@ -100,7 +102,7 @@ export function fastMachinery(hull: HullCatalogEntry, design: HLGDesign, parts: 
     const trial = { ...base, components: [...base.components] }
     if (!systems.every(p => install(trial, p))) continue
     const result = calculateHLGStats(hull, trial)
-    if (result.canDeploy && result.speed > previous) {
+    if (hasOperatingPower(result) && result.speed > previous) {
       byStackCount[stackCount] = { design: trial, speed: result.speed }
       fastest = Math.max(fastest, result.speed)
     }

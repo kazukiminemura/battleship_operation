@@ -1,10 +1,12 @@
+import { rotateFootprint } from './hlg-grid'
 import { componentGunGeometry } from './gun-clearance'
 import { barrelCount, barrelPitch } from '../game/rendering/barrel-layout'
 import { TurretPlan, TurretElevation, BridgePlan, BridgeElevation, MachineryPlan, TurbineElevation } from './naval-part-drawings'
 import { FunnelPlan, FunnelElevation } from './NationalFunnelDrawing'
 import type { HLGPartDefinition, HLGRotation } from './hlg-system'
 
-export function footprintLabel({ footprint }: HLGPartDefinition) {
+export function footprintLabel(part: HLGPartDefinition) {
+  const footprint = rotateFootprint(part.footprint, part.fixedRotation ?? 0)
   return `幅${footprint.w} × 長さ${footprint.h}`
 }
 

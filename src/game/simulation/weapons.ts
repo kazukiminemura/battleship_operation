@@ -106,19 +106,21 @@ export function fireWeaponAtSlot(
       : target
     if (!firstMuzzle) firstTarget = endpoint
     const requestedBarrels = mountEntry.barrels ?? weapon.barrels ?? defaultBarrelsForWeapon(weapon.id, weaponType)
-    const barrelOffsets = barrelMuzzleOffsets(Math.min(requestedBarrels, ammoRemaining), weaponType)
-    const grouped = weapon.ammo > 1 && (mountEntries.length > 1 || barrelOffsets.length > 1)
+    const count = salvoSize(weaponType, Math.min(requestedBarrels, ammoRemaining))
+    const spacing = barrelSpacing(weaponType, count)
+    const grouped = weapon.ammo > 1 && (mountEntries.length > 1 || count > 1)
     const concentration = grouped ? ship.systems?.concentration ?? 0 : 0
-    const interference = 1 + .12 * (barrelOffsets.length - 1)
+    const interference = barrelInterference(count)
     const longRange = Math.max(0, 2 * dist / cfg.maxRange - 1)
     const radarFactor = ship.damageControl?.jam ? 1 : 1 - radarSpreadReduction(ship.systems?.radar ?? 0) * longRange
     const spread = profile ? calcDispersionHalfAngle(profile, dist, cfg.maxRange)
       * dispersion * (1 - concentration / 200) * areaFactor * interference * radarFactor : 0
+    const lateralScale = profile ? lateralSpreadScale(dist) : 0
     const flightTicks = projectileFlightTicks(dist, cfg)
     const speed = cfg.speed
 
-    for (let barrelIndex = 0; barrelIndex < barrelOffsets.length; barrelIndex++) {
-      const barrelOffset = barrelOffsets[barrelIndex]!
+    for (let barrelIndex = 0; barrelIndex < count; barrelIndex++) {
+      const barrelOffset = (barrelIndex - (count - 1) / 2) * spacing
       let dirX = baseDirX
       let dirY = baseDirY
       let landing = endpoint
@@ -126,17 +128,16 @@ export function fireWeaponAtSlot(
       const launchPos = offsetMuzzleByBarrel(muzzle, baseDirX, baseDirY, barrelOffset)
 
       if (profile) {
-        // Uniform area, with greater error in depth. Reflect the outer part at maximum
-        // range instead of concentrating every overshoot on the range limit.
+        // Reflect overshoots so shells do not cluster at maximum range.
         const phase = rng.next() * Math.PI * 2
         const radius = Math.sqrt(rng.next()) * spread
         const sampled = dist * (1 + 1.25 * radius * Math.sin(phase))
         const range = cfg.maxRange - Math.abs(cfg.maxRange - sampled)
-        ;[dirX, dirY] = rotateDir(dirX, dirY, .85 * radius * Math.cos(phase))
+        ;[dirX, dirY] = rotateDir(dirX, dirY, lateralScale * radius * Math.cos(phase))
         landing = { x: launchPos.x + dirX * range, y: launchPos.y + dirY * range, z: endpoint.z }
         ticks = projectileFlightTicks(range, cfg)
       } else if (weaponType === 'torpedo') {
-        ;[dirX, dirY] = rotateDir(dirX, dirY, torpedoFanAngle(barrelIndex, barrelOffsets.length))
+        ;[dirX, dirY] = rotateDir(dirX, dirY, torpedoFanAngle(barrelIndex, count))
         if (barrelOffset && (mineKind(weapon.id) || isDepthCharge(weapon.id))) {
           landing = { x: launchPos.x + dirX * dist, y: launchPos.y + dirY * dist, z: 0 }
         }
@@ -213,14 +214,33 @@ export function salvoSize(weaponType: WeaponType, barrels: number): number {
   return Math.min(limit, Math.max(1, Math.round(Number.isFinite(barrels) ? barrels : 1)))
 }
 
-function barrelMuzzleOffsets(barrels: number, weaponType: WeaponType): number[] {
-  const count = salvoSize(weaponType, barrels)
-  const step = weaponType === 'gun' ? 5.2
+function barrelInterference(count: number) {
+  return 1 + .12 * (count - 1)
+}
+
+function lateralSpreadScale(distance: number) {
+  // Bound the added lateral error beyond 1 km to preserve long-range fire control.
+  return Math.max(.85, 1.35 / Math.sqrt(Math.max(1, distance / 1000)))
+}
+
+// Nominal full width at 1 km, including muzzle spacing, before ship bonuses.
+export function nominalGunSpread(id: string, type: 'gun' | 'secondary', barrels: number) {
+  const profile = ballisticProfile(id)
+  const distance = 1000
+  const { maxRange } = getWeaponConfig(id, type)
+  if (!profile || maxRange < distance) return
+  const count = salvoSize(type, barrels)
+  const angle = calcDispersionHalfAngle(profile, distance, maxRange)
+    * barrelInterference(count) * lateralSpreadScale(distance)
+  return (count - 1) * barrelSpacing(type, count) + 2 * distance * Math.sin(angle)
+}
+
+function barrelSpacing(weaponType: WeaponType, count: number) {
+  return weaponType === 'gun' ? 5.2
     : weaponType === 'secondary' ? 3.4
       : weaponType === 'torpedo' ? 4.2
         : weaponType === 'missile' ? Math.min(3.2, 12 / count)
           : 1.1
-  return Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * step)
 }
 
 function offsetMuzzleByBarrel(

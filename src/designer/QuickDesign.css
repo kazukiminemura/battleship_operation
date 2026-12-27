@@ -28,6 +28,18 @@
 .sd-quick-ready[data-ready=true] { color: #80ecca; }
 .sd-quick-ready button { margin-left: 8px; }
 .sd-quick-capacity { color: #b6cfd6; }
+.sd-speed-preview { white-space: nowrap; font-weight: bold; font-variant-numeric: tabular-nums; }
+.sd-fire-status .sd-speed-preview { margin-right: 8px; }
+.sd-fire-status:has(.sd-plant-status) { white-space: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.sd-machinery-advice {
+  display: inline-flex; align-items: center; gap: 12px; flex: none; margin-right: 12px;
+  border-right: 1px solid #456774; padding-right: 12px; font-variant-numeric: tabular-nums;
+}
+.sd-machinery-advice strong { color: #d6e8ef; }
+.sd-machinery-advice b { color: #ffda88; }
+.sd-machinery-advice small { color: #ffb576; font-size: inherit; }
+.sd-machinery-advice [data-change=up], .sd-speed-preview[data-change=up] { color: #80f7a8; }
+.sd-machinery-advice [data-change=down], .sd-speed-preview[data-change=down] { color: #ff9999; }
 .sd-quick h3 { display: flex; align-items: center; justify-content: space-between; font-size: 15px; margin: 0 0 8px; }
 .sd-quick small { font-size: 12px; color: #b6cfd6; font-weight: normal; }
 .sd-quick-choices { display: grid; gap: 7px; }
@@ -258,6 +270,8 @@
 
 @media (max-height: 450px) {
   .sd-root--design :is(.sd-mounted, .sd-installed-engines) { max-height: 54px; overflow-y: auto; }
+  .sd-mounted .sd-loadout-slots-title { display: none; }
+  .sd-root--design .sd-mounted .sd-loadout-slots { padding-block: 1px; grid-template-rows: minmax(0, 1fr); }
   .sd-root--design .sd-installed-engines { padding-block: 4px; }
   .sd-installed-engines > strong { display: none; }
   .sd-installed-engines > div { padding-top: 0; }
@@ -348,12 +362,12 @@ body:has(.sd-workbench[data-quick=true] .sd-selection-actions):not(:has(.sd-hlg-
   .sd-root--design .sd-selection-toolbar:has(.sd-barrel-shortcuts) strong { margin-right: 4px; }
   .sd-root--design .sd-selection-toolbar > button { min-height: 30px; font-size: 13px; }
   .sd-mounted .sd-loadout-slots {
-    display: grid; grid-template-columns: 158px minmax(0, 1fr); align-items: center;
-    gap: 8px; padding: 8px 10px 4px;
+    grid-template-columns: 158px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+    gap: 8px; padding: 6px 10px;
   }
-  .sd-mounted .sd-loadout-slots-title { display: block; font-size: 14px; margin: 0; }
-  .sd-mounted .sd-loadout-slots-title small { display: block; margin: 3px 0 0; letter-spacing: normal; }
-  .sd-mounted .sd-loadout-slot-cell { height: 42px; font-size: clamp(12px, .95vw, 14px); padding-inline: 6px; }
+  .sd-mounted .sd-loadout-slots-title { align-self: center; font-size: 14px; margin: 0; }
+  .sd-mounted .sd-loadout-slots-title small { display: block; margin: 3px 0 0; font-size: 11px; letter-spacing: normal; }
+  .sd-mounted .sd-loadout-slot-cell { font-size: clamp(12px, .95vw, 14px); padding-inline: 6px; }
   .sd-mounted .sd-loadout-slot-cell:not(.sd-loadout-slot-cell--filled) .sd-loadout-slot-name::before { content: "＋ "; }
   .sd-mounted .sd-loadout-slot-cell--filled .sd-loadout-slot-name + span { margin-left: auto; font-weight: bold; }
   .sd-root--design .sd-design-status { font-size: 13px; padding: 7px 12px; font-variant-numeric: tabular-nums; }
@@ -375,7 +389,9 @@ body:has(.sd-workbench[data-quick=true] .sd-selection-actions):not(:has(.sd-hlg-
   .sd-mounted .sd-loadout-slot-index { min-width: 1em; background: transparent; color: inherit; }
 }
 @media (max-width: 760px) and (min-height: 500px) and (max-height: 640px) {
-  .sd-root--design:has(> .sd-guide) .sd-workbench[data-quick=true] ~ .sd-mounted { max-height: 78px; }
+  .sd-root--design:has(> .sd-guide) .sd-workbench[data-quick=true] ~ .sd-mounted { max-height: 108px; }
+  .sd-mounted .sd-loadout-slots { padding-block: 1px; }
+  .sd-mounted .sd-loadout-slots-title { margin-bottom: 0; }
   .sd-root--design [data-quick=true] .sd-fire-status:not(:has(.sd-fire-warning)) { flex-basis: 20px; }
 }
 @media (max-width: 354px) {
@@ -385,5 +401,4 @@ body:has(.sd-workbench[data-quick=true] .sd-selection-actions):not(:has(.sd-hlg-
 }
 @media (max-width: 760px) and (min-height: 700px) {
   .sd-root--design :is(.sd-mounted, .sd-installed-engines) { block-size: 164px; }
-  .sd-mounted-aux .sd-loadout-slot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

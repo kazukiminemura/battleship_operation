@@ -24,7 +24,7 @@ it('ramps up to 25 knots over 56 ticks and covers 270 m per second on the openin
   }
 })
 
-function practice(range: number, seed: number, id?: string) {
+function practice(range: number, seed: number, id?: string, barrels = 1) {
   const state = createInitialState()
   const ship = state.entities.get('ship.player') as ShipEntity
   state.entities = new Map([[ship.id, ship]])
@@ -32,7 +32,7 @@ function practice(range: number, seed: number, id?: string) {
   ship.angle = 0
   const gun = ship.weapons[0]
   if (!gun) throw new Error('Missing starter gun')
-  ship.weapons = [{ ...gun, id: id ?? gun.id, mounts: undefined, barrels: 1, mount: { x: 0, y: 0 },
+  ship.weapons = [{ ...gun, id: id ?? gun.id, mounts: undefined, barrels, mount: { x: 0, y: 0 },
     muzzle: { heightM: 0, extensionM: 0 } }]
   const target = { ...ship.pos, x: ship.pos.x + range }
   const rng = new SeededRandom(seed)
@@ -74,8 +74,23 @@ it('holds automatic fire when a receding ship will leave gun range before impact
   expect(generateAutoFireCommands(state)).toHaveLength(0)
 })
 
+it('fans out 10 cm L/45 triple salvos at 840 m without slowing the shells', () => {
+  const widths = Array.from({ length: 128 }, (_, seed) => {
+    const { fired } = practice(840, seed + 1, 'weapon.gun.100mm.l45', 3)
+    const shells = [...fired.entities.values()].filter(e => e.kind === 'projectile')
+    expect(shells).toHaveLength(3)
+    const ys = shells.map(shell => {
+      expect(Math.hypot(shell.vel.x, shell.vel.y)).toBeCloseTo(1600 / TICKS_PER_SECOND)
+      return shell.targetPos!.y
+    })
+    return Math.max(...ys) - Math.min(...ys)
+  }).sort((a, b) => a - b)
+  expect(widths[64]).toBeGreaterThan(20)
+  expect(widths[64]).toBeLessThan(32)
+})
+
 it('spreads starter rounds on both axes, widening with range and stopping at maximum reach', () => {
-  for (const [range, width, depth] of [[300, 8, 11], [900, 26, 33]] as const) {
+  for (const [range, width, depth] of [[300, 13, 11], [900, 41, 33]] as const) {
     const samples = Array.from({ length: 256 }, (_, seed) => practice(range, seed))
     for (const [axis, limit] of [['across', width], ['along', depth]] as const) {
       const errors = samples.map(sample => sample[axis])

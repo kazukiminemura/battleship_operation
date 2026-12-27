@@ -1,6 +1,7 @@
 import { useCallback, useReducer, type SetStateAction } from 'react'
 import { cloneHLGDesign, type HLGDesign } from './hlg-system'
 import type { OutfitMode } from './optimal-outfit'
+import { returnNuclearFunnels } from './funnel-stock'
 
 // Keep the source of an automatic layout in editing history, outside saved ship data.
 type Snapshot = { present: HLGDesign; mode?: OutfitMode }
@@ -24,7 +25,8 @@ export function reduceDesignHistory(history: DesignHistory, action: HistoryActio
     return next ? { past: [...history.past, current], ...next, future: history.future.slice(1) } : history
   }
   if (action.type !== 'edit') return history
-  const next = typeof action.update === 'function' ? action.update(history.present) : action.update
+  const updated = typeof action.update === 'function' ? action.update(history.present) : action.update
+  const next = returnNuclearFunnels(history.present, updated)
   if (next === history.present || JSON.stringify(next) === JSON.stringify(history.present)) {
     return action.mode && action.mode !== history.mode ? { ...history, mode: action.mode } : history
   }

@@ -288,7 +288,7 @@ export function HLGGrid({
   const dragValid = drag && !drag.blocked && (!drag.moved || legalCells.has(drag.cell.r * spec.cols + drag.cell.c))
 
   const beginDrag = (event: ReactPointerEvent<HTMLButtonElement>, component: HLGComponentInstance) => {
-    if (copyRotation !== undefined && !mounted && !event.ctrlKey && !ctrlCopyMode) return
+    if (selectedPart && !mounted) return
     const pointerCell = cellFromClient(event.clientX, event.clientY)
     if (!pointerCell) return
     suppressDropClick.current = false
@@ -339,16 +339,16 @@ export function HLGGrid({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
     event.preventDefault()
     event.stopPropagation()
+    // The browser sends a click on the captured source even after an invalid drag.
+    suppressDropClick.current = current.moved
     if (current.copying && !current.moved && mounted) {
       suppressDropClick.current = true
       onStartCopy(mounted)
     } else if (current.deleteCandidate && current.moved && !current.copying) {
       onDeleteComponent(current.id)
     } else if (!current.deleteCandidate && !current.blocked && current.moved) {
-      // A captured pointer also clicks the source after dropping it.
-      suppressDropClick.current = current.copying
-        ? onCopyComponent(current.id, current.cell)
-        : onMoveComponent(current.id, current.cell)
+      if (current.copying) onCopyComponent(current.id, current.cell)
+      else onMoveComponent(current.id, current.cell)
     }
     setDragState(null)
   }
@@ -489,7 +489,9 @@ export function HLGGrid({
         <div className="sd-hlg-tiles" onFocus={event => pointAtTile(event.target)}
           onClick={event => {
             const cell = pointAtTile(event.target)
-            if (cell) onCellClick(snap(cell))
+            if (!cell) return
+            event.stopPropagation()
+            onCellClick(snap(cell))
           }}>
           <HullCells key={spec.cols} hull={hull} />
         </div>
@@ -558,13 +560,15 @@ export function HLGGrid({
               onPointerCancel={() => setDragState(null)}
               onLostPointerCapture={() => setDragState(null)}
               onClick={(event) => {
-                event.stopPropagation()
                 if (event.detail && suppressDropClick.current) {
+                  event.stopPropagation()
                   suppressDropClick.current = false
                   return
                 }
-                if (placeSelectedPartAtPointer(event) || copyRotation !== undefined) return
-                onSelectComponent(component.instanceId)
+                // Unhandled clicks bubble to the drawing to cancel placement.
+                if (selectedPart && (!event.detail || !placeSelectedPartAtPointer(event))) return
+                event.stopPropagation()
+                if (!selectedPart) onSelectComponent(component.instanceId)
               }}
               type="button"
               aria-pressed={selected}

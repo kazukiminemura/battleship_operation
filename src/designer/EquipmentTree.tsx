@@ -1,6 +1,8 @@
 import { isWeaponFamily } from '../game/data/weapon-branches'
 import { BranchResearch } from './BranchResearch'
 import { GunResearch } from './GunResearch'
+import type { HLGDesign } from './hlg-system'
+import { EquipmentComparison } from './EquipmentComparison'
 import { WeaponPreview, WeaponPreviews } from './WeaponPreview'
 import { researchDetails } from './research-stats'
 import { firstGun, gunConditions } from '../game/data/gun-research'
@@ -15,6 +17,7 @@ import { equipmentTrees } from './equipment-catalog'
 import './EquipmentTree.css'
 
 interface Props {
+  design: HLGDesign
   progress: CampaignProgress
   shipType: PlayerShipType
   onChange: (next: CampaignProgress) => void
@@ -58,8 +61,9 @@ const guns = equipmentTrees[0]!.nodes.flatMap(node => node.parts)
 const byId = new Map(choices.map(choice => [choice.level.id, choice]))
 const label = ({ reward, level }: Choice) => reward.name + (reward.levels.length > 1 ? ' ' + level.mark : '')
 
-export function EquipmentTree({ progress, shipType, onChange }: Props) {
+export function EquipmentTree({ design, progress, shipType, onChange }: Props) {
   const [bridgeType, setBridgeType] = useState(shipType)
+  const [barrels, setBarrels] = useState<number>()
   const [selection, setSelection] = useState<Choice>()
   const [lastPurchase, setLastPurchase] = useState('')
   const ids = progress.equipment
@@ -149,6 +153,7 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
           <option key={type} value={type}>{equipmentClassName(type)}</option>)}
       </select>}
     </div>}
+    <EquipmentComparison design={design} family={family} key={family}>
     {bridge ? <BridgeResearch key={reward.id + bridgeType} reward={reward} type={bridgeType}
       progress={progress} onChange={onChange} /> : tree.id === 'systems' || tree.id === 'engine' || isWeaponFamily(tree.id) ?
       <BranchResearch key={showFunnels ? 'funnel' : tree.id} family={showFunnels ? 'funnel' : tree.id} onPrerequisite={id => {
@@ -175,18 +180,19 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
               <button type="button" key={c.level.id} onClick={() => select(c)}>{destination(c)}へ →</button>)
             : null}
         </div>
-        <GunResearch nodes={tree.nodes} selected={reward.id} progress={progress}
+        <GunResearch barrels={barrels} onBarrels={setBarrels} nodes={tree.nodes} selected={reward.id} progress={progress}
           onSelect={id => select(byId.get(id)!)} onBuy={buy}
           otherShips={id => !preview(byId.get(id)!.level).some(compatible)}
           destination={id => choices.find(c => c.tree !== tree && c.level.requires === id)?.tree.name} />
         {level.parts[0]?.type && <p className="sd-lab-note">選択した研究で使える主砲（もう一方の研究は現在の進捗を反映）　基本攻撃力・最大射程は補正前</p>}
         {own.length > 0 && <ul>{own.map(part =>
-          <li key={part.partId}>{part.name}<span>{part.weight.toLocaleString('ja-JP')} t</span><WeaponPreview part={part} /><small>{researchDetails(part)}</small></li>)}</ul>}
+          <li key={part.partId}>{part.name}<span>{part.weight.toLocaleString('ja-JP')} t</span><WeaponPreview part={part} /><small>{researchDetails(part, barrels)}</small></li>)}</ul>}
         {other.length > 0 && <details key={level.id} open={!own.length}>
           <summary>他艦種用 {other.length}種</summary>
           <ul>{other.map(part =>
-            <li key={part.partId}>{part.name}<span>{otherClasses(part)}</span><WeaponPreview part={part} /><small>{researchDetails(part)}　{part.weight} t</small></li>)}</ul>
+            <li key={part.partId}>{part.name}<span>{otherClasses(part)}</span><WeaponPreview part={part} /><small>{researchDetails(part, barrels)}　{part.weight} t</small></li>)}</ul>
         </details>}
       </div>}
+    </EquipmentComparison>
   </WeaponPreviews>
 }

@@ -3,6 +3,7 @@ import type { CampaignProgress } from '../game/campaign/progress'
 import type { HLGDesign, HLGPartDefinition } from './hlg-system'
 import { armamentStock, tradeArmament } from './armament-cost'
 import { normalizePartSearch } from './part-palette'
+import { spareFunnels } from './funnel-stock'
 import './ArmamentStockroom.css'
 
 interface Props {
@@ -42,6 +43,7 @@ function Inventory({ design, standard, progress, catalog, save }: Props) {
   const rows = useMemo(() => armamentStock(design, standard, progress.armaments, shop ? catalog : []),
     [design, standard, progress.armaments, shop, catalog])
   const query = normalizePartSearch(search)
+  const funnels = shop ? [] : spareFunnels(design).filter(row => normalizePartSearch(row.name).includes(query))
   const visible = rows.filter(row => (!shop || orderable.has(row.partId)) && normalizePartSearch(row.name).includes(query))
   const selected = rows.find(row => row.id === selling)
 
@@ -68,7 +70,10 @@ function Inventory({ design, standard, progress, catalog, save }: Props) {
       <button type="button" className="overwrite" onClick={() => trade(selected, -1)}>売却を確定</button>
     </div> : <div role="status">{message || (shop ? 'この艦で購入できる装備です。連装用の追加砲身・発射管は別売です。' : '使用中の数量は、現在の設計で使う購入品の数です。')}</div>}
     <div className="sd-stock-list">
-      {!visible.length && <p>{query || shop ? '該当する装備がありません。' : '在庫も不足分もありません。「購入一覧」から予備を購入できます。'}</p>}
+      {funnels.map(row => <div data-stock-id={row.id} key={row.id}>
+        <div><strong>{row.name}</strong><div>予備 {row.available}基　この設計で再搭載時に自動使用・売却不可</div></div>
+      </div>)}
+      {!visible.length && !funnels.length && <p>{query || shop ? '該当する装備がありません。' : '在庫も不足分もありません。「購入一覧」から予備を購入できます。'}</p>}
       {visible.map(row => {
         const allowed = orderable.has(row.partId)
         return <div data-stock-id={row.id} key={row.id}>

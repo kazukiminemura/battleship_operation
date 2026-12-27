@@ -6,7 +6,7 @@ import { isWeaponFamily, missileRoot, specialRoot, starterMine, torpedoRoot, wea
 import { ComparisonStats } from './ComparisonStats'
 import { WeaponPreview } from './WeaponPreview'
 import { partRatings, radarDetectionRange, sonarDetectionRange } from '../game/data/system-ratings'
-import { systemRows } from './research-stats'
+import { gunSpreadMeters, systemRows } from './research-stats'
 import { useRef, useState } from 'react'
 import { developEquipment, equipmentPrerequisites, frontBridge, hasLevel, rearBridge } from '../game/campaign/equipment'
 import type { CampaignProgress } from '../game/campaign/progress'
@@ -127,6 +127,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
   }
   const owned = (level: typeof levels[number]) => hasLevel(progress.equipment, level.id)
   const systems = family === 'systems'
+  const hasSpread = ranked && selected.levels.some(level => gunSpreadMeters(level.parts[0]!) !== undefined)
   // Greek-only and numbered branches start on the same row.
   const marks = systems
     ? selected.columns.reduce((longest, column) => column.models.length > longest.length
@@ -148,7 +149,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
     </div>}
     {engine ? <p className="sd-lab-guide">
       {family === 'engine'
-        ? '原子力はボイラーと同じ枠で、併用できません。原子力とガスタービンは単独でも使えます。'
+        ? '原子力はボイラーと同じ枠で、併用できません。原子力に煙突は不要です。ガスタービンを併用する場合はその分の排煙が必要です。'
         : '小型煙突は駆逐艦・軽巡洋艦専用です。煙突は同じ型式で統一してください。原子力に煙突は不要です。'}
     </p> : family === 'machinegun' ? <p className="sd-lab-guide">
       <strong>✓ 20mm 機銃　開発済</strong>　各口径を連装 → 三連装 → 四連装の順に開発できます。
@@ -167,7 +168,9 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
         <div>合計は「手動設計 → 性能」で確認できます。{marks.length > 1 && '同じ系列の上位型へは換装で切り替えます。'}</div>
       </div>}
     <div className="sd-bridge-legend">
-      <span>{engine ? '上から順に開発し、艦船設計で搭載します。' : ranked ? '★ 同じ行で最大攻撃力・最長射程・最短装填・最軽量' : '★ 同じ行で最軽量・最小電力'}</span>
+      <span>{engine ? '上から順に開発し、艦船設計で搭載します。' : ranked ? '★ 同じ行で最大攻撃力・最長射程・最短装填・最軽量' : '★ 同じ行で最軽量・最小電力'}
+        {hasSpread && '・最小散布界（補正なしで1km先に撃ったときの左右の幅）'}
+      </span>
       <span role="status">{message}</span>
     </div>
     {family === 'engine' && <div className="sd-engine-jump" role="group" aria-label="機関の列へ移動">

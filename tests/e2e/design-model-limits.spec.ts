@@ -1,7 +1,64 @@
 import { selectHull, openPartShortcuts } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
-test('boiler upgrades require removing the previous model before placing the new one', async ({ page }) => {
+test('researched engines replace the entire series in either design mode and undo in one step', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
+    credits: 10000, shipClass: 'battleship', equipment: ['part.boiler.heavy', 'part.turbine.heavy', 'part.turbine.3'],
+  })))
+  await page.goto('/')
+  await page.keyboard.press('Enter')
+  await page.locator('[data-panel=design]').click()
+  await selectHull(page, 'hull.battleship.basic')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('機関設計').click()
+  const turbines = page.locator('button.sd-hlg-component--turbine')
+  const upgrade = button('機関の一括換装')
+  const dialog = page.getByRole('dialog', { name: '機関の一括換装' })
+  const header = page.locator('.sd-design-status')
+  await turbines.first().click()
+  const original = await header.innerText()
+  await upgrade.click()
+  await expect(dialog.locator('[data-engine]')).toHaveCount(2)
+  const heavy = dialog.locator('[data-engine="part.turbine.heavy"]')
+  await expect(heavy).toContainText('幅5 × 長さ7')
+  await expect(heavy.locator('[data-change=up][data-better=true]')).toContainText('(+')
+  await expect(heavy.locator('[data-change=up][data-better=false]')).toContainText('(+420)')
+  await dialog.screenshot({ path: info.outputPath('engine-deltas.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(heavy).toBeInViewport({ ratio: 1 })
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await dialog.screenshot({ path: info.outputPath('engine-mobile.png') })
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(await header.innerText()).toBe(original)
+  await upgrade.click()
+  const speed = (await heavy.locator('[data-better=true]').innerText()).split(' kt')[0]
+  await heavy.click()
+  await expect(header).toContainText(speed + 'kt')
+  await expect(turbines.first()).toHaveAccessibleName(/^タービンII、/)
+  await upgrade.click()
+  await expect(dialog.locator('[data-change=down][data-better=true]')).toContainText('(-40)')
+  await dialog.getByRole('button', { name: '閉じる' }).click()
+  await openPartShortcuts(page)
+  await button('ボイラーIを1基追加').click()
+  const boilers = page.locator('button.sd-hlg-component--boiler')
+  await expect(boilers).toHaveCount(2)
+  await expect(upgrade).toContainText('全2基を換装')
+  await upgrade.click()
+  const boiler = dialog.locator('[data-engine="part.boiler.heavy"]')
+  await expect(boiler.locator('[data-change=up][data-better=false]')).toContainText('(+960)')
+  await expect(boiler.locator('[data-change=down][data-better=false]')).toContainText('(-')
+  await boiler.click()
+  await expect(upgrade).toBeDisabled()
+  await expect(boilers.and(page.locator('[aria-label^="ボイラーII、"]'))).toHaveCount(2)
+  await page.getByRole('button', { name: /取り消し/ }).click()
+  await expect(boilers.and(page.locator('[aria-label^="ボイラーI、"]'))).toHaveCount(2)
+  await expect(turbines.first()).toHaveAccessibleName(/^タービンII、/)
+})
+
+test('boiler grades cannot be mixed by adding another model', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
     credits: 10000, shipClass: 'battleship',
@@ -34,10 +91,11 @@ test('boiler upgrades require removing the previous model before placing the new
   await expect(boilers).toHaveAccessibleName(/^ボイラーII/)
   await expect(page.locator('.sd-hlg-cell--valid').first()).toBeVisible()
   await button('かんたん設計').click()
-  // Machinery mode favors speed, so five lighter boilers beat three upgraded ones.
+  // Three grade-II boilers supply 330 for ten starter turbines, beating the nine-turbine grade-I plant.
   await button('おまかせ').click()
-  await expect(boilers).toHaveCount(5)
-  await expect(boilers.first()).toHaveAccessibleName(/^ボイラーI、/)
+  await expect(boilers).toHaveCount(3)
+  await expect(boilers.first()).toHaveAccessibleName(/^ボイラーII、/)
+  await expect(page.locator('.sd-plant-status')).toContainText('供給 330 / 必要 300')
   await button('兵装設計').click()
   await button('おまかせ').click()
   await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')

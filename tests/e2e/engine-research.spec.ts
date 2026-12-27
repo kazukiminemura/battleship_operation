@@ -1,5 +1,48 @@
-import { skipOpening, selectHull } from './designer-helpers'
+import { skipOpening, selectHull, openDesigner } from './designer-helpers'
 import { expect, test } from '@playwright/test'
+
+test('nuclear propulsion deploys with no funnels', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
+    shipClass: 'battleship', credits: 50000, equipment: ['part.nuclear.1'],
+  })))
+  await openDesigner(page)
+  await selectHull(page, 'hull.battleship.basic')
+  await page.getByRole('button', { name: '手動設計' }).click()
+  await page.getByRole('button', { name: '機関設計' }).click()
+  await page.locator('#sd-tab-loadout').click()
+  const funnels = page.locator('.sd-installed-engines button', { hasText: '煙突' })
+  const count = await funnels.count()
+  expect(count).toBeGreaterThan(0)
+  for (const category of ['ボイラー', 'タービン']) {
+    const items = page.locator('.sd-installed-engines button', { hasText: category })
+    await expect(items.first()).toBeVisible()
+    const count = await items.count()
+    for (let i = 0; i < count; i++) {
+      await items.first().click()
+      await page.locator('.sd-selection-delete').click()
+    }
+  }
+  await page.locator('#sd-tab-parts').click()
+  await page.getByRole('searchbox').fill('原子力')
+  await page.locator('button.sd-hlg-part').click()
+  await page.getByLabel('左右対称配置').uncheck()
+  await page.getByRole('button', { name: '候補に置く' }).click()
+  await page.locator('#sd-tab-loadout').click()
+  await expect(page.locator('.sd-installed-engines')).toContainText('原子力')
+  await expect(page.locator('.sd-installed-engines')).not.toContainText('煙突')
+  await expect(page.locator('.sd-fire-status')).toContainText('煙突不要')
+  await page.getByRole('button', { name: '取り消し' }).click()
+  await expect(funnels).toHaveCount(count)
+  await page.getByRole('button', { name: 'やり直し' }).click()
+  await expect(funnels).toHaveCount(0)
+  await page.getByRole('button', { name: '装備倉庫' }).click()
+  const stock = page.getByRole('dialog', { name: '装備倉庫' })
+  await expect(stock.locator('[data-stock-id^="part.funnel."]')).toContainText('予備 ' + count + '基')
+  await stock.getByRole('button', { name: '閉じる' }).click()
+  await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await skipOpening(page)
+  await expect(page.locator('.sd-root')).toHaveCount(0)
+})
 
 test('the single funnel tab unlocks parts in both design areas', async ({ page }, info) => {
   await page.setViewportSize({ width: 375, height: 812 })
@@ -71,6 +114,7 @@ test('engine research preserves separate boiler, turbine, gas and nuclear upgrad
     await expect(grid.locator('[data-develop]')).toHaveCount(24)
   }
   await openResearch()
+  await expect(grid.locator('[data-model^="part.nuclear."] .sd-national-stats').filter({ hasText: '煙突不要' })).toHaveCount(5)
   for (const name of ['ボイラーI', 'タービンII', 'ボイラーVII', 'ガスタービンV', '原子力V']) {
     await expect(grid.getByText(name, { exact: true })).toBeVisible()
   }

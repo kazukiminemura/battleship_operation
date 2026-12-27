@@ -66,11 +66,16 @@ describe('optimal outfit', () => {
     expect(fastMachinery(hull, next, parts)).toBe(next)
   })
 
-  it('chooses the lightest capped drive over excess power', () => {
+  it('fits more than one drive when extra thrust outweighs the additional mass', () => {
     const base = defaultHLGDesign(destroyer)
     const next = fastMachinery(destroyer, base, HLG_PARTS.filter(p => p.allowedShipClasses.includes('destroyer')))!
-    expect(next.components.filter(c => c.category === 'turbine').map(c => c.partId)).toEqual(['part.gas.5'])
-    expect(calculateHLGStats(destroyer, next).canDeploy).toBe(true)
+    const stats = calculateHLGStats(destroyer, next)
+    const single = { ...base, components: base.components.filter(c => c.category !== 'boiler').map(c =>
+      c.category === 'turbine' ? { ...c, partId: 'part.gas.5' } : c) }
+    expect(stats.canDeploy).toBe(true)
+    expect(stats.shaftPower).toBeGreaterThan(150)
+    expect(stats.speed).toBeGreaterThan(calculateHLGStats(destroyer, single).speed)
+    expect(fastMachinery(destroyer, next, HLG_PARTS.filter(p => p.allowedShipClasses.includes('destroyer')))).toBe(next)
   })
 
   it('refits the Japanese battleship with researched triple guns and a complete plant', () => {

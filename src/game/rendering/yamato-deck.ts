@@ -12,11 +12,12 @@ import { MATERIALS, addWeapon, MOUNT_LENGTH_SCALE, MOUNT_BEAM_SCALE, type shipFr
 type Frame = ReturnType<typeof shipFrame>
 const sternReach = new Map<string, number>()
 
-// The aft aircraft stations are removable fittings. A custom weapon or
-// deckhouse takes priority over them, including any overhanging gun tubes.
+export const aircraftDeckStart = 4.85 / BLENDER_REFERENCE_LENGTH
+
+// Hide aircraft on legacy designs where existing hardware overlaps the deck.
 export function hasAircraftStations(frame: Frame, weapons: DesignedWeapon[], structures: DesignedStructure[]) {
   if (frame.shape !== 'battleship') return false
-  const edge = -4.85 * frame.l / BLENDER_REFERENCE_LENGTH
+  const edge = -aircraftDeckStart * frame.l
   return [...structures, ...weapons].every(w => {
     if (w.mount.y < .4 || ('internal' in w && w.internal)) return true
     const key = 'partId' in w

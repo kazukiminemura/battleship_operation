@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
+import { MAX_MAIN_GUN_BARRELS } from '../game/simulation/types'
+import { barrelLabel } from './WeaponRefit'
 import { hasLevel } from '../game/campaign/equipment'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { bores, gunSizes } from '../game/data/gun-sizes'
@@ -9,6 +11,8 @@ import { ResearchIcon, projectIcons } from './ResearchIcon'
 import type { equipmentTrees } from './equipment-catalog'
 
 interface Props {
+  barrels: number | undefined
+  onBarrels: (value: number | undefined) => void
   nodes: typeof equipmentTrees[number]['nodes']
   selected: string
   progress: CampaignProgress
@@ -26,7 +30,7 @@ const families = [0, 1, 2, 4]
 const boreParts = bores.map(sizes => standardGuns.find(g => g.mm === sizes.at(-1) && g.length === 30)!.part)
 const lengthParts = standardGuns.filter(g => g.mm === 127 && g.step > 0).map(g => g.part)
 
-export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherShips, destination }: Props) {
+export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherShips, destination, barrels, onBarrels }: Props) {
   const view = useRef<HTMLDivElement>(null)
   const owned = (id: string) => hasLevel(progress.equipment, id)
   const levels = nodes.flatMap(node => node.rewards.flatMap(r => r.levels))
@@ -73,7 +77,7 @@ export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherS
               <b>{level.mark}</b>
               <small>{state === 'short' || state === 'locked' ? cost : '詳細'}</small>
               <span className="sd-gun-model">{part.name}</span>
-              <ComparisonStats part={part} peers={peers} />
+              <ComparisonStats part={part} peers={peers} spreadBarrels={barrels} />
               {(link || fork) && <span className="sd-lab-link">→ {[fork, link].filter(Boolean).join('・')}</span>}
             </button>
             <button type="button" data-develop={level.id} disabled={state !== 'ready'}
@@ -88,7 +92,16 @@ export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherS
 
   return <>
     <p className="sd-gun-guide">カードで詳細を確認、金額付きのボタンで直接開発。各列の2段目から次の口径群へ分岐します。</p>
-    <p className="sd-gun-guide">★は同じ段の最高値・最短装填・最軽量。長砲身化は列内で比較します。</p>
+    <p className="sd-gun-guide">★は同じ段で最も優れた値。長砲身化は列内で比較します。</p>
+    <p className="sd-gun-guide">
+      <label>散布界を比較する連装数 <select value={barrels ?? ''}
+        onChange={event => onBarrels(Number(event.target.value) || undefined)}>
+        <option value="">標準</option>
+        {Array.from({ length: MAX_MAIN_GUN_BARRELS }, (_, i) =>
+          <option key={i} value={i + 1}>{barrelLabel(i + 1)}</option>)}
+      </select></label>
+     　連装数は重量・単価にも反映。散布界は補正なしで1km先に撃ったときの左右の幅。小さいほど弾がまとまります。
+    </p>
     <div className="sd-gun-scroll" ref={view} role="region" aria-label="主砲の性能比較" tabIndex={0}>
       <div className="sd-gun-columns"><div className="sd-gun-bores">{families.map(column)}</div>{column(3, 0)}</div>
     </div>

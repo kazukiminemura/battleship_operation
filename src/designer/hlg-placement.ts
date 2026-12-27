@@ -1,3 +1,7 @@
+import { aircraftDeckStart } from '../game/rendering/yamato-deck'
+import { runwayEnd } from '../game/rendering/national-fittings'
+import { SHIP_SHAPES } from '../game/data/ship-dimensions'
+import { MOUNT_LENGTH_SCALE, MOUNT_BEAM_SCALE } from '../game/rendering/weapon-model'
 import { isMachinery } from './design-area'
 import { designHullSize } from '../game/data/hull-size'
 import { bridgeShape } from '../game/data/bridge-shape'
@@ -162,7 +166,33 @@ function inspectDesign(hull: HullCatalogEntry, design: HLGDesign, moving?: HLGCo
   return { warnings, checked }
 }
 
+// Keep the launch rails and aircraft clear even before aircraft are assigned.
+export function aviationArea(hull: HullCatalogEntry, spec: HLGGridSpec) {
+  const end = runwayEnd(hull)
+  if (end === undefined && (SHIP_SHAPES[hull.templateId] ?? hull.shipType) !== 'battleship') return undefined
+  const pitch = 2 * MOUNT_LENGTH_SCALE / (spec.lengthCells - 1)
+  const along = (row: number) => (row - spec.topR) * pitch - MOUNT_LENGTH_SCALE
+  return function overlaps(x: number, y: number, w: number, l: number) {
+    if (end === undefined) return along(y + l) >= aircraftDeckStart
+    // Reserve the port runway around the landing guide at -25% beam.
+    const beam = spec.beamCells / (2 * MOUNT_BEAM_SCALE)
+    const center = spec.centerC + .5
+    return along(y + l) > -end && along(y) < .47 && x < center + .05 * beam && x + w > center - .45 * beam
+  }
+}
+
+function overlapsAviation(hull: HullCatalogEntry, spec: HLGGridSpec, a: Placement) {
+  if (!a.part.type) return false
+  const overlaps = aviationArea(hull, spec)
+  if (!overlaps) return false
+  const { rect, clearance: { body, barrels } } = a
+  return overlaps(rect.left, rect.top, rect.w, rect.h) ||
+    (body && overlaps(body.x, body.y, body.w, body.l)) ||
+    barrels.some(b => overlaps(b.x, b.y, b.w, b.l))
+}
+
 function checkMount(hull: HullCatalogEntry, spec: HLGGridSpec, a: Placement, checked: Placement[], warnings: string[]) {
+  if (overlapsAviation(hull, spec, a)) warnings.push(a.part.name + 'が航空機配備区画に重なっています')
   // Pivot-mounted weapons still use their full geometry for collisions.
   if (hull.shipType === 'cruiser' && a.clearance.decks?.some(deck => !weaponFitsHull(hull, spec, deck))) {
     warnings.push(a.part.name + 'の対空砲座が船体外にはみ出します（船体中央へ移動）')

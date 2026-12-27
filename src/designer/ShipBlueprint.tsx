@@ -152,7 +152,10 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
         const row = rowAt(event.clientX, event.clientY)
         if (row !== null) {
           const destination = target(row)
-          if (stations.has(destination.r)) onPlace(destination)
+          if (stations.has(destination.r)) {
+            event.stopPropagation()
+            onPlace(destination)
+          }
         }
       }}>
       <path d={hullDrawing(frame).side} transform={`translate(500 ${waterline})`} fill="none" stroke="#89b7c1" strokeWidth=".6" />

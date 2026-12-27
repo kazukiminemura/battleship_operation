@@ -56,6 +56,7 @@ export interface HLGComponentInstance {
 }
 
 export interface HLGDesign {
+  funnelStock?: Record<string, number>
   hullTemplateId: string
   shipClass: PlayerShipType
   gridVersion: number
@@ -86,6 +87,10 @@ export interface HLGStats {
   turnRate: number
   powerRequired: number
   powerProvided: number
+  steamSupply: number
+  nuclearOutput: number
+  gasOutput: number
+  shaftPower: number
   boilerPowerProvided: number
   turbinePowerRequired: number
   turbinePowerProvided: number

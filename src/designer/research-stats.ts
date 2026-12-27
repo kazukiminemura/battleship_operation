@@ -1,3 +1,4 @@
+import { nominalGunSpread } from '../game/simulation/weapons'
 import { traceFor } from '../game/data/extended-weapons'
 import { partRatings, systemEffect, systemLabels, systemLimit, type SystemRatings } from '../game/data/system-ratings'
 import { blastRadius } from '../game/simulation/projectile-blast'
@@ -10,37 +11,34 @@ function range(min: number, max: number) {
   return min === max ? String(min) : min + '〜' + max
 }
 
+function weaponId(part: HLGPartDefinition) {
+  return part.partId.slice('part.weapon.'.length)
+}
+
 export function researchWeapon(part: HLGPartDefinition) {
-  const id = part.partId.slice('part.weapon.'.length)
-  return part.type ? getWeaponConfig(id, part.type) : undefined
+  return part.type ? getWeaponConfig(weaponId(part), part.type) : undefined
+}
+
+export function gunSpreadMeters(part: HLGPartDefinition, barrels = part.barrels ?? 1) {
+  if (part.type !== 'gun' && part.type !== 'secondary') return
+  const width = nominalGunSpread(weaponId(part), part.type, barrels)
+  return width === undefined ? undefined : Number(width.toFixed(1))
 }
 
 export function speedLabel(config: WeaponConfig) {
   return config.muzzleMps === undefined ? '弾速' : '初速'
 }
 
-export function researchSpeed(part: HLGPartDefinition, config: WeaponConfig) {
-  const speed = config.muzzleMps ?? projectileSpeedMps(part.partId.slice('part.weapon.'.length), config)
-  return speed === null ? '瞬着' : speed + ' m/s'
+export function displayedSpeedMps(part: HLGPartDefinition, config: WeaponConfig) {
+  return config.muzzleMps ?? projectileSpeedMps(weaponId(part), config)
 }
 
-function researchSummary(parts: HLGPartDefinition[]) {
-  const configs = parts.flatMap(part => researchWeapon(part) ?? [])
-  if (!configs.length) {
-    const weights = parts.map(p => p.weight)
-    return '重量 ' + range(Math.min(...weights), Math.max(...weights)) + ' t'
-  }
-  const damage = range(Math.min(...configs.map(c => c.damageMin)), Math.max(...configs.map(c => c.damageMax)))
-  const reach = configs.map(c => c.maxRange)
-  return '攻撃力 ' + damage + '　射程 ' + range(Math.min(...reach), Math.max(...reach))
-}
-
-export function researchBlast(part: HLGPartDefinition) {
-  const radius = depthChargeRadius(part.partId.slice('part.weapon.'.length))
-  if (radius) return String(radius)
-  const config = researchWeapon(part)
-  if (!config || part.type === 'aa' || traceFor(part.partId.slice('part.weapon.'.length))) return
-  return range(Math.round(blastRadius(config.damageMin)), Math.round(blastRadius(config.damageMax)))
+export function blastBounds(part: HLGPartDefinition, config = researchWeapon(part)): [number, number] | undefined {
+  const id = weaponId(part)
+  const radius = depthChargeRadius(id)
+  if (radius) return [radius, radius]
+  if (!config || part.type === 'aa' || traceFor(id)) return
+  return [Math.round(blastRadius(config.damageMin)), Math.round(blastRadius(config.damageMax))]
 }
 
 export function systemRows(ratings: Partial<SystemRatings>) {
@@ -58,7 +56,7 @@ export function systemRows(ratings: Partial<SystemRatings>) {
   })
 }
 
-export function researchDetails(part: HLGPartDefinition) {
+export function researchDetails(part: HLGPartDefinition, barrels?: number) {
   const config = researchWeapon(part)
   if (!config) {
     return [
@@ -66,11 +64,14 @@ export function researchDetails(part: HLGPartDefinition) {
       part.requires?.power && '必要電力 ' + part.requires.power,
     ].filter(Boolean).join('　')
   }
-  const blast = researchBlast(part)
+  const blast = blastBounds(part, config)
+  const speed = displayedSpeedMps(part, config)
+  const spread = gunSpreadMeters(part, barrels)
   return [
-    researchSummary([part]),
-    speedLabel(config) + ' ' + researchSpeed(part, config),
+    '攻撃力 ' + range(config.damageMin, config.damageMax) + '　射程 ' + config.maxRange,
+    speedLabel(config) + ' ' + (speed === null ? '瞬着' : speed + ' m/s'),
     '装填 ' + +(config.cooldown / TICKS_PER_SECOND).toFixed(2) + '秒',
-    blast && '爆風半径 ' + blast,
+    spread !== undefined && '散布界（1km） ' + spread + 'm',
+    blast && '爆風半径 ' + range(...blast),
   ].filter(Boolean).join('　')
 }

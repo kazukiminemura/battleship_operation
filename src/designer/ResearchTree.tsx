@@ -9,10 +9,11 @@ import {
   invest, investSpecialty, MAX_LEVEL, researchCost, researchTracks,
   specialties, specialtyCost, specialtyLevel, type CampaignProgress, type Research,
 } from '../game/campaign/progress'
-import { HLG_PART_BY_ID } from './hlg-system'
+import { HLG_PART_BY_ID, type HLGDesign } from './hlg-system'
 import './ResearchTree.css'
 
 interface Props {
+  design: HLGDesign
   shipType: PlayerShipType
   progress: CampaignProgress
   onChange: (next: CampaignProgress) => void
@@ -53,7 +54,7 @@ function TechNode({ icon, name, effect, cost, credits, done, requires, onBuy, re
   </button>
 }
 
-export default function ResearchTree({ progress, onChange, shipType }: Props) {
+export default function ResearchTree({ design, progress, onChange, shipType }: Props) {
   const [mode, setMode] = useState<'equipment' | 'ships' | 'base' | 'fleet' | 'relics'>('equipment')
   const [id, setId] = useState<Research>('guns')
   const track = researchTracks.find(t => t.id === id)!
@@ -89,7 +90,7 @@ export default function ResearchTree({ progress, onChange, shipType }: Props) {
     {mode === 'relics' ? <RelicResearch progress={progress} onChange={onChange} />
       : mode === 'fleet' ? <FleetResearch progress={progress} onChange={onChange} />
       : mode === 'ships' ? <ShipResearch progress={progress} onChange={onChange} />
-      : mode === 'equipment' ? <EquipmentTree progress={progress} shipType={shipType} onChange={onChange} /> : <>
+      : mode === 'equipment' ? <EquipmentTree design={design} progress={progress} shipType={shipType} onChange={onChange} /> : <>
     <div className="sd-tech-types">
       {researchTracks.map(t => <button type="button" key={t.id} aria-pressed={t.id === id}
         onClick={() => setId(t.id)}><ResearchIcon name={baseIcons[t.id]} />{t.name} Lv.{progress.levels[t.id]}</button>)}

@@ -2,6 +2,7 @@ import { usesStarterBatteries } from '../game/data/default-armament'
 import { bridgeShape } from '../game/data/bridge-shape'
 import { partRatings } from '../game/data/system-ratings'
 import { fastMachinery, hasOperatingPower } from './fast-machinery'
+import { CONCENTRATED_LIMIT } from './hlg-armor'
 import { fitsHullClass } from './hlg-parts'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { engineSeries } from '../game/data/propulsion'
@@ -83,37 +84,38 @@ function upgradeSystems(hull: HullCatalogEntry, base: HLGDesign, parts: HLGPartD
 
 // Prototype plans keep the researched boiler and stack models selected above.
 function improveSpeed(hull: HullCatalogEntry, base: HLGDesign, parts: HLGPartDefinition[]) {
-  const installed = (category: 'boiler' | 'funnel') => {
+  const installed = (category: 'boiler' | 'turbine' | 'funnel') => {
     const id = base.components.find(c => c.category === category)?.partId
     return parts.find(p => p.partId === id)
   }
   const boiler = installed('boiler')
-  if (!boiler) return base
+  const turbine = installed('turbine')
+  if (!boiler || turbine?.engineType !== 'turbine') return base
   const funnel = installed('funnel')
   const spec = hlgGridSpec(hull)
   const preferred = { c: spec.centerC, r: spec.topR + Math.round(spec.lengthCells * .7) }
-  let best = base
-  let before = calculateHLGStats(hull, base)
-  for (let i = 0; i < 2; i++) {
-    const candidate = { ...best, components: [...best.components] }
-    const install = (part: HLGPartDefinition) => {
+  // Reserve capacity for the weapon plan. A second shaft needs only the
+  // additional boilers and exhaust that the existing machinery cannot supply.
+  const before = calculateHLGStats(hull, base)
+  const candidate = { ...base, components: [...base.components] }
+  function install(part: HLGPartDefinition, count: number) {
+    for (let i = 0; i < count; i++) {
       const cell = findNearestValidCell(hull, candidate, part, preferred)
       if (!cell) return false
       candidate.components.push({
         instanceId: 'engine.' + candidate.components.length, partId: part.partId,
-        category: part.category, cell, rotation: 0,
+        category: part.category, cell, rotation: part.fixedRotation ?? 0,
       })
-      return true
     }
-    if (!install(boiler)) break
-    const deficit = before.smokeRequired + (boiler.requires?.funnelCapacity ?? 0) - before.smokeProvided
-    if (deficit > 0 && (!funnel || (funnel.provides?.smokeExhaust ?? 0) < deficit || !install(funnel))) break
-    const stats = calculateHLGStats(hull, candidate)
-    if (!stats.canDeploy || stats.speed <= before.speed) break
-    best = candidate
-    before = stats
+    return true
   }
-  return best
+  const required = before.powerRequired + turbine.requires!.power!
+  const count = Math.max(0, Math.ceil((required - before.steamSupply) / boiler.provides!.power!))
+  if (!install(boiler, count) || !install(turbine, 1)) return base
+  const deficit = before.smokeRequired + count * (boiler.requires?.funnelCapacity ?? 0) - before.smokeProvided
+  if (deficit > 0 && (!funnel || !install(funnel, Math.ceil(deficit / funnel.provides!.smokeExhaust!)))) return base
+  const stats = calculateHLGStats(hull, candidate)
+  return hasOperatingPower(stats) && stats.speed > before.speed ? candidate : base
 }
 
 function output(part: HLGPartDefinition) {
@@ -208,7 +210,7 @@ export function optimalOutfit(hull: HullCatalogEntry, current: HLGDesign, availa
 
   const systems = upgradeSystems(hull, base, parts)
   const generic = usesStarterBatteries(hull.templateId)
-  const design = generic ? fastMachinery(hull, systems, parts) ?? systems : improveSpeed(hull, systems, parts)
+  const design = improveSpeed(hull, systems, parts)
   if (!hasOperatingPower(calculateHLGStats(hull, design))) return null
   const weapons = rankedWeapons(parts)
   const upgraded = upgradeGroups(hull, fillAuxiliary(hull, design, parts, true), weapons)
@@ -220,7 +222,14 @@ export function optimalOutfit(hull: HullCatalogEntry, current: HLGDesign, availa
     const fast = fastMachinery(hull, equipped, parts, !generic)
     if (!fast || fast === equipped) return { design: equipped, mode }
     const arranged = arrangeOutfit(hull, fast)
-    return { design: arranged && calculateHLGStats(hull, arranged).speed >= calculateHLGStats(hull, fast).speed ? arranged : fast, mode }
+    if (arranged) {
+      const aligned = calculateHLGStats(hull, arranged)
+      const current = calculateHLGStats(hull, fast)
+      // Do not trade concentrated protection for a centerline-only rearrangement.
+      const losesProtection = current.vitalPartRatio < CONCENTRATED_LIMIT && aligned.vitalPartRatio >= CONCENTRATED_LIMIT
+      if (!losesProtection && aligned.speed >= current.speed) return { design: arranged, mode }
+    }
+    return { design: fast, mode }
   }
   const previous = inventory(current)
   let fallback: Outfit | null = null

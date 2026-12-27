@@ -5,7 +5,7 @@ import { firingArcForWeapon } from '../game/simulation/firing-arcs'
 import { cellToMount } from './gun-clearance'
 import { gunObstructions } from './gun-obstructions'
 import {
-  depthMount, HLG_PART_BY_ID, hlgGridSpec, placementRotation, validateHLGDesign,
+  componentRect, depthMount, HLG_PART_BY_ID, hlgGridSpec, placementRotation, validateHLGDesign,
   type HLGComponentInstance as Component, type HLGDesign, type HLGRotation,
 } from './hlg-system'
 
@@ -70,13 +70,17 @@ function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean) {
 
   const boilers = group('boiler')
   const funnels = group('funnel')
-  // Reserve the last central station for the turbine, behind all boilers.
+  // Pack additional turbines behind the boilers without stretching the
+  // requested positions beyond the engine room on long multi-shaft plants.
+  const engines = group('turbine')
   const engineRow = (i: number) => .5 + i * (.15 / Math.max(2, boilers.length))
-  for (const [i, boiler] of boilers.entries()) {
-    if (!place([boiler], engineRow(i))) return null
-  }
-  for (const [i, engine] of group('turbine').entries()) {
-    if (!place([engine], engineRow(boilers.length + i))) return null
+  const machinery = [...boilers, ...engines]
+  const lengths = machinery.map(item => componentRect(item, HLG_PART_BY_ID[item.partId]!).h)
+  let start = (lengthCells - 1 - lengths.reduce((sum, h) => sum + h, 0)) / 2
+  for (const [i, item] of machinery.entries()) {
+    const length = lengths[i]!
+    if (!place([item], engines.length > 1 ? (start + length / 2) / (lengthCells - 1) : engineRow(i))) return null
+    start += length
   }
   if (!place(group('bridge'), hull.shipType === 'battleship' ? .47 : .43)) return null
   for (const [i, funnel] of funnels.entries()) {

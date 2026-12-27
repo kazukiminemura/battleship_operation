@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { HULL_CATALOG, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
 import { DRAWING_HEIGHT, DRAWING_LENGTH, drawingFrame, deckDrawing, partDrawing } from '../../src/designer/drawing-frame'
 import { sideDragCell } from '../../src/designer/design-preview'
-import { defaultHLGDesign, HLG_PART_BY_ID } from '../../src/designer/hlg-system'
+import { blankDesign, canPlaceHLGPart, defaultHLGDesign, HLG_PART_BY_ID, validateHLGDesign } from '../../src/designer/hlg-system'
 
 describe('metric orthographic ship drawings', () => {
   it.each(['hull.destroyer.basic', 'hull.cruiser.player'])('draws aerials on the %s elevation only while a bridge is installed', id => {
@@ -14,7 +14,7 @@ describe('metric orthographic ship drawings', () => {
     expect(deckDrawing(frame, bare).side).toBe('')
   })
 
-  it('puts the bow on the right and clears the aircraft deck for custom aft weapons', () => {
+  it('rejects stern weapons and preserves the legacy drawing fallback', () => {
     const hull = HULL_CATALOG.find(entry => entry.shipType === 'battleship')
     if (!hull) throw new Error('Missing battleship')
     const frame = drawingFrame(hull)
@@ -26,8 +26,19 @@ describe('metric orthographic ship drawings', () => {
     expect(deckDrawing(frame, design).aviation).toBe(true)
     const adjusted = { ...design, components: design.components.map(c => c === aft
       ? { ...c, cell: { ...c.cell, r: frame.spec.rows - 15 } } : c) }
+    expect(validateHLGDesign(hull, adjusted).join()).toContain('航空機配備区画')
     expect(deckDrawing(frame, adjusted).aviation).toBe(false)
     expect(deckDrawing(frame, design).aviation).toBe(true)
+  })
+
+  it('reserves the carrier runway but leaves room for weapons on the starboard edge', () => {
+    const hull = NATIONAL_HULLS.find(h => h.templateId === 'hull.national.jp.cv.1')!
+    const { spec } = drawingFrame(hull)
+    const aa = defaultHLGDesign(hull).components.find(c => HLG_PART_BY_ID[c.partId]?.type === 'aa')!
+    const part = HLG_PART_BY_ID[aa.partId]!
+    const accepts = (c: number) => canPlaceHLGPart(hull, blankDesign(hull), part, { c, r: Math.floor(spec.rows / 2) }, 0, 0)
+    expect(accepts(spec.centerC)).toBe(false)
+    expect(accepts(spec.centerC + Math.floor(spec.beamCells / 3))).toBe(true)
   })
 
   it.each([

@@ -72,7 +72,7 @@ export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed,
       {panel === 'sea' && <SeaOrders progress={progress} onChange={onChange} />}
       {panel === 'fleet' && <FleetOrders design={design} progress={progress} onChange={onChange} />}
       {panel === 'tech' && <Suspense fallback={<p role="status">技術開発を読み込み中…</p>}>
-        <ResearchTree shipType={shipType} progress={progress} onChange={onChange} />
+        <ResearchTree design={design} shipType={shipType} progress={progress} onChange={onChange} />
       </Suspense>}
     </div>
   </dialog>

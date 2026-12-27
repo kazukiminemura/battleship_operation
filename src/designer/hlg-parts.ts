@@ -153,11 +153,12 @@ function expandSeries(base: HLGPartDefinition): HLGPartDefinition[] {
 
 const engineParts = engineSeries.flatMap(({ key, models }) => models.map((model, index): HLGPartDefinition => {
   const boiler = key === 'boiler'
-  const size = index === 0 && (boiler || key === 'turbine') ? 3 : 4
+  // Steam turbine artwork is rotated a quarter turn on installation.
+  const turned = key === 'turbine'
   return {
     partId: model.partId, name: model.name, engineType: key, category: boiler ? 'boiler' : 'turbine',
-    fixedRotation: key === 'turbine' ? 90 : 0,
-    footprint: scaledFootprint(size, boiler ? size : size - 1),
+    fixedRotation: turned ? 90 : 0,
+    footprint: turned ? { w: model.length, h: model.width } : { w: model.width, h: model.length },
     weight: model.weight, cost: 500 + 400 * index,
     allowedShipClasses: ['destroyer', 'cruiser', 'battleship'], allowedZones: ['mid', 'internal'],
     requires: { power: model.requiredPower, funnelCapacity: model.exhaust }, provides: { power: model.power },

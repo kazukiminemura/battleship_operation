@@ -2,7 +2,54 @@ import type { SavedDesignerState } from '../../src/designer/types'
 import { test, expect } from '@playwright/test'
 import { openDesigner, openFundedDesigner, purchaseAndDeploy, selectHull } from './designer-helpers'
 
-test('mounted weapons and auxiliaries stay in view across design modes and tabs', async ({ page }) => {
+test('all sixteen mounted slots fit without scrolling', async ({ page }, testInfo) => {
+  await openDesigner(page)
+  const strip = page.locator('.sd-mounted')
+  const buttons = strip.getByRole('button')
+  await expect(buttons).toHaveCount(16)
+  for (const [width, height] of [[1920, 920], [1180, 720], [1024, 768], [768, 600], [390, 844], [320, 568], [844, 390]] as const) {
+    await page.setViewportSize({ width, height })
+    const summary = page.locator('.sd-header .sd-design-status')
+    await expect(summary).toBeInViewport({ ratio: 1 })
+    await expect(summary).toContainText(/装備費.*資金.*重量.*kt.*火力/s)
+    await expect(page.locator('footer.sd-design-status')).toHaveCount(0)
+    if ([1920, 1180, 320].includes(width)) {
+      await page.locator('.sd-header').screenshot({ path: testInfo.outputPath('header-' + width + '.png') })
+    }
+    const clipped = await strip.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return [...el.querySelectorAll('button')].filter(button => {
+        const b = button.getBoundingClientRect()
+        return b.height < 16 || b.top < Math.max(0, rect.top) || b.bottom > Math.min(innerHeight, rect.bottom)
+          || b.left < 0 || b.right > innerWidth
+      }).map(button => button.getAttribute('aria-label'))
+    })
+    expect(clipped, String(width)).toEqual([])
+    expect(await strip.evaluate(el => el.scrollHeight - el.clientHeight), String(width)).toBe(0)
+    if (width === 1920 || width === 320) await strip.screenshot({ path: testInfo.outputPath('slots-' + width + '.png') })
+  }
+})
+
+test('switching design areas preserves the slot strip and opens weapon refits from machinery', async ({ page }) => {
+  await openDesigner(page)
+  const strip = page.locator('.sd-mounted')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  for (const mode of ['かんたん設計', '手動設計']) {
+    await button(mode).click()
+    const before = await strip.boundingBox()
+    const labels = await strip.locator('button').evaluateAll(items => items.map(item => item.getAttribute('aria-label')))
+    await button('機関設計').click()
+    await expect(strip.locator('button')).toHaveCount(16)
+    expect(await strip.boundingBox()).toEqual(before)
+    expect(await strip.locator('button').evaluateAll(items => items.map(item => item.getAttribute('aria-label')))).toEqual(labels)
+    await strip.locator('button').first().click()
+    await expect(page.locator('dialog.sd-refit')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(button('兵装設計')).toHaveAttribute('aria-pressed', 'true')
+  }
+})
+
+test('manual design keeps one shared slot strip through all tabs', async ({ page }) => {
   await openDesigner(page)
   const slots = page.getByRole('button', { name: /^兵装スロット/ })
   const aux = page.getByRole('list', { name: '補助兵装一覧' })
@@ -18,9 +65,9 @@ test('mounted weapons and auxiliaries stay in view across design modes and tabs'
   await page.getByRole('button', { name: '手動設計' }).click()
   for (const tab of ['parts', 'loadout', 'stats', 'armor']) {
     await page.locator('#sd-tab-' + tab).click()
-    await expect(slots.first()).toBeInViewport({ ratio: 1 })
-    await expect(slots.last()).toBeInViewport({ ratio: 1 })
-    await expect(aux).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('.sd-root--design > .sd-mounted')).toHaveCount(1)
+    await expect(slots).toHaveCount(8)
+    await expect(aux.getByRole('button')).toHaveCount(8)
     await expect(page.locator('.sd-plan-viewport')).toBeVisible()
   }
 })
@@ -40,11 +87,16 @@ test('caliber changes retain main gun count and switch secondary models before d
   const bore = page.getByLabel('主砲の内径')
   await expect(bore.locator('option')).toHaveCount(2)
   await bore.selectOption('127')
+  const spread = page.locator('.sd-fire-status .sd-gun-spread')
+  await expect(spread).toBeVisible()
+  const shortWidth = parseFloat((await spread.innerText()).split(' ')[1]!)
   await page.getByLabel('主砲の砲身長（口径）').selectOption('part.weapon.weapon.gun.127mm.l35')
   await expect(mounts.and(page.locator('[aria-label^="12.7cm 35口径砲"]'))).toHaveCount(2)
+  expect(parseFloat((await spread.innerText()).split(' ')[1]!)).toBeLessThan(shortWidth)
   await page.screenshot({ path: testInfo.outputPath('caliber.png') })
   await page.locator('.sd-loadout-slot-cell').nth(1).click()
   await page.locator('.sd-refit-options button').filter({ hasText: '10cm 高角砲' }).click()
+  await page.keyboard.press('Escape')
   await page.locator('button.sd-hlg-component[aria-label^="10cm 高角砲"]').first().click()
   await page.getByRole('button', { name: '兵装設定', exact: true }).click()
   await page.getByLabel('副砲の口径・砲身長').selectOption('part.weapon.weapon.secondary.127mm.twin')
@@ -129,8 +181,12 @@ test('drawing changes every gun in the selected slot and keeps the mount selecte
   const first = page.locator('.sd-loadout-slot-cell').first()
   const status = page.locator('.sd-design-status')
   const before = await status.innerText()
+  const spread = page.locator('.sd-fire-status .sd-gun-spread')
+  await expect(spread).toBeVisible()
+  const singleWidth = parseFloat((await spread.innerText()).split(' ')[1]!)
   const triple = shortcuts.getByRole('button', { name: '3連装' })
   await triple.click()
+  expect(parseFloat((await spread.innerText()).split(' ')[1]!)).toBeGreaterThan(singleWidth)
   await expect(triple).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('#sd-spec-options')).toBeHidden()
   await expect(gun).toHaveAttribute('aria-pressed', 'true')
@@ -146,10 +202,34 @@ test('drawing changes every gun in the selected slot and keeps the mount selecte
   if (!box) throw new Error('Missing turret')
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
   await selector.selectOption('7')
+  await page.locator('#sd-tab-loadout').click()
   await expect(first).toContainText('7連装')
   await purchaseAndDeploy(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
 })
+
+for (const mode of ['かんたん設計', '手動設計']) {
+  test(mode + ' preserves the expanded plan across weapon and engine design', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await openDesigner(page)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await button(mode).click()
+    await button('上面拡大').click()
+    const grid = page.locator('.sd-hlg-grid-wrap')
+    const width = await grid.evaluate(el => el.clientWidth)
+    for (const area of ['機関設計', '兵装設計']) {
+      await button(area).click()
+      await expect(button(area)).toHaveAttribute('aria-pressed', 'true')
+      await expect(button('上面拡大')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('.sd-blueprint')).toBeHidden()
+      await expect(grid).toBeVisible()
+      expect(await grid.evaluate(el => el.clientWidth)).toBe(width)
+    }
+    await button('配置図').click()
+    await button('機関設計').click()
+    await expect(page.locator('.sd-blueprint')).toBeVisible()
+  })
+}
 
 test('manual expanded plan supports moving a gun and returning to the side view', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 720 })
@@ -224,6 +304,7 @@ test('main gun comparison previews seven barrels and deploys the refitted ship',
   await barrels.selectOption('7')
   await expect(dialog.locator('.sd-refit-installed')).toContainText('単装')
   await expect(dialog.locator('.sd-refit-preview')).toContainText('7連装')
+  await expect(dialog.locator('.sd-refit-preview span').filter({ hasText: '一斉射' }).locator('b')).toHaveAttribute('data-change', 'up')
   await dialog.getByText('現在の主砲を7連装に変更').click()
   await expect(first).toContainText('7連装')
   await page.getByRole('button', { name: /取り消し/ }).click()
@@ -252,6 +333,7 @@ test('weapon slot keeps placing the chosen weapon and resumes in the same slot',
   await expect(page.locator('.sd-placing')).toHaveCount(0)
   await page.getByRole('button', { name: '手動設計' }).click()
   await page.getByRole('button', { name: '3Dドック' }).click()
+  await page.locator('#sd-tab-loadout').click()
   await slot.click()
   await dialog.getByRole('button', { name: '同じ兵装を追加' }).click()
   await cell.click()
@@ -259,6 +341,55 @@ test('weapon slot keeps placing the chosen weapon and resumes in the same slot',
   await page.getByRole('button', { name: /取り消し/ }).click()
   await expect(slot).toContainText('×3')
   await expect(page.locator('.sd-loadout-slot-cell').nth(2)).toContainText('×4')
+})
+
+test('occupied slots bring upgrades to the top of the refit list', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
+    credits: 50000, equipment: ['artillery-4.1@length', 'part.aux.radar.mk2'],
+  })))
+  await openDesigner(page)
+  const first = page.locator('.sd-loadout-slot-cell').first()
+  const dialog = page.locator('dialog.sd-refit')
+  const rows = dialog.locator('.sd-refit-options button')
+  await first.click()
+  await expect(rows.first()).toHaveAttribute('data-series', 'upgrade')
+  await expect(rows.first()).toContainText('長砲身')
+  const color = (row: typeof first) => row.evaluate(el => getComputedStyle(el).backgroundColor)
+  expect(await color(rows.first())).not.toBe(await color(rows.last()))
+  const longer = rows.first()
+  await expect(longer.locator('span').filter({ hasText: '射程' }).locator('b')).toHaveCSS('color', 'rgb(128, 247, 168)')
+  await expect(longer.locator('.sd-gun-spread b')).toHaveCSS('color', 'rgb(128, 247, 168)')
+  await expect(longer.locator('.sd-gun-spread b')).toHaveAttribute('data-change', 'down')
+  await expect(longer.locator('span').filter({ hasText: '重量' }).locator('b')).toHaveCSS('color', 'rgb(255, 153, 153)')
+  await expect(longer.locator('.sd-unit-price b')).toHaveAttribute('data-better', 'false')
+  const machineGun = rows.filter({ hasText: '20mm 機銃' }).first()
+  await expect(machineGun.locator('span').filter({ hasText: '装填時間' }).locator('b')).toHaveAttribute('data-better', 'true')
+  await expect(longer.locator('span').filter({ hasText: '攻撃力' }).locator('[data-change]')).toHaveCount(0)
+  await expect(dialog.locator('.sd-refit-installed [data-change]')).toHaveCount(0)
+  const delta = (name: string) => longer.locator('span').filter({ hasText: name }).locator('.sd-refit-delta')
+  await expect(delta('射程')).toHaveText('(+662)')
+  await expect(delta('重量')).toHaveText('(+8)')
+  await expect(longer.locator('.sd-gun-spread .sd-refit-delta')).toHaveText('(-11.1)')
+  await expect(delta('攻撃力')).toHaveCount(0)
+  await expect(machineGun.locator('span').filter({ hasText: '攻撃力' }).locator('.sd-refit-delta')).toHaveText('(-24〜-28)')
+  await dialog.screenshot({ path: testInfo.outputPath('refit-series.png') })
+  await page.setViewportSize({ width: 360, height: 760 })
+  await dialog.screenshot({ path: testInfo.outputPath('refit-mobile.png') })
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await rows.first().click()
+  await first.click()
+  await expect(rows.first()).toContainText('同系統')
+  await dialog.getByText('閉じる').click()
+  const radar = page.getByRole('list', { name: '補助兵装一覧' }).getByRole('button').nth(1)
+  await radar.click()
+  await expect(rows.first()).toContainText('上位型')
+  await expect(rows.first()).toContainText('電波探信儀II')
+  await rows.first().click()
+  await expect(radar).toContainText('電波探信儀II')
+  await page.locator('.sd-loadout-slot-cell').last().click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('[data-series], [data-change]')).toHaveCount(0)
 })
 
 test('refit from the mounted strip replaces and removes weapons and auxiliaries directly', async ({ page }) => {
