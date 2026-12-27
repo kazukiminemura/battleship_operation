@@ -39,7 +39,7 @@ describe('maneuvering while firing', () => {
     pointer('pointerdown')
     expect(input.pollCommands(2)).toEqual([])
     input.selectWeaponMode(1)
-    expect(input.pollCommands(3)).toEqual([])
+    expect(input.pollCommands(3)).toMatchObject([{ type: 'aim.slot', value: 1 }])
   })
 
   it.each([true, false])('keeps both fingers independent with helm first = %s', helmFirst => {
@@ -108,14 +108,16 @@ describe('maneuvering while firing', () => {
     pointer('pointermove', 210, 320)
     expect(input.pollCommands(3)[0]).toMatchObject({ value: 2, target: { x: 1200, y: 300, z: 0 } })
     pointer('pointerup')
-    expect(input.pollCommands(4)).toEqual([])
+    expect(input.pollCommands(4)).toMatchObject([{ type: 'aim.slot', value: 2, target: { x: 1200, y: 300 } }])
+    pointer('pointerleave')
+    expect(input.pollCommands(5)).toEqual([])
   })
 
   it('preserves a brief tap without duplicating the subsequent click', () => {
     const { input, pointer } = setup()
     pointer('pointerdown'); pointer('pointerup'); pointer('click')
     expect(input.pollCommands(1)).toHaveLength(1)
-    expect(input.pollCommands(2)).toEqual([])
+    expect(input.pollCommands(2)).toMatchObject([{ type: 'aim.slot' }])
     pointer('click', 110, 220, { detail: 0 })
     expect(input.pollCommands(3)).toHaveLength(1)
   })

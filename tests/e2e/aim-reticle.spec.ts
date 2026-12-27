@@ -22,8 +22,26 @@ test('manual fire shows the combat shell speed and returns to a green sight afte
   await expect(page.locator('.bridge-skills')).toBeVisible({ timeout: 12000 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const canvas = page.locator('#game-canvas')
+  await page.evaluate(async () => {
+    const { HUD } = await import('/src/game/ui/hud.ts')
+    const render = HUD.prototype.render
+    HUD.prototype.render = function (state, ...args) {
+      const ship = state.entities.get('ship.player')
+      if (ship?.kind === 'ship') {
+        const guns = ship.traverse?.mounts.filter(t => t.slot === 0) ?? []
+        if (guns.length && guns.every(t => Math.abs(t.yaw - t.home) > .1)) {
+          document.body.dataset.trained = String(state.metrics.playerAmmoSpent)
+        }
+      }
+      render.call(this, state, ...args)
+    }
+  })
   await page.keyboard.press('1')
   await canvas.evaluate(node => node.removeAttribute('data-flight'))
+  // Aim abeam, where both bow and stern mounts can bear.
+  await page.mouse.move(1000, 375)
+  await expect(page.locator('body')).toHaveAttribute('data-trained', '0')
+  await page.screenshot({ path: test.info().outputPath('tracking.png') })
   await page.mouse.move(715, 375)
   await expect(canvas).toHaveAttribute('data-sight', '装填完了 #4aff99')
   await expect(canvas).toHaveAttribute('data-flight', /^1300 m\/s · 着弾約\d+\.\d{2}秒$/)

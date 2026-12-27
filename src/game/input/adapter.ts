@@ -240,7 +240,10 @@ export class InputAdapter {
     if (this.suspended) return []
     // Reproject a stationary pointer as the camera follows the moving ship.
     this.updateAim()
-    if (this.fireHeld && !this.commands.some(c => c.type === 'fire.slot')) this.queueShot()
+    if (this.aimPoint && !this.commands.some(c => c.type === 'fire.slot')) {
+      if (this.fireHeld) this.queueShot()
+      else this.commands.push({ tick, actorId: 'ship.player', type: 'aim.slot', value: this.weaponMode, target: this.aimPoint })
+    }
     const cmds: Command[] = []
 
     if (this.helmTouch) this.helmTouch.polled = true

@@ -98,7 +98,9 @@ export function combatStep(
     const slot = turretSlot(ship, cmd)
     return slot !== undefined && !slotAim(ship, slot, cmd.target).obstruction
   })
-  const trained = trainGuns(s, manualOrders, [...automatic, ...aiCmds])
+  // Pointer tracking survives autopilot and reload, but never queues a shot.
+  const aim = commands.find(c => c.actorId === 'ship.player' && (c.type === 'aim.slot' || c.type === 'fire.slot'))
+  const trained = trainGuns(s, manualOrders, [...automatic, ...aiCmds], aim)
   s = applyCommands(trained.state, trained.fire, rng)
 
   // 5. movement step

@@ -25,6 +25,47 @@ function player(state: CombatState) {
 }
 
 describe('fixed tick turret traverse', () => {
+  it('trains the whole selected battery without firing, including during reload and autopilot', () => {
+    const state = withTurretGeometry(createInitialState('battleship'))
+    const ship = player(state)
+    ship.angle = 0
+    ship.autoPilot = true
+    for (const weapon of ship.weapons) weapon.autoFire = false
+    ship.weapons[0]!.cooldownTick = 30
+    const target = { ...ship.pos, y: ship.pos.y + 1000 }
+    const rng = createRngStreams(53)
+    const next = combatStep(state, [{ type: 'aim.slot', actorId: ship.id, tick: 1, value: 0, target }], rng, STATIC_DATA)
+    const trained = player(next)
+    const guns = trained.traverse!.mounts.filter(t => t.slot === 0)
+    expect(guns.length).toBeGreaterThan(1)
+    const visual = createShipVisual(trained, 1)
+    updateWeaponTraverse(visual.weaponMounts, trained)
+    for (const t of guns) {
+      // A nearby obstruction can shorten a tick's turn.
+      const turn = Math.abs(t.yaw - t.home)
+      expect(turn).toBeGreaterThan(0)
+      expect(turn).toBeLessThanOrEqual(2 / 30 + 1e-8)
+      expect(visual.weaponMounts[t.visual]!.rotation.y).toBe(t.yaw)
+    }
+    expect(trained.autoPilot).toBe(true)
+    expect(trained.traverse!.orders).toHaveLength(0)
+    expect(next.metrics.playerAmmoSpent).toBe(0)
+  })
+
+  it('changes sides through the bow instead of traversing the blind sector aft', () => {
+    const state = createInitialState('battleship')
+    const ship = player(state)
+    ship.angle = 0
+    ship.weapons = [{ ...ship.weapons[0]!, autoFire: false, mounts: undefined,
+      firingArc: { center: 0, width: 1.5 * Math.PI } }]
+    const yaw = turret.home + 2
+    ship.traverse = { mounts: [{ ...turret, yaw, obstacles: [] }], orders: [] }
+    const target = { ...ship.pos, x: ship.pos.x - 400, y: ship.pos.y + 1000 }
+    const next = combatStep(state, [{ type: 'aim.slot', actorId: ship.id, tick: 1, value: 0, target }], createRngStreams(53), STATIC_DATA)
+    expect(player(next).traverse!.mounts[0]!.yaw).toBeLessThan(yaw)
+    expect(next.metrics.playerAmmoSpent).toBe(0)
+  })
+
   it('stops before a thin obstruction even with clear endpoints and can back away', () => {
     const stop = safeYaw(turret, 0, [])
     expect(stop).toBeLessThan(-Math.PI / 4)

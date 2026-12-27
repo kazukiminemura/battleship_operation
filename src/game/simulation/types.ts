@@ -207,7 +207,7 @@ export type CommandType =
   | 'repair' | 'smoke' | 'fleet.next' | 'fleet.select'
   | 'rush' | 'move' | 'rotate' | 'stop'
   | 'speed.up' | 'speed.down'
-  | 'fire.slot'
+  | 'aim.slot' | 'fire.slot'
   | 'fire.primary' | 'fire.secondary' | 'fire.torpedo' | 'fire.aa' | 'fire.missile'
 
 export interface Command {

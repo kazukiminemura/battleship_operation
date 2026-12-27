@@ -1,6 +1,6 @@
 import { combatModelScale } from '../data/ship-dimensions'
 import type { CombatState, Command, ShipEntity, Vec3 } from './types'
-import { firesImmediately } from './firing-arcs'
+import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
 import { TICKS_PER_SECOND } from './ticker'
 import { safeYaw, type Turret } from './turret-clearance'
 import { resolveTurretOrders, type TurretOrder } from './turret-orders'
@@ -44,7 +44,7 @@ function closest(ship: ShipEntity, state: CombatState) {
 
 // One slew per fixed tick, even if multiple sources request the same slot.
 // Retain single-click orders briefly. Automatic fire submits fresh leads each tick.
-export function trainGuns(state: CombatState, commands: Command[], automatic: Command[]) {
+export function trainGuns(state: CombatState, commands: Command[], automatic: Command[], aim?: Command) {
   const entities = new Map(state.entities)
   const fire: Command[] = []
   const requests = [...commands, ...automatic]
@@ -56,13 +56,26 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
     const mounts = ship.traverse.mounts.slice()
     // Later mounts must see the new yaw of earlier mounts when checking clearance.
     for (const [i, t] of mounts.entries()) {
-      const target = orders.get(t.slot)?.target ?? fallback
-      const turn = delta(t.yaw, target ? bearing(ship, t, target) : t.home)
-      if (Math.abs(turn) < 1e-8) continue
-      const speed = ship.weapons[t.slot]?.type === 'gun' ? 2 : 4
-      const limit = speed / TICKS_PER_SECOND
       const weapon = ship.weapons[t.slot]
-      const snap = weapon && orders.has(t.slot) && firesImmediately(ship.id, weapon.type)
+      const order = orders.get(t.slot)
+      const pointer = aim?.actorId === ship.id && aim.value === t.slot ? aim.target : undefined
+      const target = order?.target ?? pointer ?? fallback
+      const goal = target ? bearing(ship, t, target) : t.home
+      let turn = delta(t.yaw, goal)
+      if (pointer && !order && weapon) {
+        const mount = weapon.mounts?.[t.index] ?? weapon
+        const arc = mount.firingArc ?? firingArcForWeapon(weapon.type, mount.mount)
+        if (arc.width < 2 * Math.PI) {
+          // Measure both angles from the arc centre to avoid crossing the blind sector.
+          const center = -arc.center - Math.PI / 2
+          const allowed = isDirectionWithinFiringArc(-goal - Math.PI / 2, arc)
+          turn = delta(center, allowed ? goal : t.home) - delta(center, t.yaw)
+        }
+      }
+      if (Math.abs(turn) < 1e-8) continue
+      const speed = weapon?.type === 'gun' ? 2 : 4
+      const limit = speed / TICKS_PER_SECOND
+      const snap = weapon && order && firesImmediately(ship.id, weapon.type)
       const end = t.yaw + (snap ? turn : Math.max(-limit, Math.min(limit, turn)))
       const yaw = safeYaw(t, end, mounts)
       if (yaw === end && Math.abs(turn) > limit) slewing.add(t.slot)
