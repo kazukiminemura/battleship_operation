@@ -5,7 +5,8 @@ import { initialProgress, outfitFleet } from '../../src/game/campaign/progress'
 import { combatShipPreviewConfig } from '../../src/game/rendering/combat-ship-config'
 import { buildShip } from '../../src/game/rendering/three-ship-designer-renderer'
 import { gunObstructions } from '../../src/designer/gun-obstructions'
-import { PROTOTYPE_HULLS, YUKIMURA_ID } from '../../src/game/data/default-armament'
+import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, YUKIMURA_ID } from '../../src/game/data/default-armament'
+import { safeYaw } from '../../src/game/simulation/turret-traverse'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { isDirectionWithinFiringArc } from '../../src/game/simulation/firing-arcs'
 import { blockedByGun } from '../../src/game/simulation/gun-line-of-fire'
@@ -19,6 +20,7 @@ import type { ShipEntity } from '../../src/game/simulation/types'
 
 const expected = { destroyer: 10, cruiser: 11, battleship: 12 }
 const prototypes: Record<string, { count: number; bridge: string }> = {
+  [LIGHT_CRUISER_ID]: { count: 14, bridge: 'part.bridge.ca' },
   'hull.cruiser.player': { count: 17, bridge: 'part.bridge.ca' },
   'hull.battleship.basic': { count: 19, bridge: 'part.bridge.bb' },
   [YUKIMURA_ID]: { count: 19, bridge: 'part.bridge.bb' },
@@ -48,10 +50,20 @@ describe('complete standard armament', () => {
     }
   })
 
-  it.each([...Object.values(PROTOTYPE_HULLS), YUKIMURA_ID])('keeps axial firing lanes clear on %s in the designer and battle', id => {
+  it.each([
+    [PROTOTYPE_HULLS.destroyer, 51, 1851, '集中防御'],
+    [LIGHT_CRUISER_ID, 65, 4405, '集中防御'],
+    [PROTOTYPE_HULLS.cruiser, 82, 6454, '完全防御'],
+    [PROTOTYPE_HULLS.battleship, 105, 11206, '完全防御'],
+    [YUKIMURA_ID, 104, 11206, '完全防御'],
+  ] as const)('keeps %s within its VP span and clears axial fire in design and battle', (id, span, weight, scheme) => {
     const hull = HULL_CATALOG.find(h => h.templateId === id)!
     const design = defaultHLGDesign(hull)
     expect(gunObstructions(hull, design).size).toBe(0)
+    const stats = calculateHLGStats(hull, design)
+    expect(stats.defenseScheme).toBe(scheme)
+    expect(stats.totalWeight).toBe(weight)
+    expect(stats.vitalPartRatio).toBeCloseTo(span * 100 / hlgGridSpec(hull).lengthCells)
     for (const loadout of [undefined, hlgDesignToLoadout(hull, design)]) {
       const layout = loadout ? designLayoutFromHLG(hull, design) : undefined
       const state = withTurretGeometry(createInitialState(hull.shipType, 1, loadout, id, 0, undefined, layout))
@@ -66,6 +78,30 @@ describe('complete standard armament', () => {
             expect(blockedByGun(ship, slot, index, target), weapon.id + ' #' + index).toBe(false)
           }
         }
+      }
+    }
+  })
+
+  it.each([
+    [LIGHT_CRUISER_ID, 'weapon.gun.155mm.l60', 4, 3, 'weapon.torpedo.560mm.oxygen', 2],
+    [PROTOTYPE_HULLS.cruiser, 'weapon.gun.203mm.l50', 5, 2, 'weapon.torpedo.610mm.oxygen', 4],
+  ] as const)('can train every %s main turret to either beam on the factory outfit', (id, gun, count, barrels, rack, racks) => {
+    const hull = HULL_CATALOG.find(h => h.templateId === id)!
+    const design = defaultHLGDesign(hull)
+    expect(designResearchLocks(design, initialProgress())).toEqual([])
+    expect(armamentQuote(defaultHLGDesign(hull, 'starter'), design, undefined).total).toBe(0)
+    for (const loadout of [undefined, hlgDesignToLoadout(hull, design)]) {
+      const layout = loadout && designLayoutFromHLG(hull, design)
+      const state = withTurretGeometry(createInitialState('cruiser', 1, loadout, id, 0, undefined, layout))
+      const ship = state.entities.get('ship.player') as ShipEntity
+      expect(ship.weapons.find(w => w.id === rack)?.mounts).toHaveLength(racks)
+      expect(ship.weapons.find(w => w.id === gun)?.mounts?.map(m => m.barrels)).toEqual(Array(count).fill(barrels))
+      const mounts = ship.traverse!.mounts
+      const main = mounts.filter(t => ship.weapons[t.slot]?.id === gun)
+      expect(main).toHaveLength(count)
+      for (const t of main) for (const sign of [-1, 1]) {
+        const beam = t.home + sign * Math.PI / 2
+        expect(safeYaw(t, beam, mounts)).toBe(beam)
       }
     }
   })
@@ -86,7 +122,9 @@ describe('complete standard armament', () => {
       const tubes = previewWeaponsFromHLG(hull, design).filter(w => w.id === 'weapon.torpedo.533mm.basic')
       if (prototypes[hull.templateId]) expect(tubes).toHaveLength(0)
       else expect(tubes.length).toBeGreaterThan(0)
-      expect(tubes.every(w => w.rotation === 90 || w.rotation === 270)).toBe(true)
+      // Legacy 533 mm racks use 0/180 for the opposed cruiser broadsides.
+      if (hull.shipType === 'cruiser' && tubes.length) expect(tubes.map(w => w.rotation)).toEqual([0, 180])
+      else expect(tubes.every(w => w.rotation === 90 || w.rotation === 270)).toBe(true)
       expect(actual.flatMap(w => w.mounts?.map(m => m.mountHeight))).toEqual(standard.flatMap(w => w.mounts?.map(m => m.mountHeight)))
       expect(actual.map(w => [w.id, w.mounts?.length, w.mounts?.map(m => m.barrels)])).toEqual(standard.map(w => [w.id, w.mounts?.length, w.mounts?.map(m => m.barrels)]))
     }
@@ -116,7 +154,7 @@ describe('complete standard armament', () => {
         const torpedo = player.weapons.find(w => w.type === 'torpedo')
         if (kind === 'cruiser') {
           expect(guns.map(w => w.id)).toEqual(['weapon.gun.203mm.l50'])
-          expect(guns[0]!.mounts?.map(m => m.mountHeight)).toEqual([0, 2, 4, 4, 0])
+          expect(guns[0]!.mounts?.map(m => m.mountHeight)).toEqual([0, 4, 8, 4, 0])
           expect(torpedo?.id).toBe('weapon.torpedo.610mm.oxygen')
           expect(torpedo?.mounts?.map(m => m.barrels)).toEqual([4, 4, 4, 4])
         } else if (kind === 'battleship' && !debugBB) {

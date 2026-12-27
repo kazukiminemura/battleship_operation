@@ -1,5 +1,5 @@
 import { systemRatings } from './system-ratings'
-import { PROTOTYPE_HULLS, YUKIMURA_ID } from './default-armament'
+import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, YUKIMURA_ID } from './default-armament'
 import { coastalBatteries } from './coastal-battery'
 import { enemyClasses, gradePatrol } from './enemy-classes'
 import { enemyFormation, type Opening } from './enemy-formation'
@@ -131,11 +131,11 @@ STATIC_DATA.ships[HAYATE_ID] = {
   detectionRange: 2600, weapons: HAYATE_WEAPONS,
 }
 
-const yukimura = hullById.get(YUKIMURA_ID)!
-STATIC_DATA.ships[YUKIMURA_ID] = {
-  id: YUKIMURA_ID, hp: yukimura.hp, armor: yukimura.armor,
-  maxSpeed: yukimura.maxSpeed, turnRate: yukimura.turnRate,
-  detectionRange: 3600, weapons: getDefaultLoadout('battleship', YUKIMURA_ID),
+for (const [id, detectionRange] of [[LIGHT_CRUISER_ID, 3000], [YUKIMURA_ID, 3600]] as const) {
+  const { shipType, hp, armor, maxSpeed, turnRate } = hullById.get(id)!
+  STATIC_DATA.ships[id] = {
+    id, hp, armor, maxSpeed, turnRate, detectionRange, weapons: getDefaultLoadout(shipType, id),
+  }
 }
 
 for (const { templateId, template } of enemyClasses) {

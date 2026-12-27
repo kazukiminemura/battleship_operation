@@ -11,7 +11,7 @@ import type { WeaponType } from '../game/simulation/types'
 import { WEAPON_SHOP } from '../game/data/weapon-shop'
 import { isDepthCharge } from '../game/simulation/depth-charge'
 import { PLAYER_AMMO_MULTIPLIER } from '../game/data/weapon-catalog'
-import type { HLGPartDefinition, HLGFootprint, HLGZone } from './hlg-types'
+import type { HLGPartDefinition, HLGFootprint } from './hlg-types'
 
 export const FOOTPRINT_SCALE = 2
 
@@ -178,6 +178,18 @@ export const HLG_PARTS: HLGPartDefinition[] = [
 
 export const HLG_PART_BY_ID: Record<string, HLGPartDefinition> = Object.fromEntries(HLG_PARTS.map(part => [part.partId, part]))
 
+// VP follows the equipment, independently of the slot or how the weapon is aimed.
+function vitalWeapon({ id, type }: (typeof WEAPON_SHOP)[number]): boolean {
+  if (type === 'aa') return id.startsWith('weapon.aa.pulse-laser') || id.startsWith('weapon.aa.sam.vls') || id === 'weapon.aa.sam.hybrid'
+  if (type === 'torpedo') return id.startsWith('weapon.torpedo.mine.')
+  if (type === 'secondary') return id !== 'weapon.secondary.pulse.30mm'
+  if (type === 'missile') {
+    if (id.startsWith('weapon.missile.asw.')) return id.startsWith('weapon.missile.asw.vls')
+    return !/^weapon\.missile\.(ssm|antiship|rocket)\./.test(id) && id !== 'weapon.missile.cruiser.standard'
+  }
+  return true
+}
+
 function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
   const spec = specifications.get(weapon.id)
   const power = spec ? Math.round((spec.config.damageMin + spec.config.damageMax) / 2) : 0
@@ -194,11 +206,13 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
     weaponDescription: weapon.desc,
     category: 'weapon',
     type: weapon.type,
-    footprint: weaponFootprintFor(weapon.id, weapon.type, meta.firepower ?? meta.antiAir ?? 0),
+    vital: vitalWeapon(weapon),
+    deckSupport: weapon.family === '機銃' ? 'pivot' : 'base',
+    footprint: weapon.family === '機銃' ? { w: 1, h: 1 } : weaponFootprintFor(weapon.id, weapon.type, meta.firepower ?? meta.antiAir ?? 0),
     weight: meta.weight,
     cost: weapon.cost,
     allowedShipClasses: shipClassesForWeapon(weapon.id),
-    allowedZones: zonesForWeapon(weapon.type),
+    allowedZones: ['fore', 'mid', 'aft', 'side', 'deck'],
     barrels: meta.barrels,
     ammo: weapon.ammo * PLAYER_AMMO_MULTIPLIER,
     firepower: meta.firepower ? meta.firepower * meta.barrels : undefined,
@@ -241,12 +255,6 @@ function physicalFootprint(id: string, type: WeaponType): HLGFootprint {
   if (type === 'missile') return id.includes('large') || id.includes('dimension') ? scaledFootprint(4, 4) : id.includes('multiwarhead') || id.includes('special') || id.includes('longrange') || id.includes('cruise') ? scaledFootprint(3, 3) : id.includes('rocket') ? scaledFootprint(3, 2) : scaledFootprint(2, 2)
   if (type === 'aa') return id.includes('ciws') || id.includes('20mm') || id.includes('allround') ? scaledFootprint(1, 1) : scaledFootprint(2, 2)
   return scaledFootprint(2, 2)
-}
-
-function zonesForWeapon(type: WeaponType): HLGZone[] {
-  if (type === 'torpedo' || type === 'secondary') return ['fore', 'mid', 'aft', 'deck', 'side']
-  if (type === 'aa' || type === 'missile') return ['fore', 'mid', 'aft', 'deck']
-  return ['fore', 'mid', 'aft', 'deck']
 }
 
 function shipClassesForWeapon(id: string): PlayerShipType[] {

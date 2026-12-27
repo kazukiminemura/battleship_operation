@@ -223,7 +223,9 @@ test('select either mirrored mount, preview one on the centreline and undo the m
   await expect(selected).toHaveCount(1)
   await toggle.check()
   await expect(selected).toHaveCount(2)
-  const centre = page.locator('.sd-hlg-cell--movable[aria-label="6,21"]')
+  // The new forward turret covers row 28. Use the open deck behind the funnel.
+  const centre = page.locator('.sd-hlg-cell--movable[aria-label="7,58"]')
+  await expect(centre).toBeVisible()
   await centre.hover()
   await expect(page.locator('.sd-move-ghost')).toHaveCount(1)
   await centre.click()
@@ -232,7 +234,7 @@ test('select either mirrored mount, preview one on the centreline and undo the m
   await expect(page.locator('.sd-hlg-cell--movable')).toHaveCount(0)
   await guns.first().click()
   await expect(selected).toHaveCount(1)
-  await page.locator('.sd-hlg-cell--movable[aria-label="5,21"]').hover()
+  await page.locator('.sd-hlg-cell--movable[aria-label="6,58"]').hover()
   await expect(page.locator('.sd-ghost-outline[data-valid=true]')).toHaveCount(2)
   await expect(page.locator('.sd-move-ghost')).toHaveCount(2)
   await expect(page.locator('.sd-plan-part-label:visible')).toHaveCount(0)
@@ -251,7 +253,7 @@ test('copy stays active over existing mounts and places the two visible outlines
   await page.locator('.sd-copy-button').click()
   await guns.last().click()
   await expect(page.locator('.sd-placing')).toContainText('連続コピー')
-  const target = page.locator('.sd-hlg-cell--valid[aria-label^="5,"]').first()
+  const target = page.locator('.sd-hlg-cell--valid[aria-label^="6,"]').first()
   await target.hover()
   await expect(page.locator('.sd-ghost-outline[data-valid=true]')).toHaveCount(2)
   const boxes = await page.locator('.sd-hlg-placement-ghost').evaluateAll(items => items.map(x => x.getBoundingClientRect().toJSON()))
@@ -284,7 +286,7 @@ test('side view follows plan placement and commits only green positions', async 
     })
     const stern = await side.evaluate(svg => {
       const matrix = (svg as SVGSVGElement).getScreenCTM()!
-      return matrix.e + 145 * matrix.a
+      return matrix.e + 35 * matrix.a
     })
     await page.mouse.move(stern, point.y)
     await expect(ghost).toHaveCSS('color', 'rgb(255, 82, 82)')
@@ -429,7 +431,7 @@ test('engine room stays green and rejects drags beyond the compartment without r
   const part = page.locator('button.sd-hlg-component--boiler')
   await part.click()
   const original = await part.getAttribute('style')
-  const stern = page.locator('.sd-hlg-cell[aria-label="6,88"]')
+  const stern = page.locator('.sd-hlg-cell[aria-label="7,95"]')
   await part.hover()
   await page.mouse.down()
   await stern.hover()

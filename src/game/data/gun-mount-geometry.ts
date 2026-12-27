@@ -1,6 +1,15 @@
 import { GUN_PROFILES } from '../simulation/gun-profiles'
 import type { WeaponType } from '../simulation/types'
 
+// Only these legacy layouts store the crosswise rack as rotation zero.
+export function isMetricLauncher(id: string) {
+  return /^weapon\.torpedo\.(533mm\.basic|610mm\.(dd|cl|bb))$/.test(id)
+}
+
+export function weaponBearing(id: string, rotation: number) {
+  return rotation - (isMetricLauncher(id) ? 90 : 0)
+}
+
 export const GUN_MOUNT_HEIGHTS = [0, 2, 4, 6, 8] as const
 export const DESIGN_CELL_METERS = 1.25
 export interface GunMountGeometry {

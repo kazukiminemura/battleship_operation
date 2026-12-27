@@ -2,10 +2,11 @@ import { test, expect } from '@playwright/test'
 import { skipOpening, openPort, returnToPort, enterDesigner, openDesigner, purchaseAndDeploy, openHullPicker, selectHull, openPartShortcuts } from './designer-helpers'
 
 for (const [shipClass, hull, main, count] of [
+  ['cruiser', 'hull.cruiser.light', '15.5cm 60口径砲', 4],
   ['cruiser', 'hull.cruiser.player', '20.3cm 50口径砲', 5],
   ['battleship', 'hull.battleship.basic', '46cm 45口径砲', 3],
 ] as const) {
-  test(`factory ${shipClass} deploys without equipment research or purchases`, async ({ page }) => {
+  test(`factory ${hull} deploys without equipment research or purchases`, async ({ page }) => {
     await openDesigner(page, shipClass)
     await selectHull(page, hull)
     await page.getByRole('button', { name: '手動設計' }).click()
@@ -20,7 +21,7 @@ for (const [shipClass, hull, main, count] of [
   })
 }
 
-test('ship research requires cruiser first and persists both classes across reloads', async ({ page }) => {
+test('ship research persists light cruiser before heavy cruiser and battleship across reloads', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 4400, unlocked: 7 })))
@@ -33,12 +34,28 @@ test('ship research requires cruiser first and persists both classes across relo
   await page.locator('[data-panel="tech"]').click()
   await page.getByRole('button', { name: '艦種開発' }).click()
   await expect(page.getByRole('button', { name: /戦艦を開発/ })).toBeDisabled()
-  await page.getByRole('button', { name: /^巡洋艦を開発/ }).click()
+  const heavy = page.getByRole('button', { name: /^重巡洋艦を開発/ })
+  await expect(heavy).toBeDisabled()
+  await page.getByRole('button', { name: /^軽巡洋艦を開発/ }).click()
+  await expect(page.locator('.sd-campaign[open] header strong')).toHaveText('3,900')
+  await expect(heavy).toBeEnabled()
+  await expect(page.getByRole('button', { name: /戦艦を開発/ })).toBeDisabled()
+  await openDesigner(page)
+  await selectHull(page, 'hull.cruiser.light')
+  await expect(page.locator('.sd-design-status')).toContainText('軽巡洋艦 原型')
+  await openHullPicker(page)
+  await expect(picker.locator('[data-hull-id="hull.cruiser.player"]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await returnToPort(page)
+  await page.locator('[data-panel="tech"]').click()
+  await page.getByRole('button', { name: '艦種開発' }).click()
+  await expect(page.getByLabel('船体の種類')).toHaveValue('軽巡洋艦')
+  await heavy.click()
   await expect(page.locator('.sd-campaign[open] header strong')).toHaveText('3,200')
   await returnToPort(page)
   await enterDesigner(page)
   await selectHull(page, 'hull.cruiser.player')
-  await expect(page.locator('.sd-design-status')).toContainText('巡洋艦 原型')
+  await expect(page.locator('.sd-design-status')).toContainText('重巡洋艦 原型')
   await openHullPicker(page)
   await expect(picker.locator('[data-locked-class="battleship"]')).toBeDisabled()
   await page.keyboard.press('Escape')
@@ -49,7 +66,7 @@ test('ship research requires cruiser first and persists both classes across relo
   await expect(page.locator('.sd-campaign[open] header strong')).toHaveText('0')
   await openDesigner(page)
   await openHullPicker(page)
-  for (const id of ['hull.destroyer.basic', 'hull.cruiser.player', 'hull.battleship.basic']) {
+  for (const id of ['hull.destroyer.basic', 'hull.cruiser.light', 'hull.cruiser.player', 'hull.battleship.basic']) {
     await expect(picker.locator(`[data-hull-id="${id}"]`)).toBeEnabled()
   }
   await page.keyboard.press('Escape')
@@ -105,7 +122,7 @@ test('direct ship selection restores drafts and deploys the selected class', asy
   await openPartShortcuts(page)
   await page.getByRole('button', { name: '主砲を1基追加' }).click()
   await selectHull(page, 'hull.cruiser.player')
-  await expect(status).toContainText('巡洋艦 原型')
+  await expect(status).toContainText('重巡洋艦 原型')
   await selectHull(page, 'hull.destroyer.basic')
   await expect(status).toContainText('17基')
   await selectHull(page, 'hull.battleship.basic')
@@ -149,7 +166,7 @@ test('national research lines up destroyer models across four countries below th
   }
 })
 
-test('national research is filtered, gated and saved with the deployed design', async ({ page }) => {
+test('national research is filtered, gated and saved with the deployed design', async ({ page }, testInfo) => {
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 5000 })))
   await openPort(page)
@@ -159,12 +176,12 @@ test('national research is filtered, gated and saved with the deployed design', 
   await expect(page.getByRole('button', { name: '各国船体', exact: true })).toHaveCount(0)
   const branches = page.locator('button[data-ship-branch]')
   const branch = (type: string) => page.locator(`button[data-ship-branch="${type}"]`)
-  await expect(branches).toHaveCount(3)
+  await expect(branches).toHaveCount(4)
   const boxes = await branches.evaluateAll(buttons => buttons.map(button => {
     const { left, top, bottom } = button.getBoundingClientRect()
     return { type: button.dataset.shipBranch, left, top, bottom }
   }))
-  expect(boxes.map(box => box.type)).toEqual(['destroyer', 'cruiser', 'battleship'])
+  expect(boxes.map(box => box.type)).toEqual(['destroyer', 'lightCruiser', 'cruiser', 'battleship'])
   for (let i = 1; i < boxes.length; i++) {
     expect(boxes[i]!.left).toBeCloseTo(boxes[0]!.left)
     expect(boxes[i]!.top).toBeGreaterThanOrEqual(boxes[i - 1]!.bottom)
@@ -192,15 +209,29 @@ test('national research is filtered, gated and saved with the deployed design', 
   await project(1).scrollIntoViewIfNeeded()
   await expect(project(1)).toBeInViewport()
   const family = page.getByLabel('船体の種類')
-  for (const [type, name, code] of [['cruiser', '巡洋艦', 'ca'], ['battleship', '戦艦', 'bb']] as const) {
+  for (const [type, name, code] of [
+    ['lightCruiser', '軽巡洋艦', 'ca.1'], ['cruiser', '重巡洋艦', 'ca.10'], ['battleship', '戦艦', 'bb.1'],
+  ] as const) {
     await branch(type).click()
     await expect(branch(type)).toHaveAttribute('aria-pressed', 'true')
     await expect(standard).not.toBeVisible()
     await expect(page.getByRole('button', { name: new RegExp('^' + name + 'を開発') })).toBeVisible()
     await expect(family).toHaveValue(name)
-    await expect(page.locator(`[data-national-project="hull.national.jp.${code}.1"]`)).toBeDisabled()
+    await expect(page.locator(`[data-national-project="hull.national.jp.${code}"]`)).toBeDisabled()
     await expect(project(1)).not.toBeVisible()
   }
+  await family.selectOption('軽巡洋艦')
+  await expect(page.locator('.sd-cruiser-battery')).toContainText('3連装 × 4基')
+  await expect(page.locator('[data-national-project="hull.national.jp.ca.10"]')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('light-tree.png') })
+  await family.selectOption('重巡洋艦')
+  await expect(page.locator('.sd-cruiser-battery')).toContainText('2連装 × 5基')
+  await page.screenshot({ path: testInfo.outputPath('heavy-tree.png') })
+  await expect(page.locator('[data-national-project="hull.national.jp.ca.1"]')).toHaveCount(0)
+  await family.selectOption('')
+  await page.getByLabel('船体名で検索').fill('軽巡洋艦')
+  await expect(page.locator('[data-hull-project]')).toHaveCount(1)
+  await expect(page.locator('[data-hull-project="hull.cruiser.light"]')).toBeVisible()
   await branch('destroyer').click()
   await expect(standard).toBeVisible()
   await expect(family).toHaveValue('駆逐艦')

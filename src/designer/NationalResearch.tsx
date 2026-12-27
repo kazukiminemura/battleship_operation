@@ -1,21 +1,22 @@
 import { comparisonRows, countries } from './national-comparison'
-import type { PlayerShipType } from '../game/data/masterdata'
 import { useState } from 'react'
 import { developNationalHull, prototypeHull } from '../game/campaign/hull-research'
 import type { CampaignProgress } from '../game/campaign/progress'
-import { hasShip, shipProjects } from '../game/campaign/ship-research'
+import { hasShip, prototypeFamilies, shipProjectForFamily, shipProjects, type ShipProject } from '../game/campaign/ship-research'
 import { hullById, NATIONAL_HULLS, type HullCatalogEntry } from '../game/data/hull-catalog'
 import { designHullSize } from '../game/data/hull-size'
 import { modelDimensions } from '../game/data/ship-dimensions'
+import { getDefaultLoadout } from '../game/data/weapon-catalog'
 import { KNOTS_PER_UNIT } from '../game/simulation/movement'
 import { ResearchIcon } from './ResearchIcon'
 import './NationalResearch.css'
 
-const families = ['駆逐艦', '巡洋艦', '戦艦', '空母', '航空戦艦', '潜水艦', '潜水空母']
+const families = [...prototypeFamilies, '空母', '航空戦艦', '潜水艦', '潜水空母']
 const normalize = (value: string) => value.normalize('NFKC').replace(/\s/g, '').toUpperCase()
 const number = (value: number) => value.toLocaleString('ja-JP')
 
 interface CardProps {
+  project: ShipProject
   hull: HullCatalogEntry
   cost: number
   credits: number
@@ -26,18 +27,22 @@ interface CardProps {
   onBuy?: () => void
 }
 
-function HullCard({ hull, cost, credits, done, connected, prerequisite, peers = [], onBuy }: CardProps) {
+function HullCard({ project, hull, cost, credits, done, connected, prerequisite, peers = [], onBuy }: CardProps) {
   const { templateId, name, shipType, national } = hull
   const { l, w } = modelDimensions(templateId, shipType)
   const { maxWeight } = designHullSize(templateId)
+  const main = !national && shipType === 'cruiser' ? getDefaultLoadout(shipType, templateId)[0] : undefined
   const short = cost - credits
   function stat(label: string, value: string | number, key: 'hp' | 'armor' | 'maxSpeed' | 'turnRate') {
     const best = peers.every(p => p[key] <= hull[key]) && peers.some(p => p[key] < hull[key])
     return <span>{label}<b data-best={best}>{best && <em aria-label="同型で最高">★</em>}{value}</b></span>
   }
   return <div className={national ? 'sd-national-row' : 'sd-hull-level'} data-owned={done} data-connected={connected}>
-    <strong><ResearchIcon name={shipType} />{name}</strong>
-    <p><span>{l} × {w} m</span><span>上限 {number(maxWeight)} t</span></p>
+    <strong><ResearchIcon name={project} />{name}</strong>
+    <p>
+      <span>{l} × {w} m</span><span>上限 {number(maxWeight)} t</span>
+      {main && <span className="sd-cruiser-battery">主砲　{main.name}　{main.barrels}連装 × {main.mounts?.length}基</span>}
+    </p>
     <div className="sd-national-stats">
       {stat('耐久', number(hull.hp), 'hp')}
       {stat('装甲', hull.armor, 'armor')}
@@ -59,7 +64,7 @@ interface Props {
   onFamily: (family: string) => void
   query: string
   onQuery: (query: string) => void
-  types: PlayerShipType[]
+  types: readonly ShipProject[]
   progress: CampaignProgress
   onChange: (next: CampaignProgress) => void
 }
@@ -101,7 +106,7 @@ export function NationalResearch({ progress, onChange, family, onFamily, query, 
       <p>空母・航空戦艦・潜水艦系は水上戦用です。発艦・潜航はできません。</p>}
     {!results.length && <p>該当する船体がありません。国や検索条件を変更してください。</p>}
     {types.map(type => {
-      const rows = comparisonRows(results.filter(h => h.shipType === type), order)
+      const rows = comparisonRows(results.filter(h => shipProjectForFamily(h.national.family) === type), order)
       if (!family && !rows.length) return null
       const { name, cost } = shipProjects[type]
       const prototype = prototypeHull(type)
@@ -109,7 +114,7 @@ export function NationalResearch({ progress, onChange, family, onFamily, query, 
       return <section key={type} className="sd-hull-paths" aria-label={name + 'の開発ツリー'}>
         <h3>標準船体　{name}</h3>
         <div className="sd-hull-branch">
-          <HullCard hull={prototype} cost={cost} credits={progress.credits} done={unlocked}
+          <HullCard project={type} hull={prototype} cost={cost} credits={progress.credits} done={unlocked}
             prerequisite={unlocked ? undefined : name} connected={false} />
         </div>
         {rows.length > 0 && <>
@@ -125,7 +130,7 @@ export function NationalResearch({ progress, onChange, family, onFamily, query, 
                 const { cost, requires } = hull.national
                 const prerequisite = !unlocked ? prototype.name
                   : requires && !owned.has(requires) ? hullById.get(requires)?.name : undefined
-                return <HullCard key={templateId} hull={hull} peers={models} cost={cost} credits={progress.credits}
+                return <HullCard key={templateId} project={type} hull={hull} peers={models} cost={cost} credits={progress.credits}
                   connected={!!requires && rows[index - 1]?.byCountry.get(c)?.templateId === requires}
                   done={owned.has(templateId)} prerequisite={prerequisite}
                   onBuy={() => onChange(developNationalHull(progress, templateId))} />

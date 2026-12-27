@@ -23,7 +23,7 @@ for (const [area, name, finishWithEscape] of [
     expect(await valid.first().evaluate(tile => getComputedStyle(tile, '::before').backgroundColor)).toBe('rgb(81, 239, 161)')
     if (area === '機関設計') {
       // The starter destroyer has enough beam here, but the stern is outside the engine room.
-      const stern = page.locator('.sd-hlg-cell[aria-label="6,88"]')
+      const stern = page.locator('.sd-hlg-cell[aria-label="7,95"]')
       await expect(stern).not.toHaveClass(/sd-hlg-cell--valid/)
       await stern.click()
       await expect(page.locator('#sd-toast')).toContainText('船体中央部')
@@ -56,7 +56,7 @@ for (const [area, name, finishWithEscape] of [
     const destination = page.locator('.sd-hlg-cell--movable').last()
     const before = await placed.boundingBox()
     if (area === '機関設計') {
-      const stern = page.locator('.sd-hlg-cell[aria-label="6,88"]')
+      const stern = page.locator('.sd-hlg-cell[aria-label="7,95"]')
       await expect(stern).not.toHaveClass(/sd-hlg-cell--movable/)
       // Release outside the highlighted area without sending an intervening pointermove.
       const end = await stern.boundingBox()
@@ -114,13 +114,13 @@ test('Ctrl click on the source or destination copies without moving the original
   const before = await originals()
   await guns.first().click({ modifiers: ['Control'] })
   await expect(page.locator('.sd-placing')).toContainText('連続コピー')
-  await page.locator('.sd-hlg-cell--valid[aria-label^="5,"]').first().click()
+  await page.locator('.sd-hlg-cell--valid[aria-label^="6,"]').first().click()
   await expect(guns).toHaveCount(6)
   expect(await originals()).toEqual(before)
   await page.keyboard.press('Escape')
   await guns.first().click()
   await page.keyboard.down('Control')
-  await page.locator('.sd-hlg-cell--valid[aria-label^="6,"]').first().click()
+  await page.locator('.sd-hlg-cell--valid[aria-label^="7,"]').first().click()
   await page.keyboard.up('Control')
   await expect(guns).toHaveCount(7)
   expect(await originals()).toEqual(before)
@@ -139,7 +139,7 @@ test('Ctrl click on the elevation starts copying the same gun into the plan', as
   await expect(guns).toHaveCount(2)
   await page.locator('.sd-blueprint-part[aria-label^="10cm"] .sd-blueprint-hitbox').first().click({ modifiers: ['Control'] })
   await expect(page.locator('.sd-placing')).toContainText('連続コピー')
-  await page.locator('.sd-hlg-cell--valid[aria-label^="6,"]').first().click()
+  await page.locator('.sd-hlg-cell--valid[aria-label^="7,"]').first().click()
   await expect(guns).toHaveCount(3)
 })
 

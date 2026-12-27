@@ -10,7 +10,7 @@ export interface FiringArc {
   width: number
 }
 
-export function firingArcForWeapon(type: WeaponType, mount?: { x: number; y: number }): FiringArc {
+export function firingArcForWeapon(type: WeaponType, mount?: { x: number; y: number }, rotation?: number): FiringArc {
   const x = mount?.x ?? 0
   const y = mount?.y ?? 0
 
@@ -18,20 +18,19 @@ export function firingArcForWeapon(type: WeaponType, mount?: { x: number; y: num
 
   if (type === 'torpedo') {
     // The plan and world both put port above a right-facing bow.
-    if (Math.abs(x) > .18) return degreesArc(Math.sign(x) * 90, 86)
-    return y > 0.50 ? degreesArc(180, 70) : degreesArc(0, 70)
+    if (Math.abs(x) > .18) return degreesArc(rotation ?? Math.sign(x) * 90, 86)
+    return degreesArc(rotation ?? (y > .5 ? 180 : 0), 70)
   }
 
   if (type === 'secondary') {
-    if (Math.abs(x) > .48) return degreesArc(Math.sign(x) * 90, 220)
-    return y > 0.56 ? degreesArc(180, 300) : y < -0.56 ? degreesArc(0, 300) : fullArc()
+    if (Math.abs(x) > .48) return degreesArc(rotation ?? Math.sign(x) * 90, 220)
+    return Math.abs(y) > .56 ? degreesArc(rotation ?? (y > 0 ? 180 : 0), 300) : fullArc()
   }
 
-  if (y < -0.48) return degreesArc(0, 270)
-  if (y > 0.48) return degreesArc(180, 270)
-  if (x > .18) return degreesArc(-65, 250)
-  if (x < -.18) return degreesArc(65, 250)
-  return degreesArc(0, 320)
+  // Mount position determines traverse width. Only legacy mounts lack a barrel bearing.
+  if (Math.abs(y) > .48) return degreesArc(rotation ?? (y > 0 ? 180 : 0), 270)
+  if (Math.abs(x) > .18) return degreesArc(rotation ?? -Math.sign(x) * 65, 250)
+  return degreesArc(rotation ?? 0, 320)
 }
 
 export function isDirectionWithinFiringArc(relativeAngle: number, arc: FiringArc): boolean {
@@ -53,7 +52,7 @@ export function firingArcLabel(arc: FiringArc): string {
 
 function degreesArc(centerDegrees: number, widthDegrees: number): FiringArc {
   return {
-    center: centerDegrees * Math.PI / 180,
+    center: normalizeAngle(centerDegrees * Math.PI / 180),
     width: Math.min(Math.PI * 2, Math.max(0, widthDegrees * Math.PI / 180)),
   }
 }

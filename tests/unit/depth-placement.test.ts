@@ -8,7 +8,7 @@ import { quickOutfit } from '../../src/designer/quick-outfit'
 
 const hull = HULL_CATALOG.find(h => h.templateId === 'hull.destroyer.basic')!
 const spec = hlgGridSpec(hull)
-const cell = (r: number, offset = 0) => ({ c: spec.centerC + offset, r })
+const cell = (r: number, offset = 0) => ({ c: spec.centerC + offset, r: spec.topR + r - 2 })
 const empty = blankDesign(hull)
 const torpedo = (id: string) => HLG_PART_BY_ID['part.weapon.weapon.torpedo.' + id]!
 const rocket = torpedo('asw.depth')

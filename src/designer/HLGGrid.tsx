@@ -1,6 +1,8 @@
 import { placementTargets, COPY_PREVIEW_ID, type ComponentMovePreview } from './design-preview'
 import { drawingFrame, partDrawing } from './drawing-frame'
 import { gunObstructions } from './gun-obstructions'
+import { isVitalPart } from './hlg-armor'
+import { VitalPartGuide } from './VitalPartGuide'
 import { HullPlanOutline } from './HullPlanOutline'
 import { PartPlanDrawing } from './PartDrawing'
 import { createPortal } from 'react-dom'
@@ -81,7 +83,6 @@ export function HLGGrid({
   vacantCells,
   blocked,
   legalCells,
-  validCells,
   hull,
   design,
   drawingDesign,
@@ -124,7 +125,6 @@ export function HLGGrid({
   placementHeight: number
   legalCells: Set<number>
   vacantCells?: ReadonlySet<number>
-  validCells: Set<number>
   selectedPart?: HLGPartDefinition
   paletteDrag: PaletteDragState | null
   paletteDrop: PaletteDropState | null
@@ -156,24 +156,11 @@ export function HLGGrid({
     // Fore/aft orientation differs by 180 degrees, so the footprint is constant.
     const rotation = placementRotation(spec, activePart, { r: 0, c: spec.centerC }, orientation)
     const map = placementTargets(legalCells, spec.cols, rotateFootprint(activePart.footprint, rotation))
-    // Let small mounts catch a neighbouring symmetric track without crossing
-    // the centreline or accepting a tile that failed the placement checks.
-    if (validCells !== legalCells) {
-      const extra = new Map<number, HLGCell>()
-      for (const index of validCells) {
-        if (map.has(index)) continue
-        const side = Math.sign(index % spec.cols - spec.centerC)
-        const adjacent = map.get(index - side) ?? map.get(index + side)
-        if (adjacent && adjacent.r === Math.floor(index / spec.cols) &&
-          Math.sign(adjacent.c - spec.centerC) === side) extra.set(index, adjacent)
-      }
-      for (const [index, cell] of extra) map.set(index, cell)
-    }
     if (machinery && vacantCells) {
       for (const index of map.keys()) if (!vacantCells.has(index)) map.delete(index)
     }
     return map
-  }, [activePart, legalCells, validCells, spec, orientation, machinery, vacantCells])
+  }, [activePart, legalCells, spec, orientation, machinery, vacantCells])
   const snap = useCallback((cell: HLGCell) => targets.get(cell.r * spec.cols + cell.c) ?? cell, [targets, spec.cols])
   const inWorkArea = (cell: HLGCell) => !machinery || vacantCells?.has(cell.r * spec.cols + cell.c)
   const placementPreviewCell = pointerTile && inWorkArea(pointerTile) ? snap(pointerTile) : null
@@ -520,6 +507,8 @@ export function HLGGrid({
           <SideGhost frame={frame} component={sidePreview} valid={previewComponent ? placementValid : !!moving && moveValid} />, sideLayer)}
         <HullPlanOutline hull={hull} design={overlayDesign} refitPlan={refitPlan} selectedId={selectedComponentId} showMachinery={layer === 'deck'} />
         {cells}
+        <VitalPartGuide spec={spec} components={previewComponent && placementValid
+          ? [...drawingDesign.components, previewComponent] : drawingDesign.components} />
         {layer === 'deck' && <GunBarrelOverlay hull={hull} design={overlayDesign} selectedId={selectedComponentId}
           preview={previewComponent ?? moving} previewValid={previewComponent ? placementValid : moveValid} />}
         <div
@@ -568,6 +557,8 @@ export function HLGGrid({
           // Leave hit areas at their saved positions so the preview cannot intercept the destination click.
           const selected = selectedComponentId === component.instanceId || mateId === component.instanceId
           if (component.instanceId === mateId && moving && !movingMate) return null
+          const vital = isVitalPart(part)
+          const vpLabel = vital ? 'VP対象' : 'VP対象外'
           const displayedComponent = hoverCell ? component : drawingDesign.components.find(item => item.instanceId === component.instanceId) ?? component
           return (
             <button
@@ -590,9 +581,11 @@ export function HLGGrid({
               }}
               type="button"
               aria-pressed={selected}
+              data-vital={vital}
+              aria-description={vpLabel}
               data-blocked={blocked.has(component.instanceId) || undefined}
               aria-label={`${part.name}、砲台高${normalizedMountHeight(component.mountHeight)}m、${component.rotation}度${blocked.has(component.instanceId) ? '、' + blocked.get(component.instanceId)!.blockers.map(b => b.direction).join('・') + '射線が遮られています' : ''}`}
-              title={`${part.name} / ${component.rotation}°${isGunMount(part.type) ? ` / 砲台高 ${normalizedMountHeight(component.mountHeight)}m` : ''}`}
+              title={`${part.name} / ${vpLabel} / ${component.rotation}°${isGunMount(part.type) ? ` / 砲台高 ${normalizedMountHeight(component.mountHeight)}m` : ''}`}
             >
               {layer === 'internal' && <PartPlanDrawing part={part} rotation={component.rotation} barrels={component.barrels} />}<span className="sd-plan-part-label">{shortPartName(part)}</span>
             </button>
@@ -616,7 +609,7 @@ export function HLGGrid({
           const component = drawingDesign.components.find(item => item.instanceId === selectedComponentId)
           const part = component ? HLG_PART_BY_ID[component.partId] : undefined
           return component && part?.type
-            ? <FiringArcOverlay component={component} part={part} frame={frame} blockers={blocked.get(component.instanceId)?.blockers.map(b => b.target.component)} />
+            ? <FiringArcOverlay component={component} part={part} frame={frame} blockers={blocked.get(component.instanceId)?.blockers} />
             : null
         })()}
         {(ctrlCopyMode || drag?.copying) && <div className="sd-hlg-copy-mode">コピー中</div>}

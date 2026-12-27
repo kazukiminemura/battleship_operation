@@ -10,7 +10,7 @@ import { systemRows } from './research-stats'
 import { useRef, useState } from 'react'
 import { developEquipment, equipmentPrerequisites, frontBridge, hasLevel, rearBridge } from '../game/campaign/equipment'
 import type { CampaignProgress } from '../game/campaign/progress'
-import { shipProjects } from '../game/campaign/ship-research'
+import { equipmentClassName } from '../game/campaign/ship-research'
 import { auxiliaryDifficulty, auxiliaryGroups } from '../game/data/auxiliary-research'
 import type { PlayerShipType } from '../game/data/masterdata'
 import { equipmentTrees } from './equipment-catalog'
@@ -209,7 +209,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
               <div className="sd-aux-classes">
                 {systems && <div>{level.cost === 0 ? '初期装備　' : ''}入手難易度 {auxiliaryDifficulty(selected.columns[index]!.key, level.mark)}</div>}
                 {part.allowedShipClasses.length === 3 ? '全艦種' :
-                part.allowedShipClasses.map(type => shipProjects[type].name).join('・')}{!compatible && '（他艦種用）'}</div>
+                part.allowedShipClasses.map(equipmentClassName).join('・')}{!compatible && '（他艦種用）'}</div>
               <button type="button" data-develop={level.id} disabled={done || !!missing || short > 0}
                 aria-label={(ranked ? mark + ' ' : '') + displayName + (done ? ' 開発済' : 'を開発　' + level.cost)}
                 onClick={() => {

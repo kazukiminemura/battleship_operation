@@ -31,6 +31,7 @@ const symbols = {
   double: <path d="M3 21V9l3-5 3 5v12zM3 11h6m5 10V8l3-5 3 5v13zm0-11h6" />,
   walls: <path d="M2 6h20l-3 13H5zM8 6v13m8-13v13M2 10h20" />,
   destroyer: <path d="M1 14h12l10-2-4 6H5zM6 14v-3h3v3m2 0V9h4v4M13 9V5m4 7 4-3" />,
+  lightCruiser: <path d="M1 14h13l9-2-4 6H5zM4 14v-4h2v4m2 0v-4h2v4m2 0V8h3v6M13 8V4m4 9v-2h2l3-2" />,
   cruiser: <path d="M1 14h11l11-2-4 7H5zM5 14V9h3v5m2 0V7h5v6M12 7V3m-2 2h5m1 7v-2h2l4-2" />,
   battleship: <path d="M1 14h22l-4 6H5zM3 14v-3h4v3M3 11 1 9m7 5V8h7v6M10 8V5h3v3m-2-3V2m6 12v-4h3v4m0-4 3-2" />,
 }

@@ -265,12 +265,15 @@ test('おまかせ mirrors matching launchers on the starting destroyer', async 
   await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
   await page.screenshot({ path: testInfo.outputPath('destroyer.png') })
   const racks = page.locator('button.sd-hlg-component--weapon[aria-label^="53.3cm 魚雷"]')
-  const positions = await racks.evaluateAll(nodes => nodes.map((node, index) =>
-    ({ index, y: node.getBoundingClientRect().top })).sort((a, b) => a.y - b.y))
-  for (const [rack, side] of [[positions[0]!, '左舷'], [positions.at(-1)!, '右舷']] as const) {
-    await racks.nth(rack.index).click()
-    await expect(page.locator('.sd-hlg-arc-label')).toHaveText(side + ' 86°')
-    await page.screenshot({ path: testInfo.outputPath(side + '.png') })
+  // The mirrored racks are mounted lengthwise. Their tube openings determine the sector.
+  for (const [rotation, facing] of [[90, '前方'], [270, '後方']] as const) {
+    const pair = racks.and(page.locator(`[aria-label*="、${rotation}度"]`))
+    await expect(pair).toHaveCount(2)
+    for (const rack of await pair.all()) {
+      await rack.click()
+      await expect(page.locator('.sd-hlg-arc-label')).toHaveText(facing + ' 86°')
+    }
+    await page.screenshot({ path: testInfo.outputPath(facing + '.png') })
   }
   await purchaseAndDeploy(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)

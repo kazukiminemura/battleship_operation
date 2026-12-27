@@ -105,7 +105,7 @@ describe('expanded designer arsenal', () => {
       const part = HLG_PART_BY_ID['part.weapon.' + w.id]!
       expect(part.weaponFamily).toBe(w.family)
       expect(part.allowedShipClasses).toContain('battleship')
-      const component = makeComponent(part, { c: grid.centerC, r: 50 }, 0, 0)
+      const component = makeComponent(part, { c: grid.centerC, r: grid.topR + 48 }, 0, 0)
       const loadout = hlgDesignToLoadout(hull, { ...design, components: [component] })
       const state = createInitialState('battleship', 1, loadout)
       const player = state.entities.get('ship.player') as ShipEntity

@@ -1,3 +1,4 @@
+import { CONCENTRATED_LIMIT } from './hlg-armor'
 import { calcStats } from './data'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { HullStats } from './HullStats'
@@ -104,7 +105,8 @@ export function ArmorPlanPanel({
       </div>
       <div className="sd-armor-note">
         {defenseNote}<br />
-        VPは重要部品の最前端から最後端まで。54%未満なら集中防御になります。
+        VPは水色のひし形が付いた設備の最前端から最後端まで。{CONCENTRATED_LIMIT}%未満なら集中防御になります。<br />
+        集中防御では艦首・艦尾への直撃時に装甲の軽減率が半減します。
       </div>
     </div>
   )

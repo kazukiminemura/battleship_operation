@@ -107,9 +107,9 @@ describe('createInitialState', () => {
     }
   })
 
-  it('starts with three base hulls and unlocks later designs as stages advance', () => {
+  it('starts with four base hulls and unlocks later designs as stages advance', () => {
     expect(getUnlockedHulls(1).map(h => h.templateId)).toEqual([
-      'hull.destroyer.basic', 'hull.cruiser.player', 'hull.battleship.basic',
+      'hull.destroyer.basic', 'hull.cruiser.player', 'hull.battleship.basic', 'hull.cruiser.light',
     ])
     expect(getHullsByClass('battleship', 2).map(h => h.templateId)).toEqual(['hull.battleship.basic', 'hull.bb.yukimura'])
     expect(getHullsByClass('destroyer', 3)).toHaveLength(2)

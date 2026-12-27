@@ -112,6 +112,7 @@
 .sd-hull-paths [data-owned="true"] { border-color: #408674; }
 .sd-hull-paths strong { line-height: 1.6; font-size: 14px; }
 .sd-hull-paths p { margin: 0; color: #bcd7e4; display: flex; flex-wrap: wrap; column-gap: 10px; font-size: 12px; }
+.sd-cruiser-battery { flex-basis: 100%; margin-top: 4px; color: #ffdb96; font-size: 13px; }
 .sd-root .sd-hull-paths button { min-height: 44px; scroll-margin-top: 80px; padding: 5px; }
 .sd-root .sd-hull-paths button:enabled { color: #fff4cf; background: #754917; border-color: #e9bc69; }
 .sd-root .sd-hull-paths button:enabled:hover { background: #925c20; }

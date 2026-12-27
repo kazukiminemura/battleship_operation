@@ -12,11 +12,6 @@ import { openSecondary } from './open-secondary'
 export { MODEL_UNITS_PER_METRE }
 type Part = keyof typeof kit.parts
 
-// Only these legacy layouts store the crosswise rack as rotation zero.
-export function isMetricLauncher(id: string) {
-  return /^weapon\.torpedo\.(533mm\.basic|610mm\.(dd|cl|bb))$/.test(id)
-}
-
 const templates = new Map<Part, THREE.Group>()
 function component(part: Part): THREE.Group {
   let template = templates.get(part)

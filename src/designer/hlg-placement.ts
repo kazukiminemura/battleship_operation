@@ -128,7 +128,8 @@ export function validateHLGDesign(hull: HullCatalogEntry, design: HLGDesign): st
     rect: componentRect(p.component, p.part), ring: turretRing(p.component, p.part),
   }))
   for (const [i, a] of checked.entries()) {
-    if (a.part.type && a.clearance.body && !weaponFitsHull(hull, spec, a.clearance.body, a.ring)) {
+    // Pivot-mounted weapons still use their full geometry for collisions.
+    if (a.part.deckSupport === 'base' && a.clearance.body && !weaponFitsHull(hull, spec, a.clearance.body, a.ring)) {
       warnings.push(`${a.part.name}の${a.ring ? '砲台下部' : '台座'}が船体外にはみ出します（船体中央へ移動）`)
     }
     const depth = depthMount(a.part)
@@ -170,26 +171,12 @@ export function canPlaceHLGPart(...args: Parameters<typeof placementIssue>): boo
   return placementIssue(...args) === undefined
 }
 
-// Hull sections are symmetric and footprints have odd widths. The outer edge
-// of a pair straddling the centreline sits one full part width from the centre.
-function fitsParallelPair(hull: HullCatalogEntry, component: HLGComponentInstance, part: HLGPartDefinition) {
-  const rect = componentRect(component, part)
-  const c = hlgGridSpec(hull).centerC + rect.w
-  for (let r = rect.top; r < rect.top + rect.h; r++) {
-    if (!hlgCellIsInsideHull(hull, { c, r })) return false
-  }
-  return true
-}
-
 export function placementIssue(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot)): string | undefined {
   if (part.category === 'aux') return '補助兵装は専用スロットに装備してください'
   const component = { ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels }
   const temp = { ...design, components: [...design.components, component] }
   const issue = validateHLGDesign(hull, temp)[0]
   if (issue) return issue
-  if (part.type && cell.c !== hlgGridSpec(hull).centerC && !fitsParallelPair(hull, component, part)) {
-    return `${part.name}を横に2基並べる幅がないため、中心線上に配置してください`
-  }
   if (calculateWeight(hull, temp) > designHullSize(hull.templateId).maxWeight) return '重量が上限を超えます'
 }
 
@@ -216,7 +203,7 @@ export function isPlacementInsideHull(hull: HullCatalogEntry, component: HLGComp
   const rect = componentRect(component, part)
   for (let r = Math.floor(rect.top); r < Math.ceil(rect.top + rect.h); r++) {
     for (let c = Math.floor(rect.left); c < Math.ceil(rect.left + rect.w); c++) {
-      if (!hlgCellIsInsideHull(hull, { c, r })) return false
+      if (!hlgCellIsInsideHull(hull, { c, r }, !part.type)) return false
     }
   }
   return true

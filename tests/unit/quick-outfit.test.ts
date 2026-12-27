@@ -3,7 +3,7 @@ import { calculateHLGStats, defaultHLGDesign, HLG_PART_BY_ID, hlgDesignToLoadout
 import { quickOutfit } from '../../src/designer/quick-outfit'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState } from '../../src/game/data/masterdata'
-import { isMetricLauncher } from '../../src/game/rendering/metric-armament'
+import { isMetricLauncher } from '../../src/game/data/gun-mount-geometry'
 import { SeededRandom } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
@@ -93,7 +93,7 @@ describe('quick outfit', () => {
     // Leave less than one 50 t starter mount available.
     design.components = design.components.filter(c => c.category !== 'aux' && !c.partId.includes('depth'))
     design.components.find(c => c.partId.endsWith('127mm.l30'))!.barrels = 2
-    design.armorPlan = { belt: '31cm', deck: '25cm', bulkhead: 4 }
+    design.armorPlan = { belt: '31cm', deck: '36cm', bulkhead: 5 }
     const stats = calculateHLGStats(destroyer, design)
     expect(stats.maxWeight - stats.totalWeight).toBeLessThan(50)
     expect(calculateHLGStats(destroyer, design).canDeploy).toBe(true)

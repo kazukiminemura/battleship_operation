@@ -16,8 +16,8 @@ const hull = HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
 const gun = HLG_PART_BY_ID['part.weapon.weapon.gun.406mm.twin']!
 const spec = hlgGridSpec(hull)
 const gunClearance = (component: Parameters<typeof measureClearance>[0], part: typeof gun) => measureClearance(component, part, hull, spec)
-const front = makeComponent(gun, { c: spec.centerC, r: 70 }, 0, 0)
-const rear = makeComponent(gun, { c: spec.centerC, r: 80 }, 0, 0)
+const front = makeComponent(gun, { c: spec.centerC, r: spec.topR + 68 }, 0, 0)
+const rear = makeComponent(gun, { c: spec.centerC, r: spec.topR + 78 }, 0, 0)
 const blank = { ...defaultHLGDesign(hull), components: [] }
 
 describe('weapon size by power per shot', () => {
@@ -141,7 +141,7 @@ describe('height-aware gun clearance', () => {
 
   it('rejects barrel contact beyond a non-overlapping turret footprint and accepts superfiring clearance', () => {
     // Allow room for the 40.6 cm gunhouse itself before testing the barrel overhang.
-    const rear = makeComponent(gun, { c: spec.centerC, r: 84 }, 0, 0)
+    const rear = makeComponent(gun, { c: spec.centerC, r: front.cell.r + 14 }, 0, 0)
     const design = { ...blank, components: [front] }
     expect(canPlaceHLGPart(hull, blank, gun, front.cell, 0, 0)).toBe(true)
     expect(canPlaceHLGPart(hull, blank, gun, rear.cell, 0, 0)).toBe(true)

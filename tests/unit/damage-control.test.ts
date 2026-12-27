@@ -20,6 +20,35 @@ const shot = (ship: ShipEntity, weaponId = 'weapon.gun.406mm.l60'): ProjectileEn
 })
 
 describe('ship systems', () => {
+  const concentrated = { weapons: [], structures: [], concentratedArmor: true }
+
+  it.each([
+    [0, 50, 0, '艦首', 75],
+    [0, -50, 0, '艦尾', 75],
+    [0, 49, -20, '左舷', 50],
+    [0, -49, 20, '右舷', 50],
+    [Math.PI / 2, 0, 80, '艦首', 75],
+    [Math.PI / 2, -80, 0, '右舷', 50],
+  ] as const)('applies concentrated armour at heading %f and offset (%i, %i) on %s', (angle, dx, dy, zone, loss) => {
+    const ship = { ...player(createInitialState('battleship')), angle, armor: 100, designLayout: concentrated }
+    const hit = { ...shot(ship, 'weapon.gun.127mm.twin'), damage: 100,
+      pos: { ...ship.pos, x: ship.pos.x + dx, y: ship.pos.y + dy }, vel: { x: 0, y: 0, z: 0 } }
+    const result = shipImpact(ship, hit, 100)
+    expect(result.hp).toBe(ship.hp - loss)
+    expect(result.directHits).toEqual({ [zone]: loss })
+    expect(result.armor).toBe(100)
+    expect(shipImpact({ ...ship, designLayout: { ...concentrated, concentratedArmor: false } }, hit, 100).hp).toBe(ship.hp - 50)
+    expect(shipImpact({ ...ship, designLayout: undefined }, hit, 100).hp).toBe(ship.hp - 50)
+  })
+
+  it('applies end protection after penetration and before the barrier', () => {
+    const ship = { ...player(createInitialState('battleship')), angle: 0, armor: 100, barrier: 20, designLayout: concentrated }
+    const shell = { ...shot(ship), pos: { ...ship.pos, x: ship.pos.x + 15 } }
+    const hit = shipImpact(ship, shell, 24)
+    expect(hit.hp).toBeCloseTo(ship.hp - (shell.damage * (1 - .5 * 55 / 155) - 20))
+    expect(hit.barrier).toBe(0)
+  })
+
   it('penetrates armour with heavy guns, favours light guns against fast unarmoured ships', () => {
     const ship = player(createInitialState('battleship'))
     const heavy = shot(ship), light = shot(ship, 'weapon.gun.127mm.twin')

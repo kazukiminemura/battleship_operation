@@ -54,7 +54,7 @@ export function addHistoricalSuperstructure(
   for (const [index, fraction] of funnels.entries()) {
     const fh = l * profile.funnelHeight
     const radius = w * (bb ? 0.16 : tower.compactFunnels ? .08 : .13)
-    const x = [0, -0.03, 0.03, -0.06, 0.06].map(offset => l * ((yamato ? -.1 : fraction) + offset)).find(candidate =>
+    const x = [0, -0.03, 0.03, -0.06, 0.06].map(offset => l * (fraction + offset)).find(candidate =>
       clear(candidate, 0, radius * (bb ? 1.8 : 1.1)) && Math.abs(candidate - bx) > bw * 0.55 + radius &&
       placedFunnels.every(funnel => Math.abs(candidate - funnel.x) > funnel.radius + radius * 1.4))
     if (x === undefined) continue

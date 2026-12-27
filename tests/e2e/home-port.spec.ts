@@ -141,7 +141,7 @@ test('port shows the current hull and armament, including unsaved edits and rest
   await click('主砲を1基追加')
   await click('母港へ')
   expect((await pixels()) !== original).toBe(true)
-  for (const [id, name] of [['hull.cruiser.player', '巡洋艦 原型'], ['hull.battleship.basic', '戦艦 原型']] as const) {
+  for (const [id, name] of [['hull.cruiser.player', '重巡洋艦 原型'], ['hull.battleship.basic', '戦艦 原型']] as const) {
     await click('艦船設計局')
     await selectHull(page, id)
     await click('母港へ')

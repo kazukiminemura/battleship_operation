@@ -1,7 +1,7 @@
-import { isMetricLauncher } from '../game/rendering/metric-armament'
 import { designHullSize } from '../game/data/hull-size'
-import { DESIGN_CELL_METERS } from '../game/data/gun-mount-geometry'
-import { cellToMount } from './gun-clearance'
+import { DESIGN_CELL_METERS, isMetricLauncher } from '../game/data/gun-mount-geometry'
+import { cellToMount, halfDeckWidth } from './gun-clearance'
+import { MOUNT_LENGTH_SCALE, MOUNT_BEAM_SCALE } from '../game/rendering/weapon-model'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { PlayerShipType } from '../game/data/masterdata'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
@@ -12,15 +12,21 @@ import type {
 } from './hlg-types'
 
 const GRID_CELL_METERS = DESIGN_CELL_METERS
-const GRID_MARGIN_CELLS = 2
-
+// Retain the original cell pitch and extend both ends to the actual deck edge.
+const gridSpecs = new WeakMap<HullCatalogEntry, HLGGridSpec>()
 export function hlgGridSpec(hull: HullCatalogEntry): HLGGridSpec {
+  const cached = gridSpecs.get(hull)
+  if (cached) return cached
   const { lengthM, beamM } = designHullSize(hull.templateId)
   const lengthCells = Math.ceil(lengthM / GRID_CELL_METERS)
   const beamCells = beamM / GRID_CELL_METERS
-  const cols = makeOdd(Math.max(9, Math.ceil(beamCells) + GRID_MARGIN_CELLS * 2))
-  const rows = makeOdd(lengthCells + GRID_MARGIN_CELLS * 2)
-  return { cols, rows, lengthCells, beamCells, centerC: Math.floor(cols / 2), topR: GRID_MARGIN_CELLS, lengthM, beamM }
+  const centerC = Math.floor(beamCells / (4 * MOUNT_BEAM_SCALE))
+  const topR = Math.round((lengthCells - 1) * (.5 - MOUNT_LENGTH_SCALE) / (2 * MOUNT_LENGTH_SCALE))
+  const cols = centerC * 2 + 1
+  const rows = lengthCells - 1 + topR * 2
+  const spec = { cols, rows, lengthCells, beamCells, centerC, topR, lengthM, beamM }
+  gridSpecs.set(hull, spec)
+  return spec
 }
 
 export function depthMount(part: HLGPartDefinition) {
@@ -38,6 +44,7 @@ export function placementRotation(spec: HLGGridSpec, part: HLGPartDefinition, ce
     if (Math.abs(bearing) === Math.PI / 2) return bearing > 0 ? 90 : 270
     return bearing === 0 ? 0 : 180
   }
+  if (part.type === 'secondary' && Math.abs(mount.x) > .48) return mount.x < 0 ? 270 : 90
   const aft = mount.y > 0
   // Metric torpedo tubes are modelled across the deck at zero degrees.
   if (isMetricLauncher(part.partId.replace('part.weapon.', ''))) return aft ? 270 : 90
@@ -58,12 +65,12 @@ export function structureFootprint(part: HLGPartDefinition, rotation: HLGRotatio
   return { length: part.footprint.h / spec.lengthCells, beam: part.footprint.w / spec.beamCells }
 }
 
-export function hlgCellIsInsideHull(hull: HullCatalogEntry, cell: HLGCell): boolean {
+export function hlgCellIsInsideHull(hull: HullCatalogEntry, cell: HLGCell, machinery = false): boolean {
   const spec = hlgGridSpec(hull)
-  const nx = (cell.c + 0.5 - (spec.centerC + 0.5)) / (spec.beamCells / 2)
-  const ny = ((cell.r + 0.5 - spec.topR) / Math.max(1, spec.lengthCells - 1)) * 2 - 1
-  if (ny < -1 || ny > 1) return false
-  return Math.abs(nx) <= hlgHullHalfWidth(ny, hull.shipType)
+  if (cell.c < 0 || cell.c >= spec.cols || cell.r < 0 || cell.r >= spec.rows) return false
+  const { x, y } = cellToMount(cell.c, cell.r, spec)
+  if (machinery) return Math.abs(y) <= 1 && Math.abs(x) <= hlgHullHalfWidth(y, hull.shipType)
+  return Math.abs(x) * MOUNT_BEAM_SCALE <= halfDeckWidth(y * MOUNT_LENGTH_SCALE, hull.shipType === 'destroyer')
 }
 
 export function hlgCellZones(hull: HullCatalogEntry, cell: HLGCell): HLGZone[] {
@@ -102,8 +109,4 @@ export function hlgHullHalfWidth(ny: number, shipClass: PlayerShipType): number 
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
-}
-
-function makeOdd(value: number): number {
-  return value % 2 === 0 ? value + 1 : value
 }

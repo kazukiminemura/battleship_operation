@@ -3,12 +3,18 @@ import { skipOpening, openDesigner, openFundedDesigner, purchaseAndDeploy, openB
 
 for (const [name, hull, shipClass] of [
   ['駆逐艦 原型', 'hull.destroyer.basic', undefined],
-  ['巡洋艦 原型', 'hull.cruiser.player', 'cruiser'],
+  ['軽巡洋艦 原型', 'hull.cruiser.light', 'cruiser'],
+  ['重巡洋艦 原型', 'hull.cruiser.player', 'cruiser'],
   ['戦艦 原型', 'hull.battleship.basic', 'battleship'],
 ] as const) {
-  test(`${name} elevation has a raised stern and a continuous underwater bow`, async ({ page }) => {
+  test(`${name} elevation has a raised stern and a continuous underwater bow`, async ({ page }, testInfo) => {
     await openDesigner(page, shipClass)
     await selectHull(page, hull)
+    await expect(page.locator('.sd-vp-guide')).toHaveAttribute('data-over', String(!!shipClass && hull !== 'hull.cruiser.light'))
+    const vp = (await page.locator('.sd-vp-label').boundingBox())!
+    const key = (await page.locator('.sd-legal-key').boundingBox())!
+    expect(vp.x + vp.width <= key.x || vp.y >= key.y + key.height).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath('prototype.png') })
     const margins = await page.locator('.sd-blueprint svg').evaluate(svg => {
       const top = svg.getBoundingClientRect().top
       const dimensions = svg.querySelector(':scope > path:last-of-type')
@@ -75,7 +81,7 @@ test('battleship rejects a new turret between the two forward guns', async ({ pa
   await page.getByRole('button', { name: '手動設計' }).click()
   await page.getByRole('searchbox').fill('46cm 超重砲')
   await page.locator('button.sd-hlg-part', { hasText: '46cm 超重砲' }).first().click()
-  const gap = page.locator('.sd-hlg-cell[aria-label="15,44"]')
+  const gap = page.locator('.sd-hlg-cell[aria-label="21,72"]')
   await gap.focus()
   await expect(page.locator('.sd-hlg-placement-ghost--invalid')).toBeVisible()
   await gap.press('Enter')
@@ -266,7 +272,7 @@ test('a weapon moved off centre can be mirrored automatically or on demand', asy
   await page.getByRole('button', { name: /取り消し/ }).click()
   await expect(guns).toHaveCount(3)
   await guns.first().click()
-  const portCell = page.locator('.sd-hlg-cell--movable[aria-label^="5,"]').last()
+  const portCell = page.locator('.sd-hlg-cell--movable[aria-label^="6,"]').last()
   await guns.first().dragTo(portCell)
   await expect(guns).toHaveCount(4)
   await expect(page.locator('.sd-selection-actions')).toHaveCount(0)
@@ -288,7 +294,7 @@ test('a weapon moved off centre can be mirrored automatically or on demand', asy
   await expect(page.locator('.sd-root')).toHaveCount(0)
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design)
   const mounts = saved.components.filter(c => c.partId.endsWith('aa.20mm.dd'))
-  expect(mounts.at(-1)).toMatchObject({ weaponSlot: mounts[0].weaponSlot, rotation: 0, cell: { c: 7, r: mounts[0].cell.r } })
+  expect(mounts.at(-1)).toMatchObject({ weaponSlot: mounts[0].weaponSlot, rotation: 0, cell: { c: 8, r: mounts[0].cell.r } })
 })
 
 test('gun warnings keep both drawings stationary when selecting and changing height', async ({ page }, testInfo) => {
@@ -307,7 +313,7 @@ test('gun warnings keep both drawings stationary when selecting and changing hei
   await height.selectOption('0')
   await expect(page.locator('.sd-fire-warning')).toContainText('後方')
   await expect(page.locator('[data-blocked-line]')).toHaveCount(1)
-  await expect(page.locator('.sd-quick-ready')).toHaveAttribute('data-ready', 'true')
+  await expect(page.getByRole('button', { name: '出撃', exact: true })).toHaveAttribute('data-ready', 'true')
   expect(await drawings()).toEqual(original)
   await page.screenshot({ path: testInfo.outputPath('blocked.png') })
   await height.selectOption('2')
@@ -323,4 +329,95 @@ test('gun warnings keep both drawings stationary when selecting and changing hei
   await height.selectOption('2')
   await expect(page.locator('.sd-fire-warning')).toContainText('前方')
   await page.screenshot({ path: testInfo.outputPath('forward.png') })
+})
+
+test('aft gun arc follows barrel rotation without moving the mount', async ({ page }, testInfo) => {
+  await openDesigner(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  for (const name of ['手動設計', '一括操作', '全装備を外す', '兵装設計']) await button(name).click()
+  await page.getByRole('searchbox').fill('10cm 30口径砲')
+  await page.locator('button.sd-hlg-part', { hasText: '10cm 30口径砲' }).first().click()
+  await page.getByLabel('左右対称配置').uncheck()
+  await page.locator('.sd-hlg-cell--valid[aria-label="7,67"]').click()
+  await page.keyboard.press('Escape')
+  await page.locator('button.sd-hlg-component--weapon').click()
+  const arc = page.locator('.sd-hlg-arc-label')
+  await expect(arc).toHaveText('後方 320°')
+  await page.screenshot({ path: testInfo.outputPath('aft.png') })
+  for (const direction of ['左舷', '前方', '右舷']) {
+    await button('回転').click()
+    await expect(arc).toHaveText(direction + ' 320°')
+  }
+  await page.screenshot({ path: testInfo.outputPath('starboard.png') })
+})
+
+test('machine guns can use the full deck width with mirror placement on', async ({ page }, testInfo) => {
+  await openDesigner(page)
+  await page.screenshot({ path: testInfo.outputPath('deck.png') })
+  const guns = page.locator('button.sd-hlg-component--weapon[aria-label^="20mm"]')
+  await guns.first().click({ modifiers: ['Control'] })
+  await expect(page.getByLabel('左右対称配置')).toBeChecked()
+  const edge = page.locator('.sd-hlg-cell--valid.sd-hlg-cell--edge-port[aria-label^="0,"]').first()
+  await expect(edge).toBeVisible()
+  await edge.click()
+  await expect(guns).toHaveCount(6)
+  await page.keyboard.press('Escape')
+  await page.screenshot({ path: testInfo.outputPath('outer-guns.png') })
+})
+
+test('concentrated armor guide compares the current VP with the strict limit', async ({ page }, testInfo) => {
+  await openDesigner(page)
+  const guide = page.locator('.sd-vp-guide')
+  await expect(guide).toContainText('集中防御の目安 51マス')
+  await expect(guide).toHaveAttribute('data-over', 'false')
+  await expect(guide.locator('strong')).toHaveText('VP 51マス · 集中防御')
+  await page.screenshot({ path: testInfo.outputPath('vp.png') })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  for (const name of ['手動設計', '一括操作', '全装備を外す', '兵装設計']) await button(name).click()
+  await expect(guide.locator('.sd-vp-span')).toHaveCount(0)
+  await page.getByRole('searchbox').fill('10cm 30口径砲')
+  await page.locator('button.sd-hlg-part', { hasText: '10cm 30口径砲' }).first().click()
+  const cell = page.locator('.sd-hlg-cell--valid[aria-label="7,67"]')
+  await cell.hover()
+  await expect(guide.locator('strong')).toHaveText('VP 3マス · 集中防御')
+  await cell.click()
+  await page.keyboard.press('Escape')
+  await expect(guide.locator('strong')).toHaveText('VP 3マス · 集中防御')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const label = guide.locator('.sd-vp-label')
+  await expect(label).toBeInViewport({ ratio: 1 })
+  const box = (await label.boundingBox())!
+  const key = (await page.locator('.sd-legal-key').boundingBox())!
+  expect(box.x + box.width <= key.x || box.y >= key.y + key.height).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('vp-mobile.png') })
+})
+
+test('VP markers match the palette, selection, plan and defense help', async ({ page }, testInfo) => {
+  await openDesigner(page)
+  const gun = page.locator('button.sd-hlg-component[aria-label^="10cm"]').first()
+  const depth = page.locator('button.sd-hlg-component[aria-label^="爆雷投射機"]').first()
+  const badge = page.locator('.sd-fire-status .sd-vp-badge')
+  await expect(gun).toHaveAttribute('data-vital', 'true')
+  await expect(depth).toHaveAttribute('data-vital', 'false')
+  expect(await gun.evaluate(node => getComputedStyle(node, '::before').backgroundColor)).toBe('rgb(131, 237, 250)')
+  await depth.click()
+  await expect(badge).toHaveText('VP対象外')
+  await page.keyboard.press('Escape')
+  await gun.click()
+  await expect(badge).toHaveText('VP対象')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '手動設計' }).click()
+  const search = page.getByRole('searchbox')
+  for (const [name, label] of [['10cm 30口径砲', 'VP対象'], ['爆雷投射機', 'VP対象外']] as const) {
+    await search.fill(name)
+    await expect(page.locator('.sd-hlg-part .sd-vp-badge').first()).toHaveText(label)
+  }
+  await search.clear()
+  await page.screenshot({ path: testInfo.outputPath('vp-parts.png') })
+  await page.getByRole('button', { name: '防御', exact: true }).click()
+  await expect(page.getByText(/艦首・艦尾.*半減/)).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('vp-armor.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(gun).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('vp-markers-mobile.png') })
 })

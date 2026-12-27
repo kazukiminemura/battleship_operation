@@ -27,8 +27,9 @@ export interface DesignedStructure {
   internal: boolean
 }
 
-/** Immutable-at-launch, normalized appearance contract shared by designer and combat. */
+/** Immutable-at-launch, normalized design contract shared by designer and combat. */
 export interface ShipDesignLayout {
+  concentratedArmor?: boolean
   weapons: DesignedWeapon[]
   structures: DesignedStructure[]
 }

@@ -19,6 +19,8 @@ export interface HLGPartDefinition {
   engineType?: EngineType
   fixedRotation?: HLGRotation
   seriesId?: string
+  deckSupport?: 'pivot' | 'base'
+  vital?: boolean
   weaponFamily?: string
   weaponDescription?: string
   partId: string

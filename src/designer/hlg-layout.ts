@@ -1,37 +1,45 @@
-import { PROTOTYPE_HULLS, YUKIMURA_ID } from '../game/data/default-armament'
+import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, YUKIMURA_ID } from '../game/data/default-armament'
 import { isMachinery, isSharedDeckPart } from './design-area'
 import { starterSensors } from '../game/data/equipment-series'
 import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { WeaponTemplate, PlayerShipType } from '../game/data/masterdata'
 import { starterLoadout, getDefaultLoadout, retiredGunId, starterGunPart, starterGun } from '../game/data/weapon-catalog'
-import type { HLGDesign, HLGComponentInstance, HLGGridSpec, HLGCell } from './hlg-types'
+import type { HLGDesign, HLGGridSpec, HLGCell } from './hlg-types'
 import { hlgGridSpec, clamp, componentRect, depthMount, placementRotation } from './hlg-grid'
 import { HLG_PART_BY_ID, FOOTPRINT_SCALE } from './hlg-parts'
 import { normalizeArmorPlan } from './hlg-armor'
 import { makeComponent, nextAvailableWeaponSlot, mainGunCount, normalizeWeaponSlots } from './hlg-slots'
 import { findNearestValidCell, auxiliarySlots, isZoneAllowed, isPlacementInsideHull, rectsOverlap, validateHLGDesign } from './hlg-placement'
 
-const HLG_GRID_VERSION = 3
+const HLG_GRID_VERSION = 4
+
+function mountCell(spec: HLGGridSpec, y: number, x = 0): HLGCell {
+  return {
+    c: Math.round(spec.centerC + x * spec.beamCells / 2),
+    r: Math.round(spec.topR - .5 + (y + 1) * (spec.lengthCells - 1) / 2),
+  }
+}
 
 export function defaultHLGDesign(hull: HullCatalogEntry, preset: 'factory' | 'starter' = 'factory'): HLGDesign {
   const spec = hlgGridSpec(hull)
   const parts = defaultPartsForHull(hull.shipType, preset === 'factory' ? hull.templateId : undefined)
-  const components: HLGComponentInstance[] = []
+  const design = blankDesign(hull)
+  const { components } = design
   for (const item of parts) {
     const part = HLG_PART_BY_ID[item.partId]
     if (!part) continue
-    const preferred = { c: spec.centerC, r: Math.round(spec.topR - .5 + (item.y + 1) * (spec.lengthCells - 1) / 2) }
+    const preferred = mountCell(spec, item.y)
     const rotation = part.fixedRotation ?? 0
-    const cell = findNearestValidCell(hull, { ...blankDesign(hull), components }, part, preferred, rotation)
+    const cell = findNearestValidCell(hull, design, part, preferred, rotation)
     if (!cell) continue
     components.push(makeComponent(part, cell, rotation, nextAvailableWeaponSlot(components)))
   }
-  addStandardWeapons(hull, spec, components, preset === 'starter' ? starterLoadout(hull.shipType) : getDefaultLoadout(hull.shipType, hull.templateId))
+  addStandardWeapons(hull, spec, design, preset === 'starter' ? starterLoadout(hull.shipType) : getDefaultLoadout(hull.shipType, hull.templateId))
   starterSensors.forEach((id, auxSlot) => {
     components.push({ ...makeComponent(HLG_PART_BY_ID[id]!, { c: 0, r: 0 }, 0), auxSlot })
   })
-  return { ...blankDesign(hull), components }
+  return design
 }
 
 export function cloneHLGDesign(design: HLGDesign): HLGDesign {
@@ -56,18 +64,21 @@ export function normalizeHLGDesign(hull: HullCatalogEntry, design: HLGDesign): H
   cloned.armorPlan = normalizeArmorPlan(cloned.armorPlan)
   if (cloned.gridVersion === HLG_GRID_VERSION) return restoreLayout(hull, cloned)
   const spec = hlgGridSpec(hull)
-  const coordinateScale = cloned.gridVersion < 2 ? FOOTPRINT_SCALE : 1
-  return restoreLayout(hull, {
-    ...cloned,
-    gridVersion: HLG_GRID_VERSION,
-    components: cloned.components.map(component => ({
-      ...component,
-      cell: {
-        c: clamp(Math.round(component.cell.c * coordinateScale), 0, spec.cols - 1),
-        r: clamp(Math.round(component.cell.r * coordinateScale), 0, spec.rows - 1),
-      },
-    })),
-  })
+  const scale = cloned.gridVersion < 2 ? FOOTPRINT_SCALE : 1
+  for (const component of cloned.components) {
+    if (component.category !== 'aux') component.cell = migrateGridCell(spec, component.cell, scale)
+  }
+  cloned.gridVersion = HLG_GRID_VERSION
+  return restoreLayout(hull, cloned)
+}
+
+// Before v4 the grid had two cells of padding on all sides.
+function migrateGridCell(spec: HLGGridSpec, cell: HLGCell, scale = 1): HLGCell {
+  const previousCenter = Math.max(4, Math.floor(Math.ceil(spec.beamCells) / 2) + 2)
+  return {
+    c: clamp(Math.round(cell.c * scale) + spec.centerC - previousCenter, 0, spec.cols - 1),
+    r: clamp(Math.round(cell.r * scale) + spec.topR - 2, 0, spec.rows - 1),
+  }
 }
 
 // Keep the component format for old saves. Auxiliary equipment occupies no cell.
@@ -123,7 +134,8 @@ function restoreLayout(hull: HullCatalogEntry, design: HLGDesign): HLGDesign {
   return { ...design, components }
 }
 
-function addStandardWeapons(hull: HullCatalogEntry, spec: HLGGridSpec, components: HLGComponentInstance[], weapons: WeaponTemplate[]): void {
+function addStandardWeapons(hull: HullCatalogEntry, spec: HLGGridSpec, design: HLGDesign, weapons: WeaponTemplate[]): void {
+  const { components } = design
   // Reserve space for large launchers before fitting the smaller AA batteries.
   const start = components.length
   const slots = [...weapons.entries()]
@@ -134,9 +146,9 @@ function addStandardWeapons(hull: HullCatalogEntry, spec: HLGGridSpec, component
     for (const entry of weapon.mounts ?? []) {
       const mount = entry.mount
       if (!mount) throw new Error(`Missing standard mount: ${weapon.id}`)
-      const preferred = { c: Math.round(spec.centerC + mount.x * spec.beamCells / 2), r: Math.round(spec.topR - .5 + (mount.y + 1) * (spec.lengthCells - 1) / 2) }
+      const preferred = mountCell(spec, mount.y, mount.x)
       const facing = entry.rotation
-      const cell = findNearestValidCell(hull, { ...blankDesign(hull), components }, part, preferred, facing, slot, entry.mountHeight, entry.barrels)
+      const cell = findNearestValidCell(hull, design, part, preferred, facing, slot, entry.mountHeight, entry.barrels)
       if (!cell) throw new Error(`Standard armament does not fit ${hull.templateId}: ${part.name}`)
       components.push({ ...makeComponent(part, cell, facing ?? placementRotation(spec, part, cell), slot), barrels: entry.barrels, mountHeight: entry.mountHeight })
     }
@@ -147,6 +159,7 @@ function addStandardWeapons(hull: HullCatalogEntry, spec: HLGGridSpec, component
 export function migrateLegacyDesignerState(hull: HullCatalogEntry, legacy: unknown): HLGDesign {
   const design = defaultHLGDesign(hull)
   if (!legacy || typeof legacy !== 'object') return design
+  const spec = hlgGridSpec(hull)
   const record = legacy as { design?: Record<string, string | { weaponId?: string; barrels?: number }>; layout?: { slotCells?: Record<string, HLGCell> } }
   for (const [index, slot] of hull.slots.entries()) {
     const entry = record.design?.[slot.id]
@@ -154,38 +167,51 @@ export function migrateLegacyDesignerState(hull: HullCatalogEntry, legacy: unkno
     if (!weaponId) continue
     const part = HLG_PART_BY_ID[weaponId === retiredGunId ? starterGunPart : 'part.weapon.' + weaponId]
     if (!part) continue
-    const preferred = record.layout?.slotCells?.[slot.id] ?? legacySlotToCell(hull, slot.x, slot.y)
+    const saved = record.layout?.slotCells?.[slot.id]
+    const preferred = saved ? migrateGridCell(spec, saved) : legacySlotToCell(spec, slot.x, slot.y)
     // An explicit legacy choice replaces its slot, even when all preset slots are full.
     const remaining = design.components.filter(component => component.weaponSlot !== index)
     const barrels = weaponId !== retiredGunId && typeof entry === 'object' ? entry.barrels ?? part.barrels : part.barrels
-    const rotation = depthMount(part) ? undefined : 0
-    const cell = findNearestValidCell(hull, { ...design, components: remaining }, part, preferred, rotation, index, 0, barrels)
+    const cell = findNearestValidCell(hull, { ...design, components: remaining }, part, preferred, undefined, index, 0, barrels)
     if (!cell) continue
-    design.components = [...remaining, { ...makeComponent(part, cell, rotation ?? placementRotation(hlgGridSpec(hull), part, cell), index), barrels }]
+    design.components = [...remaining, { ...makeComponent(part, cell, placementRotation(spec, part, cell), index), barrels }]
   }
   return design
 }
 
+function lightMachinery(boiler: number, turbine: number) {
+  return [
+    { partId: 'part.boiler.light', y: boiler },
+    { partId: 'part.turbine.light', y: turbine },
+  ]
+}
+
 function defaultPartsForHull(shipClass: PlayerShipType, templateId?: string): Array<{ partId: string; y: number }> {
-  const machinery = [
-    { partId: 'part.boiler.light', y: .13 },
-    { partId: 'part.turbine.light', y: .30 },
+  if (templateId === PROTOTYPE_HULLS.destroyer) return [
+    { partId: 'part.bridge.dd', y: -.165 },
+    { partId: 'part.funnel.small', y: -.03 },
+    ...lightMachinery(-.03, .12),
+  ]
+  if (templateId === LIGHT_CRUISER_ID) return [
+    { partId: 'part.bridge.ca', y: -.125 },
+    { partId: 'part.funnel.small.6', y: .065 },
+    ...lightMachinery(.065, .205),
   ]
   if (templateId === PROTOTYPE_HULLS.cruiser) return [
-    { partId: 'part.bridge.ca', y: -.16 },
+    { partId: 'part.bridge.ca', y: -.155 },
     { partId: 'part.funnel.small.6', y: -.03 },
-    { partId: 'part.funnel.small.6', y: .15 },
-    ...machinery,
+    { partId: 'part.funnel.small.6', y: .14 },
+    ...lightMachinery(.055, .23),
   ]
   if (templateId === PROTOTYPE_HULLS.battleship || templateId === YUKIMURA_ID) return [
     { partId: 'part.bridge.bb', y: -.08 },
-    { partId: 'part.funnel.large', y: .2 },
-    ...machinery,
+    { partId: 'part.funnel.large', y: .115 },
+    ...lightMachinery(.115, .23),
   ]
   return [
     { partId: 'part.bridge.dd', y: shipClass === 'battleship' ? -.035 : -.12 },
     { partId: 'part.funnel.small', y: shipClass === 'destroyer' ? -.05 : shipClass === 'battleship' ? .235 : .15 },
-    ...machinery,
+    ...lightMachinery(.13, .30),
   ]
 }
 
@@ -199,8 +225,7 @@ export function blankDesign(hull: HullCatalogEntry): HLGDesign {
   }
 }
 
-function legacySlotToCell(hull: HullCatalogEntry, x: number, y: number): HLGCell {
-  const spec = hlgGridSpec(hull)
+function legacySlotToCell(spec: HLGGridSpec, x: number, y: number): HLGCell {
   return {
     c: Math.round(spec.centerC + x * (spec.beamCells / 2) * 0.92),
     r: Math.round(spec.topR + ((y + 1) / 2) * (spec.lengthCells - 1)),

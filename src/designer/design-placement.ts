@@ -1,6 +1,5 @@
-import { isGunMount, normalizedMountHeight } from '../game/data/gun-mount-geometry'
+import { isMetricLauncher, isGunMount, normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import { isMetricLauncher } from '../game/rendering/metric-armament'
 import { slotBarrels, canPlaceHLGPart, HLG_PART_BY_ID, hlgGridSpec, placementRotation, makeComponent, type HLGCell, type HLGComponentInstance, type HLGDesign, type HLGPartDefinition, type HLGRotation } from './hlg-system'
 
 export function designerLayerForPart(part: HLGPartDefinition): 'internal' | 'deck' {

@@ -3,7 +3,7 @@ import { initialProgress } from '../../src/game/campaign/progress'
 import { HULL_CATALOG, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
 import { ARMOR_WEIGHT_K, createInitialState } from '../../src/game/data/masterdata'
 import { KNOTS_PER_UNIT } from '../../src/game/simulation/movement'
-import { isMetricLauncher } from '../../src/game/rendering/metric-armament'
+import { isMetricLauncher } from '../../src/game/data/gun-mount-geometry'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { neededResearch } from '../../src/designer/equipment-access'
 import { equipmentTrees } from '../../src/designer/equipment-catalog'
@@ -35,7 +35,9 @@ function expectOrganized(hull: typeof HULL_CATALOG[number], design: HLGDesign) {
     if (type) {
       const aft = cell.r + .5 > topR + (lengthCells - 1) / 2
       const metric = isMetricLauncher(partId.replace('part.weapon.', ''))
-      expect(rotation).toBe((metric ? 90 : 0) + (aft ? 180 : 0))
+      if (type === 'secondary' && Math.abs(cell.c - centerC) > hlgGridSpec(hull).beamCells * .24) {
+        expect(rotation).toBe(cell.c < centerC ? 270 : 90)
+      } else expect(rotation).toBe((metric ? 90 : 0) + (aft ? 180 : 0))
     }
     if (cell.c === centerC) continue
     expect(['aa', 'secondary', 'torpedo']).toContain(type)

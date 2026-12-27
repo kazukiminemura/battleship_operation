@@ -1,8 +1,11 @@
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import type { ArmorDefenseOption, ArmorDefenseKey, HLGDesign, HLGStats, HLGPartDefinition } from './hlg-types'
+import type { ArmorDefenseOption, ArmorDefenseKey, HLGDesign, HLGStats, HLGPartDefinition, HLGGridSpec } from './hlg-types'
 import { hlgGridSpec, componentRect } from './hlg-grid'
 import { HLG_PART_BY_ID } from './hlg-parts'
+import { isMachinery } from './design-area'
 import { mountedWeight } from './hlg-slots'
+
+export const CONCENTRATED_LIMIT = 54
 
 export const ARMOR_DEFENSE_OPTIONS: ArmorDefenseOption[] = [
   { key: '61cm', label: '対61cm', armorDefense: 90, underwaterDefense: 65, weightAtFullVp: 30000 },
@@ -41,8 +44,8 @@ export function calculateArmorStats(hull: HullCatalogEntry | null, design: HLGDe
 } {
   const belt = armorOptionFor(design.armorPlan.belt)
   const deck = armorOptionFor(design.armorPlan.deck)
-  const vitalPartRatio = hull ? calculateVitalPartRatio(hull, design) : 54
-  const defenseScheme: HLGStats['defenseScheme'] = vitalPartRatio < 54 ? '集中防御' : '完全防御'
+  const vitalPartRatio = hull ? calculateVitalPartRatio(hull, design) : CONCENTRATED_LIMIT
+  const defenseScheme: HLGStats['defenseScheme'] = vitalPartRatio < CONCENTRATED_LIMIT ? '集中防御' : '完全防御'
   const vpWeightRatio = Math.max(0, Math.min(1, vitalPartRatio / 100))
   const beltWeight = belt.weightAtFullVp * vpWeightRatio * 0.72
   const deckWeight = deck.weightAtFullVp * vpWeightRatio * 0.46
@@ -57,42 +60,43 @@ export function calculateArmorStats(hull: HullCatalogEntry | null, design: HLGDe
 }
 
 export function calculateVitalPartRatio(hull: HullCatalogEntry, design: HLGDesign): number {
-  const spec = hlgGridSpec(hull)
-  const vitalRects = design.components.flatMap(component => {
-    const part = HLG_PART_BY_ID[component.partId]
-    if (!part || !isVitalPart(part)) return []
-    return [componentRect(component, part)]
-  })
-  if (vitalRects.length === 0) return 0
-  const fore = Math.min(...vitalRects.map(rect => rect.top))
-  const aft = Math.max(...vitalRects.map(rect => rect.top + rect.h))
-  return Math.max(0, Math.min(100, ((aft - fore) / Math.max(1, spec.lengthCells)) * 100))
+  return vitalSpan(hlgGridSpec(hull), design.components).ratio
 }
 
-function isVitalPart(part: HLGPartDefinition): boolean {
-  if (part.type === 'aa') return false
-  if (part.type) return true
-  return part.category === 'bridge' || part.category === 'funnel' || part.category === 'boiler' || part.category === 'turbine'
+function vitalSpan(spec: HLGGridSpec, components: HLGDesign['components']) {
+  let fore = Infinity
+  let aft = -Infinity
+  for (const component of components) {
+    const part = HLG_PART_BY_ID[component.partId]
+    if (!part || !isVitalPart(part)) continue
+    const rect = componentRect(component, part)
+    fore = Math.min(fore, rect.top)
+    aft = Math.max(aft, rect.top + rect.h)
+  }
+  if (fore === Infinity) return { fore: spec.rows / 2, length: 0, ratio: 0 }
+  const length = aft - fore
+  return { fore, length, ratio: Math.min(100, length * 100 / spec.lengthCells) }
 }
+
+// VP depends on the span, not its position. Show one possible interval around the equipment.
+export function vitalPartGuide(spec: HLGGridSpec, components: HLGDesign['components']) {
+  const vp = vitalSpan(spec, components)
+  const limit = Math.ceil(spec.lengthCells * CONCENTRATED_LIMIT / 100) - 1
+  const start = Math.round(vp.fore + (vp.length - limit) / 2)
+  return { vp, limit, start: Math.max(0, Math.min(spec.rows - limit, start)) }
+}
+
+export function isVitalPart(part: HLGPartDefinition): boolean {
+  return part.vital ?? (part.category === 'bridge' || isMachinery(part.category))
+}
+
+// Numeric armor values in old designs round up to the next available plate.
+const plates = ARMOR_DEFENSE_OPTIONS.filter(option => option.key !== 'none').reverse()
 
 function armorOptionFor(value: number | ArmorDefenseKey): ArmorDefenseOption {
   if (typeof value === 'string') return ARMOR_OPTION_BY_KEY[value] ?? ARMOR_OPTION_BY_KEY.none
   if (value <= 0) return ARMOR_OPTION_BY_KEY.none
-  if (value <= 3) return ARMOR_OPTION_BY_KEY['10cm']
-  if (value <= 6) return ARMOR_OPTION_BY_KEY['12cm']
-  if (value <= 8) return ARMOR_OPTION_BY_KEY['14cm']
-  if (value <= 10) return ARMOR_OPTION_BY_KEY['15cm']
-  if (value <= 15) return ARMOR_OPTION_BY_KEY['20cm']
-  if (value <= 20) return ARMOR_OPTION_BY_KEY['25cm']
-  if (value <= 25) return ARMOR_OPTION_BY_KEY['31cm']
-  if (value <= 30) return ARMOR_OPTION_BY_KEY['36cm']
-  if (value <= 38) return ARMOR_OPTION_BY_KEY['38cm']
-  if (value <= 47) return ARMOR_OPTION_BY_KEY['41cm']
-  if (value <= 58) return ARMOR_OPTION_BY_KEY['43cm']
-  if (value <= 70) return ARMOR_OPTION_BY_KEY['46cm']
-  if (value <= 77) return ARMOR_OPTION_BY_KEY['51cm']
-  if (value <= 83) return ARMOR_OPTION_BY_KEY['56cm']
-  return ARMOR_OPTION_BY_KEY['61cm']
+  return plates.find(option => value <= option.armorDefense) ?? ARMOR_OPTION_BY_KEY['61cm']
 }
 
 export function normalizeArmorPlan(armorPlan: HLGDesign['armorPlan']): HLGDesign['armorPlan'] {

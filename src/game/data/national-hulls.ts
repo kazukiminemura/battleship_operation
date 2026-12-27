@@ -1,3 +1,4 @@
+import { PROTOTYPE_HULLS } from './default-armament'
 import rows from './national-hulls.json'
 import type { HullCatalogEntry } from './hull-catalog'
 import type { PlayerShipType } from './masterdata'
@@ -9,7 +10,7 @@ const nations = {
   de: { country: 'ドイツ型', speed: 1, armor: 5, hp: 1, turn: 1 },
 }
 const classes: Record<string, PlayerShipType> = {
-  駆逐艦: 'destroyer', 巡洋艦: 'cruiser', 戦艦: 'battleship', 航空戦艦: 'battleship',
+  駆逐艦: 'destroyer', 軽巡洋艦: 'cruiser', 重巡洋艦: 'cruiser', 戦艦: 'battleship', 航空戦艦: 'battleship',
   空母: 'cruiser', 潜水艦: 'cruiser', 潜水空母: 'cruiser',
 }
 const priceBase = { destroyer: 200, cruiser: 350, battleship: 600 }
@@ -19,7 +20,7 @@ const round = (n: number, scale: number) => Math.round(n * scale) / scale
 export function nationalHulls(standard: HullCatalogEntry[]) {
   return rows.map(row => {
     const shipType = classes[row.family]!
-    const base = standard.find(h => h.shipType === shipType)!
+    const base = standard.find(h => h.templateId === PROTOTYPE_HULLS[shipType])!
     const nation = nations[row.id.slice(0, 2) as keyof typeof nations]
     // Keep even the largest hull below a final research tier while preserving price differences.
     const cost = 50 * Math.round((priceBase[shipType] + Math.cbrt(row.price) * 11 + row.hp * .2) / 50)
@@ -40,11 +41,10 @@ export function nationalHulls(standard: HullCatalogEntry[]) {
 
 // Keep enough room for the class's standard batteries on the smallest designs.
 export function nationalSizes(bases: Record<string, { lengthM: number; beamM: number; maxWeight: number }>) {
-  const baseIds = { destroyer: 'hull.destroyer.basic', cruiser: 'hull.cruiser.player', battleship: 'hull.battleship.basic' }
   const reference = { destroyer: 110, cruiser: 126, battleship: 144 }
   return Object.fromEntries(rows.map(row => {
     const type = classes[row.family]!
-    const base = bases[baseIds[type]]!
+    const base = bases[PROTOTYPE_HULLS[type]]!
     const lengthRatio = Math.max(0, row.length / reference[type] - 1)
     const size = Math.min(.35, lengthRatio * .65 + row.weight / 390000)
     const wide = row.name.includes('双胴') ? .16 : row.family.includes('空母') ? .08 : 0

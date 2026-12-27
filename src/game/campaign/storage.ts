@@ -78,6 +78,8 @@ export function loadProgress(): CampaignProgress {
     }
     // Defeat scores do not unlock the return voyage. Retain the selected replay and night mode.
     if (!data.bossDrops && p.unlocked === 30 && p.owned.includes('flagship-control')) p.unlocked = 31
+    // Pre-split cruiser saves already own the 20.3 cm prototype.
+    if (p.shipClass === 'cruiser' && data.lightCruiserOnly === true) p.lightCruiserOnly = true
     restoreHullLevels(p, data.hullLevels)
     p.nationalHulls = restoreNationalHulls(p, data.nationalHulls)
     p.bestScores = p.bestScores.map((_, i) => integer(data.bestScores?.[i]))

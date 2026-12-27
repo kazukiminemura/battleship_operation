@@ -13,6 +13,19 @@ import { createShipVisual } from '../../src/game/rendering/combat-ship-visual'
 import { Vector3 } from 'three'
 
 describe('firing arcs', () => {
+  it.each([0, 90, 180, 270] as const)('centers the same aft mount on its %i degree barrel', rotation => {
+    const hull = HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
+    const spec = hlgGridSpec(hull)
+    const design = blankDesign(hull)
+    const part = HLG_PART_BY_ID['part.weapon.weapon.gun.406mm.twin']!
+    design.components = [makeComponent(part, { c: spec.centerC, r: Math.floor(spec.rows * .6) }, rotation, 0)]
+    const arc = hlgDesignToLoadout(hull, design)[0]!.mounts![0]!.firingArc!
+    const bearing = rotation * Math.PI / 180
+    expect(arc.center).toBeCloseTo(rotation === 270 ? -Math.PI / 2 : bearing)
+    expect(arc.width).toBeCloseTo(320 * Math.PI / 180)
+    expect(isDirectionWithinFiringArc(bearing + Math.PI, arc)).toBe(false)
+  })
+
   it.each([-1, 1])('aims the paired pulse guns outboard on side %i', side => {
     const hull = HULL_CATALOG.find(h => h.templateId === 'hull.cruiser.player')!
     const spec = hlgGridSpec(hull)
@@ -52,6 +65,20 @@ describe('firing arcs', () => {
       expect((shot.pos.y - player.pos.y) * side).toBeGreaterThan(0)
       expect(shot.vel.y * side).toBeGreaterThan(0)
     }
+  })
+
+  it.each([
+    ['533mm.basic', 0, '左舷'], ['533mm.basic', 90, '前方'],
+    ['533mm.basic', 180, '右舷'], ['533mm.basic', 270, '後方'],
+    ['610mm.oxygen', 90, '右舷'], ['610mm.oxygen', 270, '左舷'],
+  ] as const)('follows the opening of launcher %s at %i degrees', (id, rotation, direction) => {
+    const hull = HULL_CATALOG.find(h => h.templateId === 'hull.cruiser.player')!
+    const spec = hlgGridSpec(hull)
+    const part = HLG_PART_BY_ID['part.weapon.weapon.torpedo.' + id]!
+    const design = blankDesign(hull)
+    design.components = [makeComponent(part, { c: spec.centerC - 4, r: Math.floor(spec.rows / 2) }, rotation, 0)]
+    const mount = hlgDesignToLoadout(hull, design)[0]!.mounts![0]!
+    expect(firingArcLabel(mount.firingArc!)).toBe(direction + ' 86°')
   })
 
   it.each([-1, 1])('fires only the two outward cruiser launchers on side %i', side => {

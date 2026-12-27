@@ -1,3 +1,4 @@
+import { LIGHT_CRUISER_ID } from './default-armament'
 import { nationalHulls } from './national-hulls'
 import type { WeaponType } from '../simulation/types'
 import type { PlayerShipType } from './masterdata'
@@ -30,6 +31,15 @@ const SEC: WeaponType[] = ['secondary', 'aa']
 const TRP: WeaponType[] = ['torpedo']
 const AA: WeaponType[] = ['aa']
 const MSL: WeaponType[] = ['missile']
+
+const cruiserSlots: HullSlot[] = [
+  { id: 's0', label: '前主砲',   x:  0.0, y: -0.70, compatibleTypes: GUN_ONLY },
+  { id: 's1', label: '後主砲',   x:  0.0, y: -0.10, compatibleTypes: GUN_ONLY },
+  { id: 's2', label: '副砲',     x: -0.6, y:  0.10, compatibleTypes: SEC },
+  { id: 's3', label: '魚雷',     x:  0.6, y:  0.10, compatibleTypes: TRP },
+  { id: 's4', label: '対空',     x:  0.0, y:  0.50, compatibleTypes: AA },
+  { id: 's5', label: 'ミサイル', x:  0.0, y:  0.75, compatibleTypes: MSL },
+]
 
 export const HULL_CATALOG: HullCatalogEntry[] = [
   // ── Destroyers ──────────────────────────────────────────────────────────
@@ -83,18 +93,11 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
   {
     templateId: 'hull.cruiser.player',
     shipType: 'cruiser',
-    name: '巡洋艦 原型',
-    className: '軽巡洋艦',
+    name: '重巡洋艦 原型',
+    className: '重巡洋艦',
     minStage: 1,
     hp: 760, armor: 35, maxSpeed: 4.4, turnRate: 0.03,
-    slots: [
-      { id: 's0', label: '前主砲',   x:  0.0, y: -0.70, compatibleTypes: GUN_ONLY },
-      { id: 's1', label: '後主砲',   x:  0.0, y: -0.10, compatibleTypes: GUN_ONLY },
-      { id: 's2', label: '副砲',     x: -0.6, y:  0.10, compatibleTypes: SEC },
-      { id: 's3', label: '魚雷',     x:  0.6, y:  0.10, compatibleTypes: TRP },
-      { id: 's4', label: '対空',     x:  0.0, y:  0.50, compatibleTypes: AA },
-      { id: 's5', label: 'ミサイル', x:  0.0, y:  0.75, compatibleTypes: MSL },
-    ],
+    slots: cruiserSlots,
   },
   {
     templateId: 'hull.cl.heavy',
@@ -204,6 +207,15 @@ export const HULL_CATALOG: HullCatalogEntry[] = [
       { id: 's6', label: '緑帽対空',     x: -0.52, y:  0.72, compatibleTypes: AA },
       { id: 's7', label: '祝祭誘導弾',   x:  0.52, y:  0.72, compatibleTypes: MSL },
     ],
+  },
+  {
+    templateId: LIGHT_CRUISER_ID,
+    shipType: 'cruiser',
+    name: '軽巡洋艦 原型',
+    className: '軽巡洋艦',
+    minStage: 1,
+    hp: 610, armor: 24, maxSpeed: 5.1, turnRate: .038,
+    slots: cruiserSlots,
   },
 ]
 

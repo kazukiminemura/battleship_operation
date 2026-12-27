@@ -2,9 +2,9 @@ import type { BuildingEntity, ShipEntity } from './types'
 
 type DamageableEntity = ShipEntity | BuildingEntity
 
-export function applyDamage<T extends DamageableEntity>(entity: T, amount: number, armorScale = 1): T {
+export function applyDamage<T extends DamageableEntity>(entity: T, amount: number, armorScale = 1, mitigationScale = 1): T {
   const armor = entity.kind === 'ship' ? entity.armor * armorScale : 0
-  const mitigation = armor / (armor + 100)
+  const mitigation = armor / (armor + 100) * mitigationScale
   const effective = amount * (1 - mitigation)
   // External impacts spend the barrier after armour. Repairs never replenish it.
   const barrier = entity.kind === 'ship' ? entity.barrier ?? 0 : 0

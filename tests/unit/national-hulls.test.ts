@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { calculateHLGStats, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout } from '../../src/designer/hlg-system'
 import { availableHulls, developNationalHull, restoreNationalHulls } from '../../src/game/campaign/hull-research'
+import { developShip } from '../../src/game/campaign/ship-research'
 import { initialProgress, MAX_LEVEL, researchCost } from '../../src/game/campaign/progress'
 import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
 import { ALL_HULLS, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
@@ -8,8 +9,21 @@ import { createInitialState } from '../../src/game/data/masterdata'
 import { SHIP_SHAPES } from '../../src/game/data/ship-dimensions'
 import { combatShipPreviewConfig } from '../../src/game/rendering/combat-ship-config'
 
+it('unlocks each national cruiser line with its own prototype', () => {
+  const light = developShip({ ...initialProgress(), credits: 10000 }, 'lightCruiser')
+  const heavy = developShip(light, 'cruiser')
+  const lightId = 'hull.national.jp.ca.1'
+  const heavyId = 'hull.national.jp.ca.7'
+  expect(availableHulls(light, 'cruiser').map(h => h.templateId)).toEqual(['hull.cruiser.light'])
+  expect(developNationalHull(light, lightId).nationalHulls).toEqual([lightId])
+  expect(developNationalHull(light, heavyId)).toBe(light)
+  expect(restoreNationalHulls(light, [heavyId, lightId])).toEqual([lightId])
+  expect(developNationalHull(heavy, heavyId).nationalHulls).toEqual([heavyId])
+  expect(restoreNationalHulls(heavy, [lightId, heavyId])).toEqual([lightId, heavyId])
+})
+
 it('registers four national branches with stable dependencies and no grants on legacy saves', () => {
-  expect(new Set(ALL_HULLS.map(h => h.templateId)).size).toBe(274)
+  expect(new Set(ALL_HULLS.map(h => h.templateId)).size).toBe(275)
   const counts: Record<string, number> = {}
   for (const h of NATIONAL_HULLS) counts[h.national.country] = (counts[h.national.country] ?? 0) + 1
   expect(counts).toEqual({ 日本型: 68, 米国型: 67, 英国型: 65, ドイツ型: 64 })

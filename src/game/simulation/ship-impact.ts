@@ -42,12 +42,14 @@ export function shipImpact(ship: ShipEntity, shot: ProjectileEntity, radius: num
   const signal = id === 'weapon.secondary.signal' || id === 'weapon.secondary.signal.ii'
   const penetration = heavy ? .55 : torpedo ? .75 : 1
   const damage = light && ship.maxSpeed >= 3.5 && ship.armor < 30 ? shot.damage * 1.25 : shot.damage
-  // Apply penetration for this impact only. Never alter the target's permanent armour.
-  const next = checkDestroyed(applyDamage(ship, damage, penetration))
+  const point = hitPoint(ship, shot, radius)
+  const { x, y } = point
+  const zone = y <= -.5 ? '艦首' : y >= .5 ? '艦尾' : x < 0 ? '左舷' : '右舷'
+  // Concentrated armour halves the remaining mitigation at either end after penetration.
+  const thinEnd = ship.designLayout?.concentratedArmor && (zone === '艦首' || zone === '艦尾')
+  const next = checkDestroyed(applyDamage(ship, damage, penetration, thinEnd ? .5 : 1))
   const hp = next.hp
   if (ship.id === 'ship.player' && hp < ship.hp) {
-    const { x, y } = hitPoint(ship, shot, radius)
-    const zone = y <= -.5 ? '艦首' : y >= .5 ? '艦尾' : x < 0 ? '左舷' : '右舷'
     next.directHits = { ...ship.directHits, [zone]: (ship.directHits?.[zone] ?? 0) + ship.hp - hp }
   }
   if (next.destroyed || hp >= ship.hp) return next
@@ -60,7 +62,6 @@ export function shipImpact(ship: ShipEntity, shot: ProjectileEntity, radius: num
   const loss = ship.hp - hp
   // A penetrating hit in the weak zone destroys the special system for this battle.
   if (ship.superweapon && !ship.brokenSection && (heavy || torpedo || shot.weaponType === 'missile') && loss >= 30) {
-    const { y } = hitPoint(ship, shot, radius)
     if (ship.superweapon === '疾風' && y >= .35) next.brokenSection = '機関'
     if (ship.superweapon === '天蓋' && Math.abs(y) < .35) next.brokenSection = '飛行甲板'
     if (ship.superweapon === '大和城' && y <= -.35) {
@@ -77,7 +78,7 @@ export function shipImpact(ship: ShipEntity, shot: ProjectileEntity, radius: num
     d.fireSource = source
   }
   if (!signal && shot.weaponType !== 'aa' && loss >= Math.max(30, ship.maxHp * .04)) {
-    const { engine, batteries } = exposedParts(ship, hitPoint(ship, shot, radius))
+    const { engine, batteries } = exposedParts(ship, point)
     if (engine && !d.engine) d.engine = 12 * second
     const gun = batteries[0]
     if (gun && !torpedo) {

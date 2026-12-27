@@ -9,9 +9,16 @@ it('requires each ship project once, independent of stage and laps', () => {
   expect(hasShip(start, 'cruiser')).toBe(false)
   expect(hasShip(start, 'battleship')).toBe(false)
   expect(developShip(start, 'battleship')).toBe(start)
-  const short = { ...start, credits: 1199 }
-  expect(developShip(short, 'cruiser')).toBe(short)
-  const cruiser = developShip(start, 'cruiser')
+  const short = { ...start, credits: 499 }
+  expect(developShip(short, 'lightCruiser')).toBe(short)
+  expect(developShip(start, 'cruiser')).toBe(start)
+  const light = developShip(start, 'lightCruiser')
+  expect(light.credits).toBe(3900)
+  expect(hasShip(light, 'cruiser')).toBe(false)
+  expect(developShip(light, 'battleship')).toBe(light)
+  const shortHeavy = { ...light, credits: 699 }
+  expect(developShip(shortHeavy, 'cruiser')).toBe(shortHeavy)
+  const cruiser = developShip(light, 'cruiser')
   expect(cruiser.credits).toBe(3200)
   const shortBattleship = { ...cruiser, credits: 3199 }
   expect(developShip(shortBattleship, 'battleship')).toBe(shortBattleship)
@@ -28,7 +35,9 @@ it('restores the highest researched ship and treats unknown classes as destroyer
   try {
     const p = loadProgress()
     expect(p.shipClass).toBe('destroyer')
-    expect(saveProgress(developShip(p, 'cruiser'))).toBe(true)
+    expect(saveProgress(developShip(p, 'lightCruiser'))).toBe(true)
+    expect(loadProgress().lightCruiserOnly).toBe(true)
+    expect(saveProgress(developShip(loadProgress(), 'cruiser'))).toBe(true)
     expect(loadProgress()).toEqual({ ...p, shipClass: 'cruiser', credits: 300 })
   } finally {
     vi.unstubAllGlobals()

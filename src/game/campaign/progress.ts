@@ -30,6 +30,7 @@ export interface CampaignProgress {
   equipment: string[]
   refits: string[]
   shipClass: PlayerShipType
+  lightCruiserOnly?: boolean
   nationalHulls: string[]
   hullLevels: Record<PlayerShipType, number>
   owned: string[]

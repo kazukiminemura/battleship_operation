@@ -1,5 +1,6 @@
 import { TEST_SHIP_ID, TEST_SHIP_SIZE } from './debug-batteries'
-import { ALL_HULLS, HULL_CATALOG } from './hull-catalog'
+import { PROTOTYPE_HULLS } from './default-armament'
+import { ALL_HULLS } from './hull-catalog'
 import { designHullSize } from './hull-size'
 import historicalDimensions from './historical-dimensions.json'
 import { HAYATE_ID, HAYATE_SIZE } from './hayate'
@@ -34,17 +35,8 @@ export type ShipShapeClass = 'destroyer' | 'cruiser' | 'battleship' | 'yukimura'
 export const SHIP_SHAPES: Record<string, ShipShapeClass> = {
   [TEST_SHIP_ID]: 'battleship',
   [HAYATE_ID]: 'destroyer',
-  'hull.destroyer.basic': 'destroyer',
-  'hull.dd.improved': 'destroyer',
-  'hull.dd.elite': 'destroyer',
   'hull.enemy.destroyer.basic': 'destroyer',
-  'hull.cruiser.player': 'cruiser',
-  'hull.cl.heavy': 'cruiser',
-  'hull.ca.elite': 'cruiser',
   'hull.cruiser.basic': 'cruiser',
-  'hull.battleship.basic': 'battleship',
-  'hull.bb.fast': 'battleship',
-  'hull.bb.super': 'battleship',
   'hull.bb.yukimura': 'yukimura',
   'hull.enemy.boss.dreadnought': 'boss',
 }
@@ -80,16 +72,17 @@ enemyHull('submarine', 'destroyer', 86, 8, 4.5, .019)
 enemyHull('submarine-carrier', 'destroyer', 124, 12, 6, .021)
 
 for (const hull of ALL_HULLS) {
-  if (hull.national) SHIP_SHAPES[hull.templateId] = hull.shipType
-  if (hull.minStage === 1 || SHIP_SHAPES[hull.templateId] !== hull.shipType) continue
-  const base = HULL_CATALOG.find(h => h.shipType === hull.shipType && h.minStage === 1)!
-  const grid = designHullSize(hull.templateId)
-  const reference = designHullSize(base.templateId)
-  const size = historicalDimensions[hull.shipType]
+  const { templateId, shipType } = hull
+  const referenceId = PROTOTYPE_HULLS[shipType]
+  SHIP_SHAPES[templateId] ??= shipType
+  if (templateId === referenceId || SHIP_SHAPES[templateId] !== shipType) continue
+  const grid = designHullSize(templateId)
+  const reference = designHullSize(referenceId)
+  const size = historicalDimensions[shipType]
   const length = Math.round(size.length * grid.lengthM / reference.lengthM * 10) / 10
   const beam = Math.round(size.beam * grid.beamM / reference.beamM * 10) / 10
-  if (hull.national) SHIP_DIMS[hull.templateId] = { l: length, w: beam, h: length * size.freeboard }
-  enlarged.set(hull.templateId, {
+  SHIP_DIMS[templateId] ??= { l: length, w: beam, h: length * size.freeboard }
+  enlarged.set(templateId, {
     length, beam,
     draft: Math.round(size.draft * length / size.length * 100) / 100, freeboard: size.freeboard,
   })

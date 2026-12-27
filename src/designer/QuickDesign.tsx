@@ -5,6 +5,7 @@ import { isSharedDeckPart } from './design-area'
 import { footprintLabel, PartSymbol } from './PartDrawing'
 import type { calcStats } from './data'
 import { HLG_PART_BY_ID, type HLGDesign, type HLGPartDefinition } from './hlg-system'
+import { VitalPartBadge } from './VitalPartGuide'
 import { quickOutfit, starterPartId, type QuickOutfitResult, type QuickRole } from './quick-outfit'
 import './QuickDesign.css'
 
@@ -58,7 +59,7 @@ export function PartShortcuts({ hull, design, machinery, areaParts, selectedId, 
               onPointerDown={event => onPick(part, event, added?.mountHeight, added?.weaponSlot)}
               onClick={() => onPick(part, undefined, added?.mountHeight, added?.weaponSlot)}>
               <PartSymbol part={part} />
-              <b>{label}</b><small>{price || hint}</small>
+              <b>{label}</b><small><VitalPartBadge part={part} />{price || hint}</small>
             </button>
             <button type="button" className="sd-one" disabled={!!role && !result}
               data-placement-action="" onClick={() => role ? result && onAdd(role, result) : onAddPart(part)}

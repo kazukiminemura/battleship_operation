@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { calculateHLGStats, defaultHLGDesign, HLG_PART_BY_ID, hlgDesignToLoadout, makeComponent } from '../../src/designer/hlg-system'
+import { calculateHLGStats, defaultHLGDesign, findNearestValidCell, HLG_PART_BY_ID, hlgDesignToLoadout, makeComponent } from '../../src/designer/hlg-system'
 import { quickOutfit } from '../../src/designer/quick-outfit'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState, makeShipFromTemplate } from '../../src/game/data/masterdata'
@@ -22,7 +22,10 @@ function launch(kind: MineKind) {
   const id = 'weapon.torpedo.mine.' + kind
   const part = HLG_PART_BY_ID['part.weapon.' + id]!
   const { cell, rotation, weaponSlot } = result.added
-  design.components.push(makeComponent(part, cell, rotation, weaponSlot))
+  // A minefield launcher needs more space than the starter contact mine.
+  const position = findNearestValidCell(hull, design, part, cell, rotation, weaponSlot)
+  if (!position) throw new Error(id)
+  design.components.push(makeComponent(part, position, rotation, weaponSlot))
   expect(calculateHLGStats(hull, design).canDeploy).toBe(true)
   const state = createInitialState(hull.shipType, 1, hlgDesignToLoadout(hull, design))
   state.mapObstacles = []

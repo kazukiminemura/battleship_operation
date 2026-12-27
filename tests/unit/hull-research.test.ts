@@ -11,13 +11,13 @@ it('keeps unreached ship classes locked and preserves the Yukimura reward', () =
   expect(availableHulls({ ...p, shipClass: 'battleship' }, 'battleship').map(h => h.name)).toEqual(['戦艦 原型', '雪村'])
 })
 
-it.each(['destroyer', 'cruiser', 'battleship'] as const)('provides a single %s prototype and preserves legacy designs', type => {
+it.each(['destroyer', 'cruiser', 'battleship'] as const)('provides the %s prototypes and preserves legacy designs', type => {
   const start = { ...initialProgress(), shipClass: type }
   const prototype = prototypeHull(type)
   expect(prototype.name).toMatch(/ 原型$/)
-  expect(availableHulls(start, type)).toEqual([prototype])
+  expect(availableHulls(start, type)).toEqual(type === 'cruiser' ? [prototype, prototypeHull('lightCruiser')] : [prototype])
   const hulls = availableHulls({ ...start, hullLevels: { ...start.hullLevels, [type]: 3 } }, type)
-  expect(hulls.map(h => h.name)).toEqual([prototype.name, expect.stringMatching(/ II型（旧式）$/), expect.stringMatching(/ III型（旧式）$/)])
+  expect(hulls.slice(0, 3).map(h => h.name)).toEqual([prototype.name, expect.stringMatching(/ II型（旧式）$/), expect.stringMatching(/ III型（旧式）$/)])
   let design = defaultHLGDesign(hulls[0]!)
   for (const i of [1, 2]) {
     const from = hulls[i - 1]!, to = hulls[i]!

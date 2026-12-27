@@ -1,4 +1,4 @@
-import { isGunMount, normalizedMountHeight, type GunMountGeometry } from '../data/gun-mount-geometry'
+import { weaponBearing, isGunMount, normalizedMountHeight, type GunMountGeometry } from '../data/gun-mount-geometry'
 import * as THREE from 'three'
 import type { DesignedWeapon } from '../data/ship-design-layout'
 import type { HullCatalogEntry } from '../data/hull-catalog'
@@ -6,8 +6,9 @@ import { SHIP_SHAPES, modelDimensions, shipLengthToBeam } from '../data/ship-dim
 import { historicalProfile } from './historical-ship-profiles'
 import { bowSheer } from './naval-geometry'
 import { BLENDER_REFERENCE_LENGTH, blenderShipPart, type FleetKind } from './blender-battleship'
-import { isMetricLauncher, metricArmament, MODEL_UNITS_PER_METRE } from './metric-armament'
+import { metricArmament, MODEL_UNITS_PER_METRE } from './metric-armament'
 import { barrelCount, barrelPitch } from './barrel-layout'
+import { firingArcForWeapon } from '../simulation/firing-arcs'
 import { isDepthCharge } from '../simulation/depth-charge'
 
 export const MATERIALS = {
@@ -79,11 +80,10 @@ export function addWeapon(ship: THREE.Group, weapon: DesignedWeapon, { l, w, h, 
     ship.add(barbette)
   }
   mount.position.set(-weapon.mount.y * l * MOUNT_LENGTH_SCALE, seatY + (equipment || weapon.gunGeometry ? 0 : 0.06 * weaponScale) + barbetteHeight, weapon.mount.x * w * MOUNT_BEAM_SCALE)
-  // Retain the crosswise zero of the original four launcher layouts.
   const yaw = weapon.rotation === undefined
-    ? (weapon.type === 'secondary' && weapon.mount.x !== 0 ? (weapon.mount.x < 0 ? 270 : 90) : weapon.mount.y > .34 ? 180 : 0)
-    : weapon.rotation - (isMetricLauncher(weapon.id) ? 90 : 0)
-  mount.rotation.y = -Math.PI / 2 - yaw * Math.PI / 180
+    ? firingArcForWeapon(weapon.type, weapon.mount).center
+    : weaponBearing(weapon.id, weapon.rotation) * Math.PI / 180
+  mount.rotation.y = -Math.PI / 2 - yaw
   mount.userData = {
     ...mount.userData,
     weaponId: weapon.id,

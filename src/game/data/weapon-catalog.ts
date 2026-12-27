@@ -1,7 +1,8 @@
 import type { PlayerShipType, WeaponTemplate } from './masterdata'
 import { specifications } from './extended-weapons'
 import { WEAPON_SHOP } from './weapon-shop'
-import { DEFAULT_ARMAMENT, PROTOTYPE_HULLS, prototypeBatteries, type StandardMount } from './default-armament'
+import { DEFAULT_ARMAMENT, destroyerPrototype, PROTOTYPE_HULLS, prototypeBatteries, type StarterBattery, type StandardMount } from './default-armament'
+import { weaponBearing } from './gun-mount-geometry'
 import { firingArcForWeapon } from '../simulation/firing-arcs'
 
 export const retiredGunId = 'weapon.gun.127mm.twin'
@@ -19,6 +20,7 @@ export const starterWeapons = {
 export const PLAYER_AMMO_MULTIPLIER = 3
 
 export function getDefaultLoadout(shipType: PlayerShipType, templateId = PROTOTYPE_HULLS[shipType]): WeaponTemplate[] {
+  if (templateId === PROTOTYPE_HULLS.destroyer) return destroyerPrototype.map(mountStarterBattery)
   const batteries = prototypeBatteries[templateId]
   if (batteries) return batteries.map(({ id, positions }, index) => {
     const weapon = specifications.get(id)
@@ -30,10 +32,11 @@ export function getDefaultLoadout(shipType: PlayerShipType, templateId = PROTOTY
 
 // Common basic equipment for auto-design and legacy ships.
 export function starterLoadout(shipType: PlayerShipType): WeaponTemplate[] {
-  return DEFAULT_ARMAMENT[shipType].map(({ role, positions }, index) => {
-    const opt = starterWeapons[role]
-    return mountedWeapon(opt, positions, index)
-  })
+  return DEFAULT_ARMAMENT[shipType].map(mountStarterBattery)
+}
+
+function mountStarterBattery({ role, positions }: StarterBattery, index: number) {
+  return mountedWeapon(starterWeapons[role], positions, index)
 }
 
 export function mountedWeapon(opt: WeaponTemplate, positions: StandardMount[], index: number): WeaponTemplate {
@@ -43,7 +46,7 @@ export function mountedWeapon(opt: WeaponTemplate, positions: StandardMount[], i
     barrels: position.barrels,
     mountHeight: position.mountHeight,
     rotation: position.rotation,
-    firingArc: firingArcForWeapon(opt.type, position),
+    firingArc: firingArcForWeapon(opt.type, position, position.rotation === undefined ? undefined : weaponBearing(opt.id, position.rotation)),
   }))
   return { id: opt.id, name: opt.name,
     type: opt.type, ammo: opt.ammo * mounts.length * PLAYER_AMMO_MULTIPLIER, barrels: mounts[0]?.barrels,

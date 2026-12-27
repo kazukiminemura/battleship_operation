@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { isVitalPart, vitalPartGuide } from '../../src/designer/hlg-armor'
 import { gunObstructions } from '../../src/designer/gun-obstructions'
 import { MAX_WEAPON_SLOTS } from '../../src/game/simulation/types'
 import {
@@ -14,6 +15,7 @@ import {
   hlgGridSpec,
   makeComponent,
   migrateLegacyDesignerState,
+  normalizeHLGDesign,
   rotateFootprint,
   validateHLGDesign,
 } from '../../src/designer/hlg-system'
@@ -21,6 +23,64 @@ import {
 const battleship = HULL_CATALOG.find(hull => hull.templateId === 'hull.battleship.basic')!
 
 describe('freeform ship design system', () => {
+  it('allows machine gun pivots on every free deck cell, including the edges', () => {
+    const hull = HULL_CATALOG.find(h => h.templateId === 'hull.destroyer.basic')!
+    const { rows, cols } = hlgGridSpec(hull)
+    const design = { ...defaultHLGDesign(hull), components: [] }
+    for (const id of ['aa.20mm.dd', 'aa.machinegun.30mm.4']) {
+      const part = HLG_PART_BY_ID['part.weapon.weapon.' + id]!
+      for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+        const cell = { c, r }
+        expect(canPlaceHLGPart(hull, design, part, cell, 0), `${id} ${c},${r}`).toBe(hlgCellIsInsideHull(hull, cell))
+      }
+    }
+  })
+
+  it('uses the full deck beyond the legacy mounting limits and still rejects overhangs', () => {
+    const hull = HULL_CATALOG.find(h => h.templateId === 'hull.destroyer.basic')!
+    const spec = hlgGridSpec(hull)
+    const design = { ...defaultHLGDesign(hull), components: [] }
+    const machineGun = HLG_PART_BY_ID['part.weapon.weapon.aa.20mm.dd']!
+    const gun = HLG_PART_BY_ID['part.weapon.weapon.gun.100mm.l30']!
+    const edge = { c: 0, r: Math.floor(spec.rows / 2) }
+    const bow = { c: spec.centerC, r: 0 }
+    expect(canPlaceHLGPart(hull, design, gun, edge, 0)).toBe(false)
+    for (const cell of [edge, bow]) {
+      expect(canPlaceHLGPart(hull, design, machineGun, cell, 0)).toBe(true)
+      const placed = { ...design, components: [makeComponent(machineGun, cell, 0, 0)] }
+      expect(canPlaceHLGPart(hull, placed, machineGun, cell, 0)).toBe(false)
+      const mount = hlgDesignToLoadout(hull, placed)[0]!.mount!
+      expect(cell === edge ? mount.x : mount.y).toBeLessThan(-1)
+    }
+  })
+
+  it('keeps the same mount positions when expanding a v3 grid and on reload', () => {
+    const { beamCells, lengthCells } = hlgGridSpec(battleship)
+    const gun = HLG_PART_BY_ID['part.weapon.weapon.aa.20mm.dd']!
+    const cell = { c: Math.ceil(beamCells / 2) + 4, r: 80 }
+    const saved = { ...defaultHLGDesign(battleship), gridVersion: 3, components: [makeComponent(gun, cell, 180, 0)] }
+    const loaded = normalizeHLGDesign(battleship, saved)
+    expect(hlgDesignToLoadout(battleship, loaded)[0]!.mount).toEqual({ x: 4 / beamCells, y: 157 / (lengthCells - 1) - 1 })
+    expect(normalizeHLGDesign(battleship, loaded)).toEqual(loaded)
+  })
+
+  it('changes obstruction direction when rotating a main gun in place', () => {
+    const { centerC: c, topR } = hlgGridSpec(battleship)
+    const r = topR + 100
+    const part = HLG_PART_BY_ID['part.weapon.weapon.gun.406mm.twin']!
+    const gun = makeComponent(part, { c, r }, 180, 0)
+    const components = [gun, makeComponent(part, { c, r: r - 20 }, 0, 0), makeComponent(part, { c: c + 9, r }, 90, 0)]
+    const design = { ...defaultHLGDesign(battleship), components }
+    const directions = () => gunObstructions(battleship, design).get(gun.instanceId)?.blockers.map(b => b.direction)
+    expect(directions()).toBeUndefined()
+    gun.rotation = 0
+    expect(directions()).toEqual(['前方'])
+    gun.rotation = 90
+    expect(directions()).toEqual(['右舷'])
+    gun.rotation = 270
+    expect(directions()).toBeUndefined()
+  })
+
   it('derives a ship hull mask from the freeform grid', () => {
     const spec = hlgGridSpec(battleship)
     expect(hlgCellIsInsideHull(battleship, { c: spec.centerC, r: spec.topR + 10 })).toBe(true)
@@ -86,6 +146,8 @@ describe('freeform ship design system', () => {
     expect(blockers()?.map(b => b.direction)).toEqual(['後方'])
     for (const item of components) item.cell.c = spec.centerC
     middle.cell.r = spec.topR + 24
+    expect(blockers()?.map(b => b.direction)).toEqual(['後方'])
+    middle.rotation = 0
     expect(blockers()).toBeUndefined()
   })
 
@@ -113,6 +175,7 @@ describe('freeform ship design system', () => {
     const battleshipOutfit = ['hull.battleship.basic', 'hull.bb.yukimura'].includes(hull.templateId)
     const upperworks = hull.templateId === 'hull.cruiser.player'
       ? ['part.bridge.ca', 'part.funnel.small.6', 'part.funnel.small.6']
+      : hull.templateId === 'hull.cruiser.light' ? ['part.bridge.ca', 'part.funnel.small.6']
       : battleshipOutfit
         ? ['part.bridge.bb', 'part.funnel.large']
         : ['part.bridge.dd', 'part.funnel.small']
@@ -125,6 +188,36 @@ describe('freeform ship design system', () => {
     expect(stats.smokeProvided).toBeGreaterThanOrEqual(stats.smokeRequired)
     expect(stats.galleryPower).toBe(battleshipOutfit ? 180 : 0)
     expect(stats.canDeploy).toBe(true)
+  })
+
+  it('marks VP by equipment even when two weapons use the same firing system', () => {
+    const included = ['bridge.bb', 'funnel.large', 'boiler.heavy', 'turbine.heavy',
+      'weapon.weapon.gun.406mm.twin', 'weapon.weapon.secondary.127mm.bb', 'weapon.weapon.missile.vls.ship',
+      'weapon.weapon.aa.pulse-laser', 'weapon.weapon.aa.pulse-laser.ii']
+    const excluded = ['aux.radar', 'weapon.weapon.aa.20mm.dd', 'weapon.weapon.secondary.pulse.30mm',
+      'weapon.weapon.torpedo.533mm.basic', 'weapon.weapon.torpedo.depth', 'weapon.weapon.torpedo.asw.depth',
+      'weapon.weapon.missile.asw.new', 'weapon.weapon.missile.ssm.twin', 'weapon.weapon.missile.antiship.dd',
+      'weapon.weapon.missile.rocket.20cm']
+    for (const id of [...included, ...excluded]) {
+      expect(isVitalPart(HLG_PART_BY_ID['part.' + id]!), id).toBe(included.includes(id))
+    }
+  })
+
+  it('shows the largest whole-cell interval below 54% and follows off-centre equipment', () => {
+    const spec = { ...hlgGridSpec(battleship), rows: 120, lengthCells: 100 }
+    const gun = HLG_PART_BY_ID['part.weapon.weapon.gun.406mm.twin']!
+    const aa = HLG_PART_BY_ID['part.weapon.weapon.aa.20mm.dd']!
+    const at = (r: number) => makeComponent(gun, { c: spec.centerC, r }, 0, 0)
+    const mounts = [at(40), at(40 + 53 - gun.footprint.h), makeComponent(aa, { c: 1, r: 3 }, 0, 1)]
+    const guide = vitalPartGuide(spec, mounts)
+    expect(guide.limit).toBe(53)
+    expect(guide.vp.length).toBe(53)
+    expect(guide.start).toBe(guide.vp.fore)
+    mounts[1]!.cell.r++
+    expect(vitalPartGuide(spec, mounts).vp.ratio).toBe(54)
+    expect(vitalPartGuide(spec, [at(5)]).start).toBe(0)
+    expect(vitalPartGuide(spec, [at(115)]).start).toBe(67)
+    expect(vitalPartGuide(spec, []).vp.length).toBe(0)
   })
 
   it('calculates armor weight from defense grade and vital part length', () => {

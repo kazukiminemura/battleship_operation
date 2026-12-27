@@ -72,6 +72,7 @@ function hullEntryForShip(ship: ShipEntity): HullCatalogEntry {
 }
 
 function bridgeMountForHull(hull: HullCatalogEntry) {
+  if (hull.templateId === PROTOTYPE_HULLS.battleship) return { x: 0, y: -.08 }
   if (hull.templateId === PROTOTYPE_HULLS.cruiser) return { x: 0, y: -.16, compactFunnels: true }
   if (hull.shipType === 'destroyer') return { x: 0, y: -0.20 }
   if (hull.shipType === 'cruiser') return { x: 0, y: -.102 }

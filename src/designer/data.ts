@@ -41,7 +41,7 @@ export function enlargeDesign(from: HullCatalogEntry, to: HullCatalogEntry, desi
   for (const part of next.components) {
     if (part.category === 'aux') continue
     part.cell.c += target.centerC - source.centerC
-    part.cell.r += Math.round((target.lengthCells - source.lengthCells) / 2)
+    part.cell.r += Math.round((target.rows - source.rows) / 2)
   }
   if (calculateHLGStats(to, next).canDeploy) return next
   // New hull proportions can change turret clearances even at the same grid spacing.

@@ -35,6 +35,13 @@ function aftRingLimit(draft: number): number {
   return limit
 }
 
+// Same deck loft as scripts/blender/build_battleship.py, in fractions of full length and beam.
+export function halfDeckWidth(position: number, destroyer: boolean) {
+  if (Math.abs(position) >= .5) return 0
+  if (position > 0) return .5 * Math.sqrt(1 - (1 - Math.min(1, (.5 - position) / (destroyer ? .30 : .22))) ** 2)
+  return .5 * Math.sin(Math.min(1, (.5 + position) / (destroyer ? .42 : .36)) * Math.PI / 2) ** .85
+}
+
 /** Measure the hardware seated on deck, not the projecting barrels or launch tubes. */
 export function weaponFitsHull(hull: HullCatalogEntry, spec: HLGGridSpec, body: Box, ring?: { top: number; h: number } | null): boolean {
   const frame = shipFrame(hull)
@@ -44,11 +51,8 @@ export function weaponFitsHull(hull: HullCatalogEntry, spec: HLGGridSpec, body: 
   if (aft >= .5 || fore <= -.5) return false
   const offset = Math.max(Math.abs(body.x - spec.centerC - .5), Math.abs(body.x + body.w - spec.centerC - .5))
   const halfWidth = offset * MOUNT_BEAM_SCALE * 2 / spec.beamCells
-  // Same deck loft as scripts/blender/build_battleship.py, measured at both ends of the base.
   const dd = frame.profile.kind === 'destroyer'
-  const stern = Math.sqrt(1 - (1 - Math.min(1, (.5 - aft) / (dd ? .30 : .22))) ** 2)
-  const bow = Math.sin(Math.min(1, (.5 + fore) / (dd ? .42 : .36)) * Math.PI / 2) ** .85
-  if (halfWidth > .5 * Math.min(stern, bow)) return false
+  if (halfWidth > Math.min(halfDeckWidth(fore, dd), halfDeckWidth(aft, dd))) return false
   return !ring || along(ring.top + ring.h) <= aftRingLimit(hullMetres(hull.templateId, frame.profile.kind).draft)
 }
 
@@ -67,16 +71,11 @@ export function componentGunGeometry(part: HLGPartDefinition) {
 }
 
 export function cellToMount(c: number, r: number, spec: HLGGridSpec): { x: number; y: number } {
-  const x = (cellCenter(c) - cellCenter(spec.centerC)) / (spec.beamCells / 2)
-  const y = ((cellCenter(r) - spec.topR) / Math.max(1, spec.lengthCells - 1)) * 2 - 1
+  // The outer rows and columns extend past the original ±1 mounting area.
   return {
-    x: Math.max(-1, Math.min(1, x)),
-    y: Math.max(-1, Math.min(1, y)),
+    x: (c - spec.centerC) / (spec.beamCells / 2),
+    y: ((r + .5 - spec.topR) / Math.max(1, spec.lengthCells - 1)) * 2 - 1,
   }
-}
-
-function cellCenter(index: number): number {
-  return index + 0.5
 }
 
 export function weaponFromPart(part: HLGPartDefinition): DesignedWeapon {

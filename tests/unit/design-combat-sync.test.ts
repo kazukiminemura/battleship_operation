@@ -39,6 +39,29 @@ function signature(model: THREE.Group) {
 }
 
 describe('designer to combat appearance', () => {
+  it('launches with the displayed defence scheme and ignores end-mounted depth charges for VP', () => {
+    const grid = hlgGridSpec(hull)
+    const design = defaultHLGDesign(hull)
+    design.armorPlan.belt = '43cm'
+    const place = (id: string, r: number) => makeComponent(HLG_PART_BY_ID['part.weapon.weapon.' + id]!,
+      { c: grid.centerC, r }, 180, 0)
+    design.components = [place('gun.406mm.twin', Math.floor(grid.rows / 3))]
+    const compact = calculateHLGStats(hull, design)
+    const aft = grid.rows - 10
+    for (const id of ['torpedo.depth', 'aa.pulse-laser']) {
+      const changed = { ...design, components: [...design.components, { ...place(id, aft), weaponSlot: 1 }] }
+      const stats = calculateHLGStats(hull, changed)
+      const concentrated = id === 'torpedo.depth'
+      expect(stats.defenseScheme).toBe(concentrated ? '集中防御' : '完全防御')
+      if (concentrated) expect(stats.armorWeight).toBe(compact.armorWeight)
+      else expect(stats.armorWeight).toBeGreaterThan(compact.armorWeight)
+      const state = createInitialState('battleship', 1, hlgDesignToLoadout(hull, changed), hull.templateId,
+        stats.armorDefense, undefined, designLayoutFromHLG(hull, changed))
+      const ship = state.entities.get('ship.player') as ShipEntity
+      expect(ship.designLayout?.concentratedArmor).toBe(concentrated)
+    }
+  })
+
   it('retains seven barrels through save and launch and consumes one round per barrel', () => {
     const base = defaultHLGDesign(hull)
     const gun = base.components.find(c => c.weaponSlot === 0)!

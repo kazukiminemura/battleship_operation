@@ -133,7 +133,7 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
       const offset = centerC - port.cell.c
       const starboard = gunsByRow.find(g => g.cell.r === port.cell.r && g.cell.c === centerC + offset)
       if (!starboard) continue
-      const arcAt = (distance: number) => firingArcForWeapon('secondary', cellToMount(centerC - distance, port.cell.r, spec))
+      const arcAt = (distance: number) => firingArcForWeapon('secondary', cellToMount(centerC - distance, port.cell.r, spec), port.rotation)
       const arc = arcAt(offset)
       let best = offset
       const move = (distance: number) => {

@@ -8,7 +8,7 @@ import { BridgeResearch } from './BridgeResearch'
 import { developEquipment, equipmentPrerequisites, hasLevel, frontBridge, rearBridge } from '../game/campaign/equipment'
 import { ResearchIcon } from './ResearchIcon'
 import { useState } from 'react'
-import { shipProjects } from '../game/campaign/ship-research'
+import { equipmentClassName } from '../game/campaign/ship-research'
 import type { CampaignProgress } from '../game/campaign/progress'
 import type { PlayerShipType } from '../game/data/masterdata'
 import { equipmentTrees } from './equipment-catalog'
@@ -80,7 +80,7 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
   const own = parts.filter(compatible)
   const other = parts.filter(part => !compatible(part))
   const otherClasses = (part: Reward['parts'][number]) => part.allowedShipClasses
-    .map(ship => shipProjects[ship].name).join('・')
+    .map(equipmentClassName).join('・')
   const justBought = lastPurchase === level.id && complete
   function required(id: string) {
     if (id === frontBridge + '@1' || id === rearBridge + '@1') {
@@ -136,7 +136,7 @@ export function EquipmentTree({ progress, shipType, onChange }: Props) {
       <button type="button" aria-pressed={showFunnels} onClick={() => setShowFunnels(true)}>煙突</button>
       {bridge && <select aria-label="艦橋の艦種" value={bridgeType} onChange={e => setBridgeType(e.target.value as PlayerShipType)}>
         {(['destroyer', 'cruiser', 'battleship'] as const).map(type =>
-          <option key={type} value={type}>{shipProjects[type].name}</option>)}
+          <option key={type} value={type}>{equipmentClassName(type)}</option>)}
       </select>}
     </div>}
     {bridge ? <BridgeResearch key={reward.id + bridgeType} reward={reward} type={bridgeType}

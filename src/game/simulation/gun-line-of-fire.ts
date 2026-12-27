@@ -23,7 +23,6 @@ export function blockedByGun(ship: ShipEntity, slot: number, index: number, targ
   const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
   const dx = (target.x - ship.pos.x) / scale, dy = (target.y - ship.pos.y) / scale
   const forward = dx * c + dy * s - source.x
-  if (forward === 0) return false
   const lateral = dy * c - dx * s - source.z
   for (const [otherSlot, weapon] of ship.weapons.entries()) {
     if (weapon.type !== 'gun' && weapon.type !== 'secondary') continue
@@ -43,7 +42,7 @@ interface Housing { x: number; z: number; halfX: number; halfZ: number; c: numbe
 
 /** All horizontal distances must share the same scale within each axis. */
 export function gunBlocksShot(source: GunPivot, other: GunPivot, forward: number, lateral: number, box?: Housing) {
-  if (other.height < source.height || (other.x - source.x) * forward <= 0) return false
+  if (other.height < source.height || (other.x - source.x) * forward + (other.z - source.z) * lateral <= 0) return false
   // Without a measured model the pivot occupies one design cell.
   const halfCell = DESIGN_CELL_METERS * MODEL_UNITS_PER_METRE / 2
   const hx = box?.halfX ?? halfCell, hz = box?.halfZ ?? halfCell

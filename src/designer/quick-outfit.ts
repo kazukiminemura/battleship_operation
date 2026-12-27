@@ -72,7 +72,8 @@ function place(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinitio
     const cell = { c, r }
     if (!hlgCellIsInsideHull(hull, cell)) continue
     const added: HLGComponentInstance = {
-      instanceId, partId: part.partId, category: 'weapon', cell, rotation: placementRotation(spec, part, cell), barrels, weaponSlot: slot, mountHeight,
+      instanceId, partId: part.partId, category: 'weapon', cell, barrels, weaponSlot: slot, mountHeight,
+      rotation: part.partId === starterMine ? 0 : placementRotation(spec, part, cell),
     }
     // Reject obvious collisions before validating every pair on the whole ship.
     const { left, top, w, h } = componentRect(added, part)

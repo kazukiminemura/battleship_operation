@@ -39,7 +39,7 @@ test('hull tree separates families and countries and restores keyboard focus', a
   const trigger = page.getByLabel('艦船選択')
   const picker = await openHullPicker(page)
   const roots = picker.locator('.sd-hull-branches > details')
-  await expect(roots).toHaveCount(7)
+  await expect(roots).toHaveCount(8)
   await expect(picker.locator('[data-hull-id="hull.destroyer.basic"]')).toBeFocused()
   await page.screenshot({ path: info.outputPath('hull-tree.png') })
   await page.keyboard.press('Escape')

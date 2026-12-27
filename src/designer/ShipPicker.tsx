@@ -2,18 +2,22 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { PlayerShipType } from '../game/data/masterdata'
+import { prototypeFamilies, shipProjectOrder, shipProjects } from '../game/campaign/ship-research'
+import { LIGHT_CRUISER_ID } from '../game/data/default-armament'
 import { HullStats } from './HullStats'
 import './ShipPicker.css'
 
-type Choice = { type: PlayerShipType; name: string; hulls: HullCatalogEntry[] }
+type Choice = { type: PlayerShipType; hulls: HullCatalogEntry[] }
 type Props = { choices: Choice[]; current: HullCatalogEntry; onSelect: (id: string) => void }
 
 // Combat classes share equipment, but carriers and submarines have their own design branches.
 function groupHulls(choices: Choice[]) {
-  const families = new Map<string, Map<string, HullCatalogEntry[]>>()
-  for (const { name, hulls } of choices) {
+  // Reserve prototype order without changing the order in saved designs.
+  const families = new Map<string, Map<string, HullCatalogEntry[]>>(prototypeFamilies.map(name => [name, new Map()]))
+  for (const { hulls } of choices) {
     for (const hull of hulls) {
-      const family = hull.national?.family ?? name
+      const project = hull.templateId === LIGHT_CRUISER_ID ? 'lightCruiser' : hull.shipType
+      const family = hull.national?.family ?? shipProjects[project].name
       const country = hull.national?.country ?? '標準・特別艦'
       const countries = families.get(family) ?? new Map<string, HullCatalogEntry[]>()
       const ships = countries.get(country) ?? []
@@ -53,6 +57,7 @@ function HullDialog({ choices, current, onSelect, onClose }: Props & { onClose: 
     </header>
     <div className="sd-hull-branches">
       {[...families].map(([family, countries]) => {
+        if (!countries.size) return null
         const ships = [...countries.values()].flat()
         return <details key={family} open={ships.includes(current)}>
           <summary>{family}<small>{ships.length}隻</small></summary>
@@ -71,9 +76,9 @@ function HullDialog({ choices, current, onSelect, onClose }: Props & { onClose: 
             </details>)}
         </details>
       })}
-      {choices.filter(choice => !choice.hulls.length).map(choice =>
-        <button type="button" key={choice.type} data-locked-class={choice.type} disabled>
-          {choice.name}<small>艦種開発で解禁</small>
+      {shipProjectOrder.filter(type => !families.get(shipProjects[type].name)?.size).map(type =>
+        <button type="button" key={type} data-locked-class={type} disabled>
+          {shipProjects[type].name}<small>艦種開発で解禁</small>
         </button>)}
     </div>
   </dialog>

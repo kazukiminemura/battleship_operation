@@ -1,4 +1,4 @@
-import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
+import { normalizedMountHeight, weaponBearing } from '../game/data/gun-mount-geometry'
 import { cellToMount, previewWeapon } from './gun-clearance'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { WeaponTemplate } from '../game/data/masterdata'
@@ -7,6 +7,7 @@ import type { DesignedWeapon, ShipDesignLayout } from '../game/data/ship-design-
 import type { HLGDesign } from './hlg-types'
 import { hlgGridSpec, structureFootprint } from './hlg-grid'
 import { HLG_PART_BY_ID } from './hlg-parts'
+import { calculateVitalPartRatio, CONCENTRATED_LIMIT } from './hlg-armor'
 import { weaponSlotGroups } from './hlg-slots'
 
 export function hlgDesignToLoadout(hull: HullCatalogEntry, design: HLGDesign): WeaponTemplate[] {
@@ -17,18 +18,20 @@ export function hlgDesignToLoadout(hull: HullCatalogEntry, design: HLGDesign): W
     const part = HLG_PART_BY_ID[group.partId]
     if (!first || !part?.type) return []
     const type = part.type
+    const id = part.partId.replace('part.weapon.', '')
     const mounts = group.components.map(component => {
       const mount = cellToMount(component.cell.c, component.cell.r, spec)
       return {
         instanceId: component.instanceId,
         mount,
-        firingArc: firingArcForWeapon(type, mount),
+        rotation: component.rotation,
+        firingArc: firingArcForWeapon(type, mount, weaponBearing(id, component.rotation)),
         barrels: component.barrels ?? part.barrels,
         mountHeight: normalizedMountHeight(component.mountHeight),
       }
     })
     return [{
-      id: part.partId.replace('part.weapon.', ''),
+      id,
       name: `S${group.slot + 1} ${part.name}`,
       type: part.type,
       ammo: (part.ammo ?? 100) * Math.max(1, mounts.length),
@@ -53,6 +56,7 @@ export function previewWeaponsFromHLG(hull: HullCatalogEntry, design: HLGDesign)
 export function designLayoutFromHLG(hull: HullCatalogEntry, design: HLGDesign): ShipDesignLayout {
   const spec = hlgGridSpec(hull)
   return {
+    concentratedArmor: calculateVitalPartRatio(hull, design) < CONCENTRATED_LIMIT,
     weapons: previewWeaponsFromHLG(hull, design),
     structures: design.components.flatMap(component => {
       const part = HLG_PART_BY_ID[component.partId]

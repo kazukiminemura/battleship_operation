@@ -1,28 +1,31 @@
 import { getHullsByClass, NATIONAL_HULLS, hullById, type HullCatalogEntry } from '../data/hull-catalog'
 import type { PlayerShipType } from '../data/masterdata'
 import type { CampaignProgress } from './progress'
-import { hasShip } from './ship-research'
+import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, YUKIMURA_ID } from '../data/default-armament'
+import { hasShip, shipProjectForFamily, type ShipProject } from './ship-research'
 
 // Existing saves can still use the larger hulls they earned before prototype unification.
 function legacySeries(type: PlayerShipType) {
-  return getHullsByClass(type).filter(h => h.templateId !== 'hull.bb.yukimura')
+  return getHullsByClass(type).filter(h => h.templateId !== YUKIMURA_ID && h.templateId !== LIGHT_CRUISER_ID)
 }
 
-export function prototypeHull(type: PlayerShipType) {
-  return getHullsByClass(type, 1)[0]!
+export function prototypeHull(type: ShipProject) {
+  return hullById.get(type === 'lightCruiser' ? LIGHT_CRUISER_ID : PROTOTYPE_HULLS[type])!
 }
 
 export function availableHulls(p: CampaignProgress, type: PlayerShipType) {
-  if (!hasShip(p, type)) return []
-  const series = legacySeries(type).slice(0, p.hullLevels[type])
-  const special = getHullsByClass(type, p.unlocked).filter(h => h.templateId === 'hull.bb.yukimura')
+  const series = hasShip(p, type) ? legacySeries(type).slice(0, p.hullLevels[type]) : []
+  if (type === 'cruiser' && hasShip(p, 'lightCruiser')) series.push(prototypeHull('lightCruiser'))
+  if (!series.length) return []
+  const yukimura = hullById.get(YUKIMURA_ID)!
+  if (type === yukimura.shipType && p.unlocked >= yukimura.minStage) series.push(yukimura)
   const owned = new Set(p.nationalHulls)
-  return [...series, ...special, ...NATIONAL_HULLS.filter(h => h.shipType === type && owned.has(h.templateId))]
+  return series.concat(NATIONAL_HULLS.filter(h => h.shipType === type && owned.has(h.templateId)))
 }
 
 export function developNationalHull(p: CampaignProgress, id: string): CampaignProgress {
   const hull = hullById.get(id)
-  if (!hull?.national || !hasShip(p, hull.shipType) || p.nationalHulls.includes(id)) return p
+  if (!hull?.national || !hasShip(p, shipProjectForFamily(hull.national.family)) || p.nationalHulls.includes(id)) return p
   const { cost, requires } = hull.national
   if (p.credits < cost || (requires && !p.nationalHulls.includes(requires))) return p
   return { ...p, credits: p.credits - cost, nationalHulls: [...p.nationalHulls, id] }
@@ -33,8 +36,8 @@ export function restoreNationalHulls(p: CampaignProgress, value: unknown) {
   if (!Array.isArray(value)) return []
   const saved = new Set(value)
   const owned = new Set<string>()
-  for (const { templateId, shipType, national } of NATIONAL_HULLS) {
-    if (saved.has(templateId) && hasShip(p, shipType) && (!national.requires || owned.has(national.requires))) {
+  for (const { templateId, national } of NATIONAL_HULLS) {
+    if (saved.has(templateId) && hasShip(p, shipProjectForFamily(national.family)) && (!national.requires || owned.has(national.requires))) {
       owned.add(templateId)
     }
   }

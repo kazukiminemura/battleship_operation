@@ -1,4 +1,4 @@
-import { PROTOTYPE_HULLS, YUKIMURA_ID } from '../game/data/default-armament'
+import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, YUKIMURA_ID } from '../game/data/default-armament'
 import { gallerySection } from '../game/data/yamato-aa'
 import { hasAircraftStations, signalRigging } from '../game/rendering/yamato-deck'
 import { yamatoStern } from '../game/rendering/yamato-stern'
@@ -16,8 +16,7 @@ import { cellToMount, previewWeapon } from './gun-clearance'
 import { structureFootprint } from './hlg-grid'
 import { designLayoutFromHLG, type HLGDesign, hlgGridSpec, type HLGComponentInstance, type HLGPartDefinition, towerMountFromHLG } from './hlg-system'
 
-// The editable grid covers only the mountable part of the ship. Its legacy cells
-// have different metre pitches along and across the deck. Preserve saved indices.
+// The full deck uses the legacy pitches along and across the hull to preserve saved poses.
 export const DRAWING_LENGTH = 960
 export const DRAWING_HEIGHT = 296
 export function drawingFrame(hull: HullCatalogEntry) {
@@ -33,7 +32,7 @@ export function drawingFrame(hull: HullCatalogEntry) {
   const left = 500 + DRAWING_LENGTH * MOUNT_LENGTH_SCALE + spec.topR * pitch - width
   // Centre the standard mast-to-keel silhouette above the dimension line (y=270).
   // Keep a fixed baseline so changing equipment never moves the hull under the pointer.
-  const waterline = hull.templateId === PROTOTYPE_HULLS.cruiser ? 215
+  const waterline = hull.templateId === PROTOTYPE_HULLS.cruiser || hull.templateId === LIGHT_CRUISER_ID ? 215
     : hull.templateId === PROTOTYPE_HULLS.battleship ? 208
       : hull.templateId === YUKIMURA_ID ? 176 : 196
   const origin = (component: HLGComponentInstance) => {

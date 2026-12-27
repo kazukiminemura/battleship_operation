@@ -102,6 +102,7 @@
   outline-offset: -1px;
 }
 .sd-root--design .sd-legal-key {
+  margin-left: auto;
   color: #77ffae;
   font-weight: bold;
   letter-spacing: normal;
