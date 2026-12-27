@@ -60,10 +60,14 @@ export function equipmentCategory(part: HLGPartDefinition) {
 
 function modelGroup(part: HLGPartDefinition) {
   const category = equipmentCategory(part)
-  // Only national models have a dedicated forward or aft station.
-  if (category === 'bridge' && part.seriesId) return bridgeShape(part.partId)?.rear ? 'aftBridge' : 'forwardBridge'
+  if (category === 'bridge') return bridgeShape(part.partId)?.rear ? 'aftBridge' : 'forwardBridge'
   if (category === 'funnel' || category === 'boiler') return category
   return part.engineType
+}
+
+function bridgeLimit(group: ReturnType<typeof modelGroup>) {
+  if (group === 'forwardBridge') return '前艦橋は1基までです'
+  if (group === 'aftBridge') return '後艦橋は1基までです'
 }
 
 export function modelRestriction(design: HLGDesign, candidate: HLGPartDefinition) {
@@ -71,7 +75,10 @@ export function modelRestriction(design: HLGDesign, candidate: HLGPartDefinition
   if (!group) return
   for (const item of design.components) {
     const installed = HLG_PART_BY_ID[item.partId]
-    if (installed && modelGroup(installed) === group && installed.partId !== candidate.partId) {
+    if (!installed || modelGroup(installed) !== group) continue
+    const limit = bridgeLimit(group)
+    if (limit) return limit + '。先に' + installed.name + 'を外してください'
+    if (installed.partId !== candidate.partId) {
       return `${installed.name}と併用できません。先に${installed.name}を外してください`
     }
   }
@@ -104,7 +111,9 @@ function inspectDesign(hull: HullCatalogEntry, design: HLGDesign, moving?: HLGCo
     const group = modelGroup(part)
     if (group) {
       const previous = installedModels.get(group)
+      const limit = bridgeLimit(group)
       if (!previous) installedModels.set(group, part)
+      else if (limit) warnings.push(limit)
       else if (part.partId !== previous.partId) warnings.push(`${previous.name}と${part.name}は併用できません。型式を統一してください`)
     }
     if (!part.type) continue
@@ -200,10 +209,14 @@ export function canPlaceHLGPart(...args: Parameters<typeof placementIssue>): boo
 export function placementIssue(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, cell: HLGCell, rotation: HLGRotation, weaponSlot?: number, mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot), factoryGallery = false): string | undefined {
   if (part.category === 'aux') return '補助兵装は専用スロットに装備してください'
   const component = { ...makeComponent(part, cell, rotation, weaponSlot), mountHeight, barrels, factoryGallery }
-  const temp = { ...design, components: [...design.components, component] }
-  const issue = validateHLGDesign(hull, temp)[0]
+  return layoutIssue(hull, { ...design, components: [...design.components, component] })
+}
+
+// Validate the finished layout once, including the armor weight of its new VP span.
+export function layoutIssue(hull: HullCatalogEntry, design: HLGDesign, overweight = '重量が上限を超えます') {
+  const issue = validateHLGDesign(hull, design)[0]
   if (issue) return issue
-  if (calculateWeight(hull, temp) > designHullSize(hull.templateId).maxWeight) return '重量が上限を超えます'
+  if (calculateWeight(hull, design) > designHullSize(hull.templateId).maxWeight) return overweight
 }
 
 /** Reuse the fixed loadout and its clearances while testing one part at many positions. */
@@ -265,6 +278,7 @@ export function preparePlacement(
     const weight = trialWeight(candidate)
     if (weight > limit || !clear(candidate)) return false
     if (!mate || !mirror || cell.c === spec.centerC) return true
+    if (part.category === 'bridge') return false
     // A mirrored mount shares the same longitudinal armour span.
     if (weight + mateWeight > limit) return false
     mate.cell = { c: spec.centerC * 2 - cell.c, r: cell.r }

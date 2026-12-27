@@ -1,4 +1,4 @@
-import { indexCoast } from './coastlines'
+import { campaignCoast, COAST_SPAN, SAILING_MARGIN } from './coastlines'
 import lanes from './approach-lanes.json'
 import { assignment } from './campaign-operations'
 import { CHART_SCALE, WORLD_SIZE, chartPatrols, chartPoint, type ChartOrigin } from './sea-scale'
@@ -25,7 +25,7 @@ function theatre(stage: number, port: Site, origin: ChartOrigin): Pick<StageDefi
   const mapObstacles: MapObstacle[] = [
     ...shores.map((shore, i) => {
       const { x, y } = chartPoint(origin, shore.x, shore.y)
-      const points = indexCoast(shore.outline.map(([x, y]) => chartPoint(origin, x!, y!)))
+      const points = campaignCoast(shore.outline, origin)
       return {
         id: id + 'coast.' + i, x, y, points,
         rx: Math.max(...points.map(p => Math.abs(p.x - x))),
@@ -355,7 +355,7 @@ function convoyStations(origin: ChartOrigin, stations: Site[]): Site[] {
 }
 
 // Centre the engagement, keeping all three offshore routes on the same chart.
-// The source coastline spans 0..16000 on both axes. Leave 1 km for manoeuvring.
+// Keep the original chart and routes inside the outer sailing lane.
 function missionOrigin(chart: Chart): ChartOrigin {
   const { stage, deployment, boss, port } = chart
   const sites: Site[] = [[deployment.x, deployment.y], ...chart.patrols]
@@ -372,8 +372,8 @@ function missionOrigin(chart: Chart): ChartOrigin {
   function offset(axis: 0 | 1) {
     const values = sites.map(site => site[axis])
     const midpoint = (Math.min(...values) + Math.max(...values)) / 2
-    const extent = Math.max(16000, ...routes.map(point => point[axis]!))
-    const limit = WORLD_SIZE - 1000 - extent * CHART_SCALE
+    const extent = Math.max(COAST_SPAN, ...routes.map(point => point[axis]!))
+    const limit = WORLD_SIZE - SAILING_MARGIN - extent * CHART_SCALE
     return Math.max(0, Math.min(limit, WORLD_SIZE / 2 - midpoint * CHART_SCALE))
   }
   return { x: offset(0), y: offset(1) }

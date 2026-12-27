@@ -132,6 +132,10 @@ test('off-centre structures and auxiliary equipment without grid placement', asy
   const count = await mounted.count()
   for (const [name, area] of [['小型煙突I', '機関設計'], ['小型艦橋', '兵装設計']] as const) {
     await page.getByRole('button', { name: area }).click()
+    if (name === '小型艦橋') {
+      await page.locator('button.sd-hlg-component--bridge').click()
+      await page.getByRole('button', { name: '削除', exact: true }).click()
+    }
     await search.fill(name)
     await page.locator('button.sd-hlg-part', { hasText: name }).first().click()
     await expect(page.getByLabel('左右対称配置')).toHaveCount(0)
@@ -139,6 +143,7 @@ test('off-centre structures and auxiliary equipment without grid placement', asy
       [...new Set(cells.map(cell => (cell as HTMLElement).style.gridRow))])
     expect(rows.length).toBeGreaterThan(1)
   }
+  await page.getByRole('button', { name: '取り消し', exact: true }).click()
   await search.fill('電波探信儀')
   const radar = page.locator('[data-equip-aux="part.aux.radar"]')
   await radar.click()
@@ -332,6 +337,38 @@ test('gun warnings keep both drawings stationary when selecting and changing hei
   await height.selectOption('2')
   await expect(page.locator('.sd-fire-warning')).toContainText('前方')
   await page.screenshot({ path: testInfo.outputPath('forward.png') })
+})
+
+test('change a blocked gun bearing directly from the expanded plan', async ({ page }, info) => {
+  await openFundedDesigner(page, 'cruiser')
+  await selectHull(page, 'hull.cruiser.player')
+  await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
+  await page.locator('button.sd-hlg-component--weapon[aria-label*="砲台高2m、180度"]').click()
+  await page.getByLabel('選択砲台の高さ').selectOption('0')
+  await expect(page.locator('.sd-blueprint-part').last()).toHaveAttribute('data-selected', 'true')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '上面拡大' }).click()
+  await expect(page.locator('.sd-fire-warning')).toContainText('後方')
+  const bearing = page.getByRole('group', { name: '射線変更' })
+  const auto = page.getByRole('button', { name: '砲台高を自動調整' })
+  await auto.click()
+  await expect(page.locator('.sd-fire-warning')).toHaveCount(0)
+  await expect(auto).toHaveCount(0)
+  await page.getByRole('button', { name: '取り消し', exact: true }).click()
+  await expect(bearing.getByLabel('遮蔽砲の高さ')).toHaveValue('0')
+  await bearing.getByRole('button', { name: '砲台を2m上げる' }).click()
+  await expect(bearing.getByLabel('選択砲台の高さ')).toHaveValue('2')
+  await expect(page.locator('.sd-fire-warning')).toHaveCount(0)
+  await bearing.getByRole('button', { name: '砲台を2m下げる' }).click()
+  await expect(page.locator('.sd-fire-warning')).toContainText('後方')
+  await page.keyboard.press('Escape')
+  await bearing.getByRole('button', { name: '右舷' }).click()
+  await expect(page.locator('.sd-hlg-component--selected')).toHaveAccessibleName(/90度/)
+  await expect(page.locator('.sd-plan-equipment > :last-child')).toHaveAttribute('data-selected-part', 'true')
+  await expect(page.locator('.sd-fire-warning')).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('bearing.png') })
+  await page.getByRole('button', { name: '取り消し', exact: true }).click()
+  await expect(page.locator('.sd-fire-warning')).toContainText('後方')
 })
 
 test('aft gun arc follows barrel rotation without moving the mount', async ({ page }, testInfo) => {

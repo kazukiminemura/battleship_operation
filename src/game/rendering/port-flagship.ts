@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { buildShip, type ShipDesignerPreviewConfig } from './three-ship-designer-renderer'
+import { spinDrill } from './drill-rotation'
 import { harborWater } from './harbor-water'
 
 export function mountFlagship(host: HTMLElement, config: ShipDesignerPreviewConfig) {
@@ -8,6 +9,7 @@ export function mountFlagship(host: HTMLElement, config: ShipDesignerPreviewConf
   renderer.autoClear = false
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   const ship = buildShip(config)
+  const rotor = ship.getObjectByName('drill-rotor')
   const scene = new THREE.Scene()
   const rim = new THREE.DirectionalLight(0xffba70, 6)
   rim.position.set(5, 3, -6)
@@ -17,6 +19,7 @@ export function mountFlagship(host: HTMLElement, config: ShipDesignerPreviewConf
 
   const bounds = new THREE.Box3().setFromObject(ship)
   const length = bounds.max.x - bounds.min.x
+  if (rotor) ship.position.x -= (bounds.min.x + bounds.max.x) / 2
   const camera = new THREE.PerspectiveCamera(17, 2, .1, 500)
   camera.position.set(.91, .19, 1.45).multiplyScalar(length)
   camera.lookAt(length * .055, length * .043, 0)
@@ -35,6 +38,7 @@ export function mountFlagship(host: HTMLElement, config: ShipDesignerPreviewConf
   let elapsed = 0
 
   function draw(time: number) {
+    spinDrill(rotor, time)
     // Sample the swell at bow and stern. Pitch follows the difference in height.
     const phase = time * .78
     const bow = .0045 * Math.sin(phase - 1)

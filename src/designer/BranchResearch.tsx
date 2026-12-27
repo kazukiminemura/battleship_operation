@@ -127,15 +127,12 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
   }
   const owned = (level: typeof levels[number]) => hasLevel(progress.equipment, level.id)
   const systems = family === 'systems'
-  const [previewId, setPreviewId] = useState('')
-  const preview = (systems || funnels) && (columns.flatMap(c => c.models).find(l => l.id === previewId)
-    ?? columns[0]!.models[0]!).parts[0]!
   // Greek-only and numbered branches start on the same row.
   const marks = systems
     ? selected.columns.reduce((longest, column) => column.models.length > longest.length
       ? column.models.map(model => model.mark) : longest, [] as string[])
     : [...new Set(selected.levels.map(level => level.mark))]
-  return <section className="sd-bridge-research sd-aux-research" data-weapons={ranked} aria-label={title + 'の開発'}>
+  return <section className={`sd-bridge-research sd-aux-research${ranked ? '' : ' sd-bridge-models'}`} aria-label={title + 'の開発'}>
     {groups.length > 1 && <div className="sd-aux-tabs" data-count={groups.length} role="group" aria-label={title + 'の分類'}>
       {groups.map(group => <button type="button" key={group.name} aria-pressed={selected === group}
         onClick={() => { setSelected(group); setMessage('') }}>
@@ -149,7 +146,6 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
           {option === 'small' ? '小型煙突' : '大型煙突'}
         </button>)}
     </div>}
-    <div className={preview ? 'sd-equipment-guide' : undefined}>
     {engine ? <p className="sd-lab-guide">
       {family === 'engine'
         ? '原子力はボイラーと同じ枠で、併用できません。原子力とガスタービンは単独でも使えます。'
@@ -170,8 +166,6 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
         <strong>開発後、艦に搭載すると有効</strong>　「＋」の能力は合計100が上限です。散布界縮小率は最も高い装置だけが有効です。
         <div>合計は「手動設計 → 性能」で確認できます。{marks.length > 1 && '同じ系列の上位型へは換装で切り替えます。'}</div>
       </div>}
-    {preview && <div><strong>{preview.name}</strong><WeaponPreview part={preview} /></div>}
-    </div>
     <div className="sd-bridge-legend">
       <span>{engine ? '上から順に開発し、艦船設計で搭載します。' : ranked ? '★ 同じ行で最大攻撃力・最長射程・最短装填・最軽量' : '★ 同じ行で最軽量・最小電力'}</span>
       <span role="status">{message}</span>
@@ -182,10 +176,10 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
         {column.name}
       </button>)}
     </div>}
-    <div ref={comparison} className="sd-country-scroll" data-systems={family === 'systems'} key={selected.name + size} role="region" aria-label={title + 'の性能比較'} tabIndex={0}>
+    <div ref={comparison} className="sd-country-scroll" data-systems={systems} key={selected.name + size} role="region" aria-label={title + 'の性能比較'} tabIndex={0}>
       <div className="sd-country-grid" data-columns={columns.length}>
         {columns.map(column => <h4 key={column.key}>{column.name}
-          {family === 'systems' && <AuxiliaryPurpose column={column} />}
+          {systems && <AuxiliaryPurpose column={column} />}
         </h4>)}
         {marks.map((mark, rowIndex) => {
           const row = columns.map(column => systems ? column.models[rowIndex] : column.models.find(l => l.mark === mark))
@@ -201,9 +195,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
             const short = level.cost - progress.credits
             const compatible = part.allowedShipClasses.includes(shipType)
             const parent = groups.find(g => g.levels.some(l => l.id === missing))
-            return <div key={level.id} tabIndex={preview ? 0 : -1} data-model={level.id} className="sd-national-row" data-owned={done}
-              onFocus={preview ? () => setPreviewId(level.id) : undefined} onClick={preview ? () => setPreviewId(level.id) : undefined}
-              data-preview-active={preview === part}
+            return <div key={level.id} tabIndex={-1} data-model={level.id} className="sd-national-row" data-owned={done}
               data-connected={systems ? rowIndex > 0 : mark !== '1' && mark !== '標準' && mark !== 'Ⅰ'}>
               <strong>{ranked && <span className="sd-model-mark">{mark}</span>}{displayName}
                 {funnels && <span className="sd-bridge-shape" aria-hidden="true">
@@ -211,7 +203,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
                   <PartPlanDrawing part={part} symbol />
                 </span>}
               </strong>
-              {ranked && <WeaponPreview part={part} />}
+              <WeaponPreview part={part} />
               <ComparisonStats part={part} peers={parts} />
               <div className="sd-aux-classes">
                 {systems && <div>{level.cost === 0 ? '初期装備　' : ''}入手難易度 {auxiliaryDifficulty(selected.columns[index]!.key, level.mark)}</div>}

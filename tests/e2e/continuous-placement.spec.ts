@@ -93,6 +93,12 @@ test('tapping Ctrl after selection copies a weapon or machinery once and keeps t
     const original = await source.getAttribute('style')
     const count = await parts.count()
     await page.keyboard.press('Control')
+    if (name === '小型艦橋') {
+      await expect(page.locator('.sd-placing')).toContainText('前艦橋は1基まで')
+      await expect(page.locator('.sd-hlg-cell--valid')).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      continue
+    }
     await expect(page.locator('.sd-placing')).toContainText('コピー中')
     await page.locator('.sd-hlg-cell--valid').first().click({ timeout: 4000 })
     await expect(parts).toHaveCount(count + 1)

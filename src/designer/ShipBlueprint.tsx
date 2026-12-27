@@ -108,7 +108,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
       onMovePreview?.({ instanceId: drag.id, cell: drag.origin, copying: true, hidden: true })
     }
     if (drag.cell.r === drag.origin.r && Math.abs(event.clientX - drag.x) < 5) return
-    const cell = sideDragCell(drag.origin, event.clientX - drag.x, rect.width, rect.height, spec.rows, pitch, drawingHeight)
+    const cell = sideDragCell(drag.origin, event.clientX - drag.x, rect.width, rect.height, spec.rows, pitch, drawingHeight, frame.drawingWidth)
     setPointerRow(cell.r)
     if (drag.copying) {
       drag.cell = cell.r === drag.origin.r ? cell : target(cell.r)
@@ -141,7 +141,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
   }
   return <section className="sd-blueprint" aria-label="艦船側面図">
     <div className="sd-drawing-caption"><span>SIDE ELEVATION / 側面図</span><span>← 艦尾　　艦首 →</span></div>
-    <svg ref={svgRef} viewBox={`0 ${-headroom} 1000 ${drawingHeight}`} role="group" aria-label={`${hull.name}の側面配置図`}
+    <svg ref={svgRef} viewBox={`0 ${-headroom} ${frame.drawingWidth} ${drawingHeight}`} role="group" aria-label={`${hull.name}の側面配置図`}
       onPointerMove={event => {
         if (!source || dragRef.current || event.buttons) return
         setPointerRow(rowAt(event.clientX, event.clientY))

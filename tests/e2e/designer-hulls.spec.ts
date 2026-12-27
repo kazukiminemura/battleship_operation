@@ -259,3 +259,97 @@ test('national research is filtered, gated and saved with the deployed design', 
   await openDesigner(page)
   await expect(page.getByLabel('艦船選択')).toHaveAttribute('value', 'hull.national.jp.dd.2')
 })
+
+test('preview standard and undeveloped national ships without paying for research', async ({ page }, info) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await openPort(page)
+  await page.locator('[data-panel="tech"]').click()
+  await page.getByRole('button', { name: '艦種開発', exact: true }).click()
+  const credits = page.locator('.sd-campaign-summary strong')
+  const initial = await credits.innerText()
+  await page.getByLabel('船体の種類').selectOption('')
+  const cards = page.locator('.sd-hull-paths [data-owned]')
+  await expect(cards).toHaveCount(268)
+  const ids = await cards.evaluateAll(nodes => nodes.map(card => {
+    const project = card.querySelector<HTMLElement>('[data-hull-project], [data-national-project]')!.dataset
+    return [project.hullProject ?? project.nationalProject, card.querySelector<HTMLElement>('[data-preview]')?.dataset.preview]
+  }))
+  expect(ids.map(pair => pair[1])).toEqual(ids.map(pair => pair[0]))
+  await page.locator('[data-ship-branch="battleship"]').click()
+  const prototype = page.locator('.sd-hull-level [data-preview]')
+  const national = page.locator('.sd-national-row [data-preview]').first()
+  for (const button of [prototype, national]) {
+    await button.scrollIntoViewIfNeeded()
+    await expect.poll(() => button.locator('canvas').evaluate(node => {
+      const canvas = node as HTMLCanvasElement
+      return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.some(v => v > 0)
+    })).toBe(true)
+    await button.click()
+    const viewer = page.getByRole('dialog', { name: /^船体3D/ })
+    await expect(viewer.locator('strong')).toHaveText((await button.getAttribute('aria-label'))!.replace('3Dで見る　', ''))
+    const view = () => viewer.locator('canvas').evaluate(node => {
+      const canvas = node as HTMLCanvasElement
+      const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+      return data.reduce((sum, n, i) => i % 4 === 3 ? sum + n : sum, 0)
+    })
+    const original = await view()
+    await viewer.getByText('右回転').click()
+    expect(await view()).not.toBe(original)
+    await viewer.getByText('視点を戻す').click()
+    expect(await view()).toBe(original)
+    await page.keyboard.press('Escape')
+    await expect(button).toBeFocused()
+  }
+  await page.screenshot({ path: info.outputPath('hulls.png') })
+  await expect(credits).toHaveText(initial)
+  expect(errors).toEqual([])
+})
+
+test('compare the standard and giant bow drills across national hulls', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await openPort(page)
+  await page.locator('[data-panel="tech"]').click()
+  await page.getByRole('button', { name: '艦種開発', exact: true }).click()
+  await page.locator('[data-ship-branch="battleship"]').click()
+  await page.getByLabel('船体名で検索').fill('ドリル')
+  const previews = page.locator('.sd-national-row [data-preview]')
+  await expect(previews).toHaveCount(8)
+  for (const id of ['drill', 'megadrill']) {
+    await page.locator('[data-preview="hull.national.jp.bb.' + id + '"]').click()
+    const viewer = page.getByRole('dialog', { name: /^船体3D/ })
+    await expect(viewer).toContainText(id === 'drill' ? 'ドリル戦艦(日)' : '超巨大ドリル戦艦(日)')
+    const frame = () => viewer.locator('canvas').evaluate(el => {
+      const canvas = el as HTMLCanvasElement
+      const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+      return pixels.reduce((total, value, i) => i % 4 === 3 ? total + value : total, 0)
+    })
+    const first = await frame()
+    expect(first).toBeGreaterThan(0)
+    await expect.poll(frame).not.toBe(first)
+    await viewer.screenshot({ path: info.outputPath(id + '.png') })
+    await page.keyboard.press('Escape')
+  }
+})
+
+test('fit the giant drill inside both design views', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 960 })
+  const id = 'hull.national.jp.bb.megadrill'
+  await page.addInitScript(id => localStorage.setItem('battleship-campaign-v1',
+    JSON.stringify({ shipClass: 'battleship', nationalHulls: [...[1, 2, 3, 4].map(n => 'hull.national.jp.bb.' + n), id] })), id)
+  await openDesigner(page)
+  await selectHull(page, id)
+  for (const [area, path] of [
+    ['.sd-blueprint svg', '.sd-blueprint svg > path'],
+    ['.sd-hlg-grid-wrap', '.sd-hull-plan-outline > path:nth-of-type(2)'],
+  ] as const) {
+    const frame = (await page.locator(area).boundingBox())!
+    const outline = (await page.locator(path).first().boundingBox())!
+    expect(outline.x + outline.width).toBeLessThanOrEqual(frame.x + frame.width)
+    const bounds = await page.locator(path).first().evaluate(el => (el as SVGPathElement).getBBox().width)
+    // 960 drawing units for the hull plus a 30% bow extension.
+    expect(bounds).toBeCloseTo(1248, -1)
+  }
+  await page.screenshot({ path: info.outputPath('drawings.png') })
+})

@@ -463,14 +463,14 @@ export function HLGGrid({
   const placementMap = usePlacementMap(gridRef, spec, legalCells, targets, vacantCells, !!selectedPart, hoverCell)
 
   return (
-    <div className="sd-hlg-grid-wrap" style={{ width: `min(100cqw, ${100000 / (frame.beam + 70)}cqh)`, aspectRatio: `1000 / ${frame.beam + 70}` }}>
+    <div className="sd-hlg-grid-wrap" style={{ width: `min(100cqw, ${100 * frame.drawingWidth / (frame.beam + 70)}cqh)`, aspectRatio: `${frame.drawingWidth} / ${frame.beam + 70}` }}>
       <div
         ref={gridRef}
         className="sd-hlg-grid"
         style={{
           gridTemplateColumns: `repeat(${spec.rows}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${spec.cols}, minmax(0, 1fr))`,
-          position: 'absolute', width: `${frame.width / 10}%`, left: `${frame.left / 10}%`,
+          position: 'absolute', width: `${100 * frame.width / frame.drawingWidth}%`, left: `${100 * frame.left / frame.drawingWidth}%`,
           top: '50%', transform: 'translateY(-50%)', aspectRatio: `${frame.width} / ${frame.height}`,
         }}
         onMouseLeave={() => {

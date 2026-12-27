@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { HullCatalogEntry } from '../data/hull-catalog'
+import { bowDrill } from '../data/bow-drill'
 import { bowSheer } from './naval-geometry'
 import { hullShell, MATERIALS, type shipFrame } from './weapon-model'
 
@@ -29,7 +30,35 @@ function tinted(source: THREE.MeshStandardMaterial, colour: number) {
 
 const box = new THREE.BoxGeometry()
 const oval = new THREE.SphereGeometry(.5, 24, 12)
-const cone = new THREE.ConeGeometry(.5, 1, 14).rotateZ(-Math.PI / 2)
+const cone = new THREE.ConeGeometry(.38, 1, 32).rotateZ(-Math.PI / 2)
+const collar = new THREE.CylinderGeometry(.5, .5, 1, 32).rotateZ(-Math.PI / 2)
+const cuttingEdge = new THREE.MeshStandardMaterial({ color: 0xd2dce3, metalness: .48, roughness: .32, side: THREE.DoubleSide })
+
+// A continuous raised cutting flight, tapered with the core along the local +X axis.
+function drillFlight() {
+  const vertices: number[] = []
+  const indices: number[] = []
+  const steps = 160
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    const angle = t * 10 * Math.PI
+    for (const [offset, radius] of [[-.048, .355], [0, .5], [.048, .355]] as const) {
+      const x = .05 + t * .94 + offset * (1 - t)
+      const r = radius * (1 - x)
+      vertices.push(x - .5, Math.cos(angle) * r, Math.sin(angle) * r)
+    }
+    if (i === steps) break
+    const a = i * 3
+    indices.push(a, a + 1, a + 3, a + 1, a + 4, a + 3, a + 1, a + 2, a + 4, a + 2, a + 5, a + 4)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+const flightBlade = drillFlight()
+
 const white = new THREE.MeshStandardMaterial({ color: 0xf0eace })
 const amber = new THREE.MeshStandardMaterial({ color: 0xf4b52d })
 const orange = new THREE.MeshStandardMaterial({ color: 0xe96d18 })
@@ -172,10 +201,21 @@ export function finishedHull(hull: HullCatalogEntry, frame: Frame) {
     add('control-room', end - length * .38, 1.96 + lift, .41, .086, .17, .166, MATERIALS.glass)
     add('island-roof', end - length * .38, 2.09 + lift, .41, .09, .09, .17, white)
   }
-  if (hull.name.includes('ドリル')) {
-    add('drill', .478, .83, 0, .082, 1.08, .27, MATERIALS.metal, cone)
-    for (let i = 0; i < 4; i++) add('drill-ridge', .45 + i * .016, .83, 0, .019, 1.15 - .24 * i,
-      .29 - .06 * i, white, cone)
+  const drill = bowDrill(hull)
+  if (drill) {
+    const length = drill.reach + .012
+    const center = .488 + length / 2
+    const height = drill.diameter * w / deck
+    add('drill-hub', .47, .88, 0, .052, height * .9, drill.diameter * .9, MATERIALS.metal, collar)
+    add('drill-band', .482, .88, 0, .009, height * .93, drill.diameter * .93, amber, collar)
+    const rotor = new THREE.Group()
+    rotor.name = 'drill-rotor'
+    rotor.position.set(center * l, .88 * deck, 0)
+    rotor.add(
+      add('drill', 0, 0, 0, length, height, drill.diameter, MATERIALS.armor, cone),
+      add('drill-ridge', 0, 0, 0, length, height, drill.diameter, cuttingEdge, flightBlade),
+    )
+    fittings.add(rotor)
   } else if (duck) {
     add('duck-head', .444, 2.02, 0, .104, 2.9, .96, amber, oval)
     add('bill', .49, 1.86, 0, .061, .51, .59, orange, oval)

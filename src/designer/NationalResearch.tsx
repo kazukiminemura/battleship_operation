@@ -1,5 +1,8 @@
 import { comparisonRows, countries } from './national-comparison'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { ResearchPreview, WeaponPreviews } from './WeaponPreview'
+import { defaultHLGDesign, designLayoutFromHLG, towerMountFromHLG } from './hlg-system'
+import { buildShip } from '../game/rendering/three-ship-designer-renderer'
 import { developNationalHull, prototypeHull } from '../game/campaign/hull-research'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { hasShip, prototypeFamilies, shipProjectForFamily, shipProjects, type ShipProject } from '../game/campaign/ship-research'
@@ -32,6 +35,16 @@ function HullCard({ project, hull, cost, credits, done, connected, prerequisite,
   const { l, w } = modelDimensions(templateId, shipType)
   const { maxWeight } = designHullSize(templateId)
   const main = !national && shipType === 'cruiser' ? getDefaultLoadout(shipType, templateId)[0] : undefined
+  const preview = useMemo(() => ({
+    id: hull.templateId, name: hull.name, kind: 'hull' as const,
+    build() {
+      const design = defaultHLGDesign(hull)
+      return buildShip({
+        hull, armorBonus: 0, towerMount: towerMountFromHLG(hull, design),
+        ...designLayoutFromHLG(hull, design),
+      })
+    },
+  }), [hull])
   const short = cost - credits
   function stat(label: string, value: string | number, key: 'hp' | 'armor' | 'maxSpeed' | 'turnRate') {
     const best = peers.every(p => p[key] <= hull[key]) && peers.some(p => p[key] < hull[key])
@@ -39,6 +52,7 @@ function HullCard({ project, hull, cost, credits, done, connected, prerequisite,
   }
   return <div className={national ? 'sd-national-row' : 'sd-hull-level'} data-owned={done} data-connected={connected}>
     <strong><ResearchIcon name={project} />{name}</strong>
+    <ResearchPreview part={preview} />
     <p>
       <span>{l} × {w} m</span><span>上限 {number(maxWeight)} t</span>
       {main && <span className="sd-cruiser-battery">主砲　{main.name}　{main.barrels}連装 × {main.mounts?.length}基</span>}
@@ -80,7 +94,7 @@ export function NationalResearch({ progress, onChange, family, onFamily, query, 
   })
   const columns = country ? [country] : countries
 
-  return <div className="sd-national">
+  return <WeaponPreviews><div className="sd-national">
     <div className="sd-national-filters">
       <select aria-label="建造国" value={country} onChange={e => setCountry(e.target.value)}>
         <option value="">すべての国</option>
@@ -140,5 +154,5 @@ export function NationalResearch({ progress, onChange, family, onFamily, query, 
         </>}
       </section>
     })}
-  </div>
+  </div></WeaponPreviews>
 }

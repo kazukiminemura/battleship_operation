@@ -17,6 +17,7 @@ import { addDesignedStructures } from './designed-structures'
 import type { DesignedStructure, DesignedWeapon } from '../data/ship-design-layout'
 import type { HullCatalogEntry } from '../data/hull-catalog'
 import { addWeapon, shipFrame, MATERIALS, MOUNT_LENGTH_SCALE, MOUNT_BEAM_SCALE } from './weapon-model'
+import { spinDrill } from './drill-rotation'
 import { enemyDeckLayout, finishedHull, flightDeckHeight, hasFlightDeck } from './national-fittings'
 
 export interface ShipDesignerPreviewConfig {
@@ -34,6 +35,7 @@ export class ThreeShipDesignerRenderer {
   private readonly scene = new THREE.Scene()
   private readonly camera: THREE.PerspectiveCamera
   private readonly controls: OrbitControls
+  private rotor?: THREE.Object3D
   private readonly shipRoot = new THREE.Group()
   private readonly started = performance.now()
   private readonly ocean = new Water(new THREE.PlaneGeometry(220, 220), {
@@ -129,6 +131,7 @@ export class ThreeShipDesignerRenderer {
   update(): void {
     const elapsed = (performance.now() - this.started) / 1000
     this.waterUniforms.time.value = elapsed * .36
+    spinDrill(this.rotor, elapsed)
     this.shipRoot.rotation.y = Math.sin(elapsed * 0.18) * 0.05
     this.controls.update()
     this.renderer.render(this.scene, this.camera)
@@ -179,17 +182,20 @@ export class ThreeShipDesignerRenderer {
   private clearShip(): void {
     disposeInstances(this.shipRoot)
     this.shipRoot.clear()
+    this.rotor = undefined
   }
 
   private rebuildShip(config: ShipDesignerPreviewConfig): void {
     this.clearShip()
     const ship = buildShip(config)
+    this.rotor = ship.getObjectByName('drill-rotor')
     if (this.framedHull !== config.hull.templateId) {
       this.framedHull = config.hull.templateId
       const bounds = new THREE.Box3().setFromObject(ship)
       const size = bounds.getSize(new THREE.Vector3())
       const distance = designerCameraDistance(size.x, this.camera.aspect)
-      this.controls.target.set(size.x * .09, size.y * .34, 0)
+      const centerX = this.rotor ? (bounds.min.x + bounds.max.x) / 2 : 0
+      this.controls.target.set(centerX + size.x * .09, size.y * .34, 0)
       this.camera.position.copy(this.controls.target).add(new THREE.Vector3(.52, .38, 1.12).normalize().multiplyScalar(distance))
       this.controls.minDistance = size.x * .18
       this.controls.maxDistance = size.x * 2.8

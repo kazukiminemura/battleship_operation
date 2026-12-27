@@ -80,6 +80,34 @@
 .sd-plan-equipment [data-selected-part], .sd-blueprint [data-selected-part] {
   filter: drop-shadow(0 0 1px #02161f);
 }
+.sd-bearing {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+  margin-right: 8px;
+  white-space: nowrap;
+}
+.sd-bearing span { margin-left: 6px; }
+.sd-bearing button:disabled { opacity: .45; cursor: default; }
+.sd-bearing select, .sd-bearing button {
+  padding: 2px 6px;
+  border: 1px solid #607d85;
+  border-radius: 3px;
+  background: #213c46;
+  color: #deedf2;
+  font: inherit;
+  cursor: pointer;
+}
+.sd-bearing button[aria-pressed=true] {
+  background: #554c32;
+  border-color: #eac459;
+  color: #ffe497;
+  text-decoration: underline;
+}
+.sd-bearing button:enabled:hover { border-color: #9deaff; }
+.sd-fire-status:has(.sd-bearing) { overflow-x: auto; }
+.sd-fire-status > .sd-fire-warning:has(button + button) { min-width: 370px; }
 .sd-placement-map {
   position: absolute;
   inset: 0;

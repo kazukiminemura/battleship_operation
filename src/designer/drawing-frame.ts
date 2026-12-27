@@ -11,6 +11,7 @@ import { addDesignedStructures } from '../game/rendering/designed-structures'
 import { buildRefitModel } from '../game/rendering/refit-model'
 import { MODEL_UNITS_PER_METRE } from '../game/rendering/metric-armament'
 import { addWeapon, deckRise, MATERIALS, MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE, shipFrame } from '../game/rendering/weapon-model'
+import { bowDrill } from '../game/data/bow-drill'
 import { finishedHull, hasFlightDeck } from '../game/rendering/national-fittings'
 import { cellToMount, previewWeapon } from './gun-clearance'
 import { structureFootprint } from './hlg-grid'
@@ -43,7 +44,8 @@ export function drawingFrame(hull: HullCatalogEntry) {
       deck: waterline - (model.h * .44 + deckRise(mount.y, model.h)) * scale,
     }
   }
-  return { hull, model, spec, scale, metre, beam, pitch, across, width, height, left, waterline, origin }
+  const drawingWidth = 1000 + DRAWING_LENGTH * (bowDrill(hull)?.reach ?? 0)
+  return { hull, model, spec, drawingWidth, scale, metre, beam, pitch, across, width, height, left, waterline, origin }
 }
 type Frame = ReturnType<typeof drawingFrame>
 interface Lines { plan: string; side: string; silhouette?: string; battery?: { plan: string; side: string } }

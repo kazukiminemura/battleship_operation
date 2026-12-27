@@ -8,6 +8,7 @@ import { buildShip } from './three-ship-designer-renderer'
 import { combatShipPreviewConfig } from './combat-ship-config'
 
 export interface ShipVisual {
+  rotor?: THREE.Object3D
   model: THREE.Object3D
   group: THREE.Group
   gallery: Array<{ axis: THREE.Object3D; pitch: THREE.Object3D; home: number }>
@@ -60,7 +61,8 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
   const gallery = designerShip.getObjectsByProperty('name', 'aa-yaw').map(axis => ({
     axis, pitch: axis.getObjectByName('aa-pitch')!, home: axis.rotation.y,
   }))
-  return { group, shadow, compact, gallery, model: designerShip, weaponMounts: collectWeaponMounts(designerShip), templateId: ship.templateId, scale, team: ship.team, designKey }
+  const rotor = designerShip.getObjectByName('drill-rotor')
+  return { group, shadow, compact, gallery, rotor, model: designerShip, weaponMounts: collectWeaponMounts(designerShip), templateId: ship.templateId, scale, team: ship.team, designKey }
 }
 
 export function useTacticalModel(ship: ShipEntity, scale: number, debugMap = false) {

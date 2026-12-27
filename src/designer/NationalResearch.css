@@ -70,7 +70,7 @@
   border-top: 2px solid #68bcaf;
 }
 .sd-country-grid h4:first-child::before { left: 50%; }
-.sd-country-grid h4:nth-child(4)::before { right: 50%; }
+.sd-country-grid > h4:last-of-type::before { right: 50%; }
 .sd-country-grid[data-single="true"] h4::before { display: none; }
 .sd-country-grid h4::after {
   content: '';
@@ -99,7 +99,7 @@
 }
 .sd-hull-paths [data-owned] {
   grid-template-rows: subgrid;
-  grid-row: span 5;
+  grid-row: span 6;
   display: grid;
   align-content: start;
   min-width: 0;
@@ -113,9 +113,11 @@
 .sd-hull-paths strong { line-height: 1.6; font-size: 14px; }
 .sd-hull-paths p { margin: 0; color: #bcd7e4; display: flex; flex-wrap: wrap; column-gap: 10px; font-size: 12px; }
 .sd-cruiser-battery { flex-basis: 100%; margin-top: 4px; color: #ffdb96; font-size: 13px; }
-.sd-root .sd-hull-paths button { min-height: 44px; scroll-margin-top: 80px; padding: 5px; }
-.sd-root .sd-hull-paths button:enabled { color: #fff4cf; background: #754917; border-color: #e9bc69; }
-.sd-root .sd-hull-paths button:enabled:hover { background: #925c20; }
+.sd-hull-paths button.sd-weapon-preview { grid-column: auto; height: clamp(96px, 12cqw, 148px); }
+.sd-hull-branch button.sd-weapon-preview { height: 158px; }
+.sd-root .sd-hull-paths button:not(.sd-weapon-preview) { min-height: 44px; scroll-margin-top: 80px; padding: 5px; }
+.sd-root .sd-hull-paths button:not(.sd-weapon-preview):enabled { color: #fff4cf; background: #754917; border-color: #e9bc69; }
+.sd-root .sd-hull-paths button:not(.sd-weapon-preview):enabled:hover { background: #925c20; }
 .sd-root .sd-hull-paths [data-owned="true"] button:disabled { background: #103734; color: #97f0d4; border-color: #408674; }
 .sd-hull-paths small { color: #f0c18d; font-size: 12px; }
 .sd-national-stats {
@@ -132,7 +134,7 @@
 .sd-national-stats b[data-best="true"] { color: #94edd6; }
 .sd-national-stats em { font-size: 10px; margin-right: 3px; font-style: normal; }
 .sd-country-grid:not([data-single="true"]) .sd-national-stats { grid-template-columns: 1fr; }
-.sd-country-grid .sd-hull-gap { grid-row: span 5; }
+.sd-hull-paths .sd-hull-gap { grid-row: span 6; }
 .sd-country-grid .sd-national-row, .sd-country-grid .sd-hull-gap { margin-bottom: 12px; }
 @media (min-width: 560px) {
   .sd-national-filters { grid-template-columns: 1fr 1fr 1.5fr 1fr; }

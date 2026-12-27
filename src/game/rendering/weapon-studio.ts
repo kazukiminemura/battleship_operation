@@ -1,5 +1,12 @@
 import * as THREE from 'three'
+import { spinDrill } from './drill-rotation'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+
+export interface StudioModel {
+  id: string
+  kind: 'weapon' | 'equipment' | 'hull'
+  build: () => THREE.Group
+}
 
 // One offscreen context per open research tree. Each card keeps just its pixels.
 export class WeaponStudio {
@@ -15,7 +22,8 @@ export class WeaponStudio {
     this.scene.add(key, rim, new THREE.HemisphereLight(0xe4f3ff, 0x7188a2, 2))
   }
 
-  show(id: string, build: () => THREE.Group, canvas: HTMLCanvasElement, interactive = false) {
+  show({ id, kind, build }: StudioModel, canvas: HTMLCanvasElement, interactive = false) {
+    const broadside = kind === 'hull'
     const renderer = this.renderer ??= new THREE.WebGLRenderer({ alpha: true, antialias: true })
     let model = this.models.get(id)
     if (!model) {
@@ -28,7 +36,8 @@ export class WeaponStudio {
     const ctx = canvas.getContext('2d')!
     const aspect = width / height
     const camera = new THREE.OrthographicCamera(-aspect, aspect, 1, -1, .01, 100)
-    camera.position.set(6, 3.4, -4)
+    if (broadside) camera.position.set(12, 9, -22)
+    else camera.position.set(6, 3.4, -4)
     camera.lookAt(0, 0, 0)
     camera.updateMatrixWorld()
     // Frame the projected geometry, including long barrels and angled missile tubes.
@@ -54,6 +63,19 @@ export class WeaponStudio {
     }
     draw()
     if (!interactive) return
+    const rotor = broadside && model.getObjectByName('drill-rotor')
+    let request = 0
+    if (rotor) {
+      let previous = 0
+      const animate = (now: number) => {
+        request = requestAnimationFrame(animate)
+        if (now - previous < 32) return
+        previous = now
+        spinDrill(rotor, now / 1000)
+        draw()
+      }
+      request = requestAnimationFrame(animate)
+    }
     const controls = new OrbitControls(camera, canvas)
     controls.enablePan = false
     controls.minZoom = camera.zoom * .45
@@ -65,7 +87,10 @@ export class WeaponStudio {
         camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle)
         controls.update()
       },
-      dispose: () => controls.dispose(),
+      dispose: () => {
+        cancelAnimationFrame(request)
+        controls.dispose()
+      },
     }
   }
 

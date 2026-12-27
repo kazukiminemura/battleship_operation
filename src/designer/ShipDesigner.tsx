@@ -1,4 +1,4 @@
-import { preparePlacement } from './hlg-placement'
+import { layoutIssue, preparePlacement } from './hlg-placement'
 import { gallerySection } from '../game/data/yamato-aa'
 import { fitsHullClass, galleryOptions } from './hlg-parts'
 import { armamentQuote, buyArmaments } from './armament-cost'
@@ -10,6 +10,7 @@ import {
 } from './design-preview'
 import { refitDrawing } from './drawing-frame'
 import { VitalPartBadge } from './VitalPartGuide'
+import { adjustGunHeights } from './adjust-gun-heights'
 import { gunObstructions } from './gun-obstructions'
 import { GUN_MOUNT_HEIGHTS, isGunMount, normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import { CaliberPicker } from './CaliberPicker'
@@ -67,7 +68,6 @@ import {
   equipAuxiliary,
   mountCount,
   slotBarrels,
-  validateHLGDesign,
   equipmentCategory,
   modelRestriction,
   cloneHLGDesign,
@@ -303,6 +303,10 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const ctrlTarget = ctrlCopyMode && selectedComponent && !placementPart && !movePreview?.copying
     ? selectedComponent : null
   const movePreviewCopy = !!movePreview?.copying || !!ctrlTarget
+  const aimTarget = selectedDefinition?.type && !depthMount(selectedDefinition) ? selectedComponent
+    : obstruction && design.components.find(item => item.instanceId === obstruction.gun.component.instanceId)
+  const aimPart = aimTarget && HLG_PART_BY_ID[aimTarget.partId]
+  const aimHeight = normalizedMountHeight(aimTarget?.mountHeight)
   const partner = selectedComponent && oppositeWeapon(hull, design, selectedComponent)
   const selectedMate = mirrorPlacement && !movePreviewCopy && !placementPart ? partner : null
   const mateId = selectedMate?.instanceId
@@ -754,25 +758,30 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     showToast(part.name + 'に換装しました')
   }
 
-  const tryAdjustSelection = (change: { rotation: HLGRotation } | { mountHeight: number }) => {
-    if (!selectedComponent || !selectedDefinition) return
-    const first = { ...selectedComponent, ...change }
-    const mate = selectedMate && { ...selectedMate, ...('rotation' in change
-      ? { rotation: mirroredRotation(selectedDefinition, change.rotation) }
+  const tryAdjustSelection = (change: { rotation: HLGRotation } | { mountHeight: number }, target = selectedComponent) => {
+    if (!target) return
+    const definition = HLG_PART_BY_ID[target.partId]!
+    const paired = target === selectedComponent ? selectedMate : mirrorPlacement && oppositeWeapon(hull, design, target)
+    const first = { ...target, ...change }
+    const mate = paired && { ...paired, ...('rotation' in change
+      ? { rotation: mirroredRotation(definition, change.rotation) }
       : change) }
     const components = design.components.map(item => {
-      if (item === selectedComponent) return first
-      if (mate && item === selectedMate) return mate
+      if (item === target) return first
+      if (mate && item === paired) return mate
       return item
     })
-    // Check each mount against the final pose of the other, never its previous pose.
-    for (const item of mate ? [first, mate] : [first]) {
-      const without = { ...design, components: components.filter(other => other !== item) }
-      const issue = placementIssue(hull, without, selectedDefinition, item.cell, item.rotation,
-        item.weaponSlot, item.mountHeight, item.barrels, item.factoryGallery)
-      if (issue) return issue
-    }
-    setDesign({ ...design, components })
+    const next = { ...design, components }
+    const issue = layoutIssue(hull, next)
+    if (issue) return issue
+    setDesign(next)
+  }
+
+  const changeBearing = (target: HLGComponentInstance, rotation: HLGRotation) => {
+    selectComponent(target.instanceId)
+    if (rotation === target.rotation) return
+    const issue = tryAdjustSelection({ rotation }, target)
+    if (issue) showToast(issue)
   }
 
   const handleRotate = () => {
@@ -789,9 +798,20 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     if (issue) showToast(issue)
   }
 
+  const handleAutoHeight = () => {
+    const next = adjustGunHeights(hull, design, mirrorPlacement)
+    if (!next) {
+      showToast('自動調整できません。向きや位置、部品の干渉を確認してください')
+      return
+    }
+    setDesign(next)
+    showToast('砲台高を調整し、射線遮蔽を解消しました')
+  }
+
   const handleHeightChange = (value: number) => {
-    if (!isGunMount(selectedDefinition?.type)) return
-    const issue = tryAdjustSelection({ mountHeight: normalizedMountHeight(value) })
+    if (!aimTarget || !isGunMount(aimPart?.type)) return
+    selectComponent(aimTarget.instanceId)
+    const issue = tryAdjustSelection({ mountHeight: normalizedMountHeight(value) }, aimTarget)
     if (issue) showToast(issue)
   }
 
@@ -944,9 +964,8 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       if (!cell) return '重量または配置に余裕がありません'
       next = { ...design, components: [...design.components, { ...makeComponent(part, cell, placementRotation(spec, part, cell), slot.slot), barrels }] }
     }
-    const issue = validateHLGDesign(hull, next)[0]
+    const issue = layoutIssue(hull, next, '重量超過です。軽い兵装を選んでください')
     if (issue) return issue
-    if (calcStats(next, hull).totalWeight > stats.maxWeight) return '重量超過です。軽い兵装を選んでください'
     if (inline) {
       setDesign(next)
       setNotice('')
@@ -1201,7 +1220,6 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
                 <button type="button" data-placement-action="" onClick={() => handleNudge(0, -1)} aria-label="艦首へ移動">→<span className="sd-direction">艦首</span></button>
                 <button type="button" data-placement-action="" onClick={() => handleNudge(-1, 0)} aria-label="左舷へ移動">↑<span className="sd-direction">左舷</span></button>
                 <button type="button" data-placement-action="" onClick={() => handleNudge(1, 0)} aria-label="右舷へ移動">↓<span className="sd-direction">右舷</span></button>
-                {isGunMount(HLG_PART_BY_ID[selectedComponent.partId]?.type) && <label>高さ <select aria-label="選択砲台の高さ" value={normalizedMountHeight(selectedComponent.mountHeight)} onChange={event => handleHeightChange(Number(event.target.value))}>{GUN_MOUNT_HEIGHTS.map(height => <option key={height} value={height}>{height}m</option>)}</select></label>}
                 <button type="button" className="sd-selection-delete" onClick={() => removeComponent(selectedComponent, selectedMate)}>{selectedMate ? '2基を削除' : '削除'}</button>
               </div>
             </> : selectedPart ? <><strong>{selectedPart.name}　{placementHint}</strong>{legalCells.size > 0 && <button type="button" data-placement-action="" onClick={placeSuggested}>{copying ? '候補にコピー' : '候補に置く'}</button>}<button type="button" onClick={clearSelection}>{copying ? 'コピーを終了' : '配置を終了'}</button></> : quick ? <QuickStatus stats={stats} cost={quote.total} credits={progress.credits}
@@ -1209,12 +1227,31 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
           </div>
           <div className="sd-fire-status" role="status">
           <VitalPartBadge part={activePart} />
+          {!machinery && aimTarget && aimPart && (aimPart.fixedRotation == null || isGunMount(aimPart.type)) &&
+            <div className="sd-bearing" role="group" aria-label="射線変更">
+              {aimPart.fixedRotation == null && <>
+                {aimTarget === selectedComponent ? '射線' : '遮蔽砲の射線'}
+                {([0, 90, 180, 270] as const).map((angle, index) =>
+                  <button key={angle} type="button" aria-pressed={aimTarget.rotation === angle}
+                    onClick={() => changeBearing(aimTarget, angle)}>{['前方', '右舷', '後方', '左舷'][index]}</button>)}
+              </>}
+              {isGunMount(aimPart.type) && <>
+                <span>砲台高</span>
+                <button type="button" aria-label="砲台を2m下げる" disabled={aimHeight === 0} onClick={() => handleHeightChange(aimHeight - 2)}>−</button>
+                <select aria-label={aimTarget === selectedComponent ? '選択砲台の高さ' : '遮蔽砲の高さ'} value={aimHeight}
+                  onChange={event => handleHeightChange(Number(event.target.value))}>
+                  {GUN_MOUNT_HEIGHTS.map(height => <option key={height} value={height}>{height}m</option>)}
+                </select>
+                <button type="button" aria-label="砲台を2m上げる" disabled={aimHeight === 8} onClick={() => handleHeightChange(aimHeight + 2)}>＋</button>
+              </>}
+            </div>}
           {machinery ? <span>機関出力 {stats.powerProvided} / 必要 {stats.powerRequired}　排煙 {stats.smokeProvided} / 必要 {stats.smokeRequired}　速力 {stats.speed.toFixed(1)} kt</span>
           : obstruction ? <div className="sd-fire-warning">
             <button type="button" onClick={() => selectComponent(blockedIds[(blockedIndex + 1) % blocked.size]!)}>
               射線遮蔽 × {blocked.size}基　{blockedIndex < 0 ? '選択' : blocked.size > 1 ? '次の砲' : '選択中'}
             </button>
-            <span>{obstruction.gun.name}（{obstruction.gun.height}m）　{obstruction.blockers.map(({ direction, target }) => direction + "を" + target.name + "（" + target.height + "m）が遮蔽").join(" ／ ")}　砲台高・位置を調整</span>
+            <button type="button" onClick={handleAutoHeight} disabled={!!movePreview}>砲台高を自動調整</button>
+            <span>{obstruction.gun.name}（{obstruction.gun.height}m）　{obstruction.blockers.map(({ direction, target }) => direction + "を" + target.name + "（" + target.height + "m）が遮蔽").join(" ／ ")}　向き・砲台高・位置を調整</span>
           </div> : <span className="sd-clear-fire">主砲・副砲　射線遮蔽なし</span>}
           </div>
           <div className="sd-hlg-stage" data-expanded={expanded}>

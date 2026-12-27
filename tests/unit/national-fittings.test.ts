@@ -1,6 +1,9 @@
-import { Mesh } from 'three'
+import { defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout } from '../../src/designer/hlg-system'
+import { createInitialState } from '../../src/game/data/masterdata'
+import { createShipVisual } from '../../src/game/rendering/combat-ship-visual'
+import { Box3, Mesh } from 'three'
 import { expect, it } from 'vitest'
-import { drawingFrame, hullDrawing } from '../../src/designer/drawing-frame'
+import { DRAWING_LENGTH, drawingFrame, hullDrawing } from '../../src/designer/drawing-frame'
 import { HULL_CATALOG, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
 import { finishedHull } from '../../src/game/rendering/national-fittings'
 import { buildShip } from '../../src/game/rendering/three-ship-designer-renderer'
@@ -66,3 +69,21 @@ it.each([
     expect(path).not.toMatch(/NaN|Infinity/)
   }
 })
+
+it.each([['ドリル戦艦(日)', .2], ['超巨大ドリル戦艦(日)', .3]] as const)(
+  'keeps the extended drill on %s inside the drawings and in battle', (name, reach) => {
+    const hull = byName(name)
+    const frame = drawingFrame(hull)
+    const shell = finishedHull(hull, frame.model)
+    const drill = new Box3().setFromObject(shell)
+    expect(drill.max.x / frame.model.l).toBeCloseTo(.5 + reach)
+    expect(500 + drill.max.x * frame.scale).toBeLessThan(frame.drawingWidth)
+    expect(frame.drawingWidth).toBeCloseTo(1000 + DRAWING_LENGTH * reach)
+    const design = defaultHLGDesign(hull)
+    const loadout = hlgDesignToLoadout(hull, design)
+    const state = createInitialState(hull.shipType, 1, loadout, hull.templateId, 0, undefined, designLayoutFromHLG(hull, design))
+    const ship = state.entities.get('ship.player')
+    if (ship?.kind !== 'ship') throw new Error(name)
+    const visual = createShipVisual(ship, 1)
+    expect(visual.model.getObjectByName('drill-ridge')).toBeDefined()
+  })

@@ -346,7 +346,9 @@ export class ResultsScreen extends MissionScreen<ResultAction> {
       ctx.fillText(advice, x + w / 2, y + h * .94, w * .90)
     }
 
-    const weaponIds = Object.keys(m.shotCountByWeapon).sort((a, b) => (m.damageByWeapon[b] ?? 0) - (m.damageByWeapon[a] ?? 0))
+    // Contact damage has no corresponding shots.
+    const weaponIds = Object.keys({ ...m.shotCountByWeapon, ...m.damageByWeapon })
+      .sort((a, b) => (m.damageByWeapon[b] ?? 0) - (m.damageByWeapon[a] ?? 0))
     if (weaponIds.length === 0) {
       ctx.textAlign = 'center'
       ctx.fillStyle = '#a4bbcd'
@@ -370,10 +372,11 @@ export class ResultsScreen extends MissionScreen<ResultAction> {
 
     for (let i = 0; i < maxRows; i++) {
       const wid = weaponIds[i]!
+      const drill = wid === 'drill'
       const shots  = m.shotCountByWeapon[wid] ?? 0
       const hits   = m.hitCountByWeapon[wid]  ?? 0
       const damage = Math.round(m.damageByWeapon[wid] ?? 0)
-      const label  = wid === 'aa' ? '高角砲・機銃' : displayWeaponName(wid)
+      const label  = drill ? '艦首ドリル' : wid === 'aa' ? '高角砲・機銃' : displayWeaponName(wid)
 
       const ry = y + h * 0.355 + i * rowH
 
@@ -385,9 +388,9 @@ export class ResultsScreen extends MissionScreen<ResultAction> {
       ctx.textAlign = 'center'
       ctx.fillStyle = '#94a3b8'
       ctx.font = `${Math.round(H * 0.026)}px monospace`
-      ctx.fillText(String(shots),  colShots, ry, w * 0.14)
+      ctx.fillText(drill ? '—' : String(shots),  colShots, ry, w * 0.14)
       ctx.fillStyle = hits > 0 ? '#38bdf8' : '#8196ab'
-      ctx.fillText(String(hits),   colHits,  ry, w * 0.14)
+      ctx.fillText(drill ? '—' : String(hits),   colHits,  ry, w * 0.14)
       ctx.fillStyle = damage > 0 ? '#f97316' : '#8196ab'
       ctx.fillText(String(damage), colDmg,   ry, w * 0.18)
     }

@@ -9,6 +9,7 @@ import { projectShipWaterline } from './ship-waterline'
 import type { CombatState, ShipEntity } from '../simulation/types'
 import { createShipVisual, rescaleShipVisual, useTacticalModel, shipDesignKey, type ShipVisual } from './combat-ship-visual'
 import { setShipScreenPose, sinkShipPose, type WorldToScreen } from './ship-projection'
+import { spinDrill } from './drill-rotation'
 import { updateWeaponTraverse } from './ship-turret-traverse'
 import type { WeatherMode } from './visible-scene'
 import { shipContactDimensions } from '../simulation/ship-contact'
@@ -133,6 +134,7 @@ export class ThreeBattlefieldRenderer {
       if (progress !== undefined) {
         sinkShipPose(visual.group, shipContactDimensions(ship).length * iso.scale, this.ocean.position.z, progress)
       }
+      if (!ship.destroyed) spinDrill(visual.rotor, state.tick / TICKS_PER_SECOND)
       updateWeaponTraverse(visual.weaponMounts, ship)
       for (const [index, mount] of visual.gallery.entries()) {
         const trained = ship.gallery?.[index]

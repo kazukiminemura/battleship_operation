@@ -51,6 +51,7 @@ export interface WeaponState extends WeaponMount {
 export interface ShipEntity {
   systems?: import('../data/system-ratings').SystemRatings
   barrier?: number
+  lastDrillTick?: number
   damageControl?: import('./damage-control').DamageControl
   superweapon?: '疾風' | '天蓋' | '大和城'
   directHits?: Partial<Record<'艦首' | '艦尾' | '左舷' | '右舷', number>>

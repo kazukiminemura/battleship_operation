@@ -1,5 +1,4 @@
 .sd-gun-steps .sd-direct-project { grid-template-rows: auto 1fr auto; }
-.sd-aux-research[data-weapons="true"] { --comparison-rows: 6; }
 .sd-campaign button.sd-weapon-preview {
   grid-column: 1 / -1;
   position: relative;

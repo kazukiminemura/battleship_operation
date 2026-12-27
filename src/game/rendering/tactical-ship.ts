@@ -51,7 +51,7 @@ export function tacticalShip(source: THREE.Group): THREE.Group {
   const result = source.clone(false)
   // Keep independent Blender yaw/pitch axes. Bake only their fixed parent
   // transforms so the same combat angles can be applied at both detail levels.
-  for (const axis of source.getObjectsByProperty('name', 'aa-yaw')) {
+  for (const axis of [...source.getObjectsByProperty('name', 'aa-yaw'), ...source.getObjectsByProperty('name', 'drill-rotor')]) {
     const support = new THREE.Group()
     support.matrixAutoUpdate = false
     support.matrix.copy(source.matrixWorld).invert().multiply(axis.parent!.matrixWorld)

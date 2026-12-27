@@ -22,38 +22,56 @@ test('inspect ship equipment and independent auxiliary models without buying any
   await expect(page.locator('[data-family="systems"]')).toContainText(' / 255')
   await expect(page.locator('[data-family="aux"]')).toContainText(' / 134')
   await expect(page.locator('.sd-bridge-tabs button')).toHaveText(tabs)
-  for (const tab of [...tabs, '補助兵装']) {
+  for (const tab of [...tabs, '大型煙突', '補助兵装']) {
     if (tab === '補助兵装') {
       await page.locator('[data-family="aux"]').click()
       await expect(page.locator('.sd-bridge-tabs')).toHaveCount(0)
-      await page.screenshot({ path: info.outputPath('aux.png') })
+      const groups = page.getByRole('group', { name: '補助兵装の分類' }).getByRole('button')
+      const ids = new Set<string>()
+      for (const group of await groups.all()) {
+        await group.click()
+        const cards = page.locator('.sd-national-row')
+        const models = await cards.evaluateAll(nodes => nodes.map(node => [
+          node.querySelector('[data-develop]')?.getAttribute('data-develop'),
+          node.querySelector('[data-preview]')?.getAttribute('data-preview'),
+        ]))
+        for (const [level, model] of models) {
+          expect(model).toBe(level)
+          ids.add(model!)
+        }
+      }
+      expect(ids.size).toBe(134)
+      await groups.first().click()
+      await buttons.first().scrollIntoViewIfNeeded()
+    } else if (tab === '大型煙突') {
+      await page.locator('.sd-bridge-tabs').getByRole('button', { name: '煙突' }).click()
+      await page.getByRole('group', { name: '煙突の大きさ' }).getByRole('button', { name: tab }).click()
     } else {
       await page.locator('.sd-bridge-tabs').getByRole('button', { name: tab, exact: true }).click()
     }
     if (tab === '機関') {
       await expect(page.locator('[data-develop^="part.funnel."]')).toHaveCount(0)
       await expect(page.locator('[data-develop^="part.boiler."]')).toHaveCount(7)
-      continue
+      await expect(buttons).toHaveCount(24)
     }
-    if (tab === '前艦橋' || tab === '後艦橋') {
-      const cards = page.locator('.sd-bridge-models .sd-national-row')
-      const ids = await cards.locator('[data-develop]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-develop')))
-      expect(ids.length).toBeGreaterThan(4)
-      expect(await buttons.evaluateAll(nodes => nodes.map(n => n.getAttribute('data-preview')))).toEqual(ids)
-      await expect.poll(() => buttons.locator('canvas').evaluateAll(nodes => nodes.slice(0, 4).every(n =>
-        (n as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, 384, 312).data.some(value => value > 0)))).toBe(true)
-      await page.screenshot({ path: info.outputPath(tab === '前艦橋' ? 'bridge.png' : 'aft.png') })
-    } else {
-      const next = page.locator('.sd-national-row[data-preview-active="false"]').first()
-      const before = await buttons.first().getAttribute('data-preview')
-      await next.locator('strong').first().click()
-      await expect(buttons.first()).not.toHaveAttribute('data-preview', before!)
-    }
+    const funnel = tab.endsWith('煙突')
+    const cards = page.locator('.sd-bridge-models .sd-national-row')
+    const ids = await cards.locator('[data-develop]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-develop')))
+    if (funnel) {
+      expect(ids).toHaveLength(28)
+      const size = tab === '煙突' ? 'small' : 'large'
+      expect(ids.every(id => id?.startsWith('part.funnel.' + size))).toBe(true)
+    } else expect(ids.length).toBeGreaterThan(4)
+    expect(await buttons.evaluateAll(nodes => nodes.map(n => n.getAttribute('data-preview')))).toEqual(ids)
+    await expect.poll(() => buttons.locator('canvas').evaluateAll(nodes => nodes.slice(0, 4).every(n =>
+      (n as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, 384, 312).data.some(value => value > 0)))).toBe(true)
+    const file = { 前艦橋: 'bridge', 後艦橋: 'aft', 機関: 'engine', 補助兵装: 'aux', 煙突: 'small', 大型煙突: 'large' }
+    await page.screenshot({ path: info.outputPath(file[tab as keyof typeof file] + '.png') })
     const button = buttons.first()
     await button.click()
     const initial = await pixels()
     expect(initial).toBeGreaterThan(0)
-    if (tab === '前艦橋') {
+    if (tab === '前艦橋' || tab === '機関' || tab === '補助兵装' || funnel) {
       await viewer.getByText('右回転').click()
       await expect.poll(pixels).not.toBe(initial)
       await viewer.getByText('視点を戻す').click()

@@ -1,4 +1,8 @@
 import type { MapObstacle } from '../simulation/types'
+import { CHART_SCALE, WORLD_SIZE, chartPoint, type ChartOrigin } from './sea-scale'
+
+export const COAST_SPAN = 16_000
+export const SAILING_MARGIN = 1_000
 
 // Original fictional coast profiles: long capes, deep bays, and uneven headlands.
 const PROFILES = [
@@ -30,7 +34,73 @@ export function naturalCoastline(obstacle: MapObstacle, variant: number, minimum
   return indexCoast(points)
 }
 
-export function indexCoast(points: { x: number; y: number }[]) {
+// Source simplification can move a clipped endpoint by 32 chart units.
+const cropTolerance = 32 * CHART_SCALE
+const cropSpan = COAST_SPAN * CHART_SCALE
+
+function cropSide(a: number, b: number, start: number) {
+  if (Math.max(a, b) <= start + cropTolerance) return -1
+  return Math.min(a, b) >= start + cropSpan - cropTolerance ? 1 : 0
+}
+
+function clippedEdge(a: Coast[number], b: Coast[number], origin: ChartOrigin) {
+  const dx = Math.abs(b.y - a.y) > 2 * cropTolerance ? cropSide(a.x, b.x, origin.x) : 0
+  const dy = Math.abs(b.x - a.x) > 2 * cropTolerance ? cropSide(a.y, b.y, origin.y) : 0
+  if (!dx && !dy) return null
+  const offset = dx ? origin.x : origin.y
+  const room = (dx + dy < 0 ? offset : WORLD_SIZE - offset - cropSpan) - SAILING_MARGIN
+  const length = Math.hypot(b.x - a.x, b.y - a.y)
+  // Cut inward if extending land would narrow the sailing lane.
+  const depth = room > 0 ? Math.min(length * .24, room, 12_000) : -Math.min(length * .16, 1_000)
+  return { dx, dy, length, depth }
+}
+
+// Only reshape edges that close the polygon against the source chart boundary.
+export function campaignCoast(outline: number[][], origin: ChartOrigin) {
+  const points = outline.map(([x, y]) => chartPoint(origin, x!, y!))
+  const edges = points.map((a, i) => clippedEdge(a, points[(i + 1) % points.length]!, origin))
+  if (!edges.some(Boolean)) return indexCoast(points)
+  const coast: { x: number; y: number }[] = []
+  points.forEach((a, i) => {
+    const prev = edges[(i + edges.length - 1) % edges.length]
+    const edge = edges[i]
+    if (!edge) {
+      coast.push(a)
+      return
+    }
+    const next = (i + 1) % edges.length
+    const b = points[next]!
+    const { length, depth, dx, dy } = edge
+    const steps = Math.max(4, Math.ceil(length / 550))
+    const joinedStart = depth > 0 && prev && prev.depth > 0
+    const joinedEnd = depth > 0 && (edges[next]?.depth ?? 0) > 0
+    if (joinedStart && prev.dx === dx) {
+      const reach = (prev.depth + depth) * .3
+      coast.push({ x: a.x + dx * reach, y: a.y + dy * reach })
+    } else if (joinedStart) {
+      // Join perpendicular cuts around the outside of the source corner.
+      for (let k = 0; k <= 8; k++) {
+        const angle = k * Math.PI / 16
+        const radius = .5 + .07 * Math.sin(k * 1.7 + i)
+        const from = prev.depth * radius * Math.cos(angle)
+        const to = depth * radius * Math.sin(angle)
+        coast.push({ x: a.x + prev.dx * from + dx * to, y: a.y + prev.dy * from + dy * to })
+      }
+    } else coast.push(a)
+    for (let j = 1; j < steps; j++) {
+      const t = j / steps
+      const tip = Math.min(joinedStart ? 1 : t * 3, joinedEnd ? 1 : (1 - t) * 3)
+      const phase = (a.x - origin.x + a.y - origin.y + length * t) / 1000
+      const relief = .56 + .23 * Math.sin(phase * .21) + .12 * Math.sin(phase * .49)
+        + .06 * Math.cos(phase * 1.13) + .03 * Math.sin(phase * 2.51)
+      const reach = depth * relief * (depth < 0 ? tip : Math.sqrt(tip * (2 - tip)))
+      coast.push({ x: a.x + (b.x - a.x) * t + dx * reach, y: a.y + (b.y - a.y) * t + dy * reach })
+    }
+  })
+  return indexCoast(coast)
+}
+
+function indexCoast(points: { x: number; y: number }[]) {
   const xs = points.map(p => p.x), ys = points.map(p => p.y)
   coastBounds.set(points, { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) })
   return points

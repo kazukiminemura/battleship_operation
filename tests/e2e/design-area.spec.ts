@@ -365,12 +365,17 @@ for (const [name, category, from, to] of [
     await page.locator('[data-panel=design]').click()
     const button = (label: string) => page.getByRole('button', { name: label, exact: true })
     const parts = page.locator('button.sd-hlg-component--' + category)
-    await button(from).click()
     await openPartShortcuts(page)
+    if (category === 'bridge') {
+      await parts.click()
+      await button('削除').click()
+    }
+    await button(from).click()
     if (category === 'bridge') await expect(button(name + 'を配置')).toContainText('幅5 × 長さ7マス')
+    const initialCount = category === 'bridge' ? 0 : 1
     await button(name + 'を配置').click()
-    await expect(parts).toHaveCount(1)
-    await parts.first().hover()
+    await expect(parts).toHaveCount(initialCount)
+    await page.locator('button.sd-hlg-component--funnel').first().hover()
     await expect(page.locator('.sd-part-cursor > svg')).toHaveCSS('color', 'rgb(255, 82, 82)')
     await page.locator('.sd-hlg-cell--valid').first().hover()
     const outline = page.locator('.sd-ghost-outline')
@@ -378,7 +383,7 @@ for (const [name, category, from, to] of [
     expect(await outline.evaluate(svg => [...svg.parentElement!.children].every(other =>
       other === svg || !(Number(getComputedStyle(other).zIndex) >= Number(getComputedStyle(svg).zIndex))))).toBe(true)
     await page.locator('.sd-hlg-cell--valid').first().click()
-    await expect(parts).toHaveCount(2)
+    await expect(parts).toHaveCount(initialCount + 1)
     await parts.last().click()
     const selected = page.locator('.sd-hlg-component--selected')
     const original = await selected.getAttribute('style')
@@ -398,7 +403,7 @@ for (const [name, category, from, to] of [
       await page.getByLabel('部品の分類').selectOption(category)
       await page.locator('button.sd-hlg-part', { hasText: name }).first().click()
       await button('候補に置く').click()
-      await expect(parts).toHaveCount(2)
+      await expect(parts).toHaveCount(initialCount + 1)
       await button('取り消し').click()
     }
   })
