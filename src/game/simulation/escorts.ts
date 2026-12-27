@@ -7,7 +7,7 @@ import type { CombatState, Command } from './types'
 
 export { escortProjects, type EscortRole } from '../data/escort-projects'
 export { deployEscorts, deployTransport, TRANSPORT_ID } from './escort-deployment'
-export { cycleEscort, cycleFleetOrder, fleetOrderLabel, selectedEscort, type FleetOrder } from './fleet-orders'
+export { cycleEscort, cycleFleetOrder, fleetOrderLabel, type FleetOrder } from './fleet-orders'
 
 export function escortCommands(state: CombatState): Command[] {
   const leader = state.entities.get('ship.player')

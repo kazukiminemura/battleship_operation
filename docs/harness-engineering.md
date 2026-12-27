@@ -125,7 +125,7 @@ shell 側でも責務を混ぜない。例として rendering は以下のよう
 - `projectile-renderer`: 弾種ごとの見た目と軌道
 - `wake-renderer`: 航跡履歴と航跡描画
 - `effects-renderer`: 着弾、爆発、煙などの演出
-- `ship-rendering-data`: 見た目専用の艦寸法と形状分類
+- [ship-dimensions.ts](../src/game/data/ship-dimensions.ts) は描画と戦闘で共有する艦寸法と形状分類を扱う。
 
 ### Event Log First
 

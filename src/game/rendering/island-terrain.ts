@@ -1,8 +1,6 @@
 import type { MapObstacle } from '../simulation/types'
 import { islandCoast, type createIslandSurface } from './island-surface'
 
-export { createIslandSurface, islandCoast } from './island-surface'
-
 type Surface = ReturnType<typeof createIslandSurface>
 type Tile = Omit<Surface, 'pixels'> & { canvas: HTMLCanvasElement }
 

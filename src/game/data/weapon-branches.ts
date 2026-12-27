@@ -4,7 +4,7 @@ function branch(key: string, name: string, parent: string, parts: string) {
   return { key, name, parent, ids: parts.split(' ').map(id => 'part.weapon.weapon.' + id) }
 }
 
-export const defenseGroups = [
+const defenseGroups = [
   { name: '副砲・速射砲', columns: [
     branch('A', '副砲・両用砲', '', 'secondary.100mm.cl secondary.127mm.twin secondary.127mm.dual secondary.152mm.twin secondary.127mm.bb'),
     branch('B', '速射砲', 'A01', 'secondary.rapid.76mm secondary.rapid.88mm secondary.rapid.102mm secondary.rapid.114mm secondary.127mm.rapid secondary.rapid.152mm'),
@@ -31,7 +31,7 @@ export const starterDepth = 'part.weapon.weapon.torpedo.depth'
 export const rocketDepth = 'part.weapon.weapon.torpedo.asw.depth'
 const sizes = [324, 450, 483, 533, 560, 610, 680, 740, 800, 1000]
 const torpedoes = (kind: string) => sizes.map(size => 'torpedo.' + size + 'mm.' + kind).join(' ')
-export const torpedoGroups = [
+const torpedoGroups = [
   { name: '通常・酸素・誘導', columns: [
     branch('T', '通常魚雷', '', 'torpedo.560mm.standard torpedo.610mm.dd torpedo.610mm.cl torpedo.680mm.standard torpedo.740mm.standard torpedo.800mm.standard torpedo.1000mm.standard torpedo.610mm.bb'),
     branch('O', '酸素魚雷', 'T01', torpedoes('oxygen')),

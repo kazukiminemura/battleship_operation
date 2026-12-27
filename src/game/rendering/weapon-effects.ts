@@ -6,7 +6,7 @@ import { batteryColor } from './facility-art'
 import type { CombatEvent, CombatState, Entity, MapObstacle, ProjectileEntity, WeaponType } from '../simulation/types'
 import { isOnLand } from '../simulation/movement'
 import { renderProjectile as renderProjectileEntity } from './projectile-renderer'
-import { SHIP_SHAPES } from './ship-rendering-data'
+import { SHIP_SHAPES } from '../data/ship-dimensions'
 import { type BattleLayer, signedNoise } from './battle-layer'
 
 export function renderWaterSplashes(view: BattleLayer, events: CombatEvent[], tick: number, obstacles: readonly MapObstacle[]): void {

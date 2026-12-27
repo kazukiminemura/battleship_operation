@@ -108,7 +108,7 @@
 - `projectile-renderer.ts`: projectile の軌道と弾種別の描画
 - `wake-renderer.ts`: 艦の航跡履歴と航跡描画
 - `effects-renderer.ts`: 爆発、着弾、水柱、砂煙などの演出描画
-- `ship-rendering-data.ts`: 艦の描画寸法と形状分類
+- [ship-dimensions.ts](../src/game/data/ship-dimensions.ts) で描画と戦闘が使う艦寸法と形状分類を定義する。
 
 避ける例:
 

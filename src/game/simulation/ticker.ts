@@ -1,7 +1,7 @@
 export const TICKS_PER_SECOND = 30
-export const TICK_DT = 1 / TICKS_PER_SECOND
+const TICK_DT = 1 / TICKS_PER_SECOND
 
-export interface TickerOptions {
+interface TickerOptions {
   onTick: (tick: number) => void
   onRender: (alpha: number) => void
 }
@@ -12,11 +12,8 @@ export class FixedTicker {
   private tickCount = 0
   private running = false
   private rafId = 0
-  private options: TickerOptions
 
-  constructor(options: TickerOptions) {
-    this.options = options
-  }
+  constructor(private readonly options: TickerOptions) {}
 
   start(): void {
     this.running = true

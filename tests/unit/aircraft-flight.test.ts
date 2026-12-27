@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { createInitialState } from '../../src/game/data/masterdata'
-import { sortie, stepAircraft } from '../../src/game/simulation/aircraft'
+import { sortie } from '../../src/game/simulation/aircraft-launch'
+import { stepAircraft } from '../../src/game/simulation/aircraft'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
 it('checks attack and return range before movement but releases one bomb after movement', () => {

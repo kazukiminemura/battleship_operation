@@ -1,6 +1,6 @@
 import { TEST_SHIP } from '../data/debug-batteries'
 import type { ShipEntity } from '../simulation/types'
-import { scaledShipDims } from './ship-rendering-data'
+import { scaledShipDims } from '../data/ship-dimensions'
 import type { ThreeBattlefieldRenderer } from './three-battlefield-renderer'
 import { type DamageSmokeRenderer, damageSmokeLevel } from './damage-smoke'
 import { type BattleLayer, signedNoise, renderTargetLabel } from './battle-layer'

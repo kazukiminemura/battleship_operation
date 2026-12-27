@@ -24,7 +24,7 @@ export function researchSpeed(part: HLGPartDefinition, config: WeaponConfig) {
   return speed === null ? '瞬着' : speed + ' m/s'
 }
 
-export function researchSummary(parts: HLGPartDefinition[]) {
+function researchSummary(parts: HLGPartDefinition[]) {
   const configs = parts.flatMap(part => researchWeapon(part) ?? [])
   if (!configs.length) {
     const weights = parts.map(p => p.weight)

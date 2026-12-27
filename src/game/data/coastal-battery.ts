@@ -1,5 +1,5 @@
 export const FIRST_AIR_STAGE = 31
-export const COASTAL_BATTERY = 'building.battery'
+const COASTAL_BATTERY = 'building.battery'
 
 type BatteryKind = 'gun' | 'missile' | 'laser'
 type Tier = 1 | 2 | 3

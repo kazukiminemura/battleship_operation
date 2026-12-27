@@ -5,7 +5,7 @@ import { TICKS_PER_SECOND } from './ticker'
 import { safeYaw, type Turret } from './turret-clearance'
 import { resolveTurretOrders, type TurretOrder } from './turret-orders'
 
-export { reach, safeYaw, turretHousing, type DeckBox, type Turret } from './turret-clearance'
+export { safeYaw, type DeckBox, type Turret } from './turret-clearance'
 export { fireSlot, turretSlot } from './turret-orders'
 
 export interface TraverseState { mounts: Turret[]; orders: TurretOrder[] }

@@ -2,7 +2,7 @@ import { nationalHulls } from './national-hulls'
 import type { WeaponType } from '../simulation/types'
 import type { PlayerShipType } from './masterdata'
 
-export interface HullSlot {
+interface HullSlot {
   id: string
   label: string
   x: number  // -1 (port) to 1 (starboard)

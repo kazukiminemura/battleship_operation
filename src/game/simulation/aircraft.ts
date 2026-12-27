@@ -2,8 +2,6 @@ import type { AircraftEntity, CombatState, ProjectileEntity, ShipEntity } from '
 import { advanceAircraft } from './aircraft-flight'
 import { launchScheduledAircraft } from './aircraft-launch'
 
-export { sortie, launchCarrierWing } from './aircraft-launch'
-
 function releaseBomb(state: CombatState, plane: AircraftEntity, player: ShipEntity): void {
   const flight = 24
   const aim = { x: player.pos.x + player.vel.x * flight, y: player.pos.y + player.vel.y * flight, z: 0 }

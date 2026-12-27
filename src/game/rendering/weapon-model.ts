@@ -1,8 +1,8 @@
 import { isGunMount, normalizedMountHeight, type GunMountGeometry } from '../data/gun-mount-geometry'
 import * as THREE from 'three'
-import type { DesignedWeapon as ShipDesignerPreviewWeapon } from '../data/ship-design-layout'
+import type { DesignedWeapon } from '../data/ship-design-layout'
 import type { HullCatalogEntry } from '../data/hull-catalog'
-import { SHIP_SHAPES, modelDimensions, shipLengthToBeam } from './ship-rendering-data'
+import { SHIP_SHAPES, modelDimensions, shipLengthToBeam } from '../data/ship-dimensions'
 import { historicalProfile } from './historical-ship-profiles'
 import { bowSheer } from './naval-geometry'
 import { BLENDER_REFERENCE_LENGTH, blenderShipPart, type FleetKind } from './blender-battleship'
@@ -48,7 +48,7 @@ export function deckRise(y: number, h: number) {
   return bowSheer(.5 - y * MOUNT_LENGTH_SCALE, h)
 }
 
-export function addWeapon(ship: THREE.Group, weapon: ShipDesignerPreviewWeapon, { l, w, h, profile }: ReturnType<typeof shipFrame>,
+export function addWeapon(ship: THREE.Group, weapon: DesignedWeapon, { l, w, h, profile }: ReturnType<typeof shipFrame>,
   seatY = h * .44 + deckRise(weapon.mount.y, h)) {
   // Grid compression positions mounts only. Rotating a weapon must not stretch it.
   const units = weapon.designDimensions ? MODEL_UNITS_PER_METRE : l / 242
@@ -93,7 +93,7 @@ export function addWeapon(ship: THREE.Group, weapon: ShipDesignerPreviewWeapon, 
   ship.add(mount)
 }
 
-function createWeapon(weapon: ShipDesignerPreviewWeapon, modelScale: number): THREE.Group {
+function createWeapon(weapon: DesignedWeapon, modelScale: number): THREE.Group {
   const barrels = barrelsFor(weapon)
   // Custom guns without a bore profile use the same donor mesh on all hulls.
   const donor = weapon.type === 'gun' ? 'cruiser' : undefined
@@ -313,7 +313,7 @@ function missileRack(barrels: number): THREE.Group {
   return group
 }
 
-function barrelsFor(weapon: ShipDesignerPreviewWeapon): number {
+function barrelsFor(weapon: DesignedWeapon): number {
   if (weapon.barrels) return barrelCount(weapon.type, weapon.barrels)
   if (weapon.id.includes('single') || weapon.id === 'weapon.gun.76mm.patrol' || weapon.id === 'weapon.gun.40mm.boat') return 1
   if (weapon.id.includes('twin')) return 2

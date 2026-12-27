@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pointInCoast } from '../../src/game/data/coastlines'
-import { createIslandSurface } from '../../src/game/rendering/island-terrain'
+import { createIslandSurface } from '../../src/game/rendering/island-surface'
 import { projectilePixelSize, projectileVisualPoint, shellDisplaySize } from '../../src/game/rendering/projectile-renderer'
 import { worldUnitsPerMetre } from '../../src/game/data/ship-dimensions'
 import type { ProjectileEntity } from '../../src/game/simulation/types'

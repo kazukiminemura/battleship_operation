@@ -39,7 +39,7 @@ simulation の勝敗・ダメージ・seed付き乱数は音響のために変�
 
 ## 素材の出典と公開前の確認
 
-- **既存BGM**: `music/maou_bgm_neorock*.mp3`。`src/game/ui/startscreen.ts` に魔王魂のクレジット表示がある。ただし、リポジトリ内では各音源の取得元URL・適用利用条件の記録を確認できなかった。帰属表示があることと、個別ファイルの条件確認は区別する。
+- 現在の同梱BGMは[オリジナル音源](../src/assets/audio/patrol/README.md)を使用する。[選曲処理](../src/game/audio/music-tracks.ts)から参照されなくなった旧BGM10曲は削除した。
 - **既存砲撃サンプル**: `src/assets/audio/cannon/cannon-*.mp3` の5件。出典・取得経緯・利用条件の記録を確認できなかった。作者または取得元への確認が必要。ファイル名から出典や許諾を推測しない。
 - **既存爆発音**: `src/assets/audio/soundeffect-lab/README.md` に効果音ラボの出典と商用利用・クレジット不要の説明がある。このレビューでは最新の利用条件までは再照合していない。
 - **既存音声**: AivisSpeechの両READMEに音声モデル「阿井田 茂」と生成方法がある。モデル固有の利用条件・必要表示までは記録されていないため確認を残す。

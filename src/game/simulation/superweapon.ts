@@ -1,4 +1,4 @@
-import { launchCarrierWing } from './aircraft'
+import { launchCarrierWing } from './aircraft-launch'
 import { FIRST_AIR_STAGE } from '../data/coastal-battery'
 import { FLAGSHIP_ID } from './mission'
 import { TICKS_PER_SECOND } from './ticker'

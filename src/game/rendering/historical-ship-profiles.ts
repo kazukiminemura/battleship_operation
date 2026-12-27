@@ -1,5 +1,5 @@
 import dimensions from '../data/historical-dimensions.json'
-import { shipLengthToBeam, type ShipShapeClass } from './ship-rendering-data'
+import { shipLengthToBeam, type ShipShapeClass } from '../data/ship-dimensions'
 
 export interface HistoricalShipProfile {
   kind: 'destroyer' | 'cruiser' | 'battleship'

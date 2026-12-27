@@ -7,7 +7,7 @@ export function hasEscortControls(state: CombatState) {
   })
 }
 
-export const COMMAND_BUTTONS = [
+const COMMAND_BUTTONS = [
   ['speed.up', '増速 W'], ['speed.down', '減速 S'],
   ['turn.left', '左旋回 ←'], ['turn.right', '右旋回 →'],
   ['weapon.next', '兵装切替 Space'], ['pause', '一時停止 P'],

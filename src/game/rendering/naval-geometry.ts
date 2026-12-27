@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 /** Shared deck edge: +X is the bow, Y is height, Z is beam. */
-export function hullHalfWidth(u: number, beam: number): number {
+function hullHalfWidth(u: number, beam: number): number {
   const stern = Math.sqrt(Math.max(0, 1 - Math.pow(1 - Math.min(1, u / 0.22), 2)))
   const bow = Math.pow(Math.sin(Math.min(1, (1 - u) / 0.36) * Math.PI / 2), 0.85)
   return beam * 0.5 * stern * bow
