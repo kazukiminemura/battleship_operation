@@ -55,7 +55,8 @@ export default defineConfig(({ mode }) => ({
             { name: 'ui', test: /node_modules/ },
             { name: 'coasts', test: /campaign-coasts\.json$/ },
             { name: 'models', entriesAware: true, test: /\.json$/ },
-            { name: 'designer', entriesAware: true, test: /\/designer\// },
+            // Let small shared modules and the lazy research entry stay in their natural chunks.
+            { name: 'designer', entriesAware: true, minSize: 160_000, test: /\/designer\// },
           ],
         },
       },

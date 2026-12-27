@@ -53,7 +53,7 @@ function TechNode({ icon, name, effect, cost, credits, done, requires, onBuy, re
   </button>
 }
 
-export function ResearchTree({ progress, onChange, shipType }: Props) {
+export default function ResearchTree({ progress, onChange, shipType }: Props) {
   const [mode, setMode] = useState<'equipment' | 'ships' | 'base' | 'fleet' | 'relics'>('equipment')
   const [id, setId] = useState<Research>('guns')
   const track = researchTracks.find(t => t.id === id)!

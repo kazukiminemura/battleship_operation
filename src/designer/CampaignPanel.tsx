@@ -4,10 +4,9 @@ import { approachFirepower, type Approach } from '../game/data/approach'
 import { approachLabels } from '../game/ui/approach-labels'
 import { masteryGoal, masteryValue } from '../game/campaign/mastery'
 import type { PlayerShipType } from '../game/data/masterdata'
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { sortieStage } from '../game/campaign/career'
 import { OperationChart } from '../game/ui/operation-chart'
-import { ResearchTree } from './ResearchTree'
 import { CareerPanel, DifficultyPicker } from './CareerPanel'
 import type { HLGDesign } from './hlg-system'
 import { escortProjects } from '../game/simulation/escorts'
@@ -18,6 +17,8 @@ import { campaignStory } from '../game/data/campaign-story'
 import { campaignPhases, phaseFor } from '../game/data/campaign-phases'
 import { StationNav, type Destination, type Station } from './StationNav'
 import './CampaignPanel.css'
+
+const ResearchTree = lazy(() => import('./ResearchTree'))
 
 interface Props {
   panel: Exclude<Station, 'design'>
@@ -63,7 +64,9 @@ export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed,
     <div className={`sd-campaign-body sd-campaign-${panel}`}>
       {panel === 'sea' && <SeaOrders progress={progress} onChange={onChange} />}
       {panel === 'fleet' && <FleetOrders design={design} progress={progress} onChange={onChange} />}
-      {panel === 'tech' && <ResearchTree shipType={shipType} progress={progress} onChange={onChange} />}
+      {panel === 'tech' && <Suspense fallback={<p role="status">技術開発を読み込み中…</p>}>
+        <ResearchTree shipType={shipType} progress={progress} onChange={onChange} />
+      </Suspense>}
     </div>
   </dialog>
 }
