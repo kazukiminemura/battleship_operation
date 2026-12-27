@@ -4,7 +4,7 @@ import { approachFirepower, type Approach } from '../game/data/approach'
 import { approachLabels } from '../game/ui/approach-labels'
 import { masteryGoal, masteryValue } from '../game/campaign/mastery'
 import type { PlayerShipType } from '../game/data/masterdata'
-import { lazy, Suspense, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { sortieStage } from '../game/campaign/career'
 import { OperationChart } from '../game/ui/operation-chart'
 import { CareerPanel, DifficultyPicker } from './CareerPanel'
@@ -13,7 +13,7 @@ import { escortProjects } from '../game/simulation/escorts'
 import { stations } from '../game/simulation/escort-formation'
 import { rankAt } from '../game/campaign/rank'
 import { operationBrief } from '../game/simulation/operations'
-import { approachPayout, relics, victoryPoints, type CampaignProgress } from '../game/campaign/progress'
+import { approachPayout, developedEscorts, eligibleEscorts, escortCount, relics, victoryPoints, type CampaignProgress } from '../game/campaign/progress'
 import { campaignStages } from '../game/data/campaign-stages'
 import { campaignStory } from '../game/data/campaign-story'
 import { campaignPhases, phaseFor } from '../game/data/campaign-phases'
@@ -40,6 +40,12 @@ const baseEscortOptions = [
   { id: 'torpedo', label: '雷撃', attack: '魚雷攻撃' },
 ] as const
 const escortName = (label: string) => label.endsWith('艦') ? label : label + '艦'
+const formationGrid = [
+  7, 9, 8,
+  3, '↑ 前方', 4,
+  1, '自艦', 2,
+  5, '↓ 後方', 6,
+] as const
 
 export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed, shipType, design, guide, deployButton }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -55,7 +61,7 @@ export function CampaignPanel({ panel, onSelect, progress, onChange, saveFailed,
       <StationNav current={panel} onSelect={onSelect} />
       <span className="sd-campaign-summary" aria-live="polite">
         {panel === 'sea' && <>第{progress.stage}海域</>}
-        {panel === 'fleet' && <>僚艦 {progress.escorts.length} / {rankAt(progress.totalScore).escortLimit}</>}
+        {panel === 'fleet' && <>僚艦 {escortCount(progress)} / {rankAt(progress.totalScore).escortLimit}</>}
         {panel === 'tech' && <>資金 <strong>{progress.credits.toLocaleString('ja-JP')}</strong></>}
       </span>
       {deployButton}
@@ -161,44 +167,66 @@ function SeaOrders({ progress, onChange }: Pick<Props, 'progress' | 'onChange'>)
 function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'progress' | 'onChange'>) {
   const { equipped, escorts } = progress
   const { name, escortLimit, nextEscort } = rankAt(progress.totalScore)
-  const escortStations = stations.slice(0, escortLimit)
+  const [selected, select] = useState<number | null>(null)
+  const count = escortCount(progress)
+  const full = count >= escortLimit
+  const occupied = selected !== null && !!escorts[selected]
+  const atLimit = full && !occupied
+  function assign(role: CampaignProgress['escorts'][number], moveTo?: number) {
+    const index = selected ?? stations.findIndex((_, i) => !escorts[i])
+    const next = [...escorts]
+    if (moveTo !== undefined) next[moveTo] = escorts[index]!
+    next[index] = role
+    onChange({ ...progress, escorts: eligibleEscorts(progress, next) })
+    select(null)
+  }
+  function choose(index: number) {
+    if (occupied && selected !== index) assign(escorts[index] ?? null, index)
+    else select(selected === index ? null : index)
+  }
   const activeRelic = relics.find(relic => relic.id === equipped)
-  const developed = escortProjects.filter(role => progress.equipment.includes(role.id))
+  const developed = developedEscorts(progress)
   const escortOptions = [...baseEscortOptions, ...developed]
   return <>
     <section aria-labelledby="sd-escort-heading">
       <div className="sd-campaign-label">
         <h3 id="sd-escort-heading">僚艦</h3>
-        <span aria-live="polite">自艦 1隻 ＋ 僚艦 {escorts.length} / {escortStations.length}隻</span>
+        <span aria-live="polite">自艦 1隻 ＋ 僚艦 {count} / {escortLimit}隻</span>
       </div>
       {progress.career?.difficulty === 'solo' && <p role="status">単艦挑戦中。編成を保存し、僚艦は出撃しません。</p>}
       <p>{name}の指揮上限は{escortLimit}隻。{nextEscort
         ? `あと${(nextEscort.score - progress.totalScore).toLocaleString('ja-JP')}点で${nextEscort.name}に昇進すると、${nextEscort.escortLimit}隻まで編成できます。`
         : '僚艦の全枠が解放されています。'}</p>
-      <p>技術開発 → 改装・僚艦 → 僚艦　{developed.length} / {escortProjects.length} 開発済み</p>
-      <div className="sd-escort-grid sd-escort-options">
+      <div className="sd-escort-grid sd-formation" role="group" aria-label="僚艦の配置">
+        {formationGrid.map(position => {
+          if (typeof position === 'string') return <span key={position} data-flagship={position === '自艦'}>{position}</span>
+          const index = position - 1
+          const role = escortOptions.find(option => option.id === escorts[index])
+          return <button key={index} type="button" data-station={index} data-filled={!!role}
+            disabled={atLimit && !role} aria-pressed={selected === index}
+            onClick={() => choose(index)}>
+            <b>{position}　{stations[index]!.label}</b>
+            <small>{role ? escortName(role.label) : occupied ? '移動先' : '空き'}</small>
+          </button>
+        })}
+      </div>
+      <div className="sd-formation-action">
+        <span role="status">{selected === null
+          ? full ? '配置した艦を選んで移動・交代・解除' : 'マスを選んで配置。艦だけ選ぶと空きマスに自動配置'
+          : stations[selected]!.label + (occupied ? 'を選択中。別のマスで移動・交換、下の艦で交代' : 'に配置する艦を選択')}</span>
+        {occupied && <button type="button" onClick={() => assign(null)}>外す</button>}
+        {selected !== null && <button type="button" onClick={() => select(null)}>取消</button>}
+      </div>
+      <div className="sd-escort-grid sd-escort-options" role="group" aria-label="配置する僚艦">
         {escortOptions.map(role => (
-          <button key={role.id} type="button" data-escort={role.id} disabled={escorts.length >= escortStations.length}
-            aria-label={escortName(role.label) + 'を追加　' + role.attack}
-            onClick={() => onChange({ ...progress, escorts: [...escorts, role.id] })}>
-            <b>＋ {role.label}</b><small>{role.attack}</small>
+          <button key={role.id} type="button" data-escort={role.id} disabled={atLimit}
+            aria-label={escortName(role.label) + (occupied ? 'に交代' : 'を追加') + '　' + role.attack}
+            onClick={() => assign(role.id)}>
+            <b>{occupied ? '交代 ' : '＋ '}{role.label}</b><small>{role.attack}</small>
           </button>
         ))}
       </div>
-      <div className="sd-escort-grid">
-        {escortStations.map(({ label: station }, index) => {
-          const role = escortOptions.find(option => option.id === escorts[index])
-          return role
-            ? <button key={index} type="button" data-remove-escort={index}
-                aria-label={`僚艦${index + 1}　${station}の${escortName(role.label)}を外す`}
-                onClick={() => onChange({ ...progress, escorts: escorts.filter((_, i) => i !== index) })}>
-                <b>{index + 1}　{station}</b><small>{role.label}を外す</small>
-              </button>
-            : <span key={index}>{index + 1}　{station}<small>空き</small></span>
-        })}
-      </div>
-      <p>{escorts.length === escortStations.length ? '入れ替えるには僚艦を外してください。'
-        : escorts.length ? '同じ役割の僚艦も追加できます。' : '現在は単艦で出撃します。役割を選んで僚艦を追加できます。'}</p>
+      <p>技術開発 → 改装・僚艦 → 僚艦　{developed.length} / {escortProjects.length} 開発済み</p>
       <p>技術開発 → レア装備　{activeRelic ? activeRelic.name + 'を搭載中' : '未搭載'}</p>
     </section>
     <CareerPanel design={design} progress={progress} />

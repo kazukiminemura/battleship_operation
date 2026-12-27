@@ -13,7 +13,7 @@ it.each(['destroyer', 'cruiser', 'battleship'] as const)(
     const design = defaultHLGDesign(hull)
     const starter = design.components.find(component => component.category === 'funnel')!
     const parts = HLG_PARTS.filter(p => p.category === 'funnel' && p.allowedShipClasses.includes(type))
-    expect(parts).toHaveLength(type === 'destroyer' ? 28 : 56)
+    expect(parts).toHaveLength(type === 'cruiser' ? 56 : 28)
     for (const part of parts) {
       const component = { ...starter, partId: part.partId }
       const rect = componentRect(component, part)
@@ -36,12 +36,12 @@ it.each(['destroyer', 'cruiser', 'battleship'] as const)(
     }
   })
 
-it('gives both prototype cruiser funnels a larger deck footprint than the destroyer stack', () => {
+it('gives the heavy cruiser funnel a larger deck footprint than the destroyer stack', () => {
   const sizes = (id: string) => {
     const hull = HULL_CATALOG.find(entry => entry.templateId === id)!
     return defaultHLGDesign(hull).components.filter(c => c.category === 'funnel')
       .map(c => HLG_PART_BY_ID[c.partId]!.footprint)
   }
   expect(sizes('hull.destroyer.basic')).toEqual([{ w: 3, h: 3 }])
-  expect(sizes('hull.cruiser.player')).toEqual([{ w: 5, h: 7 }, { w: 5, h: 7 }])
+  expect(sizes('hull.cruiser.player')).toEqual([{ w: 7, h: 9 }])
 })

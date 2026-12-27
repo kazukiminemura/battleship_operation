@@ -57,8 +57,10 @@ test('fits both researched AA structures to a heavy cruiser but not a light crui
   const variant = page.getByLabel('配置時の仕様')
   await expect(variant).toHaveValue('normal')
   await expect(page.getByRole('button', { name: '大型艦橋を1基追加' })).toBeVisible()
-  // Small and large funnels cannot be mixed. Replace both original stacks with one AA funnel.
-  for (const category of ['funnel', 'funnel', 'bridge']) {
+  const smallStack = page.getByRole('button', { name: '小型煙突Iを1基追加', exact: true })
+  await expect(smallStack).toHaveCount(0)
+  // Replace the stock large funnel and bridge with their AA variants.
+  for (const category of ['funnel', 'bridge']) {
     await page.locator('button.sd-hlg-component--' + category).first().click()
     await page.getByRole('button', { name: '削除', exact: true }).click()
   }
@@ -82,6 +84,7 @@ test('fits both researched AA structures to a heavy cruiser but not a light crui
   await selectHull(page, 'hull.cruiser.light')
   await page.getByRole('button', { name: '追加', exact: true }).click()
   await expect(page.getByRole('button', { name: '小型艦橋を1基追加' })).toBeVisible()
+  await expect(smallStack).toBeVisible()
   await expect(variant).toHaveCount(0)
   await expect(page.getByRole('button', { name: /（対空仕様）を1基追加/ })).toHaveCount(0)
 })

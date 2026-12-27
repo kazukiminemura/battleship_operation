@@ -3,7 +3,8 @@ import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { bridgeShape } from '../game/data/bridge-shape'
 import { LIGHT_CRUISER_ID, STARTER_TORPEDO_TUBES, standardTorpedoReloadSeconds as torpedoReload } from '../game/data/default-armament'
 import { engineSeries } from '../game/data/propulsion'
-import { exhaustParts } from '../game/data/exhaust'
+import { funnelShape } from '../game/data/funnel-shape'
+import { allowsSmallFunnel, exhaustParts } from '../game/data/exhaust'
 import { bridgeModels, equipmentSeries, bridgeMark } from '../game/data/equipment-series'
 import { specifications } from '../game/data/extended-weapons'
 import { isDebugBattery } from '../game/data/debug-batteries'
@@ -181,6 +182,7 @@ export const HLG_PARTS: HLGPartDefinition[] = [
 
 export function fitsHullClass(part: HLGPartDefinition, hull: HullCatalogEntry) {
   return part.allowedShipClasses.includes(hull.shipType) &&
+    (part.category !== 'funnel' || funnelShape(part.partId)?.size !== 'small' || allowsSmallFunnel(hull)) &&
     (hull.templateId !== LIGHT_CRUISER_ID || !gallerySection(part.partId))
 }
 

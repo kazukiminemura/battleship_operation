@@ -1,5 +1,5 @@
 import { engineSeries } from '../data/propulsion'
-import { exhaustSeries } from '../data/exhaust'
+import { exhaustSeries, starterFunnels } from '../data/exhaust'
 import { isWeaponFamily, machinegunGroup, rocketDepth, starterDepth, starterMine, weaponModels } from '../data/weapon-branches'
 import { auxiliaryGroups, auxiliaryEntry, auxiliaryMilestones } from '../data/auxiliary-research'
 import { firstGun, gunRewards } from '../data/gun-research'
@@ -171,13 +171,13 @@ const machinegunProject = {
   }),
 }
 
-// The first light steam plant and small funnel are supplied with every prototype.
+// Supply both basic funnel sizes so every hull can exhaust its starter plant.
 const enginePrices = {
   boiler: [0, 100, 150, 250, 400, 600, 800],
   turbine: [0, 100, 150, 250, 400, 600, 800],
   gas: [300, 500, 650, 900, 1200],
   nuclear: [650, 1000, 1300, 1600, 2000],
-  small: [0, 70, 100, 130, 200, 300, 400],
+  small: [50, 70, 100, 130, 200, 300, 400],
   large: [130, 160, 230, 330, 450, 600, 800],
 }
 const engineProjects = [engineSeries, exhaustSeries].map((series, group) => {
@@ -185,7 +185,7 @@ const engineProjects = [engineSeries, exhaustSeries].map((series, group) => {
   const rewards = series.map(({ key, name, models }, column) => {
     const levels = models.map(({ partId }, index) => ({
       id: partId, mark: 'ⅠⅡⅢⅣⅤⅥⅦ'[index]!,
-      cost: key === 'small' && !index && partId !== 'part.funnel.small' ? 50 : enginePrices[key][index]!,
+      cost: starterFunnels.includes(partId) ? 0 : enginePrices[key][index]!,
       requires: models[index - 1]?.partId ?? null, partIds: [partId], legacy: [] as string[],
     }))
     return { id: projectId + '.' + (column + 1), projectId, name, cost: levels[0]!.cost,
@@ -312,7 +312,7 @@ export function restoreEquipment(value: unknown): string[] {
   }
   // Preserve separately paid AA variants from saves predating the weapon unlock.
   for (const [id, requires] of Object.entries(legacyAA)) {
-    if (ids.has(id) && hasLevel(valid, requires)) valid.push(id)
+    if (ids.has(id) && ids.has(requires) && hasLevel(valid, requires)) valid.push(id)
   }
   for (const { id, requires } of fleetProjects) {
     if (ids.has(id) && (!requires || valid.includes(requires))) valid.push(id)

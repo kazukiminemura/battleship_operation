@@ -1,3 +1,4 @@
+import { starterFunnels } from '../game/data/exhaust'
 import { starterSensors } from '../game/data/equipment-series'
 import { equipmentProjects, equipmentTreeIds } from '../game/campaign/equipment'
 import type { PlayerShipType } from '../game/data/masterdata'
@@ -21,7 +22,7 @@ const titles: Record<TreeId, [string, ...string[]]> = {
 const starterParts = new Set([
   ...Object.values(starterWeapons).map(w => 'part.weapon.' + w.id),
   starterMine, ...starterSensors,
-  'part.bridge.dd', 'part.boiler.light', 'part.turbine.light', 'part.funnel.small',
+  'part.bridge.dd', 'part.boiler.light', 'part.turbine.light', ...starterFunnels,
 ])
 
 export function isStarterPart(partId: string, _shipType: PlayerShipType) {

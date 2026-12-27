@@ -9,6 +9,7 @@ import type { PlayerShipType } from '../data/masterdata'
 import { activeRefits } from './equipment'
 import { systemRatings } from '../data/system-ratings'
 import { applyRefits } from './refits'
+import { stations } from '../simulation/escort-formation'
 import { deployEscorts, escortProjects, type EscortRole } from '../simulation/escorts'
 import { campaignStages } from '../data/campaign-stages'
 import { phaseFor } from '../data/campaign-phases'
@@ -23,7 +24,8 @@ export interface CampaignProgress {
   armaments?: Record<string, number>
   career?: Career
   approach?: Approach
-  escorts: EscortRole[]
+  // Null keeps later ships at their assigned stations.
+  escorts: (EscortRole | null)[]
   stage: number
   unlocked: number
   credits: number
@@ -207,11 +209,28 @@ export function settleMission(p: CampaignProgress, state: CombatState, design?: 
   return { progress, reward }
 }
 
-export function eligibleEscorts(p: CampaignProgress, roles: readonly unknown[]): EscortRole[] {
-  return roles.filter((role): role is EscortRole =>
-    role === 'guard' || role === 'aa' || role === 'torpedo' ||
-    (typeof role === 'string' && escortProjects.some(item => item.id === role) && p.equipment.includes(role))
-  ).slice(0, rankAt(p.totalScore).escortLimit)
+export function escortCount(p: CampaignProgress) {
+  return p.escorts.filter(Boolean).length
+}
+
+export function developedEscorts(p: CampaignProgress) {
+  return escortProjects.filter(role => p.equipment.includes(role.id))
+}
+
+export function eligibleEscorts(p: CampaignProgress, roles: readonly unknown[]): CampaignProgress['escorts'] {
+  const limit = rankAt(p.totalScore).escortLimit
+  const developed = developedEscorts(p)
+  const result: CampaignProgress['escorts'] = []
+  let count = 0
+  for (let i = 0; i < stations.length && count < limit; i++) {
+    const role = roles[i]
+    const valid = role === 'guard' || role === 'aa' || role === 'torpedo' ? role : developed.find(item => item.id === role)?.id
+    if (!valid) continue
+    while (result.length < i) result.push(null)
+    result.push(valid)
+    count++
+  }
+  return result
 }
 
 export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HLGDesign | null,

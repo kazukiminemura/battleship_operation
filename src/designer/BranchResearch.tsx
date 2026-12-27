@@ -153,7 +153,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
     {engine ? <p className="sd-lab-guide">
       {family === 'engine'
         ? '原子力はボイラーと同じ枠で、併用できません。原子力とガスタービンは単独でも使えます。'
-        : '煙突は同じ型式で統一し、必要な排煙能力を確保してください。原子力に煙突は不要です。'}
+        : '小型煙突は駆逐艦・軽巡洋艦専用です。煙突は同じ型式で統一してください。原子力に煙突は不要です。'}
     </p> : family === 'machinegun' ? <p className="sd-lab-guide">
       <strong>✓ 20mm 機銃　開発済</strong>　各口径を連装 → 三連装 → 四連装の順に開発できます。
     </p> : family === 'asw' ? <p className="sd-lab-guide">
@@ -215,7 +215,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
               <ComparisonStats part={part} peers={parts} />
               <div className="sd-aux-classes">
                 {systems && <div>{level.cost === 0 ? '初期装備　' : ''}入手難易度 {auxiliaryDifficulty(selected.columns[index]!.key, level.mark)}</div>}
-                {part.allowedShipClasses.length === 3 ? '全艦種' :
+                {funnels && size === 'small' ? '駆逐艦・軽巡洋艦' : part.allowedShipClasses.length === 3 ? '全艦種' :
                 part.allowedShipClasses.map(equipmentClassName).join('・')}{!compatible && '（他艦種用）'}</div>
               <button type="button" data-develop={level.id} disabled={done || !!missing || short > 0}
                 aria-label={(ranked ? mark + ' ' : '') + displayName + (done ? ' 開発済' : 'を開発　' + level.cost)}

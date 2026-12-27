@@ -34,6 +34,11 @@ test('boiler upgrades require removing the previous model before placing the new
   await expect(boilers).toHaveAccessibleName(/^ボイラーII/)
   await expect(page.locator('.sd-hlg-cell--valid').first()).toBeVisible()
   await button('かんたん設計').click()
+  // Machinery mode favors speed, so five lighter boilers beat three upgraded ones.
+  await button('おまかせ').click()
+  await expect(boilers).toHaveCount(5)
+  await expect(boilers.first()).toHaveAccessibleName(/^ボイラーI、/)
+  await button('兵装設計').click()
   await button('おまかせ').click()
   await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
   await button('機関設計').click()

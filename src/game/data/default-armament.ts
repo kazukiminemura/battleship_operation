@@ -109,3 +109,7 @@ export const prototypeBatteries: Partial<Record<string, { id: string; positions:
   ],
 }
 prototypeBatteries[YUKIMURA_ID] = prototypeBatteries[PROTOTYPE_HULLS.battleship]
+
+export function usesStarterBatteries(templateId: string) {
+  return templateId !== PROTOTYPE_HULLS.destroyer && !prototypeBatteries[templateId]
+}

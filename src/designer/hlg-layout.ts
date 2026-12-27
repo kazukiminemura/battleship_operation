@@ -1,10 +1,12 @@
+import { allowsSmallFunnel } from '../game/data/exhaust'
+import { funnelShape } from '../game/data/funnel-shape'
 import { factorySection } from '../game/data/yamato-aa'
 import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, YUKIMURA_ID } from '../game/data/default-armament'
 import { isMachinery, isSharedDeckPart } from './design-area'
 import { starterSensors } from '../game/data/equipment-series'
 import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import type { WeaponTemplate, PlayerShipType } from '../game/data/masterdata'
+import type { WeaponTemplate } from '../game/data/masterdata'
 import { starterLoadout, getDefaultLoadout, retiredGunId, currentGunPart, currentWeaponId, starterGun } from '../game/data/weapon-catalog'
 import type { HLGDesign, HLGGridSpec, HLGCell } from './hlg-types'
 import { hlgGridSpec, clamp, componentRect, depthMount, placementRotation } from './hlg-grid'
@@ -25,7 +27,7 @@ function mountCell(spec: HLGGridSpec, y: number, x = 0): HLGCell {
 
 export function defaultHLGDesign(hull: HullCatalogEntry, preset: 'factory' | 'starter' = 'factory'): HLGDesign {
   const spec = hlgGridSpec(hull)
-  const parts = defaultPartsForHull(hull.shipType, preset === 'factory' ? hull.templateId : undefined)
+  const parts = defaultPartsForHull(hull, preset === 'factory' ? hull.templateId : undefined)
   const design = blankDesign(hull)
   const { components } = design
   for (const item of parts) {
@@ -80,7 +82,26 @@ export function normalizeHLGDesign(hull: HullCatalogEntry, design: HLGDesign): H
     }
   }
   cloned.gridVersion = HLG_GRID_VERSION
-  return restoreLayout(hull, cloned)
+  return migrateSmallFunnels(hull, restoreLayout(hull, cloned))
+}
+
+// Keep the original equipment if a complete refit would displace other mounts.
+function migrateSmallFunnels(hull: HullCatalogEntry, restored: HLGDesign) {
+  if (allowsSmallFunnel(hull)) return restored
+  const old = restored.components.filter(c => c.category === 'funnel')
+  if (!old.length || old.some(c => funnelShape(c.partId)?.size !== 'small')) return restored
+  const upgraded = { ...restored, components: restored.components.filter(c => c.category !== 'funnel') }
+  const large = HLG_PART_BY_ID['part.funnel.large']!
+  const smoke = upgraded.components.reduce((sum, c) => sum + (HLG_PART_BY_ID[c.partId]?.requires?.funnelCapacity ?? 0), 0)
+  const count = Math.max(1, Math.ceil(smoke / large.provides!.smokeExhaust!))
+  for (let i = 0; i < count; i++) {
+    const previous = old[i]
+    if (!previous) return restored
+    const cell = findNearestValidCell(hull, upgraded, large, previous.cell)
+    if (!cell) return restored
+    upgraded.components.push({ ...previous, partId: large.partId, cell, rotation: 0 })
+  }
+  return upgraded
 }
 
 // Before v4 the grid had two cells of padding on all sides.
@@ -219,7 +240,8 @@ function lightMachinery(boiler: number, turbine: number) {
   ]
 }
 
-function defaultPartsForHull(shipClass: PlayerShipType, templateId?: string): Array<{ partId: string; y: number }> {
+function defaultPartsForHull(hull: HullCatalogEntry, templateId?: string): Array<{ partId: string; y: number }> {
+  const shipClass = hull.shipType
   if (templateId === PROTOTYPE_HULLS.destroyer) return [
     { partId: 'part.bridge.dd', y: -.165 },
     { partId: 'part.funnel.small', y: -.03 },
@@ -232,8 +254,7 @@ function defaultPartsForHull(shipClass: PlayerShipType, templateId?: string): Ar
   ]
   if (templateId === PROTOTYPE_HULLS.cruiser) return [
     { partId: 'part.bridge.ca', y: -.155 },
-    { partId: 'part.funnel.small.6', y: -.03 },
-    { partId: 'part.funnel.small.6', y: .14 },
+    { partId: 'part.funnel.large', y: .055 },
     ...lightMachinery(.055, .23),
   ]
   if (templateId === PROTOTYPE_HULLS.battleship || templateId === YUKIMURA_ID) return [
@@ -243,7 +264,7 @@ function defaultPartsForHull(shipClass: PlayerShipType, templateId?: string): Ar
   ]
   return [
     { partId: 'part.bridge.dd', y: shipClass === 'battleship' ? -.035 : -.12 },
-    { partId: 'part.funnel.small', y: shipClass === 'destroyer' ? -.05 : shipClass === 'battleship' ? .235 : .15 },
+    { partId: allowsSmallFunnel(hull) ? 'part.funnel.small' : 'part.funnel.large', y: shipClass === 'destroyer' ? -.05 : shipClass === 'battleship' ? .235 : .15 },
     ...lightMachinery(.13, .30),
   ]
 }

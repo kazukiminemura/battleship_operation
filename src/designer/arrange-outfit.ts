@@ -1,3 +1,4 @@
+import { usesStarterBatteries } from '../game/data/default-armament'
 import { GUN_MOUNT_HEIGHTS } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
@@ -22,6 +23,12 @@ function matchingPairs(mounts: Component[]) {
 
 // Refit the chosen inventory without changing slot membership or firing order.
 export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDesign | null {
+  const compact = usesStarterBatteries(hull.templateId) ? arrange(hull, design, true) : null
+  if (compact?.clear) return compact.design
+  return arrange(hull, design, false)?.design ?? compact?.design ?? null
+}
+
+function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean) {
   const spec = hlgGridSpec(hull)
   const { centerC, lengthCells, beamCells } = spec
   const group = (name: string) => design.components.filter(c => (HLG_PART_BY_ID[c.partId]?.type ?? c.category) === name)
@@ -68,7 +75,9 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
   for (const [i, boiler] of boilers.entries()) {
     if (!place([boiler], engineRow(i))) return null
   }
-  if (!place(group('turbine'), engineRow(boilers.length))) return null
+  for (const [i, engine] of group('turbine').entries()) {
+    if (!place([engine], engineRow(boilers.length + i))) return null
+  }
   if (!place(group('bridge'), hull.shipType === 'battleship' ? .47 : .43)) return null
   for (const [i, funnel] of funnels.entries()) {
     if (!place([funnel], engineRow(i))) return null
@@ -88,7 +97,7 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
       // Leave more barrel clearance in a three-turret battery so the inner
       // mount need not reach the height limit and mask the wing guns.
       const spread = hull.shipType === 'battleship' && battery.length >= 3
-      const distance = hull.shipType === 'destroyer' ? .1 + rank * .075 : spread ? .1 + rank * .115 : .12 + rank * .095
+      const distance = compact ? .26 + rank * .06 : hull.shipType === 'destroyer' ? .1 + rank * .075 : spread ? .1 + rank * .115 : .12 + rank * .095
       if (!place([gun], bow ? distance : 1 - distance, 0, true)) return null
     }
   }
@@ -175,5 +184,5 @@ export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDes
     }
   }
   staggerPairs()
-  return result
+  return { design: result, clear: !blocked.size }
 }

@@ -1,5 +1,7 @@
 import { modelNumerals } from './equipment-series'
 import type { HLGPartDefinition } from '../../designer/hlg-system'
+import type { HullCatalogEntry } from './hull-catalog'
+import { LIGHT_CRUISER_ID } from './default-armament'
 import { funnelCountries, funnelPartId, funnelShape } from './funnel-shape'
 
 function series(country: keyof typeof funnelCountries, key: 'small' | 'large', name: string, weight: number, exhaust: number, step: number) {
@@ -17,6 +19,12 @@ export const exhaustSeries = (Object.keys(funnelCountries) as (keyof typeof funn
   series(country, 'large', '大型煙突', 220, 75, 10),
 ])
 
+export const starterFunnels: readonly string[] = ['part.funnel.small', 'part.funnel.large']
+
+export function allowsSmallFunnel(hull: HullCatalogEntry) {
+  return hull.shipType === 'destroyer' || hull.templateId === LIGHT_CRUISER_ID || hull.national?.family === '軽巡洋艦'
+}
+
 export function exhaustParts(): HLGPartDefinition[] {
   return exhaustSeries.flatMap(({ key, models }) => {
     const small = key === 'small'
@@ -24,7 +32,7 @@ export function exhaustParts(): HLGPartDefinition[] {
       partId, name, weight, category: 'funnel', fixedRotation: 0,
       footprint: funnelShape(partId)!.footprint,
       cost: (small ? 180 : 360) + index * (small ? 10 : 20),
-      allowedShipClasses: small ? ['destroyer', 'cruiser', 'battleship'] : ['cruiser', 'battleship'],
+      allowedShipClasses: small ? ['destroyer', 'cruiser'] : ['cruiser', 'battleship'],
       allowedZones: ['mid', 'deck'],
       provides: { smokeExhaust: exhaust },
     }))

@@ -5,12 +5,32 @@ import {
 } from '../../src/designer/hlg-system'
 import { exhaustSeries } from '../../src/game/data/exhaust'
 import { funnelShape } from '../../src/game/data/funnel-shape'
-import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { HULL_CATALOG, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
+const light = HULL_CATALOG.find(h => h.templateId === 'hull.cruiser.light')!
 const hull = HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
+
+it('limits every small funnel to destroyers and light cruisers and restores older heavy hulls', () => {
+  const small = HLG_PART_BY_ID['part.funnel.small']!
+  for (const ship of [light, hull, ...NATIONAL_HULLS.filter(h => /^hull.national.jp.\w+\.1$/.test(h.templateId))]) {
+    const design = defaultHLGDesign(ship)
+    const funnel = design.components.find(c => c.category === 'funnel')!
+    const allowed = ship === light || ship.shipType === 'destroyer' || ship.national?.family === '軽巡洋艦'
+    expect(funnelShape(funnel.partId)?.size).toBe(allowed ? 'small' : 'large')
+    const empty = blankDesign(ship)
+    expect(!!findNearestValidCell(ship, empty, small, funnel.cell)).toBe(allowed)
+    if (allowed) continue
+    funnel.partId = small.partId
+    expect(validateHLGDesign(ship, design).join()).toContain('搭載できません')
+    const restored = normalizeHLGDesign(ship, design)
+    expect(restored.components.find(c => c.category === 'funnel')?.partId).toBe('part.funnel.large')
+    expect(calculateHLGStats(ship, restored).canDeploy).toBe(true)
+    expect(normalizeHLGDesign(ship, restored)).toEqual(restored)
+  }
+})
 
 it('keeps the legacy funnel grade and clears an adjacent gun after a larger refit', () => {
   const dd = HULL_CATALOG.find(h => h.templateId === 'hull.destroyer.basic')!
@@ -33,6 +53,7 @@ it.each(exhaustSeries)('improves $name exhaust per tonne across seven wartime fi
   if (country === 'jp') expect(models[0]!.partId).toBe('part.funnel.' + key)
   const sizes = new Set<string>()
   const forms = new Set<string>()
+  const hull = key === 'small' ? light : HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
   const design = defaultHLGDesign(hull)
   let efficiency = 0
   for (const model of models) {
@@ -53,6 +74,7 @@ it.each(exhaustSeries)('improves $name exhaust per tonne across seven wartime fi
 })
 
 it('allows two light boilers to deploy at exactly 50 exhaust capacity', () => {
+  const hull = light
   const design = defaultHLGDesign(hull)
   const boiler = design.components.find(c => c.category === 'boiler')!
   const part = HLG_PART_BY_ID[boiler.partId]!

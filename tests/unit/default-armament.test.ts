@@ -55,7 +55,7 @@ describe('complete standard armament', () => {
   it.each([
     [PROTOTYPE_HULLS.destroyer, 51, 1851, '集中防御'],
     [LIGHT_CRUISER_ID, 65, 4405, '集中防御'],
-    [PROTOTYPE_HULLS.cruiser, 82, 6454, '完全防御'],
+    [PROTOTYPE_HULLS.cruiser, 82, 6444, '完全防御'],
     [PROTOTYPE_HULLS.battleship, 105, 11206, '完全防御'],
     [YUKIMURA_ID, 104, 11206, '完全防御'],
   ] as const)('keeps %s within its VP span and clears axial fire in design and battle', (id, span, weight, scheme) => {

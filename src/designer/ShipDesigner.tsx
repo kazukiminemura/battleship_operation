@@ -104,6 +104,7 @@ import './DesignArea.css'
 import { inDesignArea, isSharedDeckPart } from './design-area'
 import { PartShortcuts, QuickStatus } from './QuickDesign'
 import type { QuickRole, QuickOutfitResult } from './quick-outfit'
+import { fastMachinery } from './fast-machinery'
 import { optimalOutfit, type OutfitMode } from './optimal-outfit'
 import { type PaletteDragState, type PaletteDropState, HLGGrid } from './HLGGrid'
 import {
@@ -469,6 +470,23 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
 
   const outfitTurn = useRef(0)
   const autoOutfit = () => {
+    if (machinery) {
+      const next = fastMachinery(hull, design, availableParts)
+      if (!next || next === design) clearSelection()
+      if (!next) {
+        setNotice('機関を配置できません。空きスペースと重量、開発状況を確認してください。')
+        return
+      }
+      if (next === design) {
+        setNotice(`速力と煙突構成を確認し、現在の機関を維持します（${stats.speed.toFixed(1)} kt）`)
+        return
+      }
+      onPlaced?.()
+      replaceDesign(next, false, outfitMode)
+      setDrawingView('plan')
+      setNotice(`おまかせ配置完了（速力優先） ${stats.speed.toFixed(1)} → ${calcStats(next, hull).speed.toFixed(1)} kt`)
+      return
+    }
     const result = optimalOutfit(hull, design, availableParts, outfitTurn.current)
     if (!result) {
       setNotice('配置できませんでした。装甲と補助兵装の重量・配置・開発状況を確認してください。')
@@ -1143,8 +1161,8 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
               <button type="button" aria-pressed={drawingView === 'dock'} onClick={() => setDrawingView('dock')}>3Dドック</button>
             </div>
             {quick && <button type="button" className="sd-quick-auto" data-placement-action="" onClick={autoOutfit}
-              aria-label="おまかせ" aria-description={outfitMode ? '適用中のモードは' + outfitLabels[outfitMode] : undefined}>
-              おまかせ{outfitMode && <span className="sd-outfit-mode">{outfitLabels[outfitMode]}</span>}
+              aria-label="おまかせ" aria-description={machinery ? '兵装を維持して速力を優先' : outfitMode ? '適用中のモードは' + outfitLabels[outfitMode] : undefined}>
+              おまかせ{(machinery || outfitMode) && <span className="sd-outfit-mode">{machinery ? '速力優先' : outfitMode && outfitLabels[outfitMode]}</span>}
             </button>}
             {selectedPart && isGunMount(selectedPart.type) && <label>新規砲台高 <select aria-label="新規砲台高" value={placementHeight} onChange={event => setPlacementHeight(Number(event.target.value))}>{GUN_MOUNT_HEIGHTS.map(height => <option key={height} value={height}>{height} m</option>)}</select></label>}
             {((selectedPart && !isSharedDeckPart(selectedPart.category)) || (selectedComponent && (partner || canMirror(selectedComponent)))) && <label><input type="checkbox" checked={mirrorPlacement} onChange={event => setMirrorPlacement(event.target.checked)} /> 左右対称配置</label>}

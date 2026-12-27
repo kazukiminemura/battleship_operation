@@ -59,13 +59,11 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
 
   const maxWeight = designHullSize(hull.templateId).maxWeight
   const weightRatio = Math.min(1.5, totalWeight / maxWeight)
-  const propulsion = Math.max(0, powerProvided - powerRequired)
-  const propulsionRatio = Math.min(1.25, propulsion / propulsionTarget(hull.shipType))
   const needsSteam = turbinePowerRequired > 0
   const hasPowerSource = hasBoiler || (!needsSteam && boilerPowerProvided > 0)
   const hasTurbine = design.components.some(c => c.category === 'turbine')
   const speed = hasPowerSource && hasTurbine
-    ? Math.max(4, hull.maxSpeed * 10 * (0.42 + propulsionRatio * 0.72) * (1 - Math.min(0.45, weightRatio * 0.28)))
+    ? propulsionSpeed(hull, powerProvided - powerRequired, weightRatio)
     : 0
   const turnRate = Math.max(0.4, hull.turnRate * 1000 * (1 - Math.min(0.55, weightRatio * 0.34)))
   const systemWarnings = [
@@ -106,6 +104,16 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
     warnings: [...systemWarnings, ...warnings],
     canDeploy: systemWarnings.length === 0 && warnings.length === 0,
   }
+}
+
+export function propulsionSpeed(hull: HullCatalogEntry, netPower: number, weightRatio: number) {
+  const propulsionRatio = Math.min(maxPropulsionRatio, Math.max(0, netPower) / propulsionTarget(hull.shipType))
+  return Math.max(4, hull.maxSpeed * 10 * (0.42 + propulsionRatio * 0.72) * (1 - Math.min(0.45, weightRatio * 0.28)))
+}
+
+const maxPropulsionRatio = 1.25
+export function propulsionCap(shipClass: PlayerShipType) {
+  return maxPropulsionRatio * propulsionTarget(shipClass)
 }
 
 function propulsionTarget(shipClass: PlayerShipType): number {

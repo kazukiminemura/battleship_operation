@@ -110,16 +110,23 @@
   display: grid;
   place-items: center;
   align-content: center;
-  color: #90aab5;
-  border: 1px dashed #48616c;
-  border-radius: 3px;
+  color: #a6c8d5;
+  font-weight: 700;
 }
-.sd-escort-grid button[data-remove-escort] {
+.sd-formation [data-flagship=true] { color: #ffe4a1; background: #403a29; border: 1px solid #c6ad68; }
+.sd-formation [data-filled=false] { border-style: dashed; background: #0a1c28; color: #acc6d3; }
+.sd-formation [data-filled=true] {
   color: #9df5d1;
   background: #123836;
   border-color: #50947b;
 }
-.sd-escort-grid [data-remove-escort] small { color: #e4edea; font-size: 13px; }
+.sd-formation button[aria-pressed=true] {
+  outline: 2px solid #ffe4a1;
+  outline-offset: 1px;
+}
+.sd-formation-action { display: flex; gap: 6px; min-height: 44px; align-items: center; color: #b8d4dc; font-size: 14px; }
+.sd-formation-action span { flex: 1; }
+.sd-formation-action button { padding-inline: 10px; }
 .sd-root .sd-campaign button:disabled { opacity: 1; background: #15252c; border-color: #3d5560; color: #a4b6bc; }
 .sd-campaign button[aria-pressed='true'], .sd-campaign-body button:enabled:hover {
   color: #ffe4a1;

@@ -40,14 +40,15 @@ it('restores one unlocked item per family and deploys only researched special es
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(data) })
   try {
     const progress = loadProgress()
-    expect(progress).toMatchObject({ refits: roots, escorts: ['escort-1'] })
+    // Reject the locked escort without pulling the second ship into the first berth.
+    expect(progress).toMatchObject({ refits: roots, escorts: [null, 'escort-1'] })
     const state = createInitialState()
     const player = state.entities.get('ship.player')
     if (player?.kind !== 'ship') throw new Error('missing player')
     const deployed = outfitFleet(state, progress)
     expect(deployed.entities.get('ship.player')).toMatchObject({ maxHp: Math.round(player.maxHp * 1.06) })
-    expect(deployed.entities.has('ship.escort.1')).toBe(true)
-    expect(deployed.entities.has('ship.escort.2')).toBe(false)
+    expect(deployed.entities.has('ship.escort.1')).toBe(false)
+    expect(deployed.entities.get('ship.escort.2')).toMatchObject({ templateId: 'hull.dd.elite' })
   } finally {
     vi.unstubAllGlobals()
   }

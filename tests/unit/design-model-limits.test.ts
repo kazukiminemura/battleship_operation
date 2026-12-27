@@ -12,8 +12,8 @@ const model = (name: string) => HLG_PART_BY_ID['part.' + name]!
 const mount = (name: string, offset: number) => makeComponent(model(name), cell(offset), 0)
 
 it.each([
-  ['funnel.small', 'funnel.small.2'],
-  ['funnel.small', 'funnel.large'],
+  ['funnel.large', 'funnel.large.2'],
+  ['funnel.large', 'funnel.large.us'],
   ['boiler.light', 'nuclear.1'],
   ['nuclear.1', 'boiler.light'],
   ['bridge.bb.front.jp', 'bridge.bb.front.us'],
@@ -36,7 +36,7 @@ it.each([
 })
 
 it('allows nuclear with steam and gas turbines and repeated identical funnels', () => {
-  const design = { ...defaultHLGDesign(hull), components: [mount('turbine.light', -12), mount('gas.1', 0), mount('funnel.small', -15)] }
+  const design = { ...defaultHLGDesign(hull), components: [mount('turbine.light', -12), mount('gas.1', 0), mount('funnel.large', -15)] }
   expect(canPlaceHLGPart(hull, design, model('nuclear.1'), cell(12), 0)).toBe(true)
-  expect(placementIssue(hull, design, model('funnel.small'), cell(15), 0)).toBeUndefined()
+  expect(placementIssue(hull, design, model('funnel.large'), cell(15), 0)).toBeUndefined()
 })

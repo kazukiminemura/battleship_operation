@@ -114,7 +114,7 @@ describe('equipment development', () => {
       expect(hasLevel(saved, id)).toBe(true)
       expect(neededResearch(id, 'battleship', start)).toContain('副砲・防空 → 12.7cm 両用砲 ＋ 機銃 → 25mm 三連装機銃')
     }
-    expect(neededResearch('part.funnel.large.aa', 'battleship', complete)).toContain('艦船設備 → 煙突')
+    expect(neededResearch('part.funnel.large.aa', 'battleship', complete)).toBeUndefined()
     expect(neededResearch('part.funnel.large.aa', 'battleship',
       { ...complete, equipment: [...saved, 'part.funnel.large'] })).toBeUndefined()
     for (const base of ['part.bridge.ca.front.jp', 'part.bridge.bb.front.uk', 'part.funnel.large.us']) {
@@ -311,7 +311,7 @@ describe('equipment development', () => {
   it('keeps series pricing independent of new cross-series milestones and preserves the catalogue total', () => {
     expect(fleetProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(31000)
     // Includes the expanded auxiliary tree with two free sensor roots.
-    expect(equipmentProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(120340)
+    expect(equipmentProjects.reduce((sum, project) => sum + project.cost, 0)).toBe(120210)
     const items = [...levels, ...fleetProjects]
     const prices = new Map(items.map(item => [item.id, item.cost]))
     for (const item of items) {
@@ -556,8 +556,8 @@ it('requires research for every former standard missile and heavy torpedo', () =
 it('develops the four propulsion and eight exhaust lines independently without skipping ranks', () => {
   const branches = equipmentProjects.filter(p => p.tree === 'engine').flatMap(p => p.rewards)
   expect(branches.map(r => r.levels.length)).toEqual([7, 7, 5, 5, ...Array(8).fill(7)])
-  const start = { ...initialProgress(), credits: 30450 }
-  const supplied = ['part.boiler.light', 'part.turbine.light', 'part.funnel.small']
+  const start = { ...initialProgress(), credits: 30320 }
+  const supplied = ['part.boiler.light', 'part.turbine.light', 'part.funnel.small', 'part.funnel.large']
   for (const { levels: models } of branches) {
     let progress = start
     for (const [i, level] of models.entries()) {

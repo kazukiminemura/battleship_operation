@@ -431,7 +431,7 @@ test('fleet research unlocks refits and escort selection on a narrow screen', as
   await returnToPort(page)
   await page.locator('[data-panel="fleet"]').click()
   await page.locator('[data-escort="escort-1"]').click()
-  await expect(page.locator('[data-remove-escort="0"]')).toContainText('直衛駆逐艦')
+  await expect(page.locator('[data-station="0"]')).toContainText('直衛駆逐艦')
   await page.reload()
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-campaign-v1')!))).toMatchObject({
     credits: 0, refits: ['frame-2', 'forward-1', 'aft-1', 'support-1'], escorts: ['escort-1'],

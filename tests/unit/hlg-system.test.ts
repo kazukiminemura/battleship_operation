@@ -174,11 +174,11 @@ describe('freeform ship design system', () => {
     const design = defaultHLGDesign(hull)
     const battleshipOutfit = ['hull.battleship.basic', 'hull.bb.yukimura'].includes(hull.templateId)
     const upperworks = hull.templateId === 'hull.cruiser.player'
-      ? ['part.bridge.ca', 'part.funnel.small.6', 'part.funnel.small.6']
+      ? ['part.bridge.ca', 'part.funnel.large']
       : hull.templateId === 'hull.cruiser.light' ? ['part.bridge.ca', 'part.funnel.small.6']
       : battleshipOutfit
         ? ['part.bridge.bb', 'part.funnel.large']
-        : ['part.bridge.dd', 'part.funnel.small']
+        : ['part.bridge.dd', hull.shipType === 'destroyer' ? 'part.funnel.small' : 'part.funnel.large']
     expect(design.components.filter(c => c.category !== 'weapon').map(c => c.partId).sort()).toEqual([
       'part.aux.acoustic', 'part.aux.radar', 'part.boiler.light', ...upperworks, 'part.turbine.light',
     ])

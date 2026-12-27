@@ -1,7 +1,7 @@
 import { rankPatchUrl } from '../game/ui/rank-patch'
 import { useRef, type ReactNode } from 'react'
 import { rankAt, ranks } from '../game/campaign/rank'
-import type { CampaignProgress } from '../game/campaign/progress'
+import { escortCount, type CampaignProgress } from '../game/campaign/progress'
 import { gameLevels } from '../game/campaign/game-level'
 import { difficultyOf } from '../game/campaign/career'
 import { campaignStory } from '../game/data/campaign-story'
@@ -73,7 +73,7 @@ export function HomePort({ progress, ship, flagship, guide, recommended, speed, 
         <button key={key} data-panel={key} data-recommended={recommended === key} type="button" aria-label={title} onClick={() => onSelect(key)}>
           <svg viewBox="0 0 32 32" aria-hidden="true" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" fill="none"><path d={icon} /></svg>
           <span>{title}</span>
-          {key === 'fleet' && <small>{progress.escorts.length}/{rank.escortLimit}</small>}
+          {key === 'fleet' && <small>{escortCount(progress)}/{rank.escortLimit}</small>}
         </button>)}
     </nav>
     <footer>

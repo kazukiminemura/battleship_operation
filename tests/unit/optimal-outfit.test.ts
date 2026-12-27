@@ -8,6 +8,7 @@ import type { ShipEntity } from '../../src/game/simulation/types'
 import { neededResearch } from '../../src/designer/equipment-access'
 import { equipmentTrees } from '../../src/designer/equipment-catalog'
 import { calculateHLGStats, defaultHLGDesign, equipAuxiliary, HLG_PARTS, HLG_PART_BY_ID, hlgDesignToLoadout, hlgGridSpec, type HLGDesign } from '../../src/designer/hlg-system'
+import { fastMachinery } from '../../src/designer/fast-machinery'
 import { optimalOutfit } from '../../src/designer/optimal-outfit'
 import { gunObstructions } from '../../src/designer/gun-obstructions'
 
@@ -50,6 +51,44 @@ function expectOrganized(hull: typeof HULL_CATALOG[number], design: HLGDesign) {
 describe('optimal outfit', () => {
   const battleship = HULL_CATALOG.find(h => h.shipType === 'battleship')!
   const destroyer = HULL_CATALOG.find(h => h.shipType === 'destroyer')!
+
+  it.each([destroyer, battleship])('speeds up $templateId without moving weapons or bridges', hull => {
+    const progress = initialProgress()
+    const parts = HLG_PARTS.filter(p => p.allowedShipClasses.includes(hull.shipType) && !neededResearch(p.partId, hull.shipType, progress))
+    const base = defaultHLGDesign(hull)
+    const next = fastMachinery(hull, base, parts)!
+    const stats = calculateHLGStats(hull, next)
+    expect(stats.warnings).toEqual([])
+    expect(stats.speed).toBeGreaterThan(calculateHLGStats(hull, base).speed)
+    expect(stats.boilerPowerProvided).toBeGreaterThanOrEqual(stats.turbinePowerRequired + stats.auxPowerRequired)
+    const retained = (d: HLGDesign) => d.components.filter(c => !['turbine', 'boiler', 'funnel'].includes(c.category))
+    expect(retained(next)).toEqual(retained(base))
+    expect(fastMachinery(hull, next, parts)).toBe(next)
+  })
+
+  it('chooses the lightest capped drive over excess power', () => {
+    const base = defaultHLGDesign(destroyer)
+    const next = fastMachinery(destroyer, base, HLG_PARTS.filter(p => p.allowedShipClasses.includes('destroyer')))!
+    expect(next.components.filter(c => c.category === 'turbine').map(c => c.partId)).toEqual(['part.gas.5'])
+    expect(calculateHLGStats(destroyer, next).canDeploy).toBe(true)
+  })
+
+  it('refits the Japanese battleship with researched triple guns and a complete plant', () => {
+    const hull = NATIONAL_HULLS.find(h => h.templateId === 'hull.national.jp.bb.1')!
+    const progress = initialProgress()
+    const parts = HLG_PARTS.filter(p => p.allowedShipClasses.includes(hull.shipType) && !neededResearch(p.partId, hull.shipType, progress))
+    const stock = optimalOutfit(hull, defaultHLGDesign(hull), parts, 3)!.design
+    const gun = 'part.weapon.weapon.gun.410mm.l30'
+    expect(weapons(stock)).not.toContain(gun)
+    parts.push(HLG_PART_BY_ID[gun]!)
+    const { design, mode } = optimalOutfit(hull, stock, parts, 3)!
+    expect(mode).toBe('aa')
+    expect(design.components.filter(c => c.partId === gun && c.barrels === 3)).toHaveLength(5)
+    expect(design.components.some(c => c.partId === 'part.bridge.bb')).toBe(true)
+    expect(calculateHLGStats(hull, design)).toMatchObject({ canDeploy: true, defenseScheme: '集中防御' })
+    expect(gunObstructions(hull, design).size).toBe(0)
+    expect(fastMachinery(hull, design, parts)).toBe(design)
+  })
 
   it('uses the latest available bridge, exhaust and steam models as one deployable set', () => {
     const progress = initialProgress()

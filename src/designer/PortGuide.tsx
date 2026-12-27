@@ -57,8 +57,8 @@ export function PortGuide({ guide, step, visit, ready, progress }: Props) {
     design: ready ? '「おまかせ」で一括配置、個別の調整は「手動設計」で行えます。'
       : '「かんたん設計」で警告を確認し、装備を見直しましょう。',
     fleet: progress.career?.difficulty === 'solo' ? '単艦挑戦では僚艦は母港に待機します。'
-      : progress.escorts.length ? '僚艦を編成しました。配置済みの艦を選ぶと外せます。'
-      : '「＋ 護衛」で砲撃を支援する僚艦を追加しましょう。単艦でも出撃できます。',
+      : progress.escorts.some(Boolean) ? '配置済みの僚艦を選び、移動先や交代する艦を選べます。'
+      : 'マスを選んで「護衛」を押すと、そこに僚艦を配置できます。単艦でも出撃できます。',
     tech: '「基礎研究」で強化費用を確認しましょう。資金は戦闘で獲得できます。',
     sea: '海図で進入経路を確認しましょう。迷ったら「迂回（易）」を選べます。',
   }

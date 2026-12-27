@@ -277,10 +277,27 @@ describe('campaign storage', () => {
     store.set(campaignKey, JSON.stringify({ ...p, specialties: [...p.specialties, 'unknown', 'main-shell', 'bulkheads'] }))
     expect(loadProgress()).toEqual(p)
   })
-  it('loads up to three valid escort roles in order, including repeated roles', () => {
+  it('keeps empty or invalid stations vacant and counts only valid escort roles', () => {
     const data = { escorts: ['guard', 'invalid', null, 'aa', 'aa', 'torpedo'] }
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(data) })
-    expect(loadProgress().escorts).toEqual(['guard', 'aa', 'aa'])
+    const progress = loadProgress()
+    expect(progress.escorts).toEqual(['guard', null, null, 'aa', 'aa'])
+  })
+  it('deploys a lone escort at the ninth station after saving and loading', () => {
+    let saved = ''
+    vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } })
+    const progress = initialProgress()
+    progress.escorts[8] = 'torpedo'
+    saveProgress(progress)
+    const state = createInitialState()
+    state.mapObstacles = []
+    const fleet = outfitFleet(state, loadProgress())
+    expect(fleet.entities.has('ship.escort.1')).toBe(false)
+    const leader = fleet.entities.get('ship.player') as ShipEntity
+    const ship = fleet.entities.get('ship.escort.9') as ShipEntity
+    expect(ship.weapons.some(w => w.type === 'torpedo')).toBe(true)
+    expect(ship.pos.x).toBeCloseTo(leader.pos.x + 1150 * Math.cos(leader.angle))
+    expect(ship.pos.y).toBeCloseTo(leader.pos.y + 1150 * Math.sin(leader.angle))
   })
   it.each([10, 30])('does not treat random loot as a legacy victory at stage %i', unlocked => {
     let saved = ''

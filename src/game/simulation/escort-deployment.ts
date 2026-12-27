@@ -23,7 +23,7 @@ function findBerth(ship: ShipEntity, state: CombatState) {
   }
 }
 
-export function deployEscorts(state: CombatState, roles: readonly EscortRole[]): CombatState {
+export function deployEscorts(state: CombatState, roles: readonly (EscortRole | null)[]): CombatState {
   const leader = state.entities.get('ship.player')
   if (leader?.kind !== 'ship' || leader.destroyed || !roles.length) return state
   const fleet = { ...state, entities: new Map(state.entities) }

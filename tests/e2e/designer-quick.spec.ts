@@ -14,7 +14,7 @@ test('all prototypes show their class batteries and shared machinery', async ({ 
   for (const [hull, structures, weapons] of [
     ['hull.destroyer.basic', ['小型煙突I', '小型艦橋'], ['爆雷投射機', '10cm 30口径砲', '10cm 30口径砲', '12.7cm 30口径砲',
       ...Array(2).fill('53.3cm 魚雷'), ...Array(4).fill('20mm 機銃')]],
-    ['hull.cruiser.player', ['小型煙突VI', '小型煙突VI', '大型艦橋'], [...Array(5).fill('20.3cm 50口径砲'),
+    ['hull.cruiser.player', ['大型煙突I', '大型艦橋'], [...Array(5).fill('20.3cm 50口径砲'),
       ...Array(4).fill('12.7cm 両用砲'), ...Array(4).fill('61cm 酸素魚雷'), ...Array(4).fill('25mm 連装機銃')]],
     ['hull.battleship.basic', ...battleship],
     ['hull.bb.yukimura', ...battleship],
@@ -199,6 +199,36 @@ test('おまかせ cycles weapon combinations, equips radar and undoes the last 
   await expect(mode).toBeInViewport({ ratio: 1 })
 })
 
+test('おまかせ keeps national battleship propulsion optimized across weapon plans', async ({ page }, testInfo) => {
+  const id = 'hull.national.jp.bb.1'
+  await page.addInitScript(id => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
+    shipClass: 'battleship', nationalHulls: [id], credits: 50000,
+    equipment: ['1.1', '1.2', '1.3', '2.1', '2.2', '2.3', '3.1'].map(id => 'artillery-' + id + '@bore'),
+  })), id)
+  await openDesigner(page)
+  await selectHull(page, id)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('機関設計').click()
+  await button('おまかせ').click()
+  await expect(page.locator('button.sd-hlg-component--boiler')).toHaveCount(5)
+  await button('兵装設計').click()
+  for (const mode of ['均衡', '機雷重視', '主砲重視', '対空重視']) {
+    await button('おまかせ').click()
+    await expect(button('おまかせ')).toContainText(mode)
+    await expect(page.locator('.sd-quick-ready')).toHaveAttribute('data-ready', 'true')
+  }
+  // 40.6 and 41 cm have equal salvo damage. The lighter 40.6 reloads faster.
+  await expect(page.getByRole('button', { name: /^兵装スロット/ }).first()).toContainText('40.6cm 3連装')
+  await page.screenshot({ path: testInfo.outputPath('national-bb.png') })
+  const speed = await page.locator('.sd-quick-capacity b').last().innerText()
+  await button('機関設計').click()
+  await expect(page.locator('.sd-installed-engines button', { hasText: '大型煙突I' })).toHaveCount(2)
+  await expect(page.locator('.sd-installed-engines')).not.toContainText('小型煙突')
+  await button('おまかせ').click()
+  await expect(page.locator('.sd-quick-info')).toContainText('現在の機関を維持')
+  await expect(page.locator('.sd-quick-capacity b').last()).toHaveText(speed)
+})
+
 test('おまかせ restores propulsion on the selected hull in one undoable edit', async ({ page }, testInfo) => {
   // Reuse the same module instance even when Vite adds an HMR timestamp.
   const hudModule = page.waitForResponse(r => new URL(r.url()).pathname === '/src/game/ui/hud.ts')
@@ -212,7 +242,10 @@ test('おまかせ restores propulsion on the selected hull in one undoable edit
   await page.getByRole('button', { name: 'かんたん設計', exact: true }).click()
   await expect(page.locator('.sd-quick-ready')).toContainText('主機がありません')
   const auto = page.getByRole('button', { name: 'おまかせ', exact: true })
+  await expect(auto).toContainText('速力優先')
   await auto.click()
+  await expect(page.getByRole('button', { name: '機関設計' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.sd-quick-info')).toContainText('0.0 →')
   await expect(picker).toHaveAttribute('value', 'hull.battleship.basic')
   await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
   await expect(page.locator('.sd-quick-ready')).toHaveAttribute('data-ready', 'true')
@@ -231,7 +264,9 @@ test('おまかせ restores propulsion on the selected hull in one undoable edit
       return render.call(this, state, ...args)
     }
   }, (await hudModule).url())
-  await purchaseAndDeploy(page)
+  // No new armaments to buy when only the machinery changes.
+  await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await skipOpening(page)
   await expect(page.locator('.dock-transition')).toHaveCount(0)
   await expect(page.locator('.sd-root')).toHaveCount(0)
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!).design)
