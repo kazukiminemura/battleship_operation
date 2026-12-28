@@ -113,6 +113,20 @@ describe('maneuvering while firing', () => {
     expect(input.pollCommands(5)).toEqual([])
   })
 
+  it('stops firing when the left mouse button is released before the middle button', () => {
+    const { input, pointer } = setup()
+    const mouse = (type: string, button: number, buttons: number) =>
+      pointer(type, 110, 220, { pointerType: 'mouse', button, buttons })
+    mouse('pointerdown', 0, 1)
+    expect(input.pollCommands(1)).toMatchObject([{ type: 'fire.slot' }])
+    mouse('pointermove', 1, 5)
+    expect(input.pollCommands(2)).toMatchObject([{ type: 'fire.slot' }])
+    mouse('pointermove', 0, 4)
+    expect(input.pollCommands(3)).toMatchObject([{ type: 'aim.slot' }])
+    mouse('pointerup', 1, 0)
+    expect(input.pollCommands(4)).toMatchObject([{ type: 'aim.slot' }])
+  })
+
   it('preserves a brief tap without duplicating the subsequent click', () => {
     const { input, pointer } = setup()
     pointer('pointerdown'); pointer('pointerup'); pointer('click')

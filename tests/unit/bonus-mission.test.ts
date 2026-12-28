@@ -32,6 +32,18 @@ it('issues a recovery order at a real wreck and pays exactly once on victory', (
   expect(settleMission(initialProgress(), { ...done, missionResult: 'failed' })!.reward.bonus).toBe(0)
 })
 
+it('marks the first enemy sunk in event order when one salvo sinks several ships', () => {
+  const s = createInitialState()
+  const ships = enemies(s)
+  s.tick = 10
+  for (const wreck of [ships[1]!, ships[0]!]) {
+    wreck.destroyed = true
+    wreck.hp = 0
+    s.eventLog.push({ type: 'entity.destroyed', targetId: wreck.id, tick: s.tick })
+  }
+  expect(stepBonusMission(s, 'none').bonus?.target).toEqual(ships[1]!.pos)
+})
+
 it('counts only subsequent sinkings, including the deadline, and expiration does not end combat', () => {
   const s = createInitialState('destroyer', 2)
   enemies(s)[0]!.destroyed = true

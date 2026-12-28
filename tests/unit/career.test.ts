@@ -116,6 +116,17 @@ describe('campaign career', () => {
     expect(p.owned).not.toContain('night-sight')
     expect(settleMission(p, battle(3))!.progress).toMatchObject({ owned: [], career: { nightWins: [1, 2, 3] } })
   })
+  it('skips a broken duplicate before restoring a trained crew for the same design', () => {
+    const hull = design.hullTemplateId
+    const key = designKey(design, hull)
+    const trained = { key, hull, sorties: 3, victories: 3, kills: 15, bosses: 0, escapes: 0 }
+    const records = [{ key, hull }, trained, trained]
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ career: { records, victories: 3 } }) })
+    const restored = loadProgress()
+    expect(restored.career?.records).toEqual([trained])
+    const ship = player(outfitFleet(createInitialState(), restored, design))
+    expect(ship.weapons[0]?.reloadRate).toBeCloseTo(1.02)
+  })
   it('discards broken records without losing the previous campaign', () => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({
       credits: 723, career: { records: [null, {}, { key: 'x', hull: 'z' }], difficulty: 'night', plans: -1, enemies: ['fake'] },

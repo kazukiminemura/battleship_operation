@@ -195,6 +195,30 @@ test('world chart view follows the camera and zoom inside the sea border', async
   expect(frames[3]).toEqual(expect.arrayContaining([74, 106]))
 })
 
+test('releasing left stops fire while the middle mouse button stays down', async ({ page }) => {
+  await page.goto('/?debug=map')
+  await page.evaluate(async () => {
+    const { InputAdapter } = await import('/src/game/input/adapter.ts')
+    const poll = InputAdapter.prototype.pollCommands
+    InputAdapter.prototype.pollCommands = function (tick) {
+      const commands = poll.call(this, tick)
+      const order = commands.find(c => c.type === 'aim.slot' || c.type === 'fire.slot')
+      if (order) document.documentElement.dataset.order = order.type
+      return commands
+    }
+  })
+  await expect(page.locator('#combat-zoom')).toBeVisible()
+  await page.keyboard.press('1')
+  await page.mouse.move(640, 340)
+  await page.mouse.down()
+  const root = page.locator('html')
+  await expect(root).toHaveAttribute('data-order', 'fire.slot')
+  await page.mouse.down({ button: 'middle' })
+  await page.mouse.up()
+  await expect(root).toHaveAttribute('data-order', 'aim.slot')
+  await page.mouse.up({ button: 'middle' })
+})
+
 test('Space cycles once per press and P freezes weapon selection until resumed', async ({ page }) => {
   const hud = page.waitForResponse(r => r.url().split('?')[0]?.endsWith('/game/ui/hud.ts') === true)
   await page.goto('/?debug=map')

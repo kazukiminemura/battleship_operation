@@ -104,7 +104,9 @@ export function stepDamageControl(state: CombatState, commands: readonly Command
   const repair = commands.some(c => c.actorId === 'ship.player' && c.type === 'repair')
   const deploy = commands.some(c => c.actorId === 'ship.player' && c.type === 'smoke')
   const player = state.entities.get('ship.player')
-  const cloud = deploy && player?.kind === 'ship' && !player.destroyed && !player.damageControl?.cooldown ? player.pos : null
+  // advance() consumes one cooldown tick before applying the command.
+  const cloud = deploy && player?.kind === 'ship' && !player.destroyed &&
+    (player.damageControl?.cooldown ?? 0) <= 1 ? player.pos : null
   let entities = state.entities
   for (const ship of state.entities.values()) {
     if (ship.kind !== 'ship' || ship.destroyed) continue

@@ -28,11 +28,18 @@ function issue(state: CombatState): BonusMission | undefined {
   if (!wrecks.length && (kind === 'recover' || state.tick - (state.engagementTick ?? 0) < 12 * TICKS_PER_SECOND)) return
   const required = kind === 'fuel' ? 5 : kind === 'intercept' ? Math.min(3, ships.length - wrecks.length) : 1
   if (!required) return
+  let target: Vec3 | undefined
+  if (kind === 'recover') {
+    // A salvo can sink several enemies in a different order from their spawn order.
+    const first = state.eventLog.find(e => e.type === 'entity.destroyed' && wrecks.some(w => w.id === e.targetId))
+    const wreck = wrecks.find(w => w.id === first?.targetId) ?? wrecks[0]!
+    target = { ...wreck.pos }
+  }
   return {
     kind, status: 'active', progress: 0, required, initialKills: wrecks.length,
     reward: 300 + Math.ceil(state.stage / 10) * 150,
     deadline: state.tick + TICKS_PER_SECOND * (kind === 'intercept' ? 60 : kind === 'recover' ? 75 : 150),
-    target: kind === 'recover' ? { ...wrecks[0]!.pos } : undefined,
+    target,
   }
 }
 

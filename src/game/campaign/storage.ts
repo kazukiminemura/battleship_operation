@@ -19,6 +19,8 @@ function restoreCareer(data: Career, p: CampaignProgress): Career {
     if (typeof row?.hull !== 'string' || !/^[\w.-]{1,128}$/.test(row.hull) || typeof row.key !== 'string' || seen.has(row.key)) continue
     if (row.key !== row.hull && !(row.key.startsWith(row.hull + '#') && /^[0-9a-f]{8}$/.test(row.key.slice(row.hull.length + 1)))) continue
     const sorties = integer(row.sorties)
+    // Records begin at the first sortie. A broken row must not shadow a valid crew.
+    if (!sorties) continue
     const victories = integer(row.victories, sorties)
     const kills = integer(row.kills)
     records.push({ key: row.key, hull: row.hull, sorties, victories, kills,

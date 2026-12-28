@@ -74,7 +74,7 @@ export class InputAdapter {
       }
       if (this.fireTouch !== e.pointerId) return
       this.fireTouch = null
-    } else if (this.fireTouch !== null || e.isPrimary === false || (e.type === 'pointerup' && e.button !== 0)) return
+    } else if (this.fireTouch !== null || e.isPrimary === false) return
 
     this.fireHeld = false
     if (e.type === 'pointercancel') this.commands = this.commands.filter(command => command.type !== 'fire.slot')
@@ -148,7 +148,11 @@ export class InputAdapter {
           this.helmTouch = null
         }
         if (e.pointerId !== this.fireTouch) return
-      } else if (e.isPrimary === false || this.fireTouch !== null) return
+      } else {
+        if (e.isPrimary === false || this.fireTouch !== null) return
+        // Releasing one of several pressed buttons sends pointermove, not pointerup.
+        if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) this.fireHeld = false
+      }
       this.pointer = { x: e.clientX, y: e.clientY }
       this.updateAim()
     })

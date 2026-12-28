@@ -135,6 +135,11 @@ describe('ship systems', () => {
     for (let i = 0; i < second * 6; i++) next = stepDamageControl(next, [smoke])
     expect(smokeStatus(player(next))).toBe('再装填24秒')
     expect(enemyCanDetectPlayer(enemy(next), player(next))).toBe(true)
+    for (let i = 0; i < second * 24 - 1; i++) next = stepDamageControl(next, [smoke])
+    expect(player(next).damageControl?.cooldown).toBe(1)
+    const redeployed = stepDamageControl(next, [smoke])
+    expect(smokeStatus(player(redeployed))).toBe('煙幕中')
+    expect((redeployed.entities.get(escort.id) as ShipEntity).damageControl?.smoke).toBe(6 * second)
   })
 
   it('blocks firing during radio interference then resists immediate re-jamming', () => {
