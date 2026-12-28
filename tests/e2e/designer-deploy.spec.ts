@@ -159,6 +159,36 @@ test('inspect mounted ranges and return to the same design before sortie', async
   await expect(page.getByRole('group', { name: '戦場ズーム' })).toBeVisible()
 })
 
+test('sortie keeps the torpedoes in slot 2 after removing every gun from slot 1', async ({ page }) => {
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      if (text.startsWith('[1] ')) this.canvas.dataset.slotOne = text
+      if (text.startsWith('[2] ')) this.canvas.dataset.slotTwo = text
+      if (text.includes('｜Space')) this.canvas.dataset.selection = text
+      return draw.call(this, text, x, y, maxWidth)
+    }
+  })
+  await openDesigner(page)
+  await page.getByRole('button', { name: /^兵装スロット1 / }).click()
+  await page.getByRole('button', { name: '全2基外す' }).click()
+  await expect(page.getByRole('button', { name: '兵装スロット1 空', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^兵装スロット2 53\.3cm/ })).toBeVisible()
+  await page.getByRole('button', { name: '出撃', exact: true }).click()
+  await skipOpening(page)
+  await expect(page.locator('.dock-transition')).toHaveCount(0)
+  await page.keyboard.press('Space')
+  const canvas = page.locator('#game-canvas')
+  await expect(canvas).toHaveAttribute('data-slot-one', '[1] 空')
+  await expect(canvas).toHaveAttribute('data-slot-two', '[2] 魚雷')
+  await expect(page.locator('#combat-speed')).toBeVisible({ timeout: 12000 })
+  await page.keyboard.press('2')
+  await expect(canvas).toHaveAttribute('data-selection', /^手動 2｜/)
+  await page.keyboard.press('1')
+  await page.keyboard.press('Space')
+  await expect(canvas).toHaveAttribute('data-selection', /^手動 3｜/)
+})
+
 test('combat announces the actual mission once after leaving the briefing', async ({ page }) => {
   const clips: string[] = []
   await page.exposeFunction('recordOrder', (name: string) => clips.push(name))

@@ -89,6 +89,7 @@ export interface ProjectileEntity {
   pos: Vec3
   vel: Vec3
   ownerId: string
+  ownerTeam?: ShipEntity['team']
   aircraftOnly?: boolean
   weaponId?: string
   weaponType: WeaponType

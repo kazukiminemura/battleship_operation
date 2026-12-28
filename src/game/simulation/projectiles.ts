@@ -73,7 +73,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       continue
     }
     if (shore) proj = { ...proj, pos: shore, lifetime: 0, vel: prevProj.vel }
-    const ownerTeam = owner && 'team' in owner && owner.team !== 'neutral' ? owner.team : undefined
+    const ownerTeam = proj.ownerTeam ?? (owner && 'team' in owner && owner.team !== 'neutral' ? owner.team : undefined)
     // Depth charges have no contact hit. The water impact owns the entire blast.
     if (charge) {
       if (proj.lifetime <= 0) {

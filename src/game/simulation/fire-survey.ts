@@ -1,4 +1,5 @@
 import { TICKS_PER_SECOND } from './ticker'
+import { weaponSlot } from './player-commands'
 import type { CombatState } from './types'
 
 export type FireSurvey = Record<number, { arc: number; range: number }>
@@ -17,7 +18,7 @@ export function fireAdvice(state: CombatState): string {
     longest = delay
     const reason = waits.arc >= waits.range ? '射角外' : '射程外'
     const action = waits.arc >= waits.range ? '搭載位置を変更' : '長射程化を検討'
-    advice = `自動射撃 #${slot + 1} ${weapon.name}　${reason}${(delay / TICKS_PER_SECOND).toFixed(1)}秒 → ${action}`
+    advice = `自動射撃 #${weaponSlot(weapon, slot) + 1} ${weapon.name}　${reason}${(delay / TICKS_PER_SECOND).toFixed(1)}秒 → ${action}`
   }
   return advice
 }

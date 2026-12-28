@@ -1,4 +1,5 @@
 import { drawRush } from './rush-hud'
+import { selectedWeapon } from '../simulation/player-commands'
 import type { CombatState, ShipEntity } from '../simulation/types'
 import { isAccessKey } from './accesskeys'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
@@ -86,7 +87,7 @@ export class HUD {
       return [sx / scale, sy / scale]
     })
     const nav = enemyNavigation(state, player)
-    const selected = player.weapons[weaponMode]
+    const selected = selectedWeapon(state, weaponMode)
     const gun = weaponMode < 0 ? player.weapons.find(weapon => weapon?.type === 'gun') : selected
     const gunRange = gun?.type === 'gun' ? getWeaponConfig(gun.id, gun.type).maxRange : 0
     const torpedo = state.sonarContact && this.project

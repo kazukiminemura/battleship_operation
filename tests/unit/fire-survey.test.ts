@@ -38,6 +38,9 @@ it('counts each ready torpedo slot once per tick and distinguishes range, arc an
   expect(fireAdvice(near)).toContain('射角外1.0秒')
   expect(far.metrics.fireSurvey?.[0]).toEqual({ range: 1, arc: 0 })
   const ship = near.entities.get('ship.player') as ShipEntity
+  expect(fireAdvice(near)).toContain('#1 重魚雷')
+  ship.weapons[0]!.instanceId = 'slot.7'
+  expect(fireAdvice(near)).toContain('#8 重魚雷')
   ship.weapons[0]!.cooldownTick = 10
   expect(combatStep(near, [], rng, STATIC_DATA).metrics.fireSurvey).toEqual(near.metrics.fireSurvey)
 })

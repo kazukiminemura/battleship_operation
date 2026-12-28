@@ -47,6 +47,7 @@ import {
   type PauseRegion,
 } from './game/ui/pause-overlay'
 import {
+  playerWeaponIndex,
   selectedWeapon,
   toggleWeaponAutoFire,
   toggleAutoPilot,
@@ -144,7 +145,7 @@ function main(): void {
     onTouchTurn: () => sound.playButton(),
     touchTurnAt: (x, y) => hud.touchTurnAt(x, y),
     canFireAt: (x, y): boolean => screens.mode === 'combat' && !paused && !document.hidden && state.missionResult === 'none' && !hud.containsPanel(x, y),
-    hasWeapon: slot => !!selectedWeapon(state, slot),
+    weaponIndex: slot => playerWeaponIndex(state, slot),
     onWeaponSelected: (weaponMode) => {
       if (restoreAutoSlot !== undefined && selectedWeapon(state, restoreAutoSlot)?.autoFire === false) {
         state = toggleWeaponAutoFire(state, restoreAutoSlot)
@@ -438,8 +439,10 @@ function main(): void {
         }
       }
 
-      if (screens.mode === 'combat' && applyHudAction(hud.checkAccessKey(e))) {
+      const hudAction = battleRunning() ? hud.checkAccessKey(e) : null
+      if (hudAction) {
         e.preventDefault()
+        if (!e.repeat) applyHudAction(hudAction)
         return
       }
 

@@ -2,6 +2,8 @@ import { expect, it } from 'vitest'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { sortie } from '../../src/game/simulation/aircraft-launch'
 import { stepAircraft } from '../../src/game/simulation/aircraft'
+import { stepProjectiles } from '../../src/game/simulation/projectiles'
+import { createRngStreams } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
 it('checks attack and return range before movement but releases one bomb after movement', () => {
@@ -33,4 +35,29 @@ it('checks attack and return range before movement but releases one bomb after m
   expect(recovered.eventLog.filter(e => e.type === 'weapon.fired' && e.sourceId === plane.id)).toEqual([
     expect.objectContaining({ tick: 101, position: launchPos, targetPosition: targetPos }),
   ])
+})
+
+it('keeps the bomb hostile to the player after the bomber lands', () => {
+  let state = createInitialState()
+  const rng = createRngStreams(1).combat
+  const player = state.entities.get('ship.player') as ShipEntity
+  const plane = sortie('plane', 'carrier', 0, 1000, 1000, 0, 'bomber')
+  const target = { x: 1170, y: 1000, z: 0 }
+  state.entities.clear()
+  state.entities.set(plane.id, { ...plane, phase: 'attack' })
+  state.entities.set(player.id, { ...player, pos: target, vel: { x: 0, y: 0, z: 0 } })
+  state.entities.set(plane.homeId, { ...player, id: plane.homeId, team: 'enemy', pos: { ...target, x: 1010 } })
+
+  // The player dodges after release and the enemy carrier crosses the landing point.
+  state = stepProjectiles(stepAircraft({ ...state, tick: 100 }), rng)
+  state.entities.set(player.id, { ...player, pos: { ...target, y: 1300 } })
+  state = stepAircraft({ ...state, tick: 101 })
+  expect(state.entities.has(plane.id)).toBe(false)
+  state.entities.set(plane.homeId, { ...player, id: plane.homeId, team: 'enemy', pos: target })
+  for (let tick = 101; tick < 124; tick++) state = stepProjectiles({ ...state, tick }, rng)
+
+  expect(state.entities.get(plane.homeId)).toMatchObject({ hp: player.hp })
+  expect(state.eventLog).toContainEqual(expect.objectContaining({
+    type: 'weapon.missed', sourceId: plane.id, blastRadius: 9 * Math.sqrt(22),
+  }))
 })

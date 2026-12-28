@@ -2,6 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { commandLayout } from '../../src/game/ui/command-layout'
 import { InputAdapter } from '../../src/game/input/adapter'
 import type { CanvasRenderer } from '../../src/game/rendering/canvas'
+import { calculateHLGStats, defaultHLGDesign, hlgDesignToLoadout } from '../../src/designer/hlg-system'
+import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { createInitialState } from '../../src/game/data/masterdata'
+import { playerWeaponIndex, selectedWeapon, toggleWeaponAutoFire } from '../../src/game/simulation/player-commands'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -29,15 +33,15 @@ describe('clickable command controls', () => {
     }
   })
 
-  function makeInput(hasWeapon?: (slot: number) => boolean) {
+  function makeInput(weaponIndex?: (slot: number) => number) {
     vi.stubGlobal('window', { addEventListener: vi.fn() })
     const canvas = { addEventListener: vi.fn() } as unknown as HTMLCanvasElement
-    return new InputAdapter(canvas, {} as CanvasRenderer, { hasWeapon })
+    return new InputAdapter(canvas, {} as CanvasRenderer, { weaponIndex })
   }
 
   it('skips empty slots and cycles through no selection before restarting', () => {
     const slots = new Set([0, 4])
-    const input = makeInput(slot => slots.has(slot))
+    const input = makeInput(slot => slots.has(slot) ? slot : -1)
     expect(input.getWeaponMode()).toBe(-1)
     input.performControl('weapon.next')
     expect(input.getWeaponMode()).toBe(0)
@@ -50,6 +54,38 @@ describe('clickable command controls', () => {
     slots.clear()
     input.performControl('weapon.next')
     expect(input.getWeaponMode()).toBe(-1)
+  })
+
+  it('keeps designer slot numbers across gaps while aiming and firing by combat index', () => {
+    const hull = HULL_CATALOG.find(h => h.templateId === 'hull.destroyer.basic')!
+    const design = defaultHLGDesign(hull)
+    for (const component of design.components) if (component.weaponSlot === 0) component.weaponSlot = 7
+    expect(calculateHLGStats(hull, design).canDeploy).toBe(true)
+    const loadout = hlgDesignToLoadout(hull, design)
+    const state = createInitialState(hull.shipType, 1, loadout, hull.templateId)
+    expect(selectedWeapon(state, 0)).toBeUndefined()
+    expect(selectedWeapon(state, 1)?.type).toBe('torpedo')
+    expect(selectedWeapon(state, 7)?.type).toBe('gun')
+    const manual = toggleWeaponAutoFire(state, 7)
+    expect(selectedWeapon(manual, 7)?.autoFire).toBe(false)
+    expect(selectedWeapon(manual, 1)?.autoFire).toBe(true)
+
+    vi.stubGlobal('window', new EventTarget())
+    const canvas = Object.assign(new EventTarget(), { getBoundingClientRect: () => ({ left: 0, top: 0 }) })
+    const renderer = { s2w: () => [10, 20] } as unknown as CanvasRenderer
+    const input = new InputAdapter(canvas as unknown as HTMLCanvasElement, renderer, {
+      weaponIndex: slot => playerWeaponIndex(manual, slot),
+    })
+    input.selectWeaponMode(0)
+    expect(input.getWeaponMode()).toBe(-1)
+    input.performControl('weapon.next')
+    expect(input.getWeaponMode()).toBe(1)
+    input.selectWeaponMode(7)
+    canvas.dispatchEvent(new Event('pointermove'))
+    const index = loadout.findIndex(w => w.instanceId === 'slot.7')
+    expect(input.pollCommands(1)).toMatchObject([{ type: 'aim.slot', value: index }])
+    canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { button: 0 }))
+    expect(input.pollCommands(2)).toMatchObject([{ type: 'fire.slot', value: index }])
   })
 
   it('queues speed and steering commands, never accidental shots', () => {

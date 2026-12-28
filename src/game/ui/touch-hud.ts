@@ -1,5 +1,6 @@
 import type { CombatState, ShipEntity } from '../simulation/types'
 import { weaponFault } from '../simulation/damage-control'
+import { weaponIndexForSlot } from '../simulation/player-commands'
 import { KNOTS_PER_UNIT, SPEED_LEVEL_LABEL } from '../simulation/movement'
 import { battleViewport } from '../rendering/battle-viewport'
 import type { ClickRegion } from './hud'
@@ -51,7 +52,8 @@ export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, 
   button('command:pause', width - 58, 3, 54, '一時停止')
   regions.push({ id: 'switch-map', x: width - radar - 6, y: top + 5, w: radar, h: radar })
 
-  const weapon = ship.weapons[slot]
+  const weaponIndex = weaponIndexForSlot(ship, slot)
+  const weapon = ship.weapons[weaponIndex]
   const rush = state.rush
   const active = rush && rush.until > state.tick
   const columns = stacked ? 5 : 9
@@ -69,7 +71,7 @@ export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, 
   control('command:speed.up', '＋ 増速')
   control('toggle-autopilot', '操艦', ship.autoPilot ? '自動' : '手動', ship.autoPilot)
   control('command:weapon.next', weapon ? (slot + 1) + ' ' + weaponLabel + ' ›' : '兵装選択',
-    !weapon ? '未選択' : !weapon.ammo ? '弾切れ' : weaponFault(ship, slot) || (weapon.cooldownTick > 0 ? '装填中' : '残 ' + weapon.ammo), !!weapon)
+    !weapon ? '未選択' : !weapon.ammo ? '弾切れ' : weaponFault(ship, weaponIndex) || (weapon.cooldownTick > 0 ? '装填中' : '残 ' + weapon.ammo), !!weapon)
   control('clear-weapon', '選択解除', weapon ? '手動中' : '—', !!weapon)
   const all = ship.weapons.length > 0 && ship.weapons.every(w => w.autoFire)
   control('toggle-all', '全砲自動', all ? 'ON' : 'OFF', all)

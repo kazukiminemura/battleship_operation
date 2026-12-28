@@ -3,7 +3,7 @@ import type { WeaponMode } from '../ui/hud'
 import type { CanvasRenderer } from '../rendering/canvas'
 
 interface InputFeedback {
-  hasWeapon?: (slot: number) => boolean
+  weaponIndex?: (slot: number) => number
   onWeaponSelected?: (weaponMode: WeaponMode) => void
   onSpeedChanged?: (direction: 'up' | 'down') => void
   onZoomIn?: () => void
@@ -173,7 +173,7 @@ export class InputAdapter {
       if (e.pointerType === 'touch') this.fireTouch = e.pointerId
       this.fireHeld = true
       // Preserve a brief tap between simulation ticks.
-      this.queueShot()
+      this.queueAim('fire.slot')
     })
     window.addEventListener('pointerup', e => this.releasePointer(e))
     window.addEventListener('pointercancel', e => this.releasePointer(e))
@@ -182,7 +182,7 @@ export class InputAdapter {
       if (this.suspended || e.detail !== 0) return
       this.pointer = { x: e.clientX, y: e.clientY }
       this.updateAim()
-      this.queueShot()
+      this.queueAim('fire.slot')
     })
   }
 
@@ -195,13 +195,18 @@ export class InputAdapter {
     this.aimPoint = { x: wx, y: wy, z: 0 }
   }
 
-  private queueShot(): void {
-    if (this.aimPoint) this.commands.push({ tick: 0, actorId: 'ship.player', type: 'fire.slot', value: this.weaponMode, target: { ...this.aimPoint } })
+  private weaponIndex(slot: number): number {
+    return this.feedback.weaponIndex?.(slot) ?? slot
+  }
+
+  private queueAim(type: 'aim.slot' | 'fire.slot'): void {
+    const value = this.weaponIndex(this.weaponMode)
+    if (this.aimPoint && value >= 0) this.commands.push({ tick: 0, actorId: 'ship.player', type, value, target: { ...this.aimPoint } })
   }
 
   selectWeaponMode(weaponMode: WeaponMode): void {
     if (weaponMode < 0 || weaponMode >= MAX_WEAPON_SLOTS) return
-    if (this.feedback.hasWeapon && !this.feedback.hasWeapon(weaponMode)) return
+    if (this.weaponIndex(weaponMode) < 0) return
     if (this.weaponMode === weaponMode) return this.clearWeaponSelection()
     this.commands = this.commands.filter(command => command.type !== 'fire.slot')
     this.weaponMode = weaponMode
@@ -230,7 +235,7 @@ export class InputAdapter {
       this.commands.push({ tick: 0, actorId: 'ship.player', type: 'rotate', value: action === 'turn.left' ? -0.12 : 0.12 })
     } else if (action === 'weapon.next') {
       for (let slot = this.weaponMode + 1; slot < MAX_WEAPON_SLOTS; slot++) {
-        if (!this.feedback.hasWeapon || this.feedback.hasWeapon(slot)) return this.selectWeaponMode(slot)
+        if (this.weaponIndex(slot) >= 0) return this.selectWeaponMode(slot)
       }
       this.clearWeaponSelection()
     }
@@ -241,8 +246,7 @@ export class InputAdapter {
     // Reproject a stationary pointer as the camera follows the moving ship.
     this.updateAim()
     if (this.aimPoint && !this.commands.some(c => c.type === 'fire.slot')) {
-      if (this.fireHeld) this.queueShot()
-      else this.commands.push({ tick, actorId: 'ship.player', type: 'aim.slot', value: this.weaponMode, target: this.aimPoint })
+      this.queueAim(this.fireHeld ? 'fire.slot' : 'aim.slot')
     }
     const cmds: Command[] = []
 

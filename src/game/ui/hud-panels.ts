@@ -1,4 +1,5 @@
 import { weaponFault } from '../simulation/damage-control'
+import { weaponIndexForSlot } from '../simulation/player-commands'
 import { isAnchoredMine, mineKind } from '../simulation/mines'
 import { depthChargeRadius, isDepthCharge } from '../simulation/depth-charge'
 import { isDebugBattery } from '../data/debug-batteries'
@@ -114,12 +115,13 @@ export function drawTopBar(
   const slotW = Math.max(70, Math.min(164, (availableW - slotGap * (MAX_WEAPON_SLOTS - 1)) / MAX_WEAPON_SLOTS))
 
   for (let i = 0; i < MAX_WEAPON_SLOTS; i++) {
-    const weapon = player.weapons[i]
+    const index = weaponIndexForSlot(player, i)
+    const weapon = player.weapons[index]
     const x = slotsStartX + i * (slotW + slotGap)
     const isSelected = weaponMode === i
     const isAuto = weapon?.autoFire ?? false
     const mine = mineKind(weapon?.id)
-    const fault = weaponFault(player, i)
+    const fault = weaponFault(player, index)
     const ready = !fault && weapon && weapon.ammo > 0 && weapon.cooldownTick <= 0 && player.hp > 0
 
     // slot bg
