@@ -528,4 +528,14 @@ test('research reopens the previous track at the same page position', async ({ p
   await open.click()
   await expect(base).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(position).toBe(300)
+
+  // Leave in the same frame, before the browser delivers the scroll event.
+  await page.getByRole('button', { name: '母港へ', exact: true }).evaluate(button => {
+    if (!(button instanceof HTMLButtonElement)) throw new Error('Expected the port navigation button')
+    button.closest('dialog')!.scrollTop = 180
+    button.click()
+  })
+  await expect(page.locator('.home-port')).toBeVisible()
+  await open.click()
+  await expect.poll(position).toBe(180)
 })

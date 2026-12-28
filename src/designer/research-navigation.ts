@@ -30,10 +30,16 @@ export function useResearchScroll(key: string, ancestor?: string) {
       if (!view.querySelector('[data-candidate]:focus-within')) view.scrollTo(...position)
     })
     const remember = () => positions.set(key, [view.scrollLeft, view.scrollTop])
+    // A dialog can close before the next scroll event. Read it while still visible.
+    const beforeToggle = (event: ToggleEvent) => {
+      if (event.newState === 'closed') remember()
+    }
     view.addEventListener('scroll', remember)
+    if (ancestor) view.addEventListener('beforetoggle', beforeToggle)
     return () => {
       if (frame !== undefined) cancelAnimationFrame(frame)
       view.removeEventListener('scroll', remember)
+      if (ancestor) view.removeEventListener('beforetoggle', beforeToggle)
     }
   }, [key, ancestor])
   return ref
