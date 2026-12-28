@@ -2,6 +2,11 @@ import { MAX_WEAPON_SLOTS, type Command, type Vec3 } from '../simulation/types'
 import type { WeaponMode } from '../ui/hud'
 import type { CanvasRenderer } from '../rendering/canvas'
 
+const turns = [
+  { direction: 'left', keys: ['ArrowLeft', 'KeyA'], value: -0.04 },
+  { direction: 'right', keys: ['ArrowRight', 'KeyD', 'KeyE'], value: 0.04 },
+]
+
 interface InputFeedback {
   weaponIndex?: (slot: number) => number
   onWeaponSelected?: (weaponMode: WeaponMode) => void
@@ -124,11 +129,9 @@ export class InputAdapter {
         if (e.code === 'KeyX') this.performControl('smoke')
         if (e.code === 'KeyG') this.performControl(e.shiftKey ? 'fleet.select' : 'fleet.next')
         if (e.code === 'KeyF') this.performControl('rush')
-        if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowRight' || e.code === 'KeyE') {
-          // Preserve even a tap that starts and ends between simulation ticks.
-          const left = e.code === 'ArrowLeft' || e.code === 'KeyA'
-          this.commands.push({ tick: 0, actorId: 'ship.player', type: 'rotate', value: left ? -0.04 : 0.04 })
-        }
+        // Preserve a short tap even if released between simulation ticks.
+        const turn = turns.find(t => t.keys.includes(e.code))
+        if (turn) this.commands.push({ tick: 0, actorId: 'ship.player', type: 'rotate', value: turn.value })
         if (e.code === 'ArrowUp' || e.code === 'KeyW') {
           this.commands.push({ tick: 0, actorId: 'ship.player', type: 'speed.up' })
           this.feedback.onSpeedChanged?.('up')
@@ -241,13 +244,11 @@ export class InputAdapter {
     const cmds: Command[] = []
 
     if (this.helmTouch) this.helmTouch.polled = true
-    if ((this.helmTouch?.direction === 'left' || this.keys.has('ArrowLeft') || this.keys.has('KeyA')) &&
-      !this.commands.some(c => c.type === 'rotate' && (c.value ?? 0) < 0)) {
-      cmds.push({ tick, actorId: 'ship.player', type: 'rotate', value: -0.04 })
-    }
-    if ((this.helmTouch?.direction === 'right' || this.keys.has('ArrowRight') || this.keys.has('KeyE')) &&
-      !this.commands.some(c => c.type === 'rotate' && (c.value ?? 0) > 0)) {
-      cmds.push({ tick, actorId: 'ship.player', type: 'rotate', value: 0.04 })
+    for (const { direction, keys, value } of turns) {
+      if (this.helmTouch?.direction !== direction && !keys.some(code => this.keys.has(code))) continue
+      if (!this.commands.some(c => c.type === 'rotate' && Math.sign(c.value ?? 0) === Math.sign(value))) {
+        cmds.push({ tick, actorId: 'ship.player', type: 'rotate', value })
+      }
     }
 
     const queued = this.commands.splice(0)

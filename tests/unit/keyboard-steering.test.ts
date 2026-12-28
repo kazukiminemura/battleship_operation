@@ -22,15 +22,10 @@ function setup() {
 }
 
 describe('keyboard helm takeover', () => {
-  it('reserves D for debug mode and steers right with E', () => {
-    const { input, key } = setup()
-    key('keydown', 'KeyD')
+  it('ignores the debug shortcut while steering', () => {
+    const { input, events } = setup()
+    events.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyD', ctrlKey: true, shiftKey: true }))
     expect(input.pollCommands(1)).toEqual([])
-    key('keyup', 'KeyD')
-    key('keydown', 'KeyE')
-    for (const tick of [2, 3]) {
-      expect(input.pollCommands(tick)).toEqual([{ tick, actorId: 'ship.player', type: 'rotate', value: 0.04 }])
-    }
   })
 
   it('preserves a short arrow tap between ticks without doubling held steering', () => {
@@ -43,17 +38,17 @@ describe('keyboard helm takeover', () => {
     expect(input.pollCommands(3)).toHaveLength(1)
     expect(input.pollCommands(4)).toHaveLength(1)
   })
-  it.each(['ArrowLeft', 'ArrowRight'])('%s turns an auto-piloted ship until released', code => {
+  it.each(['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyE'])('%s turns an auto-piloted ship until released', code => {
     const { input, key } = setup()
     const state = createInitialState('battleship')
     const player = state.entities.get('ship.player') as ShipEntity
     state.entities.set(player.id, { ...player, autoPilot: true, speed: player.maxSpeed })
-    expect(key('keydown', code).defaultPrevented).toBe(true)
+    expect(key('keydown', code).defaultPrevented).toBe(code.startsWith('Arrow'))
     const rng = createRngStreams(12345)
     const next = combatStep(state, input.pollCommands(1), rng, STATIC_DATA)
     const turned = next.entities.get(player.id) as ShipEntity
     expect(turned.autoPilot).toBe(false)
-    const step = (turned.angle - player.angle) * (code === 'ArrowLeft' ? -1 : 1)
+    const step = (turned.angle - player.angle) * (code === 'ArrowLeft' || code === 'KeyA' ? -1 : 1)
     expect(step).toBeGreaterThan(0)
     expect(step).toBeLessThan(Math.min(0.04, player.turnRate))
     expect(input.pollCommands(2)).toHaveLength(1)
@@ -61,13 +56,15 @@ describe('keyboard helm takeover', () => {
     expect(input.pollCommands(3)).toEqual([])
   })
 
-  it.each(['ArrowUp', 'ArrowDown'])('%s also takes manual control', code => {
+  it.each(['ArrowUp', 'ArrowDown', 'KeyW', 'KeyS'])('%s also takes manual control', code => {
     const { input, key } = setup()
     const state = createInitialState()
     const player = state.entities.get('ship.player') as ShipEntity
     state.entities.set(player.id, { ...player, autoPilot: true })
     key('keydown', code)
-    const next = combatStep(state, input.pollCommands(1), createRngStreams(12345), STATIC_DATA)
+    const commands = input.pollCommands(1)
+    expect(commands.map(c => c.type)).toEqual([code === 'ArrowUp' || code === 'KeyW' ? 'speed.up' : 'speed.down'])
+    const next = combatStep(state, commands, createRngStreams(12345), STATIC_DATA)
     expect((next.entities.get(player.id) as ShipEntity).autoPilot).toBe(false)
   })
 
