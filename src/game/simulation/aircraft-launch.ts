@@ -86,8 +86,8 @@ function launchFromAirfields(state: CombatState, elapsed: number): void {
 }
 
 // Own the next tick's collections so all waves and subsequent flight updates share one copy.
-export function launchScheduledAircraft(state: CombatState): CombatState {
-  const next = { ...state, entities: new Map(state.entities), eventLog: [...state.eventLog] }
+export function launchScheduledAircraft(state: CombatState, entities = new Map(state.entities)): CombatState {
+  const next = { ...state, entities, eventLog: [...state.eventLog] }
   if (state.stage < FIRST_AIR_STAGE) return next
   const elapsed = state.tick - (state.engagementTick ?? 0)
   const sortieTime = elapsed / TICKS_PER_SECOND - 5

@@ -1,9 +1,17 @@
 import type { ShipEntity, Vec3, WeaponType } from './types'
 
+export function legacyMountFromWeaponId(weaponId: string): { x: number; y: number } | undefined {
+  if (weaponId.includes('.port')) return { x: -0.7, y: 0 }
+  if (weaponId.includes('.starboard')) return { x: 0.7, y: 0 }
+  if (weaponId.includes('.aft')) return { x: 0, y: 0.7 }
+  if (weaponId.includes('.forward')) return { x: 0, y: -0.7 }
+  return undefined
+}
+
 export function pointsInboard(ship: ShipEntity, slot: number, index: number, target: Vec3) {
   const weapon = ship.weapons[slot]!
   if (weapon.type === 'missile') return false
-  const side = (weapon.mounts?.[index] ?? weapon).mount?.x ?? 0
+  const side = (weapon.mounts?.[index] ?? weapon).mount?.x ?? legacyMountFromWeaponId(weapon.id)?.x ?? 0
   if (Math.abs(side) <= .18) return false
   const across = (target.y - ship.pos.y) * Math.cos(ship.angle) - (target.x - ship.pos.x) * Math.sin(ship.angle)
   return side * across < -1e-7

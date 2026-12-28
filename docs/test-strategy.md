@@ -133,6 +133,33 @@ main branch では追加で以下を実行する。
 - 128隻を同時描画する負荷試験では計測時だけカメラを (8000, 8000)、倍率を 0.0525（旧0.21相当）に設定し、FixedTicker の onTick(60) 実行後に戦闘更新を止める。1280×720 で6.5秒間測り、通常操作の倍率での戦闘進行中の結果とは区別する。
 - 広域表示の戦闘試験では同じカメラで onTick(60) から戦闘を止めずに30秒間測る。平均 FPS、1秒ごとの最小描画数、フレーム間隔の95パーセンタイルと最大値、開始時と終了時の描画艦数を記録する。
 - 初期倍率での引っかかりは onTick(90) から15秒間、入力なしで確認する。島の詳細画像は Web Worker で生成する。生成待ちや失敗時も衝突範囲を示す海岸線と陸地を描く。生成前後の表示とカメラ移動は `tests/e2e/terrain.spec.ts` で確認する。
-- デバッグマップでは標準艦の表示サイズに応じて簡略メッシュを使い、海面の波と画面合成を軽量化する。設計ドックと通常戦闘は従来の詳細モデルを使う。
+- デバッグマップと第40〜60海域の俯瞰、および全海域の後方追跡では、一部の標準艦を画面上の全長に応じて簡略化する。後方追跡の自艦とカスタム設計は詳細モデルを保つ。判定やミニマップに使う艦数は減らさない。
 - 描画比較は Chromium 1280×720・初期倍率・入力なしで90 tickの状態を固定し、6.5秒間の描画回数を測る。進行中の計測は別に行う。
-- 1920×1080で倍率1.35→1.5→2→1.35に切り替え、戦艦の32基の対空砲座、主砲の向き、航跡の位置を確認する。自動検証は `tests/unit/fleet-rendering.test.ts` を参照。
+- 1920×1080で倍率1.35→1.5→2→1.35に切り替え、戦艦の32基の対空砲座、主砲の向き、航跡の位置を確認する。描画の自動検証は [距離別のモデル](../tests/unit/fleet-rendering.test.ts)、[砲座・航跡の一括描画](../tests/unit/fleet-batches.test.ts)、[艦首と航跡](../tests/unit/ship-heading-projection.test.ts) を参照。
+
+### 300隻の計測手順
+
+[計測スクリプト](../scripts/benchmark-fleet.mjs)が専用の Vite と Chromium を起動し、実際の演習画面で戦闘更新と HUD を含めて測る。記録先は `.vite/fleet-bench/<試行名>/`。各視点の JSON に GPU、ブラウザ、解像度、速度、tick、フレーム間隔、生存艦数、描画対象数、飛翔体数、描画命令数を保存する。テストは他の高負荷処理を止め、同じ機器・設定・演習条件で行う。
+
+```powershell
+# 300隻、戦闘速度2倍、1280×720、90 tick以降に各30秒。後方、俯瞰、広域を個別に起動する。
+node scripts/benchmark-fleet.mjs live
+# 描画だけを切り分ける。指定した状態で1秒待ってから各6.5秒。
+$env:FREEZE_TICK = '90'
+$env:SECONDS_TO_MEASURE = '6.5'
+try { node scripts/benchmark-fleet.mjs fixed } finally {
+  Remove-Item Env:FREEZE_TICK, Env:SECONDS_TO_MEASURE
+}
+```
+
+第2引数以降に `chase`、`chart`、`wide` を並べると対象を限定できる。広域撮影では中心 (10000, 10000)、倍率 0.3 に固定する。解像度は `WIDTH` と `HEIGHT`、速度は `BATTLE_SPEED`（1、2、4）で指定する。戦闘中は撃沈や着弾で負荷が変わるため、固定時の FPS とは分け、生存数と飛翔体数の範囲を併記する。
+
+300隻すべての同時描画は、通常の索敵を使う `wide` と分けて計測する。`all` は画面に渡す状態のコピーに全艦の ID を追加し、中心 (10900, 10000)、倍率 0.2 で全体を収める。戦闘側の索敵や攻撃対象は変えない。画面から生存艦が外れるとテストを失敗させる。
+
+```powershell
+$env:FREEZE_TICK = '10'
+$env:SECONDS_TO_MEASURE = '6.5'
+try { node scripts/benchmark-fleet.mjs every-ship all } finally {
+  Remove-Item Env:FREEZE_TICK, Env:SECONDS_TO_MEASURE
+}
+```

@@ -1,7 +1,7 @@
 import { projectBow } from '../../src/game/rendering/bow-profile'
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { setShipScreenPose } from '../../src/game/rendering/ship-projection'
+import { setShipScreenPose, setShipWorldPose } from '../../src/game/rendering/ship-projection'
 import { projectShipWaterline } from '../../src/game/rendering/ship-waterline'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { createInitialState } from '../../src/game/data/masterdata'
@@ -9,6 +9,19 @@ import { createShipVisual } from '../../src/game/rendering/combat-ship-visual'
 import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
 
 describe('ship heading in the battlefield', () => {
+  it('turns the same waterline outline with the hull and recomputes it for flooding', () => {
+    const ship = createInitialState('battleship').entities.get('ship.player') as ShipEntity
+    const { group, model } = createShipVisual(ship, 1)
+    setShipWorldPose(group, { ...ship, angle: 0 })
+    const forward = projectBow(model, 1)!
+    setShipWorldPose(group, { ...ship, angle: .73 })
+    const turning = projectBow(model, 1)!
+    expect(turning.sides).toBe(forward.sides)
+    expect(turning.angle).not.toBe(forward.angle)
+    setShipWorldPose(group, { ...ship, angle: .73, damageControl: { ...ship.damageControl!, flood: 1 } })
+    expect(projectBow(model, 1)!.sides).not.toBe(turning.sides)
+  })
+
   it.each(['destroyer', 'cruiser', 'battleship'] as const)('%s foam starts at the projected Blender stem', kind => {
     const ship = createInitialState(kind).entities.get('ship.player') as ShipEntity
     const visual = createShipVisual(ship, 1)

@@ -9,7 +9,8 @@ export function planGunRun(ship: Pick<ShipEntity, 'id' | 'pos' | 'angle' | 'maxS
   const distance = Math.hypot(dx, dy)
   const bearing = distance > 0 ? Math.atan2(dy, dx) : ship.angle
   const radial = Math.max(-1, Math.min(1, (distance - preferredRange) / Math.max(1, preferredRange * .5)))
-  const parity = [...ship.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2
+  let parity = 0
+  for (const char of ship.id) parity ^= char.charCodeAt(0) & 1
   const tangent = Math.sqrt(1 - radial * radial) * (parity === 0 ? 1 : -1)
   return {
     heading: bearing + Math.atan2(tangent, radial),

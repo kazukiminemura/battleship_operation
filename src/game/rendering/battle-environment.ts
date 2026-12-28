@@ -3,22 +3,52 @@ import { WORLD_SIZE } from '../simulation/movement'
 import { type BattleLayer, signedNoise } from './battle-layer'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
 
+type Pixel = [number, number]
+
+// A border crossing behind the chase camera can project millions of pixels
+// sideways. Canvas expands the dashed stroke before applying its clip region.
+// Trim the polygon first. New edges stay outside the visible stroke and joins.
+export function clippedSeaBoundary(points: Pixel[], width: number, height: number, top = 0) {
+  const padding = 32
+  function clip(axis: 0 | 1, limit: number, side: 1 | -1) {
+    let a = points.at(-1)
+    if (!a) return
+    const next: Pixel[] = []
+    for (const b of points) {
+      const inside = (b[axis] - limit) * side >= 0
+      if (inside !== ((a[axis] - limit) * side >= 0)) {
+        const t = (limit - a[axis]) / (b[axis] - a[axis])
+        next.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])])
+      }
+      if (inside) next.push(b)
+      a = b
+    }
+    points = next
+  }
+  clip(0, -padding, 1)
+  clip(0, width + padding, -1)
+  clip(1, top - padding, 1)
+  clip(1, height + padding, -1)
+  return points
+}
+
 export function renderSeaBoundary(view: BattleLayer): void {
   const { ctx } = view
   const { canvas } = ctx
+  const top = view.chase?.seaRowAtDepth(6000) ?? 0
+  if (top >= canvas.height) return
   ctx.save()
   if (view.chase) {
     // Show the border as a nearby navigation warning, not a stripe across
     // the distant horizon. This clip also keeps the sky clear outside the chart.
-    const y = view.chase.seaRowAtDepth(6000)
     ctx.beginPath()
-    ctx.rect(0, y, canvas.width, canvas.height - y)
+    ctx.rect(0, top, canvas.width, canvas.height - top)
     ctx.clip()
   }
   const area = new Path2D()
   const corners = [{ x: 0, y: 0 }, { x: WORLD_SIZE, y: 0 }, { x: WORLD_SIZE, y: WORLD_SIZE }, { x: 0, y: WORLD_SIZE }]
   const points = view.chase?.seaPolygon(corners) ?? corners.map(p => view.project(p.x, p.y))
-  for (const point of points) area.lineTo(...point)
+  for (const point of clippedSeaBoundary(points, canvas.width, canvas.height, top)) area.lineTo(...point)
   area.closePath()
   const outside = new Path2D(area)
   outside.rect(0, 0, canvas.width, canvas.height)

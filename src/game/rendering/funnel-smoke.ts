@@ -2,7 +2,9 @@ import { Box3, Matrix4, Mesh, type Object3D, Vector3 } from 'three'
 import { funnelShape } from '../data/funnel-shape'
 import { isSubmarine } from '../simulation/anti-submarine'
 import type { ShipEntity } from '../simulation/types'
-import { type BattleLayer, surfaceScale } from './battle-layer'
+import type { BattleLayer } from './battle-layer'
+import { type BillowBatch, puff } from './billow-batch'
+import type { ChaseCamera } from './chase-camera'
 import { smokeArt } from './chase-art'
 import type { ThreeBattlefieldRenderer } from './three-battlefield-renderer'
 
@@ -39,6 +41,14 @@ export function funnelOutlets(model: Object3D): Outlet[] {
   return outlets
 }
 
+interface ChaseExhaust {
+  batch: BillowBatch
+  width: number
+  height: number
+  chase: ChaseCamera
+  night: boolean
+}
+
 export class FunnelSmokeRenderer {
   private readonly outlets = new WeakMap<Object3D, Outlet[]>()
   private readonly origin = new Vector3()
@@ -59,18 +69,24 @@ export class FunnelSmokeRenderer {
     return canvas
   }
 
-  render(view: BattleLayer, ships: readonly ShipEntity[], tick: number,
+  render(view: BattleLayer | ChaseExhaust, ships: readonly ShipEntity[], tick: number,
     renderer: Pick<ThreeBattlefieldRenderer, 'shipModel'>, reducedMotion: boolean) {
-    const { ctx, chase, iso } = view
-    const sheet = this.texture()
-    if (!sheet) return
-    const tile = sheet.height
-    ctx.save()
-    for (const ship of ships) {
+    const { chase } = view
+    const ctx = 'ctx' in view ? view.ctx : undefined
+    const { width, height } = 'ctx' in view ? view.ctx.canvas : view
+    const sheet = ctx && this.texture()
+    if (ctx && !sheet) return
+    ctx?.save()
+    // In a crowded chase view a capped GPU batch may run out of puffs.
+    // Emit the player's exhaust first, without reordering the combat entities.
+    const first = 'batch' in view ? Math.max(0, ships.findIndex(s => s.id === 'ship.player')) : 0
+    for (let i = 0; i < ships.length; i++) {
+      const ship = ships[(first + i) % ships.length]!
       if (ship.destroyed || ship.brokenSection === '機関' || isSubmarine(ship)) continue
       const model = renderer.shipModel(ship.id)
       if (!model?.visible || (chase && chase.forwardDistance(ship.pos.x, ship.pos.y) <= 0)) continue
-      const scale = surfaceScale(view, ship.pos)
+      const scale = 'batch' in view ? view.chase.scaleAt(ship.pos.x, ship.pos.y)
+        : chase?.scaleAt(ship.pos.x, ship.pos.y) ?? view.iso.scale
       const units = Math.abs(model.scale.x) / (chase ? 1 : scale)
       const pixels = model.userData.waterlineLength * units * scale
       if (pixels < 26) continue
@@ -78,6 +94,7 @@ export class FunnelSmokeRenderer {
       const mouths: Outlet[] = cached ?? model.userData.funnelOutlets ?? funnelOutlets(model)
       if (!cached) this.outlets.set(model, mouths)
       if (!mouths.length) continue
+      if (!ctx) model.updateWorldMatrix(true, false)
       const load = Math.min(1, Math.abs(ship.speed) / Math.max(.01, ship.maxSpeed))
       const reach = 1 + .55 * Math.max(0, Math.min(1, (load - .25) / .35))
       const time = reducedMotion ? 0 : tick
@@ -86,8 +103,8 @@ export class FunnelSmokeRenderer {
       for (const mouth of mouths) {
         const p = this.origin.copy(mouth).applyMatrix4(model.matrixWorld)
         const [x, y] = chase ? chase.project(p.x, -p.y, p.z)
-          : [p.x + ctx.canvas.width / 2, ctx.canvas.height / 2 - p.y]
-        if (x < -80 || x > ctx.canvas.width + 80 || y < 0 || y > ctx.canvas.height + 120) continue
+          : [p.x + width / 2, height / 2 - p.y]
+        if (x < -80 || x > width + 80 || y < 0 || y > height + 120) continue
         const r = Math.max(3, mouth.radius * units)
         const count = pixels >= 200 ? Math.round(14 * Math.sqrt(reach)) : pixels >= 80 ? 8 : 4
         const seed = mouth.x * 19 + mouth.z * 7
@@ -102,14 +119,21 @@ export class FunnelSmokeRenderer {
           const dx = drift * (.28 + .14 * swirl) - trail * c
           const dy = drift * (-.77 + .12 * swirl) - trail * s
           const rise = (r + 7) * (4.8 - 1.5 * load) * t * (1.4 - .4 * t) * reach
-          const [cx, cy] = chase ? chase.project(p.x + dx, -p.y + dy, p.z + rise)
-            : [x + (dx - dy) * scale, y + ((dx + dy) * iso.tiltFactor - rise) * scale]
           const radius = Math.max(1.6, (r * 1.26 + (r + 6) * t * (1.95 + .26 * swirl)) * scale)
-          ctx.globalAlpha = alpha * Math.min(1, (i + extra) * 2) * (1 - t) ** 1.32
-          ctx.drawImage(sheet, ((frame - i) & 3) * tile, 0, tile, tile, cx - radius, cy - radius, 2 * radius, 2 * radius)
+          const opacity = alpha * Math.min(1, (i + extra) * 2) * (1 - t) ** 1.32
+          if ('batch' in view) {
+            if (view.batch.remaining === 0) return
+            view.batch.add(puff.soot, p.x + dx, p.y - dy, p.z + rise, radius / scale, seed + frame - i, opacity)
+          } else if (ctx && sheet) {
+            const [cx, cy] = chase ? chase.project(p.x + dx, -p.y + dy, p.z + rise)
+              : [x + (dx - dy) * scale, y + ((dx + dy) * view.iso.tiltFactor - rise) * scale]
+            const tile = sheet.height
+            ctx.globalAlpha = opacity
+            ctx.drawImage(sheet, ((frame - i) & 3) * tile, 0, tile, tile, cx - radius, cy - radius, 2 * radius, 2 * radius)
+          }
         }
       }
     }
-    ctx.restore()
+    ctx?.restore()
   }
 }

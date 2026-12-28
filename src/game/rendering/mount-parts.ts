@@ -69,32 +69,105 @@ export class MountParts {
   }
 }
 
+// The historical kit builds individual cleats, davits, boats and mast poles.
+// Only these direct, unnamed solids are rigid. Keep the bridge, funnels,
+// signal lines and every moving pivot intact for targeting and smoke.
+export function batchDeckFittings(model: THREE.Group) {
+  for (const root of model.children) {
+    if (!root.name.startsWith('historical-')) continue
+    const finishes = new Map<THREE.Material, THREE.Mesh[]>()
+    for (const child of root.children) {
+      if (!(child instanceof THREE.Mesh) || child.name || child.children.length || !child.visible ||
+          child instanceof THREE.InstancedMesh || Array.isArray(child.material) || child.material.transparent) continue
+      const parts = finishes.get(child.material)
+      if (parts) parts.push(child)
+      else finishes.set(child.material, [child])
+    }
+    for (const [material, parts] of finishes) {
+      if (parts.length < 2) continue
+      const geometry = mergeGeometries(parts.map(part => {
+        part.updateMatrix()
+        return part.geometry.clone().applyMatrix4(part.matrix)
+      }))
+      const mesh = new THREE.Mesh(geometry, material)
+      mesh.name = 'deck-fittings'
+      mesh.castShadow = mesh.receiveShadow = true
+      root.remove(...parts)
+      root.add(mesh)
+    }
+  }
+  return model
+}
+
+function matchingParts(model: THREE.Object3D, axes: readonly THREE.Object3D[]) {
+  const parts = new Map<string, THREE.Mesh[]>()
+  const sign = Math.sign(model.matrixWorld.determinant())
+  const seen = new Set<THREE.Mesh>()
+  for (const axis of axes) axis.traverseVisible(mesh => {
+    if (!(mesh instanceof THREE.Mesh) || mesh.children.length || Array.isArray(mesh.material) ||
+        mesh.material.transparent || mesh instanceof THREE.InstancedMesh || seen.has(mesh) ||
+        mesh.matrixWorld.determinant() * sign <= 0) return
+    seen.add(mesh)
+    const key = [mesh.geometry.id, mesh.material.id, mesh.castShadow, mesh.receiveShadow].join('/')
+    const group = parts.get(key) ?? []
+    group.push(mesh)
+    parts.set(key, group)
+  })
+  return parts.values()
+}
+
+function instancesFor(meshes: THREE.Mesh[]) {
+  const first = meshes[0]!
+  const instances = new THREE.InstancedMesh(first.geometry, first.material, meshes.length)
+  instances.castShadow = first.castShadow
+  instances.receiveShadow = first.receiveShadow
+  return instances
+}
+
 // Only group parts that move together: an entire dock preview or one rotating mount.
 export function batchRigidMeshes(root: THREE.Group) {
   root.updateMatrixWorld(true)
-  const sign = Math.sign(root.matrixWorld.determinant())
   const inverse = root.matrixWorld.clone().invert()
   const local = new THREE.Matrix4()
-  const batches = new Map<string, THREE.Mesh[]>()
-  root.traverseVisible(mesh => {
-    if (!(mesh instanceof THREE.Mesh) || mesh.children.length || Array.isArray(mesh.material)
-      || mesh.material.transparent || mesh instanceof THREE.InstancedMesh || mesh.matrixWorld.determinant() * sign <= 0) return
-    const key = [mesh.geometry.id, mesh.material.id, mesh.castShadow, mesh.receiveShadow].join('/')
-    const batch = batches.get(key) ?? []
-    batch.push(mesh)
-    batches.set(key, batch)
-  })
-  for (const meshes of batches.values()) {
+  for (const meshes of matchingParts(root, [root])) {
     if (meshes.length < 2) continue
-    const first = meshes[0]!
-    const instances = new THREE.InstancedMesh(first.geometry, first.material, meshes.length)
-    instances.castShadow = first.castShadow
-    instances.receiveShadow = first.receiveShadow
+    const instances = instancesFor(meshes)
     meshes.forEach((mesh, i) => {
       instances.setMatrixAt(i, local.multiplyMatrices(inverse, mesh.matrixWorld))
       mesh.removeFromParent()
     })
     root.add(instances)
+  }
+}
+
+// A battery of identical mounts can share draw calls even though the yaw
+// and pitch axes move independently. Leave the source transforms in place
+// for aiming and feed their current poses to instances in ship-local space.
+export function batchMovingGuns(model: THREE.Object3D, axes: readonly THREE.Object3D[]) {
+  model.updateWorldMatrix(true, true)
+  const batteries: { batch: THREE.InstancedMesh; sources: THREE.Mesh[] }[] = []
+  for (const sources of matchingParts(model, axes)) {
+    if (sources.length < 3) continue
+    const batch = instancesFor(sources)
+    batch.name = 'trained-battery'
+    batch.frustumCulled = false
+    batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    for (const source of sources) source.visible = false
+    model.add(batch)
+    batteries.push({ batch, sources })
+  }
+
+  if (!batteries.length) return
+  const inverse = new THREE.Matrix4(), pose = new THREE.Matrix4()
+  return () => {
+    model.updateWorldMatrix(true, true)
+    inverse.copy(model.matrixWorld).invert()
+    for (const { batch, sources } of batteries) {
+      for (let i = 0; i < sources.length; i++) {
+        batch.setMatrixAt(i, pose.multiplyMatrices(inverse, sources[i]!.matrixWorld))
+      }
+      batch.instanceMatrix.needsUpdate = true
+    }
   }
 }
 

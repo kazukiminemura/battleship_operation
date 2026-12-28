@@ -1,10 +1,65 @@
+import { drawDockEquipment, drawNavalStation } from './facility-chart'
+import { IslandOverlays } from './island-overlays'
+import { bluffAt, noise, smooth } from './coastal-relief'
 import type { MapObstacle } from '../simulation/types'
 import { islandCoast, type createIslandSurface } from './island-surface'
 
 type Surface = ReturnType<typeof createIslandSurface>
 type Tile = Omit<Surface, 'pixels'> & { canvas: HTMLCanvasElement }
 
+// The isometric view is affine. Keep coast paths in world space so they follow
+// the same projected contour while panning and zooming, including inlets.
+function traceIsland(obstacle: MapObstacle) {
+  const coast = islandCoast(obstacle)
+  const land = new Path2D(), cliff = new Path2D(), rim = new Path2D()
+  let width = 0, height = 0
+  for (const [i, a] of coast.entries()) {
+    const b = coast[(i + 1) % coast.length]!
+    if (i === 0) land.moveTo(a.x, a.y)
+    else land.lineTo(a.x, a.y)
+    width = Math.max(width, Math.abs(a.x - obstacle.x))
+    height = Math.max(height, Math.abs(a.y - obstacle.y))
+    // Vary the width of the exposed shelf and the beach on long chart
+    // edges. The waterline and the land clip retain the original points.
+    const dx = b.x - a.x, dy = b.y - a.y
+    const length = Math.hypot(dx, dy)
+    const steps = Math.max(1, Math.ceil(length / 105))
+    for (let j = 0; j < steps; j++) {
+      const x = a.x + dx * j / steps, y = a.y + dy * j / steps
+      const shift = obstacle.port ? 0 : 68 * (noise(x / 218, y / 229) - .5) / Math.max(110, length)
+      if (i === 0 && j === 0) rim.moveTo(x + dy * shift, y - dx * shift)
+      else rim.lineTo(x + dy * shift, y - dx * shift)
+      if (bluffAt(x, -y) > .45) {
+        cliff.moveTo(x, y)
+        cliff.lineTo(x + dx / steps, y + dy / steps)
+      }
+    }
+  }
+  land.closePath()
+  rim.closePath()
+  return { land, cliff, rim, width, height }
+}
+
+type Project = (x: number, y: number) => [number, number]
+const overscan = 128
+
+function projection(project: Project) {
+  const [x, y] = project(0, 0)
+  const [eastX, eastY] = project(1024, 0), [southX, southY] = project(0, 1024)
+  const a = (eastX - x) / 1024, b = (eastY - y) / 1024
+  const c = (southX - x) / 1024, d = (southY - y) / 1024
+  return { x, y, a, b, c, d, scale: Math.hypot(a, b) }
+}
+
+type Projection = ReturnType<typeof projection>
+
 export class IslandTerrainRenderer {
+  private layer?: HTMLCanvasElement
+  private view?: Projection
+  private obstacles?: readonly MapObstacle[]
+  private readonly breakers: Path2D[] = []
+  private readonly paths = new WeakMap<object, ReturnType<typeof traceIsland>>()
+  private overlays?: IslandOverlays
   // Coastline arrays are shared across sorties. A reused island id alone
   // doesn't identify its shape or its world position.
   private readonly tiles = new WeakMap<object, Tile | null>()
@@ -29,6 +84,7 @@ export class IslandTerrainRenderer {
           if (!context) return
           context.putImageData(new ImageData(pixels, bounds.size), 0, 0)
           this.tiles.set(target, { ...bounds, canvas })
+          this.view = undefined
         }
         this.worker.onerror = this.worker.onmessageerror = () => this.disableWorker()
       }
@@ -48,98 +104,121 @@ export class IslandTerrainRenderer {
     console.warn('Terrain worker unavailable. Using coastline fills.')
   }
 
-  render(ctx: CanvasRenderingContext2D, obstacle: MapObstacle, w2s: (x: number, y: number) => [number, number], tick: number): void {
-    const coast = islandCoast(obstacle).map(p => w2s(p.x, p.y))
-    const xs = coast.map(p => p[0]), ys = coast.map(p => p[1])
-    const margin = Math.min(Math.max(...xs), Math.max(...ys),
-      ctx.canvas.width - Math.min(...xs), ctx.canvas.height - Math.min(...ys))
-    // Start baking shortly before the island enters the viewport.
-    if (margin < -256) return
-    const key = obstacle.points && obstacle.points.length >= 3 ? obstacle.points : obstacle
-    this.request(key, obstacle)
-    if (margin < -30) return
-    const cached = this.tiles.get(key)
+  render(ctx: CanvasRenderingContext2D, obstacle: MapObstacle, project: Project, tick: number) {
+    this.renderAll(ctx, [obstacle], project, tick)
+  }
+
+  // Cache the projected coast, including one strip beyond the viewport.
+  // Panning usually needs just one blit and the animated breaker crests.
+  renderAll(ctx: CanvasRenderingContext2D, obstacles: readonly MapObstacle[], project: Project, tick: number) {
+    if (!obstacles.length) return
+    const view = projection(project)
+    const { x, y, a, b, c, d, scale } = view
+    const width = ctx.canvas.width + overscan * 2, height = ctx.canvas.height + overscan * 2
+    const layer = this.layer ??= document.createElement('canvas')
+    const last = this.view
+    const overlays = this.overlays ??= new IslandOverlays(ctx, () => { this.view = undefined })
+    if (obstacles !== this.obstacles || !last || layer.width !== width || layer.height !== height ||
+        Math.abs(last.x - x) > overscan || Math.abs(last.y - y) > overscan ||
+        Math.abs(last.a - a) + Math.abs(last.b - b) + Math.abs(last.c - c) + Math.abs(last.d - d) > 1e-8) {
+      if (layer.width !== width || layer.height !== height) {
+        layer.width = width
+        layer.height = height
+      }
+      const brush = layer.getContext('2d')!
+      brush.resetTransform()
+      brush.clearRect(0, 0, width, height)
+      brush.transform(a, b, c, d, x + overscan, y + overscan)
+      this.breakers.length = 0
+      for (const obstacle of obstacles) this.draw(brush, obstacle, view, overlays)
+      this.view = view
+      this.obstacles = obstacles
+    }
+    if (!this.breakers.length) return
+    ctx.drawImage(layer, x - this.view!.x - overscan, y - this.view!.y - overscan)
     ctx.save()
-    ctx.beginPath()
-    coast.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))
-    ctx.closePath()
-    // Submerged shelf and wet coastal margin, not an extruded slab.
-    const [cx, cy] = w2s(obstacle.x, obstacle.y)
-    const [ex, ey] = w2s(obstacle.x + 1, obstacle.y)
-    const scale = Math.hypot(ex - cx, ey - cy)
+    ctx.transform(a, b, c, d, x, y)
     ctx.lineJoin = 'round'
-    ctx.strokeStyle = 'rgba(60,159,163,0.16)'
-    ctx.lineWidth = Math.max(6, scale * 60)
-    ctx.stroke()
-    ctx.strokeStyle = 'rgba(80,161,153,0.31)'
-    ctx.lineWidth = Math.max(3, scale * 30)
-    ctx.stroke()
-    ctx.strokeStyle = 'rgba(152,177,151,0.22)'
-    ctx.lineWidth = Math.max(1, scale * 10)
-    ctx.stroke()
-    if (cached) {
-      const { minX, minY, spanX, spanY, size } = cached
-      const [ox, oy] = w2s(minX, minY)
-      const [xx, xy] = w2s(minX + spanX, minY)
-      const [yx, yy] = w2s(minX, minY + spanY)
-      ctx.save()
-      ctx.transform((xx - ox) / size, (xy - oy) / size, (yx - ox) / size, (yy - oy) / size, ox, oy)
-      ctx.drawImage(cached.canvas, 0, 0)
-      ctx.restore()
-    } else {
-      ctx.fillStyle = '#39482c'
-      ctx.fill()
-    }
-    if (obstacle.port) {
-      ctx.save()
-      ctx.clip()
-      const [fx, fy] = w2s(obstacle.x, obstacle.y + 1)
-      ctx.transform(ex - cx, ey - cy, fx - cx, fy - cy, cx, cy)
-      drawNavalStation(ctx, scale)
-      ctx.restore()
-    }
-    // Broken shore foam avoids a uniform white outline around the island.
-    ctx.lineWidth = Math.max(0.65, scale * 4.5)
-    for (let i = 0; i < coast.length; i++) {
-      const a = coast[i]!, b = coast[(i + 1) % coast.length]!
-      const pulse = 0.5 + 0.5 * Math.sin(tick * 0.035 + i * 1.7)
-      ctx.strokeStyle = `rgba(218,232,217,${0.16 + pulse * 0.48})`
-      ctx.beginPath()
-      ctx.moveTo(a[0] + (b[0] - a[0]) * 0.12, a[1] + (b[1] - a[1]) * 0.12)
-      ctx.lineTo(a[0] + (b[0] - a[0]) * 0.65, a[1] + (b[1] - a[1]) * 0.65)
-      ctx.stroke()
-    }
+    ctx.lineWidth = Math.max(1 / scale, 15 + 4 * Math.sin(tick * .035))
+    ctx.strokeStyle = overlays.surface.foam
+    for (const coast of this.breakers) ctx.stroke(coast)
     ctx.restore()
   }
-}
 
-// Local coordinates follow the same south-facing quay as the collision polygon.
-function drawNavalStation(ctx: CanvasRenderingContext2D, scale: number) {
-  ctx.fillStyle = '#626963'
-  ctx.fillRect(-820, -190, 1640, 890)
-  ctx.fillRect(-685, -286, 1370, 130)
-  ctx.fillStyle = '#3b4443'
-  ctx.fillRect(-820, 14, 1640, 57)
-  ctx.fillRect(-25, -286, 50, 300)
-  ctx.fillStyle = '#c4b896'
-  for (let x = -790; x < 800; x += 58) ctx.fillRect(x, 41, 27, 3)
-  for (const x of [-625, 0, 625]) {
-    const end = x === 0 ? 500 : 610
-    ctx.fillStyle = '#909187'
-    ctx.fillRect(x - 55, 76, 110, end - 76)
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = '#454744'
-      ctx.fillRect(x + side * 31, 84, 4, end - 95)
-      for (let y = 195; y < end; y += 54) ctx.fillRect(x + side * 48 - 5, y, 10, 18)
+  private draw(ctx: CanvasRenderingContext2D, obstacle: MapObstacle, view: Projection, overlays: IslandOverlays) {
+    const key = obstacle.points && obstacle.points.length >= 3 ? obstacle.points : obstacle
+    let shape = this.paths.get(key)
+    if (!shape) {
+      shape = traceIsland(obstacle)
+      this.paths.set(key, shape)
     }
-    ctx.fillStyle = '#d5bc73'
-    ctx.fillRect(x - 50, end - 15, 100, 8)
-    if (scale < .09) continue
-    for (let i = 0; i < 4; i++) {
-      ctx.fillStyle = ['#784837', '#40575d', '#9d764d', '#454d43'][i]!
-      ctx.fillRect(x - 21, 145 + i * 43, 40, 34)
-      ctx.fillStyle = '#242b29'
-      ctx.fillRect(x - 21, 173 + i * 43, 40, 7)
+    const { land, cliff, rim, width, height } = shape
+    const { a, b, c, d, x, y, scale } = view
+    const cx = obstacle.x * a + obstacle.y * c + x + overscan
+    const cy = obstacle.x * b + obstacle.y * d + y + overscan
+    const halfWidth = width * Math.abs(a) + height * Math.abs(c)
+    const halfHeight = width * Math.abs(b) + height * Math.abs(d)
+    const margin = Math.min(cx + halfWidth, cy + halfHeight,
+      ctx.canvas.width - cx + halfWidth, ctx.canvas.height - cy + halfHeight)
+    if (margin < -256) return
+    this.request(key, obstacle)
+    if (margin < -Math.max(12, scale * 90)) return
+    this.breakers.push(land)
+    const cached = this.tiles.get(key)
+    const { surface } = overlays
+    const beach = Math.min(88, .36 * Math.min(width, height))
+    ctx.save()
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = surface.shelf
+    ctx.lineWidth = Math.max(6 / scale, beach * 2)
+    ctx.stroke(rim)
+    ctx.strokeStyle = '#48bea62e'
+    ctx.lineWidth = Math.max(3 / scale, beach)
+    ctx.stroke(land)
+    ctx.strokeStyle = surface.shelf
+    ctx.lineWidth = Math.max(1 / scale, beach * .44)
+    ctx.stroke(land)
+    ctx.fillStyle = '#39482c'
+    ctx.fill(land)
+    ctx.clip(land)
+    if (cached) {
+      const { minX, minY, spanX, spanY } = cached
+      ctx.drawImage(cached.canvas, minX, minY, spanX, spanY)
+      if (!obstacle.port && scale > .04) {
+        ctx.fillStyle = surface.heath
+        ctx.fill(land)
+      }
+      const canopy = !obstacle.port && scale > .04 && overlays.forest(ctx)
+      if (canopy) {
+        ctx.save()
+        ctx.globalAlpha *= .82 * smooth(scale, .04, .14)
+        ctx.fillStyle = canopy
+        ctx.fill(land)
+        ctx.restore()
+      }
     }
+    if (obstacle.port) {
+      ctx.translate(obstacle.x, obstacle.y)
+      drawNavalStation(ctx, scale)
+    } else {
+      ctx.strokeStyle = surface.beach
+      ctx.lineWidth = beach * 1.55
+      ctx.stroke(rim)
+      ctx.strokeStyle = '#dfc98c71'
+      ctx.lineWidth = beach * .72
+      ctx.stroke(land)
+      ctx.strokeStyle = '#4039339e'
+      ctx.lineWidth = beach * .79
+      ctx.stroke(cliff)
+      ctx.strokeStyle = surface.cliff
+      ctx.lineWidth = beach * 1.85
+      ctx.stroke(cliff)
+      ctx.strokeStyle = surface.beach
+      ctx.lineWidth = beach * .32
+      ctx.stroke(land)
+    }
+    ctx.restore()
+    if (obstacle.port) drawDockEquipment(ctx, obstacle.x, obstacle.y)
   }
 }

@@ -5,6 +5,20 @@ import type { MapObstacle, ShipEntity, Vec3 } from './types'
 // A small waterline clearance, independent of zoom and camera tilt.
 const CLEARANCE = 3
 
+// Conservative bound for checking a group of samples against the same coast.
+export function nearCoast(x: number, y: number, reach: number, islands: readonly MapObstacle[]): boolean {
+  // Allow for clearance on both hull axes even after the helm turns.
+  const radius = reach + 2 * CLEARANCE
+  for (const land of islands) {
+    if (land.points && land.points.length >= 3) {
+      if (!outsideCoastBounds(x, y, land.points, radius, radius)) return true
+    } else if (Math.abs(x - land.x) <= radius + Math.abs(land.rx) && Math.abs(y - land.y) <= radius + Math.abs(land.ry)) {
+      return true
+    }
+  }
+  return false
+}
+
 export function hullTouchesLand(ship: ShipEntity, x: number, y: number, islands: readonly MapObstacle[]): boolean {
   if (!islands.length) return false
   const { length, beam } = shipContactDimensions(ship)
@@ -98,7 +112,23 @@ export function clearShore(ship: ShipEntity, islands: readonly MapObstacle[], wo
 
 // Sweep the entire tick, including narrow piers between two water samples.
 export function firstShoreImpact(from: Vec3, to: Vec3, islands: readonly MapObstacle[]): Vec3 | undefined {
+  const first = shoreFraction(from, to, islands, false)
+  if (first === Infinity) return
+  // Keep the splash just on the water side of the contact.
+  const t = Math.max(0, first - 1e-6)
+  return { x: from.x + t * (to.x - from.x), y: from.y + t * (to.y - from.y), z: 0 }
+}
+
+// A route is blocked by any crossing. Only projectiles and drills need to
+// continue through the remaining coastline looking for the closest point.
+export function crossesShore(from: Vec3, to: Vec3, islands: readonly MapObstacle[]): boolean {
+  return shoreFraction(from, to, islands, true) !== Infinity
+}
+
+function shoreFraction(from: Vec3, to: Vec3, islands: readonly MapObstacle[], anyCrossing: boolean): number {
   const dx = to.x - from.x, dy = to.y - from.y
+  const left = Math.min(from.x, to.x), right = Math.max(from.x, to.x)
+  const top = Math.min(from.y, to.y), bottom = Math.max(from.y, to.y)
   let first = Infinity
   for (const land of islands) {
     const points = land.points
@@ -106,19 +136,26 @@ export function firstShoreImpact(from: Vec3, to: Vec3, islands: readonly MapObst
       const x = (from.x - land.x) / land.rx, y = (from.y - land.y) / land.ry
       const u = dx / land.rx, v = dy / land.ry
       const a = u * u + v * v, b = x * u + y * v, c = x * x + y * y - 1
-      if (c < 0) return { ...from, z: 0 }
+      if (c < 0) return 0
       const disc = b * b - a * c
       if (disc >= 0 && a > 0) {
         const t = (-b - Math.sqrt(disc)) / a
-        if (t >= 0 && t <= 1) first = Math.min(first, t)
+        if (t >= 0 && t <= 1) {
+          if (anyCrossing) return t
+          first = Math.min(first, t)
+        }
       }
       continue
     }
     if (outsideCoastBounds(from.x + dx / 2, from.y + dy / 2, points, Math.abs(dx) / 2, Math.abs(dy) / 2)) continue
-    if (pointInCoast(from.x, from.y, points)) return { ...from, z: 0 }
+    if (pointInCoast(from.x, from.y, points)) return 0
     for (const span of coastSections(points)) {
-      if (Math.max(from.x, to.x) < span.left || Math.min(from.x, to.x) > span.right ||
-          Math.max(from.y, to.y) < span.top || Math.min(from.y, to.y) > span.bottom) continue
+      if (right < span.left || left > span.right || bottom < span.top || top > span.bottom) continue
+      // Also separate along the segment normal. A long diagonal otherwise
+      // visits all the islands inside its bounding rectangle.
+      const offset = (span.left + span.right - 2 * from.x) * dy - (span.top + span.bottom - 2 * from.y) * dx
+      const extent = (span.right - span.left) * Math.abs(dy) + (span.bottom - span.top) * Math.abs(dx)
+      if (Math.abs(offset) > extent + 1) continue
       for (let i = span.start, j = (i || points.length) - 1; i < span.end; j = i++) {
         const a = points[j]!, b = points[i]!
         const ex = b.x - a.x, ey = b.y - a.y
@@ -128,12 +165,12 @@ export function firstShoreImpact(from: Vec3, to: Vec3, islands: readonly MapObst
         const t = (x * ey - y * ex) / cross
         if (t < 0 || t > 1 || t >= first) continue
         const u = (x * dy - y * dx) / cross
-        if (u >= 0 && u <= 1) first = t
+        if (u >= 0 && u <= 1) {
+          if (anyCrossing) return t
+          first = t
+        }
       }
     }
   }
-  if (first === Infinity) return
-  // Keep the splash just on the water side of the contact.
-  const t = Math.max(0, first - 1e-6)
-  return { x: from.x + t * dx, y: from.y + t * dy, z: 0 }
+  return first
 }

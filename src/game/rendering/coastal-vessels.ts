@@ -1,83 +1,101 @@
 import * as THREE from 'three'
-import { modelDimensions, MODEL_UNITS_PER_METRE } from '../data/ship-dimensions'
+import { MODEL_UNITS_PER_METRE as unit } from '../data/ship-dimensions'
+import { coastalFittings } from './coastal-fittings'
+import { coastalPlan, coastalShell, isCoastalVessel, type CoastalPlan, sides } from './coastal-hull'
 import { metricArmament } from './metric-armament'
-import { navalHull, bowSheer } from './naval-geometry'
+import { bowSheer } from './naval-geometry'
 import type { ShipDesignerPreviewConfig } from './three-ship-designer-renderer'
-import { addWeapon, MATERIALS, MOUNT_LENGTH_SCALE, shipFrame } from './weapon-model'
+import { addWeapon, MOUNT_LENGTH_SCALE, shipFrame } from './weapon-model'
 
+export { isCoastalVessel }
+const templates = new Map<string, ReturnType<typeof buildHull>>()
 const box = new THREE.BoxGeometry()
-const ivory = new THREE.MeshStandardMaterial({ color: 0xebe4c7 })
-const oxide = new THREE.MeshStandardMaterial({ color: 0xb4492c })
-const canvas = new THREE.MeshStandardMaterial({ color: 0xca923d })
-const hulls = new Map<string, THREE.BufferGeometry>()
 
-// Same model for combat and turret-clearance measurement. +X is forward.
-export function coastalVessel({ hull, weapons }: ShipDesignerPreviewConfig) {
-  const id = hull.templateId
-  const cargo = id === 'hull.enemy.transport'
-  const patrol = id === 'hull.enemy.patrol'
-  const strikeBoat = id === 'hull.enemy.torpedo-boat' || id === 'hull.enemy.missile-boat'
-  if (!strikeBoat && !cargo && !patrol && id !== 'hull.enemy.boat') return
-
-  const size = modelDimensions(id, 'destroyer')
-  const l = size.l * MODEL_UNITS_PER_METRE
-  const w = size.w * MODEL_UNITS_PER_METRE
-  const h = size.h * MODEL_UNITS_PER_METRE
-  const ship = new THREE.Group()
-  ship.name = strikeBoat ? id : cargo ? '輸送船' : patrol ? '哨戒艇' : '高速ボート'
-  let plating = hulls.get(id)
-  if (!plating) {
-    plating = navalHull(l, w, h)
-    hulls.set(id, plating)
-  }
-  const shell = new THREE.Mesh(plating, cargo ? oxide : MATERIALS.hull)
-  shell.name = 'coastal-hull'
-  ship.add(shell)
-  const ends: Record<number, THREE.Vector3[]> = { 1: [], [-1]: [] }
-  const vertices = plating.getAttribute('position')
-  for (let i = 0; i < vertices.count; i++) {
-    const v = new THREE.Vector3().fromBufferAttribute(vertices, i)
-    if (Math.abs(v.x) > .14 * l) ends[Math.sign(v.x)]!.push(v)
-  }
-  ship.userData = { waterlineLength: l, waterlineBeam: w, shellScale: [1, 1, 1], shellEnds: ends }
-
-  // Longitudinal fractions of hull length, other dimensions in beams.
-  function block(material: THREE.Material, x: number, y: number, length: number, height: number, width: number, z = 0) {
-    const mesh = new THREE.Mesh(box, material)
-    mesh.position.set(l * x, h + w * y, w * z)
-    mesh.scale.set(l * length, w * height, w * width)
-    ship.add(mesh)
-    return mesh
-  }
-  const bridge = strikeBoat ? .04 : cargo ? -.295 : patrol ? .035 : -.03
-  const rise = id === 'hull.enemy.missile-boat' ? .42 : cargo ? .48 : patrol ? .39 : .18
-  block(cargo ? ivory : MATERIALS.metal, bridge, rise / 2, .17, rise, .7)
-  block(MATERIALS.glass, bridge, rise + .055, .15, .11, .74)
-  block(ivory, bridge, rise + .135, .175, .05, .79)
-  block(MATERIALS.dark, bridge - .05, rise + .36, .008, .43, .035)
-  block(ivory, bridge - .05, rise + .49, .013, .035, .36)
-  if (strikeBoat) {
-    if (id === 'hull.enemy.missile-boat') {
-      block(MATERIALS.armor, bridge - .05, rise + .58, .024, .15, .51)
+// Keep the original hull-relative dimensions and matrix precision for fire control.
+// The gun solver groups nearby triangles per mesh. Keep overlapping silhouettes
+// in separate batches so that the space between the mast, glass and roof stays clear.
+function clearanceBatch(l: number, w: number, h: number) {
+  const geometry = new THREE.BufferGeometry()
+  const points: number[] = []
+  const indices: number[] = []
+  const vertices = box.getAttribute('position')
+  function block(x: number, y: number, length: number, height: number, width: number, z = 0) {
+    const offset = points.length / 3
+    for (let i = 0; i < vertices.count; i++) {
+      points.push(l * x + vertices.getX(i) * (l * length), h + w * y + vertices.getY(i) * (w * height),
+        w * z + vertices.getZ(i) * (w * width))
     }
-  } else if (cargo) {
+    for (let j = 0; j < box.index!.count; j++) indices.push(offset + box.index!.getX(j))
+  }
+  function finish() {
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float64Array(points), 3))
+    geometry.setIndex(indices)
+    return geometry
+  }
+  return { block, finish }
+}
+
+function clearanceGeometry({ role, bridge, rise, l, w, h }: CoastalPlan) {
+  const lower = clearanceBatch(l * unit, w * unit, h * unit)
+  const upper = clearanceBatch(l * unit, w * unit, h * unit)
+  lower.block(bridge, rise / 2, .17, rise, .7)
+  upper.block(bridge, rise + .055, .15, .11, .74)
+  const roof = role === 'boat' ? upper : lower
+  roof.block(bridge, rise + .135, .175, .05, .79)
+  lower.block(bridge - .05, rise + .36, .008, .43, .035)
+  upper.block(bridge - .05, rise + .49, .013, .035, .36)
+  if (role === 'missile') upper.block(bridge - .05, rise + .58, .024, .15, .51)
+  if (role === 'transport') {
     for (const x of [-.115, .04, .195]) {
-      block(MATERIALS.armor, x, .04, .15, .08, .83)
-      for (const side of [-1, 1]) {
-        block(side * x > 0 ? canvas : MATERIALS.hull, x, .19, .14, .26, .36, side * .2)
-      }
+      const hold = x === .04 ? upper : lower
+      hold.block(x, .04, .15, .08, .83)
+      for (const side of sides) hold.block(x, .19, .14, .26, .36, side * .2)
     }
     for (const x of [-.195, .275]) {
-      block(canvas, x, .46, .012, .92, .07)
-      block(canvas, x, .9, .013, .045, .85)
+      lower.block(x, .46, .012, .92, .07)
+      upper.block(x, .9, .013, .045, .85)
     }
-  } else if (patrol) {
-    block(MATERIALS.dark, -.16, .33, .07, .66, .37)
-    block(oxide, -.16, .52, .075, .14, .39)
-    block(MATERIALS.metal, -.32, .12, .13, .24, .58)
-  } else {
-    for (const z of [-.22, .22]) block(MATERIALS.dark, -.295, .065, .21, .13, .23, z)
   }
+  if (role === 'patrol') {
+    lower.block(-.16, .33, .07, .66, .37)
+    upper.block(-.16, .52, .075, .14, .39)
+    lower.block(-.32, .12, .13, .24, .58)
+  }
+  if (role === 'boat') for (const z of [-.22, .22]) lower.block(-.295, .065, .21, .13, .23, z)
+  return { lower: lower.finish(), upper: upper.finish() }
+}
+
+function buildHull(plan: CoastalPlan, gun?: number) {
+  const { shell, ends } = coastalShell(plan)
+  const { fittings, cabin, outlets } = coastalFittings(plan, gun)
+  const { lower, upper } = clearanceGeometry(plan)
+  fittings.geometry.userData.clearanceGeometry = lower
+  cabin.geometry.userData.clearanceGeometry = upper
+  const bridge = new THREE.Object3D()
+  bridge.name = 'coastal-bridge'
+  bridge.position.set(plan.bridge * plan.l, plan.h + plan.w * (plan.rise + .12), 0).multiplyScalar(unit)
+  const funnelOutlets = outlets.map(({ x, y, z, radius }) => ({ x: x * unit, y: y * unit, z: z * unit, radius: radius * unit }))
+  return { plan, shell, fittings, cabin, bridge, ends, funnelOutlets }
+}
+
+// Cache only fixed geometry. Mounts retain separate yaw and elevation axes for each ship.
+export function coastalVessel({ hull, weapons }: ShipDesignerPreviewConfig) {
+  const id = hull.templateId
+  if (!isCoastalVessel(id)) return
+  const battery = weapons.find(weapon => weapon.type === 'gun')
+  const seat = battery && -battery.mount.y * MOUNT_LENGTH_SCALE
+  const key = id + '/' + (seat ?? '')
+  let template = templates.get(key)
+  if (!template) {
+    template = buildHull(coastalPlan(id), seat)
+    templates.set(key, template)
+  }
+  const { plan, shell, fittings, cabin, bridge, ends, funnelOutlets } = template
+  const ship = new THREE.Group()
+  const l = plan.l * unit, h = plan.h * unit
+  ship.name = plan.role === 'transport' ? '輸送船' : plan.role === 'patrol' ? '哨戒艇' : plan.role === 'boat' ? '高速ボート' : id
+  ship.add(shell.clone(), fittings.clone(), cabin.clone(), bridge.clone())
+  ship.userData = { waterlineLength: l, waterlineBeam: plan.w * unit, shellScale: [1, 1, 1], shellEnds: ends, funnelOutlets }
   for (const weapon of weapons) {
     const gun = weapon.type === 'gun' && metricArmament(weapon.id, weapon.barrels ?? 1)?.model
     if (!gun) {

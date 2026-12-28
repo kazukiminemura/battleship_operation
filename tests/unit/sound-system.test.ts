@@ -282,6 +282,31 @@ describe('SoundSystem mix and playback lifecycle', () => {
     expect(ctx.panners[0]!.disconnect).not.toHaveBeenCalled()
   })
 
+  it('prepares the railgun once and retains the crack and fading echo at common sample rates', () => {
+    for (const rate of [44100, 48000]) {
+      let prepare: () => void
+      vi.stubGlobal('requestIdleCallback', (callback: () => void) => { prepare = callback })
+      const sound = new SoundSystem()
+      const ctx = sound.getAudioContext() as unknown as Context
+      ctx.sampleRate = rate
+      const buffers = vi.spyOn(ctx, 'createBuffer')
+      prepare!()
+      sound.processEvents([{ ...fired(1), weaponId: 'weapon.gun.railgun' }], 1)
+      expect(buffers).toHaveBeenCalledTimes(1)
+      const samples = buffers.mock.results[0]!.value.getChannelData(0) as Float32Array
+      const rms = (from: number, to: number) => {
+        const segment = samples.subarray(Math.round(from * rate), Math.round(to * rate))
+        return Math.sqrt(segment.reduce((sum, s) => sum + s * s, 0) / segment.length)
+      }
+      expect(samples.every(s => Math.abs(s) < 1)).toBe(true)
+      expect(Math.abs(samples[0]!)).toBe(0)
+      expect(Math.abs(samples.at(-1)!)).toBe(0)
+      expect(rms(.058, .08)).toBeGreaterThan(2 * rms(0, .05))
+      expect(rms(.8, .95)).toBeGreaterThan(.002)
+      expect(rms(1.32, 1.42)).toBeLessThan(rms(.8, .95))
+    }
+  })
+
   it('reuses distinct energy shots, bounds salvos and frees short voices during rapid fire', () => {
     const sound = new SoundSystem()
     const ctx = sound.getAudioContext() as unknown as Context
@@ -317,6 +342,18 @@ describe('SoundSystem mix and playback lifecycle', () => {
     await settle()
     expect(Music.all[0]!.paused).toBe(false)
     expect(Music.all[0]!.volume).toBe(0)
+  })
+
+  it('reserves the player railgun cue when other ships fill the firing window', () => {
+    const sound = new SoundSystem()
+    const ctx = sound.getAudioContext() as unknown as Context
+    sound.processEvents(Array.from({ length: 8 }, () => fired(1)), 1)
+    expect(ctx.panners).toHaveLength(8)
+    const sources = vi.spyOn(ctx, 'createBufferSource')
+    const rail = { ...fired(2), weaponId: 'weapon.gun.railgun', salvoCount: 1 }
+    sound.processEvents([{ ...rail, sourceId: 'ship.enemy' }, { ...rail, sourceId: 'ship.player' }], 2)
+    expect(sources).toHaveBeenCalledTimes(1)
+    expect(ctx.panners).toHaveLength(9)
   })
 
   it('plays the player main battery through a saturated battle without cutting older voices', async () => {

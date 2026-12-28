@@ -7,11 +7,50 @@ import type { AircraftEntity, ShipEntity } from '../../src/game/simulation/types
 import { aircraftPose, renderAircraft } from '../../src/game/rendering/aircraft-renderer'
 import { AircraftEffectsRenderer } from '../../src/game/rendering/aircraft-effects'
 import { visibleScene } from '../../src/game/rendering/visible-scene'
+import { WORLD_SIZE } from '../../src/game/data/sea-scale'
+import { clippedSeaBoundary } from '../../src/game/rendering/battle-environment'
 import { battleViewport } from '../../src/game/rendering/battle-viewport'
 import { ChaseCamera } from '../../src/game/rendering/chase-camera'
 import { createShipVisual } from '../../src/game/rendering/combat-ship-visual'
 import { setShipWorldPose } from '../../src/game/rendering/ship-projection'
 import { projectShipWaterline } from '../../src/game/rendering/ship-waterline'
+
+it('clips the long dashed perimeter without changing the visible side of a sea border', () => {
+  const ship = createInitialState('battleship', 1).entities.get('ship.player') as ShipEntity
+  const corners = [{ x: 0, y: 0 }, { x: WORLD_SIZE, y: 0 }, { x: WORLD_SIZE, y: WORLD_SIZE }, { x: 0, y: WORLD_SIZE }]
+  const width = 1920, height = 1080
+  let inside = 0, outside = 0
+  for (const d of [800, WORLD_SIZE / 2, WORLD_SIZE - 800]) {
+    for (let step = 0; step < 12; step++) {
+      const camera = new ChaseCamera()
+      camera.follow({ ...ship, pos: { x: d, y: d, z: 0 }, angle: step * Math.PI / 6 }, 0, width, height, 1.35)
+      const top = camera.seaRowAtDepth(6000)
+      const border = clippedSeaBoundary(camera.seaPolygon(corners), width, height, top)
+      for (const [x, y] of border) {
+        expect(x).toBeGreaterThan(-40)
+        expect(x).toBeLessThan(width + 40)
+        expect(y).toBeGreaterThan(top - 40)
+        expect(y).toBeLessThan(height + 40)
+      }
+      // Test the shaded side of the rendered polygon against a ray through
+      // each screen point, independent of the camera's polygon projection.
+      for (const x of [1, 535, 960, 1290, width - 1]) for (const y of [top + 1, (top + height) / 2, height - 1]) {
+        const [wx, wy] = camera.unproject(x, y)
+        const playable = wx >= 0 && wx <= WORLD_SIZE && wy >= 0 && wy <= WORLD_SIZE
+        if (playable) inside++
+        else outside++
+        let crossings = 0
+        border.forEach(([ax, ay], i) => {
+          const [bx, by] = border[(i + 1) % border.length]!
+          if ((ay > y) !== (by > y) && x < ax + (y - ay) * (bx - ax) / (by - ay)) crossings++
+        })
+        expect(crossings % 2 === 1).toBe(playable)
+      }
+    }
+  }
+  expect(inside).toBeGreaterThan(0)
+  expect(outside).toBeGreaterThan(0)
+})
 
 it.each([10, 20, 23])('keeps stage %i weather independent of the boss storm, including after sinking', stage => {
   const state = createInitialState('destroyer', stage)

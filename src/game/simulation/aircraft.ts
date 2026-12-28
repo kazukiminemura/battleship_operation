@@ -48,12 +48,12 @@ function releasePayload(state: CombatState, plane: AircraftEntity, player: ShipE
     { x: player.pos.x + player.vel.x * flight, y: player.pos.y + player.vel.y * flight, z: 0 })
 }
 
-export function stepAircraft(state: CombatState): CombatState {
+export function stepAircraft(state: CombatState, owned?: CombatState['entities']): CombatState {
   if (state.missionResult !== 'none') return state
   const player = activeFlagship(state)
   if (!player) return state
 
-  const next = launchScheduledAircraft(state)
+  const next = launchScheduledAircraft(state, owned)
   for (const entity of next.entities.values()) {
     if (entity.kind !== 'aircraft') continue
     const plane = advanceAircraft(entity, next, player)

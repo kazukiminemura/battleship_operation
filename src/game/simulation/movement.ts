@@ -1,11 +1,12 @@
 import { drillAttack } from './drill-contact'
 import { addWeaponTotal } from './weapon-metrics'
-import { clearShore, courseBlocked, hullTouchesLand } from './shore-contact'
+import { clearShore, courseBlocked, hullTouchesLand, nearCoast } from './shore-contact'
 import { isSubmerged } from './anti-submarine'
 import { availableSpeed } from './damage-control'
-import type { CombatState, ShipEntity, Command, MapObstacle, SpeedLevel, CombatEvent } from './types'
+import type { CombatState, ShipEntity, Command, MapObstacle, SpeedLevel } from './types'
 import { pointInCoast } from '../data/coastlines'
-import { contactEnvelope, shipContact, shipContactDimensions } from './ship-contact'
+import { contactEnvelope, shipContact } from './ship-contact'
+import { hullPairs } from './hull-pairs'
 import { applyDamage, checkDestroyed } from './damage'
 import { WORLD_SIZE } from '../data/sea-scale'
 
@@ -54,8 +55,8 @@ function isWaveCharging(ship: ShipEntity): boolean {
   return ship.weapons.some(weapon => weapon.waveCharge)
 }
 
-function stepHelm(ship: ShipEntity, islands: readonly MapObstacle[]): ShipEntity {
-  if (!ship.helm && !ship.rudder) return ship
+function stepHelm(ship: ShipEntity, islands: readonly MapObstacle[]) {
+  if (!ship.helm && !ship.rudder) return
   const current = ship.rudder ?? 0
   const target = ship.helm ?? 0
   const limit = ship.turnRate / HELM_TICKS
@@ -64,22 +65,46 @@ function stepHelm(ship: ShipEntity, islands: readonly MapObstacle[]): ShipEntity
   const authority = cruise > 0 ? Math.min(1, Math.abs(ship.speed) / cruise) : 0
   const angle = ship.angle + rudder * authority
   const blocked = angle !== ship.angle && islands.length > 0 && courseBlocked(ship, angle, 0, islands)
-  return { ...ship, helm: 0, rudder, angle: blocked ? ship.angle : angle }
+  ship.helm = 0
+  ship.rudder = rudder
+  if (!blocked) ship.angle = angle
+}
+
+function livingShips(state: CombatState) {
+  const ships: ShipEntity[] = []
+  for (const entity of state.entities.values()) {
+    if (entity.kind === 'ship' && !entity.destroyed) ships.push(entity)
+  }
+  return ships
 }
 
 export function stepMovement(state: CombatState, dt = 1, startTick = true): CombatState {
-  const entities = new Map(state.entities)
+  const next = { ...state, entities: new Map(state.entities) }
+  moveShips(next, livingShips(state), dt, startTick, false)
+  return next
+}
+
+// Only the first substep reads ships owned by the caller. Later substeps
+// reuse the private hulls and vectors created here, never the input state.
+function moveShips(state: CombatState, ships: ShipEntity[], dt: number, startTick: boolean, reuse: boolean,
+  openWater?: (ShipEntity['pos'] | undefined)[], travel = 0) {
   const scale = movementScale(state)
   const baseAcceleration = isOpeningChart(state) ? .045 : ACCEL_RATE
 
-  for (const [id, entity] of entities) {
-    if (entity.kind !== 'ship' || entity.destroyed) continue
+  for (let i = 0; i < ships.length; i++) {
+    const entity = ships[i]!
+    if (entity.destroyed) continue
 
     // Hold the hull immediately, including every substep. Keep the engine
     // order for release and still resolve shore clearance and ship contacts.
-    const charging = isWaveCharging(entity)
-    const ship = charging ? { ...entity, speed: 0, helm: 0, rudder: 0 }
-      : startTick ? stepHelm(entity, state.mapObstacles) : entity
+    const ship = reuse ? entity : { ...entity }
+    const water = openWater?.[i]
+    const charging = isWaveCharging(ship)
+    if (charging) {
+      ship.speed = 0
+      ship.helm = 0
+      ship.rudder = 0
+    } else if (startTick) stepHelm(ship, water ? [] : state.mapObstacles)
 
     // accelerate speed toward targetSpeed
     const limit = charging ? 0 : availableSpeed(ship)
@@ -100,22 +125,28 @@ export function stepMovement(state: CombatState, dt = 1, startTick = true): Comb
     if (py < 0)          { py = 0;           finalSpeed = 0 }
     if (py > WORLD_SIZE) { py = WORLD_SIZE;  finalSpeed = 0 }
 
-    if (hullTouchesLand(ship, px, py, state.mapObstacles)) {
+    // A contact can push a ship beyond the swept area checked at tick start.
+    const clear = water && Math.abs(water.x - px) <= travel && Math.abs(water.y - py) <= travel
+    if (!clear && hullTouchesLand(ship, px, py, state.mapObstacles)) {
       const safe = clearShore(ship, state.mapObstacles, WORLD_SIZE)
       px = safe.x
       py = safe.y
       finalSpeed = 0
     }
 
-    entities.set(id, {
-      ...ship,
-      speed: finalSpeed,
-      vel: { x: cos * finalSpeed * scale, y: sin * finalSpeed * scale, z: 0 },
-      pos: { x: px, y: py, z: 0 },
-    })
+    ship.speed = finalSpeed
+    if (reuse) {
+      ship.vel.x = cos * finalSpeed * scale
+      ship.vel.y = sin * finalSpeed * scale
+      ship.pos.x = px
+      ship.pos.y = py
+    } else {
+      ship.vel = { x: cos * finalSpeed * scale, y: sin * finalSpeed * scale, z: 0 }
+      ship.pos = { x: px, y: py, z: 0 }
+      ships[i] = ship
+      state.entities.set(ship.id, ship)
+    }
   }
-
-  return { ...state, entities }
 }
 
 export function isOnLand(x: number, y: number, obstacles: readonly MapObstacle[] = [ISLAND_COLLIDER]): boolean {
@@ -158,6 +189,7 @@ export function applyMoveCommand(ship: ShipEntity, cmd: Command): ShipEntity {
   const speed = cmd.value ?? ship.maxSpeed
   const clamped = Math.min(Math.abs(speed), ship.maxSpeed) * Math.sign(speed)
   const speedLevel = inferSpeedLevel(clamped, ship.maxSpeed)
+  if (Object.is(ship.targetSpeed, clamped) && ship.speedLevel === speedLevel) return ship
   return { ...ship, targetSpeed: clamped, speedLevel }
 }
 
@@ -188,17 +220,13 @@ function impactDamage(ship: ShipEntity, raw: number, state: CombatState): number
 }
 
 export function stepCollisions(state: CombatState): CombatState {
-  const entities = new Map(state.entities)
-  const metrics = { ...state.metrics }
-  const events: CombatEvent[] = []
+  return advanceFleet(state, false, new Map(state.entities))
+}
 
-  const ships = [...entities.values()].filter(
-    e => e.kind === 'ship' && !e.destroyed,
-  ) as ShipEntity[]
+type Hull = ReturnType<typeof contactEnvelope>
 
-  ships.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-  // Position and speed change between passes, hull dimensions and order do not.
-  const envelopes = ships.map(ship => contactEnvelope(ship))
+function resolveCollisions(state: CombatState, ships: ShipEntity[], envelopes: Hull[], pairs: ReturnType<typeof hullPairs>) {
+  const { entities, metrics, eventLog: events } = state
   function recordDamage(before: ShipEntity, ship: ShipEntity) {
     if (ship.id === 'ship.player') metrics.playerDamageTaken += before.hp - ship.hp
     if (!ship.destroyed) return
@@ -229,26 +257,24 @@ export function stepCollisions(state: CombatState): CombatState {
     return a?.kind === 'ship' && b?.kind === 'ship' && !a.destroyed && !b.destroyed &&
       shipContact(a, b, contactEnvelope(a, .5), contactEnvelope(b, .5))
   })
-  // Keep the broad phase contiguous: a distant pair needs no entity lookups.
-  // Positions change within a pass, including when a hull is pushed off shore.
-  const posX = Float64Array.from(ships, ship => ship.pos.x)
-  const posY = Float64Array.from(ships, ship => ship.pos.y)
-  const radius = Float64Array.from(envelopes, hull => hull.diagonal / 2)
+  // Shore clearance can relocate a hull outside its normal travel bounds.
+  if (pairs) for (let i = 0; i < ships.length; i++) pairs.check(i)
   // A pair that has not moved since the last pass cannot have started
   // overlapping. Track both passes so a push takes effect immediately.
-  let active = new Uint32Array(Math.ceil(ships.length / 32)).fill(0xffffffff)
+  let active = new Uint32Array(pairs?.stride ?? Math.ceil(ships.length / 32))
   let moved = new Uint32Array(active.length)
   // Revisit contacts displaced by a third ship in a packed formation.
   for (let pass = 0; pass < 16; pass++) {
     let corrected = false
-    for (let i = 0; i < ships.length; i++) for (let j = i + 1; j < ships.length; j++) {
-      if (pass && !(active[i >>> 5]! & (1 << i))) {
-        const mask = active[j >>> 5]! & (-1 << j)
+    for (let i = 0; i < ships.length; i++) for (let j = pairs?.first[i] ?? i + 1; j < ships.length; j++) {
+      const onlyMovedPartners = pass > 0 && !(active[i >>> 5]! & (1 << i))
+      if (pairs || onlyMovedPartners) {
+        let mask = pairs ? pairs.bits[i * pairs.stride + (j >>> 5)]! : -1
+        if (onlyMovedPartners) mask &= active[j >>> 5]!
+        mask &= -1 << j
         if (!mask) { j |= 31; continue }
         j = (j & ~31) + 31 - Math.clz32(mask & -mask)
       }
-      const reach = radius[i]! + radius[j]!
-      if (Math.abs(posX[j]! - posX[i]!) > reach || Math.abs(posY[j]! - posY[i]!) > reach) continue
       const a = ships[i]!, b = ships[j]!
       if (a.destroyed || b.destroyed) continue
       const contact = shipContact(a, b, envelopes[i]!, envelopes[j]!)
@@ -291,8 +317,8 @@ export function stepCollisions(state: CombatState): CombatState {
         updatedB = slow(updatedB, -bn, Math.max(0, -an))
       }
       ships[i] = updatedA; ships[j] = updatedB
-      posX[i] = updatedA.pos.x; posY[i] = updatedA.pos.y
-      posX[j] = updatedB.pos.x; posY[j] = updatedB.pos.y
+      pairs?.check(i)
+      pairs?.check(j)
       entities.set(a.id, updatedA); entities.set(b.id, updatedB)
       if (!damaging) continue
       impactPairs.push([a.id, b.id])
@@ -309,17 +335,37 @@ export function stepCollisions(state: CombatState): CombatState {
     moved = previous.fill(0)
   }
 
-  return { ...state, entities, impactPairs, eventLog: [...state.eventLog, ...events], metrics }
+  state.impactPairs = impactPairs
 }
 
 /** Substeps prevent fast ships crossing a narrow hull between fixed ticks. */
-export function stepMovementAndCollisions(state: CombatState): CombatState {
-  const ships = [...state.entities.values()].filter(e => e.kind === 'ship' && !e.destroyed) as ShipEntity[]
-  const speed = movementScale(state) * Math.max(0, ...ships.map(s => Math.max(Math.abs(s.speed), Math.abs(s.targetSpeed))))
-  const beam = Math.min(Infinity, ...ships.map(s => shipContactDimensions(s).beam))
+export function stepMovementAndCollisions(state: CombatState, entities = new Map(state.entities)): CombatState {
+  return advanceFleet(state, true, entities)
+}
+
+function advanceFleet(state: CombatState, move: boolean, entities: CombatState['entities']): CombatState {
+  const ships = livingShips(state)
+  ships.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  // Hull dimensions and ID order cannot change between substeps.
+  let maxSpeed = 0, beam = Infinity
+  const envelopes = ships.map(ship => {
+    const hull = contactEnvelope(ship)
+    beam = Math.min(beam, hull.beam)
+    if (move) maxSpeed = Math.max(maxSpeed, Math.abs(ship.speed), Math.abs(ship.targetSpeed))
+    return hull
+  })
+  const speed = move ? movementScale(state) * maxSpeed : 0
   const steps = Math.max(1, Math.ceil(speed * 2 / Math.max(4, beam * .45)))
-  let next = state
-  for (let i = 0; i < steps; i++) next = stepCollisions(stepMovement(next, 1 / steps, i === 0))
+  const pairs = hullPairs(ships, envelopes, speed)
+  const openWater = steps > 1 && state.mapObstacles.length ? ships.map((ship, i) => {
+    const radius = envelopes[i]!.diagonal / 2 + speed
+    return nearCoast(ship.pos.x, ship.pos.y, radius, state.mapObstacles) ? undefined : ship.pos
+  }) : undefined
+  const next = { ...state, entities, metrics: { ...state.metrics }, eventLog: [...state.eventLog] }
+  for (let i = 0; i < steps; i++) {
+    if (move) moveShips(next, ships, 1 / steps, i === 0, i !== 0, openWater, speed)
+    resolveCollisions(next, ships, envelopes, pairs)
+  }
   return next
 }
 

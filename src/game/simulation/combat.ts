@@ -54,15 +54,18 @@ export function combatStep(
   s = stepDetection(s)
   s = prepareRush(s, commands)
 
+  // Only this tick owns the map passed to the phases below. Reuse a copy
+  // made by damage control or preparation, otherwise detach it now. Each
+  // phase replaces changed entities; standalone calls still copy the map.
+  if (s.entities === state.entities) s = { ...s, entities: new Map(s.entities) }
+
   // Manual helm commands take control regardless of their input source.
   let playerShip = s.entities.get('ship.player') as ShipEntity | undefined
   const manualHelm = commands.some(c => c.actorId === 'ship.player' &&
     (c.type === 'rotate' || c.type === 'speed.up' || c.type === 'speed.down' || c.type === 'stop' || c.type === 'move'))
   if (playerShip?.autoPilot && manualHelm) {
     playerShip = { ...playerShip, autoPilot: false }
-    const entities = new Map(s.entities)
-    entities.set(playerShip.id, playerShip)
-    s = { ...s, entities }
+    s.entities.set(playerShip.id, playerShip)
   }
   // Fire alone does not interrupt automatic navigation.
   const effectiveCmds = playerShip?.autoPilot
@@ -70,6 +73,7 @@ export function combatStep(
        ...generateAutoPilotCommands(s)]
     : commands
   const direct = (cmd: Command) => {
+    if (!cmd.type.startsWith('fire.')) return true
     const ship = s.entities.get(cmd.actorId)
     return ship?.kind !== 'ship' || turretSlot(ship, cmd) === undefined
   }
@@ -99,16 +103,16 @@ export function combatStep(
   })
   // Pointer tracking survives autopilot and reload, but never queues a shot.
   const aim = commands.find(c => c.actorId === 'ship.player' && (c.type === 'aim.slot' || c.type === 'fire.slot'))
-  const trained = trainGuns(s, manualOrders, [...automatic, ...aiCmds], aim)
+  const trained = trainGuns(s, manualOrders, [...automatic, ...aiCmds], aim, s.entities)
   s = applyCommands(trained.state, trained.fire, rng)
 
   // 5. movement step
-  s = stepMovementAndCollisions(s)
+  s = stepMovementAndCollisions(s, s.entities)
   s = stepWaveCharges(s, rng.combat)
 
   if (!s.entryPath?.length) {
     s = stepCoastalBattery(s)
-    s = stepAircraft(s)
+    s = stepAircraft(s, s.entities)
   }
   if (s.entryPath?.length) {
     s = advanceApproach(s, automatic.length > 0 || escorts.some(cmd => cmd.type === 'fire.slot'))
@@ -117,12 +121,12 @@ export function combatStep(
   // 5.5. detection update (uses current positions after movement)
   s = stepDetection(s)
 
-  s = stepGalleryDefense(s, rng.combat)
+  s = stepGalleryDefense(s, rng.combat, s.entities)
 
   // 6. weapon cooldown step
-  s = stepWeaponCooldowns(s)
+  s = stepWeaponCooldowns(s, s.entities)
 
-  // 7. projectile step
+  // 7. Keep a separate impact map. Salvo scoring compares HP before and after.
   s = scoreSalvo(s, stepProjectiles(s, rng.combat))
 
   // 8. mission evaluation
@@ -164,13 +168,11 @@ function applyCommands(state: CombatState, commands: Command[], rng: RngStreams)
     else if (cmd.type === 'stop') updated = applyStopCommand(ship)
 
     if (updated) {
-      // Copy on the first write only. A successful shot also returns its own map.
-      if (s.entities === state.entities) s = { ...s, entities: new Map(s.entities) }
       s.entities.set(ship.id, updated)
     } else if (cmd.target) {
       const slot = fireSlot(ship, cmd)
       if (slot === undefined) continue
-      s = fireWeaponAtSlot(s, cmd.actorId, slot, cmd.target, rng.combat)
+      s = fireWeaponAtSlot(s, cmd.actorId, slot, cmd.target, rng.combat, s.entities)
     }
   }
 

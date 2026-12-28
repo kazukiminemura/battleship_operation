@@ -36,3 +36,13 @@ function convert(input: number[], stride: number, scale: number, direction: 'pac
   }
   return output
 }
+
+export async function loadMesh<T>(asset: unknown, name: string): Promise<T> {
+  if (!asset) throw new Error(`Unknown model: ${name}`)
+  if (typeof asset !== 'string') return asset as T
+  const response = await fetch(asset)
+  if (!response.ok || !response.body) throw new Error(`${name}: HTTP ${response.status}`)
+  const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json()
+  transformMesh(data, 'unpack')
+  return data
+}

@@ -3,6 +3,8 @@ export interface DeckBox {
   x: number; z: number; halfX: number; halfZ: number; bottom: number; top: number
   housing?: boolean
   parts?: DeckBox[]
+  /** Optional precise plating, packed as three local XYZ vertices per face. */
+  faces?: number[]
 }
 export interface Turret {
   slot: number

@@ -46,7 +46,7 @@ function altitude(proj: ProjectileEntity, p: number) {
   return baseline + peak * 4 * p * (1 - p)
 }
 
-function projectileWorldPoint(proj: ProjectileEntity, progress: number) {
+export function projectileWorldPoint(proj: ProjectileEntity, progress: number) {
   const p = clamp01(progress)
   const elapsed = proj.initialLifetime - proj.lifetime
   const dt = p * proj.initialLifetime - elapsed
@@ -95,7 +95,7 @@ export function shellDisplaySize(mm: number, length: number, diameter: number) {
 }
 
 export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionContext, w2s: WorldToScreen,
-  proj: ProjectileEntity, shape: ShipShapeClass = 'destroyer', hostile = false): void {
+  proj: ProjectileEntity, shape: ShipShapeClass = 'destroyer', hostile = false, modelled = false): void {
   const life = Math.max(1, proj.initialLifetime)
   const age = Math.max(0, life - proj.lifetime)
   const p = clamp01(age / life)
@@ -119,7 +119,7 @@ export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionC
       const profile = ballisticProfile(id)
       const diameter = profile ? profile.caliber / 1000 : munitionDimensions(proj).diameter
       return drawChaseShell(ctx, iso.chase, age, diameter, units, profile?.shellType ?? 'HE', hostile,
-        tick => projectileWorldPoint(proj, tick / life))
+        tick => projectileWorldPoint(proj, tick / life), modelled)
     }
   }
   const head = projectileVisualPoint(iso, w2s, proj, p)

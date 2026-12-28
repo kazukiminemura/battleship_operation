@@ -77,14 +77,21 @@ describe('battlefield effects', () => {
   })
 
   it('keeps impacts from intermediate simulation ticks and drops them on restart', () => {
-    const renderer = Object.create(CanvasRenderer.prototype)
-    renderer.effectLog = []
+    vi.stubGlobal('window', {
+      innerWidth: 800, innerHeight: 600, addEventListener: vi.fn(), matchMedia: () => ({ matches: false }),
+    })
+    let renderer: CanvasRenderer
+    try {
+      renderer = new CanvasRenderer({ getContext: () => ({}) } as unknown as HTMLCanvasElement)
+    } finally {
+      vi.unstubAllGlobals()
+    }
     renderer.recordEffects({ ...state, tick: 20, eventLog: [hit] })
     renderer.recordEffects({ ...state, tick: 20, eventLog: [hit] })
     renderer.recordEffects({ ...state, tick: 21, eventLog: [] })
-    expect(renderer.effectLog).toEqual([hit])
+    expect(renderer['effectLog']).toEqual([hit])
     renderer.recordEffects(state)
-    expect(renderer.effectLog).toEqual([])
+    expect(renderer['effectLog']).toEqual([])
   })
 
   it('only draws active sea misses and preserves the splash phase on pause', () => {

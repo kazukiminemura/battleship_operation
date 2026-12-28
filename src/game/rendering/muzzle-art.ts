@@ -114,7 +114,7 @@ export function renderMuzzleBursts(view: BattleLayer, events: CombatEvent[], tic
         continue
       }
       if (view.chase && sheets && kind === 'gun') {
-        drawChaseGunfire(ctx, view.chase, sheets, pos, bore?.direction, ev.targetPosition, mm, age, ev.tick + index)
+        drawChaseGunfire(ctx, view.chase, sheets, pos, bore?.direction, ev.targetPosition, mm, age, ev.tick + index, view.volumetric?.has(ev))
         continue
       }
       const [x, y] = view.chase ? view.chase.project(pos.x, pos.y, sea ? 0 : pos.z) : project(pos.x, pos.y)

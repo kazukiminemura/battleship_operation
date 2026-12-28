@@ -10,19 +10,18 @@ import { isDepthCharge } from './depth-charge'
 import { MAX_MAIN_GUN_BARRELS } from './types'
 import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent, Vec3, WeaponMount, WeaponState, GunBore } from './types'
 import type { SeededRandom } from './random'
-import { getWeaponConfig, projectileFlightTicks } from './weapon-strategies'
+import { weaponBallistics, projectileFlightTicks } from './weapon-strategies'
 import { recordShots } from './weapon-metrics'
 import { ballisticProfile, calcDispersionHalfAngle } from './gun-profiles'
 import { radarSpreadReduction } from '../data/system-ratings'
-import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc, pointsInboard } from './firing-arcs'
+import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc, legacyMountFromWeaponId, pointsInboard } from './firing-arcs'
 
 let projectileCounter = 0
 
-export function stepWeaponCooldowns(state: CombatState): CombatState {
-  const entities = new Map(state.entities)
-
+export function stepWeaponCooldowns(state: CombatState, entities = new Map(state.entities)): CombatState {
   for (const [id, ship] of entities) {
     if (ship.kind !== 'ship' || ship.destroyed) continue
+    if (!ship.weapons.some(w => w.cooldownTick > 0 || w.autoFireDelayTicks)) continue
     const rushing = id === 'ship.player' && state.tick < (state.rush?.until ?? 0)
     const weapons = ship.weapons.map(w => {
       if (w.cooldownTick <= 0) {
@@ -62,7 +61,8 @@ export function fireWeaponAtSlot(
   actorId: string,
   weaponIdx: number,
   target: Vec3,
-  rng: SeededRandom
+  rng: SeededRandom,
+  owned?: CombatState['entities'],
 ): CombatState {
   const ship = state.entities.get(actorId)
   if (ship?.kind !== 'ship' || ship.destroyed) return state
@@ -76,7 +76,7 @@ export function fireWeaponAtSlot(
       startedAt: state.tick, fireAt: state.tick + WAVE_CHARGE_TICKS, target: { ...target },
     })
   }
-  return launch(state, ship, weaponIdx, target, rng)
+  return launch(state, ship, weaponIdx, target, rng, owned)
 }
 
 function setWaveCharge(state: CombatState, ship: ShipEntity, slot: number, waveCharge?: WeaponState['waveCharge']) {
@@ -120,7 +120,7 @@ function waveOrigin(ship: ShipEntity, slot: number, emitter: Emitter, range: num
   const weapon = ship.weapons[slot]!
   const entry = weapon.mounts?.[index] ?? weapon
   const turret = ship.traverse?.mounts.find(t => t.slot === slot && t.index === index)
-  const pivot = weaponPivot(ship, { ...weapon, mount: entry.mount }, slot, turret)
+  const pivot = weaponPivot(ship, entry, slot, turret)
   const target = { x: pivot.x + direction.x * range, y: pivot.y + direction.y * range, z: 0 }
   const aim = mountAim(ship, slot, index, entry, target, turret, true)
   if (aim.obstruction) return
@@ -130,7 +130,7 @@ function waveOrigin(ship: ShipEntity, slot: number, emitter: Emitter, range: num
 }
 
 function trackWaveBeam(state: CombatState, ship: ShipEntity, slot: number, beam: WaveBeam) {
-  const range = getWeaponConfig(WAVE_CANNON_ID, 'gun').maxRange
+  const range = weaponBallistics(WAVE_CANNON_ID, 'gun').maxRange
   const emitters = state.tick >= beam.endsAt ? [] : beam.emitters.filter(e => waveOrigin(ship, slot, e, range))
   const weapons = ship.weapons.slice()
   weapons[slot] = { ...weapons[slot]!, waveBeam: emitters.length ? { ...beam, emitters } : undefined }
@@ -153,7 +153,7 @@ export function waveBeamRays(ship: ShipEntity, slot: number) {
   const beam = ship.weapons[slot]?.waveBeam
   const rays: { start: Vec3; end: Vec3; emitter: Emitter }[] = []
   if (!beam) return rays
-  const range = getWeaponConfig(WAVE_CANNON_ID, 'gun').maxRange
+  const range = weaponBallistics(WAVE_CANNON_ID, 'gun').maxRange
   for (const emitter of beam.emitters) {
     const start = waveOrigin(ship, slot, emitter, range)
     if (!start) continue
@@ -180,17 +180,18 @@ export function waveChargeMuzzles(ship: ShipEntity, slot: number): Vec3[] {
   return origins.slice(0, weapon.ammo)
 }
 
-function launch(state: CombatState, ship: ShipEntity, weaponIdx: number, target: Vec3, rng: SeededRandom) {
+function launch(state: CombatState, ship: ShipEntity, weaponIdx: number, target: Vec3, rng: SeededRandom, owned?: CombatState['entities']) {
   const actorId = ship.id
   const weapon = ship.weapons[weaponIdx]!
   const weaponType = weapon.type
   const instant = firesImmediately(actorId, weaponType)
-  const cfg = getWeaponConfig(weapon.id, weaponType)
+  const cfg = weaponBallistics(weapon.id, weaponType)
   const profile = (weaponType === 'gun' || weaponType === 'secondary')
     ? ballisticProfile(weapon.id)
     : undefined
 
-  const entities = new Map(state.entities)
+  // Most firing orders wait for traverse or clearance. Copy the fleet only on discharge.
+  let entities: CombatState['entities'] | undefined
   const muzzlePositions: Vec3[] = []
   const bores: NonNullable<CombatEvent['bores']> = []
   const emitters: Emitter[] = []
@@ -198,7 +199,7 @@ function launch(state: CombatState, ship: ShipEntity, weaponIdx: number, target:
   const mountEntries = weapon.mounts?.length
     ? weapon.mounts
     : [weapon]
-  const leader = actorId.startsWith('ship.escort.') ? entities.get('ship.player') : undefined
+  const leader = actorId.startsWith('ship.escort.') ? state.entities.get('ship.player') : undefined
   const command = leader?.kind === 'ship' && !leader.destroyed ? leader.systems?.command ?? 0 : 0
   const dispersion = (1 - (ship.systems?.accuracy ?? 0) / 200) * (1 - command / 200)
   const areaFactor = Math.sqrt(1 - (ship.systems?.dispersionArea ?? 0) / 100)
@@ -213,6 +214,7 @@ function launch(state: CombatState, ship: ShipEntity, weaponIdx: number, target:
     if (ammoRemaining <= 0) break
     const { muzzle, dx, dy, range, distance, obstruction, bores: tubes } = mountAim(ship, weaponIdx, index, mountEntry, target, turret, true)
     if (obstruction || (!instant && distance > cfg.maxRange)) continue
+    entities ??= owned ?? new Map(state.entities)
     if (turret?.barrel) firing.add(turret)
 
     // Keep the aim direction on distant clicks, including beams that snap to targetPos.
@@ -300,7 +302,7 @@ function launch(state: CombatState, ship: ShipEntity, weaponIdx: number, target:
       ammoRemaining--
     }
   }
-  if (!firstMuzzle) return state
+  if (!firstMuzzle || !entities) return state
 
   const updatedWeapons = ship.weapons.slice()
   const discharged = { ...weapon, cooldownTick: cfg.cooldown, autoFireDelayTicks: 0, ammo: ammoRemaining }
@@ -365,7 +367,7 @@ function lateralSpreadScale(distance: number) {
 export function nominalGunSpread(id: string, type: 'gun' | 'secondary', barrels: number) {
   const profile = ballisticProfile(id)
   const distance = 1000
-  const { maxRange } = getWeaponConfig(id, type)
+  const { maxRange } = weaponBallistics(id, type)
   if (!profile || maxRange < distance) return
   const count = salvoSize(type, barrels)
   const angle = calcDispersionHalfAngle(profile, distance, maxRange)
@@ -402,18 +404,10 @@ function defaultBarrelsForWeapon(weaponId: string, weaponType: WeaponType): numb
   return 1
 }
 
-function isWithinFiringArc(ship: ShipEntity, weapon: ShipEntity['weapons'][number], dx: number, dy: number): boolean {
+function isWithinFiringArc(ship: ShipEntity, weapon: WeaponState, entry: WeaponMount, dx: number, dy: number): boolean {
   const relative = Math.atan2(dy, dx) - ship.angle
-  const arc = weapon.firingArc ?? firingArcForWeapon(weapon.type, weapon.mount ?? legacyMountFromWeaponId(weapon.id))
+  const arc = entry.firingArc ?? firingArcForWeapon(weapon.type, entry.mount ?? legacyMountFromWeaponId(weapon.id))
   return isDirectionWithinFiringArc(relative, arc)
-}
-
-function legacyMountFromWeaponId(weaponId: string): { x: number; y: number } | undefined {
-  if (weaponId.includes('.port')) return { x: -0.7, y: 0 }
-  if (weaponId.includes('.starboard')) return { x: 0.7, y: 0 }
-  if (weaponId.includes('.aft')) return { x: 0, y: 0.7 }
-  if (weaponId.includes('.forward')) return { x: 0, y: -0.7 }
-  return undefined
 }
 
 type Obstruction = '射角外' | '射線遮断'
@@ -421,24 +415,24 @@ type Obstruction = '射角外' | '射線遮断'
 // Immediate traverse never overrides the designed sector or a blocked line of fire.
 function mountAim(ship: ShipEntity, slot: number, index: number, entry: WeaponMount, target: Vec3, turret: Turret | undefined, firing = false) {
   const weapon = ship.weapons[slot]!
-  const mounted = { ...weapon, mount: entry.mount, firingArc: entry.firingArc, muzzle: entry.muzzle ?? weapon.muzzle }
-  const pivot = weaponPivot(ship, mounted, slot, turret)
+  const muzzleGeometry = entry.muzzle ?? weapon.muzzle
+  const pivot = weaponPivot(ship, entry, slot, turret)
   const dx = target.x - pivot.x
   const dy = target.y - pivot.y
   const gun = weapon.type === 'gun' || weapon.type === 'secondary'
-  const scale = mounted.muzzle ? combatModelScale(ship.templateId, ship.superweaponScale) * MODEL_UNITS_PER_METRE : 1
-  const barrel = mounted.muzzle ? mounted.muzzle.extensionM * scale
+  const scale = muzzleGeometry ? combatModelScale(ship.templateId, ship.superweaponScale) * MODEL_UNITS_PER_METRE : 1
+  const barrel = muzzleGeometry ? muzzleGeometry.extensionM * scale
     : weaponMuzzleExtension(weapon.type, weapon.id, SHIP_DIMS[ship.templateId] ?? weaponMountDimensions(ship.templateId)) * (ship.superweaponScale ?? 1)
   const range = Math.hypot(dx, dy)
   // A nearby click sets the wave beam's bearing only. Check the entire path
   // through our own mounts and structures before locking the ship or using ammo.
   const reachFactor = weapon.id === WAVE_CANNON_ID && range > 0
-    ? getWeaponConfig(weapon.id, weapon.type).maxRange / range : 1
+    ? weaponBallistics(weapon.id, weapon.type).maxRange / range : 1
   const end = reachFactor === 1 ? target : { x: pivot.x + dx * reachFactor, y: pivot.y + dy * reachFactor, z: 0 }
-  let obstruction: Obstruction | undefined = pointsInboard(ship, slot, index, end) || !isWithinFiringArc(ship, mounted, dx, dy) ? '射角外'
+  let obstruction: Obstruction | undefined = pointsInboard(ship, slot, index, end) || !isWithinFiringArc(ship, weapon, entry, dx, dy) ? '射角外'
     : range <= barrel || (gun && blockedByGun(ship, slot, index, end)) ? '射線遮断' : undefined
   const extension = range > 0 ? barrel / range : 0
-  const muzzle = { x: pivot.x + dx * extension, y: pivot.y + dy * extension, z: (mounted.muzzle?.heightM ?? 0) * scale }
+  const muzzle = { x: pivot.x + dx * extension, y: pivot.y + dy * extension, z: (muzzleGeometry?.heightM ?? 0) * scale }
   // Aim previews need the obstruction check, but never use muzzle geometry.
   const bores: GunBore[] | undefined = firing && turret?.barrel ? [] : undefined
   if (!obstruction && turret?.barrel && (bores || ship.traverse?.structures?.length)) {
@@ -482,7 +476,7 @@ export function slotAim(ship: ShipEntity, slot: number, target: Vec3): { distanc
 
 function weaponPivot(
   ship: ShipEntity,
-  weapon: ShipEntity['weapons'][number],
+  weapon: WeaponMount,
   weaponIdx: number,
   turret?: Turret,
 ) {
@@ -490,7 +484,7 @@ function weaponPivot(
   const dim = weaponMountDimensions(ship.templateId, ship.superweaponScale)
   const offset = weapon.mount
     ? weaponMountOffset(weapon.mount, dim)
-    : weaponLocalOffset(weapon.id, weaponIdx, dim) ?? { lon: 0, lat: 0 }
+    : weaponLocalOffset(ship.weapons[weaponIdx]!.id, weaponIdx, dim) ?? { lon: 0, lat: 0 }
   const cosA = Math.cos(ship.angle)
   const sinA = Math.sin(ship.angle)
   return {

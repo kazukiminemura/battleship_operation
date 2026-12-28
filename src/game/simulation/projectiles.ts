@@ -17,7 +17,7 @@ import type { BuildingEntity, CombatEvent, CombatState, ProjectileEntity, ShipEn
 import type { SeededRandom } from './random'
 import { applyDamage, checkDestroyed } from './damage'
 import { isInterceptableProjectile, projectileInterceptRadius } from './interception'
-import { getWeaponConfig, getWeaponStrategy } from './weapon-strategies'
+import { weaponBallistics, getWeaponStrategy } from './weapon-strategies'
 
 export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatState {
   const entities = new Map(state.entities)
@@ -144,13 +144,19 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       }
     }
 
+    const trace = traceFor(proj.weaponId)
+    const laser = trace === 'beam' || proj.weaponId?.startsWith('weapon.aa.pulse-laser')
+    // Arcing shells only need a target and weapon rules on the touchdown tick.
+    const shell = !trace && !!proj.targetPos && (proj.weaponType === 'gun' || proj.weaponType === 'secondary')
+    if (shell && proj.lifetime > 0 && !laser && !proj.aircraftOnly) {
+      entities.set(id, proj)
+      continue
+    }
     const strategy = getWeaponStrategy(proj.weaponType)
-    const config = getWeaponConfig(proj.weaponId ?? proj.weaponType, proj.weaponType)
+    const config = weaponBallistics(proj.weaponId ?? proj.weaponType, proj.weaponType)
     // Gallery AA reports its shots as a single battery.
     const metricId = proj.aircraftOnly ? 'aa' : proj.weaponId ?? proj.weaponType
     const aaFactor = owner?.kind === 'ship' ? 1 + (owner.systems?.aaControl ?? 0) / 200 : 1
-    const trace = traceFor(proj.weaponId)
-    const laser = trace === 'beam' || proj.weaponId?.startsWith('weapon.aa.pulse-laser')
     const contact = laser
       ? firstLaserContact(prevProj.pos, proj, ownerTeam, entities, state, strategy, config.hitRadius, aaFactor)
       : undefined
@@ -168,7 +174,6 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
         const currentProjectile = entities.get(targetId)
         if (!currentProjectile || currentProjectile.kind !== 'projectile' || currentProjectile.destroyed) continue
         if (currentProjectile.id === proj.id) continue
-        if (!isInterceptableProjectile(currentProjectile)) continue
 
         const targetOwner = entities.get(currentProjectile.ownerId)
         const targetOwnerTeam = targetOwner && 'team' in targetOwner ? targetOwner.team : undefined
@@ -225,8 +230,8 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       continue
     }
 
-    // Judge arcing shells against the live hull at touchdown, after dispersion and movement.
-    const shell = !trace && !!proj.targetPos && (proj.weaponType === 'gun' || proj.weaponType === 'secondary')
+    // A custom pulse-laser ID may also be fitted in a gun slot. Its contact
+    // point above must be resolved before waiting for the landing tick.
     if (shell && proj.lifetime > 0) {
       entities.set(id, proj)
       continue
@@ -236,16 +241,23 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       ? [...ships].sort((a, b) => (a.pos.x - b.pos.x) * proj.vel.x + (a.pos.y - b.pos.y) * proj.vel.y)
       : ownerTeam === 'enemy' ? allies : ships
     const radius = mine ? mineTriggerRadius(mine) : config.hitRadius
+    const touchdown = proj.lifetime <= 0 && !laser && (shell || trace === 'rail' || proj.weaponType === 'missile')
+    const from = shell || mine ? proj.pos : prevProj.pos
+    const reachX = Math.abs(from.x - proj.pos.x) + radius + 1
+    const reachY = Math.abs(from.y - proj.pos.y) + radius + 1
     for (const ship of candidates) {
       if (contact && contact.id !== ship.id) continue
+      // Impacts change HP but never relocate a hull during this phase. Reject
+      // distant circles before fetching live HP; keep explicit hull tests intact.
+      if (!contact && !touchdown && !ship.superweaponScale &&
+        (Math.abs(ship.pos.x - proj.pos.x) > reachX || Math.abs(ship.pos.y - proj.pos.y) > reachY)) continue
       const currentShip = entities.get(ship.id)
       if (!currentShip || currentShip.kind !== 'ship' || currentShip.destroyed) continue
       if (ownerTeam && ownerTeam === currentShip.team) continue
       if (!strategy.canDamageShip(currentShip, proj.weaponId, state)) continue
 
       if (shore && (currentShip.pos.x - shore.x) * proj.vel.x + (currentShip.pos.y - shore.y) * proj.vel.y > 0) continue
-      const onHull = proj.lifetime <= 0 && !laser && (shell || trace === 'rail' || proj.weaponType === 'missile')
-        && hullEntry(currentShip, proj.pos, proj.pos) === 0
+      const onHull = touchdown && hullEntry(currentShip, proj.pos, proj.pos) === 0
       // A torpedo can cross a superweapon's bow far from the centre hit circle.
       const entry = currentShip.superweaponScale && proj.weaponType === 'torpedo' && !mine
         ? hullEntry(currentShip, prevProj.pos, proj.pos) : Infinity
@@ -254,7 +266,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
         y: prevProj.pos.y + (proj.pos.y - prevProj.pos.y) * entry,
         z: 0,
       } : contact?.point ?? (onHull ? proj.pos :
-        segmentCircleImpact(shell || mine ? proj.pos : prevProj.pos, proj.pos, currentShip.pos, radius))
+        segmentCircleImpact(from, proj.pos, currentShip.pos, radius))
       if (impact) {
         if (mine && firstShoreImpact(impact, currentShip.pos, state.mapObstacles)) continue
         detonation = hitShip(currentShip, { ...proj, pos: impact }, radius, ownerTeam === 'player', metricId)
@@ -312,7 +324,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       const beam = weapon.waveBeam
       if (!beam || state.tick >= beam.endsAt || (state.tick - beam.startedAt) % WAVE_PULSE_TICKS !== 0) continue
       const strategy = getWeaponStrategy('gun')
-      const radius = getWeaponConfig(WAVE_CANNON_ID, 'gun').hitRadius
+      const radius = weaponBallistics(WAVE_CANNON_ID, 'gun').hitRadius
       let emitters = beam.emitters
       for (const { start, end, emitter } of waveBeamRays(owner, slot)) {
         const hits = waveContacts(start, end, owner, entities, state, strategy, weapon.id)
@@ -355,7 +367,7 @@ function advanceProjectile(proj: ProjectileEntity, shipLaunched: boolean): Proje
   // Preserve the heading of each tube in a fan rather than converging on the aim point.
   let fraction = 1
   if (shipLaunched && proj.lifetime === 1 && proj.launchPos && proj.weaponId && !proj.aircraftOnly) {
-    const limit = getWeaponConfig(proj.weaponId, proj.weaponType).maxRange
+    const limit = weaponBallistics(proj.weaponId, proj.weaponType).maxRange
     const travelled = Math.hypot(proj.pos.x - proj.launchPos.x, proj.pos.y - proj.launchPos.y)
     const step = Math.hypot(proj.vel.x, proj.vel.y)
     if (step > 0) fraction = Math.max(0, Math.min(1, (limit - travelled) / step))

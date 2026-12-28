@@ -16,7 +16,11 @@ const beam = new THREE.ShaderMaterial({
       v = vec2(uv.x, position.y);
       float width = .009 + .26 * min(uv.x, .75);
       float height = max(0., 1. - uv.x * 1.5);
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(uv.x, position.y * width, height, 1.);
+      vec4 local = vec4(uv.x, position.y * width, height, 1.);
+      #ifdef USE_INSTANCING
+        local = instanceMatrix * local;
+      #endif
+      gl_Position = projectionMatrix * modelViewMatrix * local;
     }`,
   fragmentShader: `
     varying vec2 v;

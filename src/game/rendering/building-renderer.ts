@@ -1,4 +1,6 @@
 import { fuelTank, isPortSite } from '../data/port'
+import { drawEquipment } from './facility-chart'
+import { hangarRoof, parkedVehicle, runwayLights } from './facility-layout'
 import { drawPortSite } from './port-art'
 import { isSeabedBase } from '../simulation/depth-charge'
 import { drawSeabedBase } from './depth-charge-art'
@@ -42,7 +44,12 @@ export class BuildingRenderer {
     }
     ctx.save()
     if (isPortSite(building)) {
-      drawPortSite(ctx, building, cx, cy, iso.scale, iso.tiltFactor, tick)
+      const tank = building.templateId === fuelTank
+      if (building.destroyed && drawEquipment(ctx, tank ? 'buckled' : 'collapse', cx, cy, iso.scale)) {
+        const phase = tick * .18 + building.pos.x * .21
+        drawBlast(ctx, cx, cy - 9 * iso.scale, Math.max(6, (tank ? 146 : 78) * iso.scale),
+          .28 + .08 * Math.cos(phase), building.pos.x)
+      } else drawPortSite(ctx, building, cx, cy, iso.scale, iso.tiltFactor, tick)
       ctx.restore()
       return
     }
@@ -82,7 +89,7 @@ export class BuildingRenderer {
   renderSmoke(buildings: readonly BuildingEntity[], tick: number) {
     const { ctx } = this.view
     for (const building of buildings) {
-      if (isSeabedBase(building.templateId)) continue
+      if (isSeabedBase(building.templateId) || this.view.detailedSites?.has(building.id)) continue
       const baseScale = surfaceScale(this.view, building.pos)
       const [x, y] = this.view.project(building.pos.x, building.pos.y)
       if (isPortSite(building)) {
@@ -140,6 +147,19 @@ export class BuildingRenderer {
       for (const stripe of [-3, -2, -1, 1, 2, 3]) line(side * threshold - joint, stripe * width / 9, joint * 2, 0)
       ctx.lineWidth = Math.max(.65, marking * iso.scale)
     }
+    if (!building.destroyed && iso.scale > .05) {
+      const r = Math.max(.6, iso.scale * 3)
+      for (const lamp of runwayLights) {
+        const [x, y] = project(lamp.x, lamp.y)
+        ctx.fillStyle = '#' + lamp.color.toString(16)
+        ctx.fillRect(x - r, y - r, r * 2, r * 2)
+      }
+      for (const site of airfieldSites) {
+        if (site.kind !== 'hangar') continue
+        const vehicle = parkedVehicle(site.x)
+        drawEquipment(ctx, vehicle.kind, ...project(vehicle.x, vehicle.y), iso.scale)
+      }
+    }
     const impacts = building.runwayHits ?? []
     drawRunwayDamage(ctx, project, runway, width, building.destroyed ? 1 : 1 - building.hp / building.maxHp, tick, impacts)
     if (building.destroyed) {
@@ -160,6 +180,8 @@ export class BuildingRenderer {
     for (const { kind, x: dx, y: dy } of airfieldSites) {
       const model = facilities[kind]
       const [x, y] = project(dx, dy)
+      if (building.destroyed && drawEquipment(ctx, 'collapse', x, y, iso.scale * model.length / 144)) continue
+      if (kind === 'hangar' && !building.destroyed && drawEquipment(ctx, hangarRoof(dx), x, y, iso.scale * model.length / 144)) continue
       if (!drawFacility(ctx, kind, x, y, iso.scale, building.destroyed)) {
         this.drawIsoBox(...airfieldPoint(building, dx, dy), ...airfieldAxes(building, model.length, model.depth), model.roof, '#929b8c', '#555f55')
       }

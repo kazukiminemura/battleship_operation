@@ -1,10 +1,18 @@
 import { modelDimensions, SHIP_SHAPES, shipLengthToBeam, worldUnitsPerMetre } from '../data/ship-dimensions'
 import type { ShipEntity } from './types'
 
+const standardHulls = new Map<string, { length: number; beam: number }>()
+
 export function shipContactDimensions(ship: ShipEntity): { length: number; beam: number } {
   const shape = SHIP_SHAPES[ship.templateId] ?? 'destroyer'
+  // Fictional hulls may change size with armour, and bosses have individual scales.
+  const standard = shape !== 'boss' && shape !== 'yukimura' && (ship.superweaponScale ?? 1) === 1
+  const cached = standard && standardHulls.get(ship.templateId)
+  if (cached) return { length: cached.length, beam: cached.beam }
   const length = modelDimensions(ship.templateId, shape, ship.armorBonus).l * worldUnitsPerMetre(shape) * (ship.superweaponScale ?? 1)
-  return { length, beam: length / shipLengthToBeam(shape, ship.templateId) }
+  const beam = length / shipLengthToBeam(shape, ship.templateId)
+  if (standard && SHIP_SHAPES[ship.templateId]) standardHulls.set(ship.templateId, { length, beam })
+  return { length, beam }
 }
 
 export function contactEnvelope(ship: ShipEntity, padding = 0) {

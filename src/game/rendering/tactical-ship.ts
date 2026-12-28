@@ -8,7 +8,7 @@ const paint = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: t
 const timber = new THREE.Color(0xb69369)
 const hull = new THREE.Color(0x708088)
 
-function compactMesh(root: THREE.Group, cell: number) {
+function compactMesh(root: THREE.Object3D, cell: number) {
   const positions: number[] = [], colors: number[] = [], indices: number[] = []
   const local = root.matrixWorld.clone().invert()
   const v = new THREE.Vector3()
@@ -20,6 +20,7 @@ function compactMesh(root: THREE.Group, cell: number) {
       node.name === 'blender-surface-hull-paint' ? hull : mesh.material.color
     const { index } = mesh.geometry
     const attribute = mesh.geometry.getAttribute('position')
+    const colorsByVertex = mesh.material.vertexColors ? mesh.geometry.getAttribute('color') : undefined
     const clusters = new Map<number, number>()
     const remap = new Uint32Array(attribute.count)
     for (let i = 0; i < attribute.count; i++) {
@@ -30,12 +31,15 @@ function compactMesh(root: THREE.Group, cell: number) {
         id = positions.length / 3
         clusters.set(key, id)
         positions.push(v.x, v.y, v.z)
-        colors.push(color.r, color.g, color.b)
+        if (colorsByVertex) {
+          colors.push(color.r * colorsByVertex.getX(i), color.g * colorsByVertex.getY(i), color.b * colorsByVertex.getZ(i))
+        } else colors.push(color.r, color.g, color.b)
       }
       remap[i] = id
     }
     const vertex = (i: number) => remap[index ? index.getX(i) : i]!
-    for (let i = 0; i < (index?.count ?? attribute.count); i += 3) {
+    const count = mesh.geometry.userData.tacticalIndexCount ?? index?.count ?? attribute.count
+    for (let i = 0; i < count; i += 3) {
       const a = vertex(i), b = vertex(i + 1), c = vertex(i + 2)
       if (a !== b && b !== c && c !== a) indices.push(a, b, c)
     }
@@ -48,10 +52,28 @@ function compactMesh(root: THREE.Group, cell: number) {
   return new THREE.Mesh(geometry, paint)
 }
 
+// The armoured guard carries 32 twin/triple AA assemblies. Keep both axes
+// live, but share reduced housings and barrels instead of drawing full-size
+// fittings and their individual shadow casters on a 40–220 pixel ship.
+const galleryParts = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>()
+function simplifyGallery(axis: THREE.Object3D) {
+  axis.traverseVisible(part => {
+    if (!(part instanceof THREE.Mesh)) return
+    let geometry = galleryParts.get(part.geometry)
+    if (!geometry) {
+      geometry = compactMesh(part, part.parent === axis ? .043 : .009).geometry
+      galleryParts.set(part.geometry, geometry)
+    }
+    part.geometry = geometry
+    part.material = paint
+    part.castShadow = part.receiveShadow = false
+  })
+}
+
 export function tacticalShip(source: THREE.Group, distant = false): THREE.Group {
   source.updateMatrixWorld(true)
   const result = source.clone(false)
-  result.userData.funnelOutlets = funnelOutlets(source)
+  result.userData.funnelOutlets = source.userData.funnelOutlets ?? funnelOutlets(source)
   // At this distance even a main turret is only a few pixels across. Keep
   // the actual silhouette but draw the entire ship as one shared mesh.
   if (distant) {
@@ -61,6 +83,7 @@ export function tacticalShip(source: THREE.Group, distant = false): THREE.Group 
   // Keep independent Blender yaw/pitch axes. Bake only their fixed parent
   // transforms so the same combat angles can be applied at both detail levels.
   for (const axis of [...source.getObjectsByProperty('name', 'aa-yaw'), ...source.getObjectsByProperty('name', 'drill-rotor')]) {
+    if (axis.name === 'aa-yaw') simplifyGallery(axis)
     const support = new THREE.Group()
     support.matrixAutoUpdate = false
     support.matrix.copy(source.matrixWorld).invert().multiply(axis.parent!.matrixWorld)

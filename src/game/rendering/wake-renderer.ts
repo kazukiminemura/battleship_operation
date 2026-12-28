@@ -61,11 +61,19 @@ export class ShipWakeRenderer {
     ships: readonly ShipEntity[],
     tick: number,
     waterline: WaterlinePoint,
+    simpleWake?: (id: string) => boolean,
   ): void {
     batch.clear()
     for (const ship of ships) {
       const direction = ship.speed < 0 ? -1 : 1
       const stern = waterline(ship, -.5 * direction)
+      if (stern && simpleWake?.(ship.id)) {
+        const trail = this.trails.get(ship.id)
+        if (trail?.length && ship.maxSpeed > 0) {
+          drawDistantTrail(batch, w2s, trail, tick, ship, stern)
+        }
+        continue
+      }
       const bow = waterline(ship, .5 * direction)
       const port = waterline(ship, 0, -.5)
       const starboard = waterline(ship, 0, .5)
@@ -123,6 +131,35 @@ function drawBowFoam(
         break
       }
     }
+  }
+}
+
+// For small hulls a few curved foam streaks suffice. Follow
+// the actual recorded stern, never connect across a teleport or course reversal.
+function drawDistantTrail(batch: FoamBatch, w2s: WorldToScreen, trail: SternTrailPoint[],
+  tick: number, ship: ShipEntity, stern: { x: number; y: number }) {
+  let [sx, sy] = w2s(stern.x, stern.y)
+  let previous = tick, speed = ship.speed, count = 0
+  for (let i = trail.length - 1; i >= 0 && count < 6; i--) {
+    const p = trail[i]!
+    const age = (tick - p.tick) / 83
+    if (age >= 1 || previous - p.tick > 16 || p.speed * speed < 0 || trail[i + 1]?.gap) break
+    if (!p.gap && previous - p.tick < 10 && i > 0) continue
+    const [x, y] = w2s(p.x, p.y)
+    const dx = x - sx, dy = y - sy
+    const length = Math.hypot(dx, dy)
+    if (length > .05) {
+      const power = Math.min(1, Math.abs(p.speed) / ship.maxSpeed)
+      const width = Math.max(2.2, length * .5)
+      batch.add(p.tick, (.64 - .54 * age) * power, .5 * (x + sx), .5 * (y + sy),
+        Math.atan2(dy, dx), length * 1.89, width * (1 + age))
+      count++
+    }
+    previous = p.tick
+    speed = p.speed
+    sx = x
+    sy = y
+    if (p.gap) break
   }
 }
 

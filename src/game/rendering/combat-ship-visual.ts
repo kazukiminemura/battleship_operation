@@ -1,6 +1,9 @@
+import { isCoastalVessel } from './coastal-vessels'
+import { TEST_SHIP_ID } from '../data/debug-batteries'
 import { specialistClasses } from '../data/enemy-classes'
 import type { createSearchlights } from './searchlights'
 import { fitSuperstructure } from './superweapon-model'
+import { batchDeckFittings } from './mount-parts'
 import { tacticalShip } from './tactical-ship'
 import { prepareGunPitch } from './gun-pitch'
 import * as THREE from 'three'
@@ -13,6 +16,7 @@ import { combatShipPreviewConfig } from './combat-ship-config'
 export interface ShipVisual {
   searchlights?: ReturnType<typeof createSearchlights>
   rotor?: THREE.Object3D
+  syncBatteries?: () => void
   model: THREE.Object3D
   group: THREE.Group
   gallery: Array<{ axis: THREE.Object3D; pitch: THREE.Object3D; home: number }>
@@ -21,6 +25,7 @@ export interface ShipVisual {
   scale: number
   compact: boolean
   distant: boolean
+  simpleWake: boolean
   shadow: THREE.Mesh
   team: string
   designKey: string
@@ -32,6 +37,7 @@ export function shipDesignKey(ship: ShipEntity): string {
 }
 
 // Only stock hulls share templates. Custom layouts stay fully detailed.
+const stockModels = new Map<string, THREE.Group>()
 const tacticalTemplates = new Map<string, THREE.Group>()
 const shadowGeometry = ellipseShapeGeometry(1, 1, 20)
 const shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .30, depthWrite: false })
@@ -41,6 +47,23 @@ export function buildCombatModel(ship: ShipEntity) {
   const model = buildShip(combatShipPreviewConfig(ship))
   if (ship.superweapon) fitSuperstructure(model, ship.superweapon)
   return model
+}
+
+// A stock ship may cross the LOD boundary repeatedly while the camera turns.
+// Share the frozen geometry, but give each copy independent pivots and transforms.
+function stockModel(ship: ShipEntity, designKey: string) {
+  // The exercise ship also crosses the tactical zoom boundary. Its launchers
+  // are generated meshes, so keep one immutable kit per stock exercise loadout.
+  if ((ship.team !== 'enemy' && ship.templateId !== TEST_SHIP_ID) || ship.designLayout || ship.towerMount || ship.superweapon) {
+    return batchDeckFittings(buildCombatModel(ship))
+  }
+  const key = ship.templateId + designKey
+  let model = stockModels.get(key)
+  if (!model) {
+    model = batchDeckFittings(buildCombatModel(ship))
+    stockModels.set(key, model)
+  }
+  return model.clone()
 }
 
 export function createShipVisual(ship: ShipEntity, scale: number, designKey = shipDesignKey(ship), compact = false, distant = false): ShipVisual {
@@ -56,7 +79,7 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
     }
     designerShip = template.clone()
   } else {
-    designerShip = buildCombatModel(ship)
+    designerShip = stockModel(ship, designKey)
   }
   const weaponMounts = collectWeaponMounts(designerShip)
   if (!compact) weaponMounts.forEach(prepareGunPitch)
@@ -78,7 +101,7 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
     axis, pitch: axis.getObjectByName('aa-pitch')!, home: axis.rotation.y,
   }))
   const rotor = designerShip.getObjectByName('drill-rotor')
-  return { group, shadow, compact, distant, gallery, rotor, model: designerShip, weaponMounts, templateId: ship.templateId, scale, team: ship.team, designKey }
+  return { group, shadow, compact, distant, simpleWake: distant, gallery, rotor, model: designerShip, weaponMounts, templateId: ship.templateId, scale, team: ship.team, designKey }
 }
 
 const compactSpecialists = new Set(specialistClasses.map(entry => entry.templateId))
@@ -87,7 +110,7 @@ export function shipDetail(ship: ShipEntity, scale: number, allowCompact: boolea
   if (!allowCompact || ship.designLayout || ship.towerMount) return 'full'
   const pixels = shipContactDimensions(ship).length * scale
   if (ship.team === 'player') return pixels < 285 ? 'compact' : 'full'
-  const eligible = compactSpecialists.has(ship.templateId) ||
+  const eligible = compactSpecialists.has(ship.templateId) || isCoastalVessel(ship.templateId) ||
     ship.templateId === 'hull.enemy.destroyer.basic' || ship.templateId === 'hull.cruiser.basic'
   if (!eligible || pixels >= 220) return 'full'
   // Separate enter/exit thresholds prevent rebuilding mounts on small camera movements.

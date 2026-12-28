@@ -37,6 +37,25 @@ function drawThreat(ctx: CanvasRenderingContext2D, x: number, y: number, missile
   ctx.fill()
 }
 
+// Reuse colour values instead of parsing hundreds of different RGBA strings
+// on every sweep. Afterimages and live contacts retain their own fade curves.
+function echo(ctx: CanvasRenderingContext2D, x: number, y: number,
+  boss: boolean, cruiser: boolean, strength: number, after: boolean) {
+  const radius = after ? boss ? 8 : cruiser ? 5.5 : 3.5
+    : boss ? 7 + strength * 2 : cruiser ? 5 + strength * 1.5 : 3 + strength
+  const glow = after ? boss ? .26 : cruiser ? .24 : .22 : boss ? .56 : cruiser ? .52 : .48
+  ctx.beginPath()
+  ctx.arc(x, y, radius, 0, Math.PI * 2)
+  ctx.fillStyle = boss ? '#d846ef' : cruiser ? '#fb923c' : '#ef4444'
+  ctx.globalAlpha = strength * glow
+  ctx.fill()
+  ctx.beginPath()
+  ctx.arc(x, y, boss ? 4 : cruiser ? 3 : 2, 0, Math.PI * 2)
+  ctx.fillStyle = boss ? '#e879f9' : cruiser ? '#fb923c' : '#f87171'
+  ctx.globalAlpha = strength * (boss ? .78 : cruiser ? .72 : after ? .68 : .7)
+  ctx.fill()
+}
+
 export interface RadarContact {
   tick: number
   stage: number
@@ -168,30 +187,20 @@ export function drawRadar(
   ctx.lineTo(rX + rSize, rY + rSize / 2)
   ctx.stroke()
 
-  const liveEnemyIds = new Set<string>()
-  const knownEnemyIds = new Set<string>(state.enemyContacts.keys())
-  for (const entity of state.entities.values()) {
-    if (entity.kind !== 'ship' && entity.kind !== 'aircraft') continue
-    const ship = entity as ShipEntity
-    if (ship.destroyed || ship.team === 'player') continue
-
-    liveEnemyIds.add(ship.id)
-    if (!state.detectedByPlayer.has(ship.id)) continue
-    const lock = state.radarLocks.get(ship.id)
-    if (lock === undefined) continue
-    knownEnemyIds.add(ship.id)
-    if (radarContacts.get(ship.id)?.tick !== lock) {
-      radarContacts.set(ship.id, {
-        tick: lock,
-        stage: state.stage,
-        x: ship.pos.x,
-        y: ship.pos.y,
-        templateId: ship.templateId,
-      })
-    }
+  for (const [id, lock] of state.radarLocks) {
+    if (radarContacts.get(id)?.tick === lock || !state.detectedByPlayer.has(id)) continue
+    const entity = state.entities.get(id)
+    if (!entity || (entity.kind !== 'ship' && entity.kind !== 'aircraft') ||
+        entity.destroyed || entity.team === 'player') continue
+    radarContacts.set(id, { tick: lock, stage: state.stage, x: entity.pos.x, y: entity.pos.y,
+      templateId: entity.kind === 'ship' ? entity.templateId : 'aircraft' })
   }
   for (const [id, contact] of radarContacts) {
-    if (contact.stage !== state.stage || !liveEnemyIds.has(id) || !knownEnemyIds.has(id) || state.tick - contact.tick > RADAR_CONTACT_TICKS || contact.tick > state.tick) {
+    const entity = state.entities.get(id)
+    const known = state.enemyContacts.has(id) || (state.detectedByPlayer.has(id) && state.radarLocks.has(id))
+    if (!entity || (entity.kind !== 'ship' && entity.kind !== 'aircraft') || entity.destroyed ||
+        entity.team === 'player' || !known || contact.stage !== state.stage ||
+        state.tick - contact.tick > RADAR_CONTACT_TICKS || contact.tick > state.tick) {
       radarContacts.delete(id)
     }
   }
@@ -254,27 +263,9 @@ export function drawRadar(
     const [bx, by] = toRadar(contact.x, contact.y)
     const isCruiser = contact.templateId === 'hull.cruiser.basic'
     const isBoss = contact.templateId === 'hull.enemy.boss.dreadnought'
-    const outer = isBoss ? 8 : isCruiser ? 5.5 : 3.5
-    const inner = isBoss ? 4 : isCruiser ? 3 : 2
-
-    ctx.beginPath()
-    ctx.arc(bx, by, outer, 0, Math.PI * 2)
-    ctx.fillStyle = isBoss
-      ? `rgba(216,70,239,${fade * 0.26})`
-      : isCruiser
-        ? `rgba(251,146,60,${fade * 0.24})`
-        : `rgba(239,68,68,${fade * 0.22})`
-    ctx.fill()
-
-    ctx.beginPath()
-    ctx.arc(bx, by, inner, 0, Math.PI * 2)
-    ctx.fillStyle = isBoss
-      ? `rgba(232,121,249,${fade * 0.78})`
-      : isCruiser
-        ? `rgba(251,146,60,${fade * 0.72})`
-        : `rgba(248,113,113,${fade * 0.68})`
-    ctx.fill()
+    echo(ctx, bx, by, isBoss, isCruiser, fade, true)
   }
+  ctx.globalAlpha = 1
 
   // buildings / bases
   for (const entity of state.entities.values()) {
@@ -321,25 +312,9 @@ export function drawRadar(
     if (signal <= 0) continue
     if (entity.kind === 'ship') radarShips.add(ship.id)
 
-    // pulsing outer ring
-    ctx.beginPath()
-    ctx.arc(bx, by, isBoss ? 7 + signal * 2 : isCruiser ? 5 + signal * 1.5 : 3 + signal, 0, Math.PI * 2)
-    ctx.fillStyle = isBoss
-      ? `rgba(216,70,239,${signal * 0.56})`
-      : isCruiser
-        ? `rgba(251,146,60,${signal * 0.52})`
-        : `rgba(239,68,68,${signal * 0.48})`
-    ctx.fill()
-
-    ctx.beginPath()
-    ctx.arc(bx, by, isBoss ? 4 : isCruiser ? 3 : 2, 0, Math.PI * 2)
-    ctx.fillStyle = isBoss
-      ? `rgba(232,121,249,${signal * 0.78})`
-      : isCruiser
-        ? `rgba(251,146,60,${signal * 0.72})`
-        : `rgba(248,113,113,${signal * 0.70})`
-    ctx.fill()
+    echo(ctx, bx, by, isBoss, isCruiser, signal, false)
   }
+  ctx.globalAlpha = 1
 
   if (player.systems?.radar) drawSensorRings(ctx, ranges, cX, cY, radarR / worldRange)
 

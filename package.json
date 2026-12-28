@@ -12,6 +12,7 @@
   },
   "knip": {
     "entry": [
+      "scripts/benchmark-fleet.mjs",
       "scripts/campaign-balance.mjs",
       "scripts/campaign-run.mjs",
       "scripts/capture-historical-ships.mjs",

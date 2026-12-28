@@ -1,5 +1,6 @@
 import { shipContactDimensions } from '../simulation/ship-contact'
 import * as THREE from 'three'
+import type { ChaseCamera } from './chase-camera'
 import { WORLD_SIZE } from '../simulation/movement'
 import type { ShipEntity } from '../simulation/types'
 
@@ -67,4 +68,16 @@ export function sinkShipPose(group: THREE.Group, length: number, seaDepth: numbe
 export function shipInViewport(ship: ShipEntity, [x, y]: [number, number], scale: number, width: number, height: number) {
   const margin = shipContactDimensions(ship).length * scale + 72
   return x >= -margin && x <= width + margin && y >= -margin && y <= height + margin
+}
+
+/** An end-on ship takes fewer pixels than a broadside at the same distance.
+ * Keep at least two thirds of the nominal length for the bridge and guns. */
+export function chaseHullScale(camera: ChaseCamera, ship: ShipEntity, scale: number): number {
+  const { x, y } = ship.pos
+  const { length } = shipContactDimensions(ship)
+  if (length * scale >= 330) return scale
+  const dx = Math.cos(ship.angle) * length * .5, dy = Math.sin(ship.angle) * length * .5
+  const [bx, by] = camera.project(x + dx, y + dy)
+  const [sx, sy] = camera.project(x - dx, y - dy)
+  return Math.min(scale, Math.max(scale * 2 / 3, Math.hypot(bx - sx, by - sy) / length))
 }

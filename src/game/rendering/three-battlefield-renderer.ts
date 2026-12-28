@@ -1,4 +1,15 @@
-import { disposeInstances } from './mount-parts'
+import { fractureAt, ShipBreakup, breakupSamples } from './ship-breakup'
+import { FunnelSmokeRenderer } from './funnel-smoke'
+import { ChaseAircraft } from './chase-aircraft'
+import { FleetTraces } from './fleet-traces'
+import { DistantFleet } from './distant-fleet'
+import { ShellBatch } from './shell-batch'
+import { BattleParticles } from './battle-particles'
+import { BillowBatch } from './billow-batch'
+import { buildingFires } from './building-fires'
+import { deckFires } from './ship-fires'
+import { HullDamageLog, HullScars, scarSample } from './hull-damage'
+import { batchMovingGuns, disposeInstances } from './mount-parts'
 import { createSearchlights } from './searchlights'
 import { isSubmarine } from '../simulation/anti-submarine'
 import { batchWeaponMount } from './gun-pitch'
@@ -10,12 +21,12 @@ import { beamPower, type WaveRay } from './wave-cannon-art'
 import * as THREE from 'three'
 import { projectBow } from './bow-profile'
 import { projectShipWaterline, shipWaterlinePosition } from './ship-waterline'
-import type { BuildingEntity, CombatEvent, CombatState, ShipEntity } from '../simulation/types'
+import type { AircraftEntity, BuildingEntity, CombatEvent, CombatState, ProjectileEntity, ShipEntity } from '../simulation/types'
 import { WORLD_SIZE } from '../data/sea-scale'
 import { ChaseStage, setMoonlight } from './chase-stage'
 import type { ChaseCamera } from './chase-camera'
 import { createShipVisual, rescaleShipVisual, shipDetail, shipDesignKey, type ShipVisual } from './combat-ship-visual'
-import { setShipScreenPose, setShipWorldPose, sinkShipPose, type WorldToScreen } from './ship-projection'
+import { chaseHullScale, setShipScreenPose, setShipWorldPose, sinkShipPose, type WorldToScreen } from './ship-projection'
 import { spinDrill } from './drill-rotation'
 import { updateWeaponTraverse } from './ship-turret-traverse'
 import { shipContactDimensions } from '../simulation/ship-contact'
@@ -46,12 +57,26 @@ export class ThreeBattlefieldRenderer {
   private readonly ocean: THREE.Mesh
   private readonly shipVisuals = new Map<string, ShipVisual>()
   private readonly shipWakeRenderer = new ShipWakeRenderer()
+  private readonly aircraft = new ChaseAircraft()
+  private readonly distantFleet = new DistantFleet()
+  readonly surfaceTraces = new FleetTraces(true)
+  readonly airborneTraces = new FleetTraces(false)
+  readonly shells = new ShellBatch()
+  readonly funnels = new FunnelSmokeRenderer()
+  private readonly particles = new BattleParticles()
+  readonly volumetric = this.particles.volumetric
+  private readonly billows = new BillowBatch()
+  private readonly warmed = new Set<string>()
+  private readonly wrecks = new WeakMap<ShipVisual, ShipBreakup>()
+  private readonly marked = new WeakMap<ShipVisual, HullScars>()
+  readonly detailedSites = new Set<string>()
+  readonly detailedFires = new Set<string>()
   private readonly foam = new FoamBatch(buildWakeAtlas())
   private foamState?: CombatState
   private width = 1
   private height = 1
 
-  constructor(overlayCanvas: HTMLCanvasElement) {
+  constructor(overlayCanvas: HTMLCanvasElement, private readonly damage = new HullDamageLog()) {
     this.canvas = document.createElement('canvas')
     this.canvas.id = 'three-battlefield-canvas'
     this.canvas.setAttribute('aria-hidden', 'true')
@@ -82,7 +107,12 @@ export class ThreeBattlefieldRenderer {
       new THREE.HemisphereLight(0xa7cff0, 0x102032, 0.52), rimLight,
     )
     this.tactical.add(this.daylight, this.moon, this.nightSky, this.ocean)
-    this.scene.add(this.tactical, this.foam.mesh)
+    this.scene.add(this.surfaceTraces.mesh, this.airborneTraces.mesh, this.aircraft, this.distantFleet, this.tactical, this.foam.mesh, this.billows.mesh, this.particles.spray.mesh, this.shells.mesh)
+  }
+
+  resetSortie() {
+    this.chaseStage?.clearTerrain()
+    this.foamState = undefined
   }
 
   private resize(width: number, height: number, debugMap: boolean): void {
@@ -137,6 +167,8 @@ export class ThreeBattlefieldRenderer {
     effects: readonly CombatEvent[] = [],
     torpedoCanvas?: HTMLCanvasElement,
     beam?: WaveRay,
+    projectiles: readonly ProjectileEntity[] = [],
+    aircraft: readonly AircraftEntity[] = [],
   ): void {
     this.resize(this.canvas.clientWidth || window.innerWidth, this.canvas.clientHeight || window.innerHeight, state.stage >= 90)
     this.updateTorpedoes(torpedoCanvas)
@@ -146,13 +178,16 @@ export class ThreeBattlefieldRenderer {
       this.tactical.visible = !chase
       this.renderer.shadowMap.enabled = !!chase
       if (chase) {
-        if (!this.chaseStage) this.scene.add(this.chaseStage = new ChaseStage(this.surface))
+        this.chaseStage ??= new ChaseStage(this.surface)
+        this.scene.add(this.chaseStage)
         this.scene.environment = this.chaseStage.environment
         this.scene.environmentRotation.x = Math.PI / 2
         this.scene.fog = this.chaseStage.fog
         this.foam.mesh.position.set(WORLD_SIZE / 2, -WORLD_SIZE / 2, .65)
       } else {
-        this.chaseStage?.hide()
+        // Keep one coastal model for this sortie. Detach it so the tactical
+        // pass skips its matrices, lights and shadows as well as its draws.
+        this.chaseStage?.removeFromParent()
         this.scene.environment = null
         this.scene.fog = null
         this.foam.mesh.position.set(0, 0, -39)
@@ -196,6 +231,10 @@ export class ThreeBattlefieldRenderer {
     uScale!.value.set(iso.scale, iso.scale * iso.tiltFactor)
 
     const visibleIds = new Set<string>()
+    const seconds = reducedMotion ? 0 : state.tick / TICKS_PER_SECOND
+    this.billows.begin(seconds, night)
+    this.detailedFires.clear()
+    this.distantFleet.begin()
     const scale = chase ? 1 : iso.scale
     const fleetBattle = state.stage >= 40 && state.stage <= 60
     // The sea depth hides submerged geometry. Only live ships generate wakes.
@@ -207,40 +246,81 @@ export class ThreeBattlefieldRenderer {
       const apparentScale = chase?.scaleAt(ship.pos.x, ship.pos.y) ?? scale
       const isPlayer = ship.id === 'ship.player'
       const allowCompact = chase ? !isPlayer : state.stage >= 90 || (fleetBattle && !isPlayer)
-      const detail = shipDetail(ship, apparentScale, allowCompact, visual?.distant)
+      const detailScale = chase && ship.team === 'enemy' && !ship.superweapon && (fleetBattle || state.stage >= 90)
+        ? chaseHullScale(chase, ship, apparentScale) : apparentScale
+      const detail = shipDetail(ship, detailScale, allowCompact, visual?.distant)
       const compact = detail !== 'full'
       const distant = detail === 'distant'
+      const batched = compact && ship.team === 'enemy' && !ship.superweapon
       if (!visual || visual.templateId !== ship.templateId || visual.compact !== compact || visual.distant !== distant ||
         visual.team !== ship.team || visual.designKey !== key) {
         if (visual) this.removeShip(visual)
         visual = createShipVisual(ship, scale, key, compact, distant)
-        if (!compact) visual.weaponMounts.forEach(batchWeaponMount)
+        if (!compact) {
+          visual.weaponMounts.forEach(batchWeaponMount)
+          visual.syncBatteries = batchMovingGuns(visual.model, [
+            ...visual.weaponMounts, ...visual.gallery.map(mount => mount.axis),
+          ])
+        }
         this.shipVisuals.set(ship.id, visual)
-        this.scene.add(visual.group)
+        if (!batched) this.scene.add(visual.group)
       }
+      visual.simpleWake = distant || (batched && shipContactDimensions(ship).length * detailScale < 120)
       if (visual.scale !== scale) rescaleShipVisual(visual, scale)
       if (chase) setShipWorldPose(visual.group, ship)
       else setShipScreenPose(visual.group, ship, w2s, scale, this.width, this.height)
       const progress = sinking.get(ship)
+      const split = this.wrecks.get(visual)
+      if (split && (progress === undefined || progress < fractureAt || reducedMotion)) {
+        split.dispose()
+        this.wrecks.delete(visual)
+      }
+      if (this.marked.has(visual) && !this.damage.marks(ship)) {
+        this.marked.get(visual)!.sync([])
+        this.marked.delete(visual)
+      }
       if (night && progress === undefined && !isSubmarine(ship)) {
         const rig = visual.searchlights ??= createSearchlights(visual, ship)
         rig.lights.visible = true
         rig.aim(scale, reducedMotion ? 0 : state.tick)
       } else if (visual.searchlights) visual.searchlights.lights.visible = false
       visual.shadow.visible = !chase && progress === undefined
+      const close = !compact && (isPlayer || shipContactDimensions(ship).length * apparentScale > 100)
+      if (close && progress === undefined && (ship.hp < ship.maxHp || ship.damageControl?.fire)) {
+        const marks = this.damage.marks(ship)
+        if (marks?.length) {
+          let scars = this.marked.get(visual)
+          if (!scars) this.marked.set(visual, scars = new HullScars(visual.model))
+          scars.sync(marks)
+        }
+        if (deckFires(this.billows, visual.model, ship, marks, seconds, !!chase)) this.detailedFires.add(ship.id)
+      }
+      if (!distant) {
+        if (!ship.destroyed) spinDrill(visual.rotor, state.tick / TICKS_PER_SECOND)
+        updateWeaponTraverse(visual.weaponMounts, ship)
+        for (const [index, mount] of visual.gallery.entries()) {
+          const trained = ship.gallery?.[index]
+          if (!trained) continue
+          mount.axis.rotation.y = mount.home - trained.yaw
+          mount.pitch.rotation.x = trained.pitch
+        }
+        if (!split) visual.syncBatteries?.()
+      }
       if (progress !== undefined) {
-        sinkShipPose(visual.group, shipContactDimensions(ship).length * scale, chase ? 0 : this.ocean.position.z, progress)
+        const length = shipContactDimensions(ship).length
+        const fracture = !reducedMotion && progress >= fractureAt &&
+          (split || (close && length * apparentScale > 145))
+        sinkShipPose(visual.group, length * scale, chase ? 0 : this.ocean.position.z, fracture ? fractureAt : progress)
+        if (fracture) {
+          const wreck = split ?? new ShipBreakup(visual.model, isBossHull(ship), night)
+          if (!split) this.wrecks.set(visual, wreck)
+          wreck.update(progress)
+        }
       }
-      if (!ship.destroyed) spinDrill(visual.rotor, state.tick / TICKS_PER_SECOND)
-      updateWeaponTraverse(visual.weaponMounts, ship)
-      for (const [index, mount] of visual.gallery.entries()) {
-        const trained = ship.gallery?.[index]
-        if (!trained) continue
-        mount.axis.rotation.y = mount.home - trained.yaw
-        mount.pitch.rotation.x = trained.pitch
-      }
+      if (batched) this.distantFleet.addShip(visual)
     }
 
+    this.distantFleet.commit()
     for (const [id, visual] of this.shipVisuals) {
       if (visibleIds.has(id)) continue
       this.removeShip(visual)
@@ -249,8 +329,13 @@ export class ThreeBattlefieldRenderer {
 
     if (refreshFoam) {
       const waterline = (ship: ShipEntity, longitudinal: number, lateral = 0) => {
+        const visual = this.shipVisuals.get(ship.id)!
+        if (visual.simpleWake && !lateral) {
+          const offset = longitudinal * shipContactDimensions(ship).length
+          return { x: ship.pos.x + Math.cos(ship.angle) * offset, y: ship.pos.y + Math.sin(ship.angle) * offset }
+        }
         if (chase) {
-          const point = shipWaterlinePosition(this.shipVisuals.get(ship.id)!.model, longitudinal, lateral)
+          const point = shipWaterlinePosition(visual.model, longitudinal, lateral)
           return { x: point.x, y: -point.y }
         }
         const point = this.shipWaterlinePoint(ship.id, longitudinal, lateral)
@@ -261,13 +346,32 @@ export class ThreeBattlefieldRenderer {
       this.foam.width = chase ? WORLD_SIZE : this.width
       this.foam.height = chase ? WORLD_SIZE : this.height
       this.shipWakeRenderer.update(ships, state.tick, waterline, state)
-      this.shipWakeRenderer.render(this.foam, (id, direction) => this.bowProfile(id, direction), chase ? seaCoordinates : w2s, ships, state.tick, waterline)
+      this.shipWakeRenderer.render(this.foam, (id, direction) => this.bowProfile(id, direction), chase ? seaCoordinates : w2s, ships, state.tick, waterline,
+        id => !!this.shipVisuals.get(id)?.simpleWake)
       this.foamState = state
     }
-    this.renderer.render(this.scene, chase?.camera ?? this.camera)
+    buildingFires(this.billows, buildings, seconds, chase, this.detailedSites)
+    this.aircraft.update(aircraft, state, chase)
+    this.shells.update(state, projectiles, chase)
+    this.particles.update(this.billows, effects, state, this.width, this.height, reducedMotion ? undefined : chase, beam)
+    if (chase) this.funnels.render({ chase, night, width: this.width, height: this.height, batch: this.billows },
+      ships, state.tick, this, reducedMotion)
+    this.billows.commit()
+    const eye = chase?.camera ?? this.camera
+    const lighting = (chase ? 'chase' : 'chart') + (night ? '-night' : '-day')
+    if (!this.warmed.has(lighting)) {
+      this.warmed.add(lighting)
+      const samples = new THREE.Group()
+      samples.add(...breakupSamples(), scarSample(), this.billows.mesh.clone(), this.particles.spray.mesh.clone(), this.shells.mesh.clone())
+      samples.add(this.surfaceTraces.mesh.clone(), this.airborneTraces.mesh.clone())
+      this.renderer.compile(samples, eye, this.scene)
+    }
+    this.renderer.render(this.scene, eye)
   }
 
   private removeShip(visual: ShipVisual) {
+    this.wrecks.get(visual)?.dispose()
+    this.marked.get(visual)?.sync([])
     disposeInstances(visual.group)
     this.scene.remove(visual.group)
   }
@@ -282,6 +386,14 @@ export class ThreeBattlefieldRenderer {
     // without sorting the full Blender bow vertices for every distant ship.
     if (!visual || visual.compact) return
     return projectBow(visual.model, direction)
+  }
+
+  shipMastY(id: string) {
+    const model = this.shipVisuals.get(id)?.model
+    if (!model?.userData.mastTip) return
+    const peak = model.localToWorld(new THREE.Vector3().fromArray(model.userData.mastTip))
+    if (!this.chase) return this.height / 2 - peak.y
+    if (this.chase.forwardDistance(peak.x, -peak.y) > 0) return this.chase.project(peak.x, -peak.y, peak.z)[1]
   }
 
   shipWaterlinePoint(id: string, longitudinal: number, lateral = 0): [number, number] | undefined {

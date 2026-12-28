@@ -7,7 +7,7 @@ type GunfireSheets = { flash: HTMLImageElement; smoke: HTMLImageElement | Offscr
 
 export function drawChaseGunfire(
   ctx: CanvasRenderingContext2D, chase: ChaseCamera, sheets: GunfireSheets, pos: Vec3,
-  direction: Vec3 | undefined, target: Vec3 | undefined, mm: number, age: number, seed: number,
+  direction: Vec3 | undefined, target: Vec3 | undefined, mm: number, age: number, seed: number, volumetric = false,
 ) {
   const power = Math.min(1, mm / 460)
   const t = age / (24 + (maxSmokeTicks - 24) * power)
@@ -37,7 +37,7 @@ export function drawChaseGunfire(
       const wz = pos.z + forward * d.z + size * t * (.39 + jitter * .22)
       const [cx, cy] = chase.project(wx, wy, wz)
       const radius = size * chase.scaleAt(wx, wy, wz) * (.065 + spread * (.26 - .028 * i + .075 * jitter))
-      ctx.globalAlpha = .74 * Math.min(1, age / 4) * (1 - t) ** 1.32
+      ctx.globalAlpha = (volumetric ? .39 : .74) * Math.min(1, age / 4) * (1 - t) ** 1.32
       const tile = sheets.smoke.height
       ctx.drawImage(sheets.smoke, (i + seed) % 4 * tile, 0, tile, tile,
         cx - radius * 1.22, cy - radius * 1.22, radius * 2.44, radius * 2.44)
@@ -63,12 +63,12 @@ export function drawChaseGunfire(
       const [fx, fy] = chase.project(pos.x + forward * d.x - cross * d.y, pos.y + forward * d.y + cross * d.x,
         pos.z + forward * d.z)
       const projected = Math.hypot(fx - x, fy - y)
-      const height = width * (side ? .46 : .79)
+      const height = width * (side ? .52 : .87)
       const length = Math.max(height * .85, Math.min(height * 2.75, projected / .4))
       ctx.save()
       ctx.rotate(Math.atan2(fy - y, fx - x))
       if (!side) ctx.globalCompositeOperation = 'screen'
-      ctx.globalAlpha = (side ? .38 : .7) * (1 - age / 6)
+      ctx.globalAlpha = (side ? .43 : .88) * (1 - age / 6)
       const frame = Math.min(6, age + side)
       ctx.drawImage(sheets.flash, frame % 4 * 224, Math.floor(frame / 4) * 128, 224, 128,
         -length / 4, -height / 2, length, height)

@@ -1,12 +1,10 @@
 import type { ProjectileEntity } from './types'
 
-const INTERCEPTABLE_ID_PARTS = ['torpedo', 'mine', 'rocket', 'missile']
-
 export function isInterceptableProjectile(projectile: ProjectileEntity): boolean {
   if (projectile.destroyed) return false
   if (projectile.weaponType === 'torpedo' || projectile.weaponType === 'missile') return true
   const id = projectile.weaponId ?? projectile.id
-  return INTERCEPTABLE_ID_PARTS.some(part => id.includes(part))
+  return id.includes('torpedo') || id.includes('mine') || id.includes('rocket') || id.includes('missile')
 }
 
 export function projectileInterceptRadius(projectile: ProjectileEntity): number {

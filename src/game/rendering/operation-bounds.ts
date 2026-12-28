@@ -9,7 +9,7 @@ import type { ChaseCamera } from './chase-camera'
 
 type Surface = 'battle' | 'briefing' | 'map' | 'radar'
 type Project = (x: number, y: number) => [number, number]
-type Marker = { pos: Vec3; label: string; radius?: number; bonus?: boolean }
+type Marker = { pos: Vec3; label: string; ground?: boolean; radius?: number; bonus?: boolean }
 const areas = { recon: '偵察', withdraw: '退避', defend: '防衛' }
 const fleetLabel = (mark: Marker) => mark.label.endsWith('撃沈目標') || mark.label === '迎撃'
 
@@ -33,7 +33,7 @@ export function operationBounds(state: CombatState, surface: Surface, radarShips
     for (const site of kind === 'raid' ? ['airfield'] : ['command', 'airfield']) {
       const e = state.entities.get('building.stage' + state.stage + '.' + site)
       if (e?.kind === 'building' && !e.destroyed) {
-        marks.push({ pos: e.pos, label: site === 'command' ? '司令部' : '飛行場' })
+        marks.push({ pos: e.pos, ground: true, label: site === 'command' ? '司令部' : '飛行場' })
       }
     }
   }
@@ -62,10 +62,10 @@ export function operationBounds(state: CombatState, surface: Surface, radarShips
     const label = flagship ? (state.flagshipGoal ? '旗艦' : '決戦') : intercept ? '迎撃' : target ? target + '・撃沈目標' : '撃沈目標'
     marks.push({ pos: e.pos, label, bonus: intercept })
   }
-  if (facility) marks.push({ pos: facility, label: '施設' })
+  if (facility) marks.push({ pos: facility, ground: true, label: '施設' })
   if (task?.target) {
     if (task.kind === 'recover') marks.push({ pos: task.target, label: '回収', bonus: true, radius: RECOVERY_RANGE })
-    else marks.push({ pos: task.target, label: task.kind === 'fuel' ? '燃料庫' : '滑走路', bonus: true })
+    else marks.push({ pos: task.target, ground: true, label: task.kind === 'fuel' ? '燃料庫' : '滑走路', bonus: true })
   }
   return marks
 }
@@ -134,7 +134,12 @@ export function drawOperationBounds(ctx: CanvasRenderingContext2D, state: Combat
     ctx.stroke()
 
     if (!battle) continue
-    const text = radius ? label + '範囲 ' + radius + 'm' : (bonus ? '◆ ' : '') + label
+    let text = radius ? label + '範囲 ' + radius + 'm' : (bonus ? '◆ ' : '') + label
+    if (chase && mark.ground && player?.kind === 'ship') {
+      // A target beyond the ridge still needs a range cue in pursuit view.
+      const range = Math.hypot(player.pos.x - pos.x, player.pos.y - pos.y)
+      text += ' ' + (range < 1000 ? Math.round(range) + 'm' : (range / 1000).toFixed(1) + 'km')
+    }
     ctx.font = 'bold 12px sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'

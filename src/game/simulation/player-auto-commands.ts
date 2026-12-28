@@ -2,7 +2,7 @@ import type { AircraftEntity, BuildingEntity, CombatState, Command, Entity, Ship
 import { canAttackSubmarine, isSubmarine } from './anti-submarine'
 import { isDepthCharge } from './depth-charge'
 import { isInterceptableProjectile } from './interception'
-import { getWeaponConfig } from './weapon-strategies'
+import { weaponBallistics } from './weapon-strategies'
 import { activeRadar, missileRange, observerRange } from './detection'
 import { slotAim } from './weapons'
 import { WAVE_CANNON_ID, WAVE_CHARGE_TICKS } from '../data/extended-weapons'
@@ -45,7 +45,7 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     manualSlots.add(cmd.value)
     const weapon = player.weapons[cmd.value]
     if (!weapon) continue
-    const radius = getWeaponConfig(weapon.id, weapon.type).hitRadius
+    const radius = weaponBallistics(weapon.id, weapon.type).hitRadius
     const aim = cmd.target
     const selected = surfaceTargets.find(t => Math.hypot(t.pos.x - aim.x, t.pos.y - aim.y) <= radius)
     if (selected) assigned.set(selected, (assigned.get(selected) ?? 0) + 1)
@@ -67,7 +67,7 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     if (candidates.length === 0) continue
 
     const options: typeof plans[number]['options'] = []
-    const { maxRange, speed } = getWeaponConfig(weapon.id, weapon.type)
+    const { maxRange, speed } = weaponBallistics(weapon.id, weapon.type)
     let inRange = false
     for (const target of candidates) {
       // Reserve this battery for incoming rounds only if it can engage one.
@@ -171,17 +171,14 @@ export function predictLeadPosition(
   projectileSpeed: number,
   delayTicks = 0,
 ): Vec3 {
-  let predicted = { ...target.pos }
+  let x = target.pos.x, y = target.pos.y
   for (let i = 0; i < 4; i++) {
-    const dx = predicted.x - shooterPos.x
-    const dy = predicted.y - shooterPos.y
+    const dx = x - shooterPos.x
+    const dy = y - shooterPos.y
     const dist = Math.sqrt(dx * dx + dy * dy)
     const tof = delayTicks + dist / projectileSpeed
-    predicted = {
-      x: target.pos.x + target.vel.x * tof,
-      y: target.pos.y + target.vel.y * tof,
-      z: target.pos.z,
-    }
+    x = target.pos.x + target.vel.x * tof
+    y = target.pos.y + target.vel.y * tof
   }
-  return predicted
+  return { x, y, z: target.pos.z }
 }

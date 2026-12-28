@@ -148,8 +148,7 @@ export class ChaseStage extends Group {
     this.sea.flash.set(this.flash.position.x, this.flash.position.y, this.flash.position.z, power)
   }
 
-  hide() {
-    this.visible = false
+  clearTerrain() {
     this.terrain.clear()
   }
 }

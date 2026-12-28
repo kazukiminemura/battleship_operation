@@ -9,10 +9,11 @@ import { ChaseCamera } from './chase-camera'
 import { chaseArt } from './chase-art'
 import type { CombatEvent, CombatState, MapObstacle, ShipEntity, Vec3, WeaponState, WeaponType } from '../simulation/types'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
+import { maxSmokeTicks } from './chase-gunfire'
 import { renderShipExplosions } from './effects-renderer'
 import { ThreeBattlefieldRenderer } from './three-battlefield-renderer'
+import { HullDamageLog } from './hull-damage'
 import { DamageSmokeRenderer } from './damage-smoke'
-import { FunnelSmokeRenderer } from './funnel-smoke'
 import { renderAircraft } from './aircraft-renderer'
 import { AircraftEffectsRenderer } from './aircraft-effects'
 import { IslandTerrainRenderer } from './island-terrain'
@@ -50,8 +51,8 @@ export class CanvasRenderer {
   private lastEffectTick = -1
   private fogRenderer = new FogOfWarRenderer()
   private terrainRenderer = new IslandTerrainRenderer()
+  private readonly damage = new HullDamageLog()
   private damageSmoke = new DamageSmokeRenderer()
-  private readonly funnels = new FunnelSmokeRenderer()
   private threeRenderer?: ThreeBattlefieldRenderer
   private readonly project = this.w2s.bind(this)
   private readonly unproject = this.s2w.bind(this)
@@ -86,6 +87,7 @@ export class CanvasRenderer {
   }
 
   resetCamera(): void {
+    this.threeRenderer?.resetSortie()
     this.setChaseCamera(false)
     this.chaseZoom = 1
     this.setZoom(1)
@@ -164,9 +166,22 @@ export class CanvasRenderer {
   recordEffects(state: CombatState): void {
     if (state.tick === this.lastEffectTick) return
     if (state.tick < this.lastEffectTick) this.effectLog = []
+    this.damage.record(state)
     this.lastEffectTick = state.tick
-    this.effectLog = this.effectLog.filter(ev => state.tick - ev.tick < 120)
-    this.effectLog.push(...state.eventLog)
+    // Keep rendered events only. Damage history is handled above, and HUD,
+    // audio and scoring consume the original log separately on every tick.
+    let count = 0
+    for (const event of this.effectLog) {
+      const age = state.tick - event.tick
+      if (age < (event.type === 'weapon.fired' ? maxSmokeTicks : 120)) this.effectLog[count++] = event
+    }
+    this.effectLog.length = count
+    for (const event of state.eventLog) {
+      if (event.type === 'weapon.fired' || event.type === 'weapon.hit' || event.type === 'weapon.missed' ||
+          event.type === 'entity.destroyed' || event.type === 'tank.exploded' || event.type === 'rush.kill') {
+        this.effectLog.push(event)
+      }
+    }
   }
 
   render(state: CombatState, selectedWeapon?: WeaponState, aimPoint?: Vec3 | null, cameraScale = 1): void {
@@ -179,18 +194,24 @@ export class CanvasRenderer {
     const view: BattleLayer = { ctx, iso: this.iso, project: this.project, chase, night: state.weather === 'night' }
     const { player, roughSea, ships, sinking, projectiles, torpedoes, buildings, aircraft, visibleEffects,
       tubeLaunches, muzzleBursts } = visibleScene(view, this.effectLog, state)
-    this.threeRenderer ??= new ThreeBattlefieldRenderer(this.canvas)
+    this.threeRenderer ??= new ThreeBattlefieldRenderer(this.canvas, this.damage)
     // The sea shader consumes this pass synchronously before the canvas
     // is reused for airborne effects and HUD. No pixel readback or hull masks.
-    const surface = torpedoes.length || tubeLaunches.length
+    const busy = torpedoes.length + projectiles.length >= 72
+    const closeTorpedoes = this.threeRenderer.surfaceTraces.partition(view, state, torpedoes, busy)
+    const closeShots = this.threeRenderer.airborneTraces.partition(view, state, projectiles, busy)
+    const surface = closeTorpedoes.length || tubeLaunches.length
     const waves = collectWaveBeams(ships, state.tick)
     const reflected = waves.find(ray => ray.weapon && player?.weapons.includes(ray.weapon)) ?? waves[0]
     if (surface) {
       renderMuzzleBursts(view, tubeLaunches, state.tick)
-      for (const p of torpedoes) renderProjectile(view, p, state)
+      for (const p of closeTorpedoes) renderProjectile(view, p, state)
     }
     this.threeRenderer.render(state, ships, roughSea, this.iso, this.project, this.unproject, sinking,
-      chase, buildings, this.reducedMotion.matches, visibleEffects, surface ? this.canvas : undefined, reflected)
+      chase, buildings, this.reducedMotion.matches, visibleEffects, surface ? this.canvas : undefined, reflected, closeShots, aircraft)
+    view.detailedSites = this.threeRenderer.detailedSites
+    view.modelledShells = this.threeRenderer.shells.modelled
+    view.volumetric = this.threeRenderer.volumetric
     if (surface) ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
     if (!chase) {
       if (state.stage >= 90) renderGrid(view, this.zoomLevel)
@@ -215,14 +236,14 @@ export class CanvasRenderer {
     for (const b of buildings) sites.renderBuilding(b, state.tick, player?.pos)
     renderEnergyImpacts(ctx, this.project, visibleEffects, state.tick, chase)
     renderMuzzleBursts(view, muzzleBursts, state.tick)
-    renderShipFires(view, ships, state.tick)
-    this.funnels.render(view, ships, state.tick, this.threeRenderer, this.reducedMotion.matches)
+    renderShipFires(view, ships, state.tick, this.threeRenderer.detailedFires)
+    if (!chase) this.threeRenderer.funnels.render(view, ships, state.tick, this.threeRenderer, this.reducedMotion.matches)
     renderShipSmoke(view, ships, state.tick, this.threeRenderer, this.damageSmoke)
     sites.renderSmoke(buildings, state.tick)
     renderShipExplosions(this.ctx, this.iso, this.project, visibleEffects, state.tick, state.entities, state.mapObstacles,
       chase, view.night, this.reducedMotion.matches)
     renderWaveCannons(view, ships, visibleEffects, state.tick, this.reducedMotion.matches, waves)
-    for (const p of projectiles) renderProjectile(view, p, state)
+    for (const p of closeShots) renderProjectile(view, p, state)
     renderShipStatusOverlays(view, ships, this.viewport.compact, this.zoomLevel, this.threeRenderer)
     // Avoid full-screen canvas copies and blend passes on the debug fleet map.
     if (!chase && state.stage < 90 && state.weather !== 'night') renderTacticalAtmosphere(view, this.viewport, this.camX, this.camY, roughSea)
@@ -239,7 +260,7 @@ export class CanvasRenderer {
 
     drawOperationBounds(ctx, state, this.project, 'battle', undefined, chase)
     this.aircraftEffects.render(ctx, aircraft, this.iso.scale, this.project, state.tick, chase)
-    for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.project, state.tick, this.iso.tiltFactor, chase)
+    if (!chase) for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.project, state.tick, this.iso.tiltFactor)
 
     this.renderAwards(visibleEffects, state)
     const target = state.bonus?.target
@@ -315,7 +336,7 @@ export class CanvasRenderer {
   }
 
   private renderIslands(obstacles: readonly MapObstacle[], tick: number): void {
-    for (const obstacle of obstacles) this.terrainRenderer.render(this.ctx, obstacle, this.project, tick)
+    this.terrainRenderer.renderAll(this.ctx, obstacles, this.project, tick)
   }
 
   private renderRangeEllipse(player: ShipEntity, weapon: WeaponState): void {

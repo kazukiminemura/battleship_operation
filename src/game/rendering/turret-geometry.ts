@@ -2,9 +2,7 @@ import type { GalleryMount } from '../simulation/gallery-defense'
 import { Box3, Group, Mesh, Vector3, type BufferGeometry, type Object3D } from 'three'
 import type { CombatState, ShipEntity } from '../simulation/types'
 import { reach, type DeckBox, type Turret } from '../simulation/turret-clearance'
-import { buildShip } from './three-ship-designer-renderer'
-import { combatShipPreviewConfig } from './combat-ship-config'
-import { shipDesignKey } from './combat-ship-visual'
+import { buildCombatModel, shipDesignKey } from './combat-ship-visual'
 import { prepareGunPitch } from './gun-pitch'
 
 function bounds({ min, max }: Box3): DeckBox {
@@ -14,8 +12,8 @@ function bounds({ min, max }: Box3): DeckBox {
 
 // Preserve gaps under galleries and between merged deckhouses. Group triangles
 // into small spatial cells instead of treating a whole bridge as one solid wall.
-function structureBoxes(root: Object3D): DeckBox[] {
-  const cells = new Map<string, Box3>()
+function structureBoxes(root: Object3D, minimumBore?: number): DeckBox[] {
+  const cells = new Map<string, { box: Box3; faces?: number[] }>()
   const a = new Vector3(), b = new Vector3(), c = new Vector3()
   root.traverseVisible(node => {
     if (!(node instanceof Mesh)) return
@@ -26,14 +24,20 @@ function structureBoxes(root: Object3D): DeckBox[] {
     const count = g.userData.clearanceIndexCount ?? g.index?.count ?? pos.count
     for (let i = 0; i < count; i += 3) {
       vertex(a, i); vertex(b, i + 1); vertex(c, i + 2)
+      // Guns elevate from horizontal. Hull plates below the lowest bore can never obscure it.
+      if (minimumBore !== undefined && Math.max(a.y, b.y, c.y) < minimumBore - 1e-7) continue
       const key = ['x', 'y', 'z'] as const
       const hash = key.map(axis => `${Math.floor(Math.min(a[axis], b[axis], c[axis]) * 10)}:${Math.ceil(Math.max(a[axis], b[axis], c[axis]) * 10)}`).join('/')
       let cell = cells.get(hash)
-      if (!cell) { cell = new Box3(); cells.set(hash, cell) }
-      cell.expandByPoint(a).expandByPoint(b).expandByPoint(c)
+      if (!cell) {
+        cell = { box: new Box3(), faces: minimumBore === undefined ? undefined : [] }
+        cells.set(hash, cell)
+      }
+      cell.box.expandByPoint(a).expandByPoint(b).expandByPoint(c)
+      cell.faces?.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
     }
   })
-  return Array.from(cells.values(), bounds)
+  return Array.from(cells.values(), ({ box, faces }) => faces ? { ...bounds(box), faces } : bounds(box))
 }
 
 // Reject whole sections of superstructure before testing individual details.
@@ -70,7 +74,7 @@ function mountBoxes(root: Object3D): DeckBox[] {
 
 export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = [], structures: DeckBox[] = []): Turret[] {
   // Research fittings are cosmetic and must not obstruct existing firing arcs.
-  const model = buildShip({ ...combatShipPreviewConfig(ship), refits: undefined })
+  const model = buildCombatModel({ ...ship, refits: undefined })
   model.scale.setScalar(1)
   model.updateMatrixWorld(true)
   // Read the assembled pivots once, including arbitrary designer rotations.
@@ -100,9 +104,13 @@ export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = [], s
   const entries = ship.weapons.flatMap((w, slot) => w.mounts?.length
     ? w.mounts.map((m, index) => ({ id: m.instanceId, slot, index }))
     : [{ id: w.instanceId, slot, index: 0 }])
+  let flagship: Object3D | undefined
   let visual = 0
   for (const node of model.children) {
     if (!node.visible || node.name === 'blender-hull' || node.name === 'coastal-hull' || node.name === 'yukimura-snowman') continue
+    // The flagship shell includes the rotating guns' own supports. Check
+    // its actual surfaces along each bore without locking the bearings.
+    if (node.name === ship.superweapon) { flagship = node; continue }
     if (!(node instanceof Group && node.userData.weaponId)) {
       if (node.name.startsWith('gun-pedestal-')) fixed.push(bounds(new Box3().setFromObject(node, true)))
       else {
@@ -134,6 +142,10 @@ export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = [], s
       }
     }
     mounts.push({ slot: entry.slot, index: entry.index, visual: order, x, z, home: yaw, yaw, boxes, barrel, obstacles: [], radius: 0 })
+  }
+  if (flagship) {
+    const lowest = mounts.reduce((h, m) => Math.min(h, m.barrel?.height ?? Infinity), Infinity)
+    structures.push(...structureBoxes(flagship, lowest))
   }
   for (const mount of mounts) {
     mount.radius = Math.max(...mount.boxes.map(box => reach(mount, box)))

@@ -5,7 +5,7 @@ import type { ThreeBattlefieldRenderer } from './three-battlefield-renderer'
 import { type DamageSmokeRenderer, damageSmokeLevel } from './damage-smoke'
 import { type BattleLayer, signedNoise, renderTargetLabel, surfaceScale } from './battle-layer'
 
-export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[], tick: number): void {
+export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[], tick: number, detailed?: ReadonlySet<string>): void {
   const { ctx } = view
 
   for (const ship of ships) {
@@ -28,7 +28,7 @@ export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[],
       }
       ctx.restore()
     }
-    if (hpRatio > 0.64 && !ship.damageControl?.fire) continue
+    if (detailed?.has(ship.id) || (hpRatio > 0.64 && !ship.damageControl?.fire)) continue
 
     const dim = scaledShipDims(ship.templateId, ship.armorBonus, ship.superweaponScale)
     const cosA = Math.cos(ship.angle)
@@ -37,8 +37,8 @@ export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[],
     const sourceCount = hpRatio < 0.25 ? 4 : hpRatio < 0.45 ? 3 : 2
 
     for (let i = 0; i < sourceCount; i++) {
-      const lon = dim.l * signedNoise(ship.pos.x, ship.pos.y, i + 1140) * 0.30
-      const lat = dim.w * signedNoise(ship.pos.y, ship.pos.x, i + 1150) * 0.26
+      const lon = dim.l * signedNoise(ship.id.length, i, 1140) * 0.30
+      const lat = dim.w * signedNoise(i, ship.id.length, 1150) * 0.26
       const wx = ship.pos.x + cosA * lon + sinA * lat
       const wy = ship.pos.y + sinA * lon - cosA * lat
       const [sx, sy] = view.project(wx, wy)
@@ -66,10 +66,11 @@ export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[],
 
 export function renderShipSmoke(
   view: BattleLayer, ships: readonly ShipEntity[], tick: number,
-  threeRenderer: Pick<ThreeBattlefieldRenderer, 'shipWaterlinePoint'>, damageSmoke: DamageSmokeRenderer,
+  threeRenderer: Pick<ThreeBattlefieldRenderer, 'shipWaterlinePoint' | 'detailedFires'>, damageSmoke: DamageSmokeRenderer,
 ) {
   const { ctx } = view
   for (const ship of ships) {
+    if (threeRenderer.detailedFires.has(ship.id)) continue
     const severity = damageSmokeLevel(ship.hp, ship.maxHp)
     if (!severity) continue
     const anchor = threeRenderer.shipWaterlinePoint(ship.id, 0.06)
@@ -83,9 +84,11 @@ export function renderShipSmoke(
 
 export function renderShipStatusOverlays(
   view: BattleLayer, ships: readonly ShipEntity[], compactView: boolean, zoomLevel: number,
-  threeRenderer: Pick<ThreeBattlefieldRenderer, 'shipWaterlinePoint'>,
+  threeRenderer: Pick<ThreeBattlefieldRenderer, 'shipWaterlinePoint'> & Partial<Pick<ThreeBattlefieldRenderer, 'shipMastY'>>,
 ): void {
   const { ctx } = view
+  const crowded = ships.length >= 48
+  const distant: number[] = []
   for (const ship of ships) {
     if (view.chase && ship.id === 'ship.player') continue
     const dim = scaledShipDims(ship.templateId, ship.armorBonus, ship.superweaponScale)
@@ -94,7 +97,13 @@ export function renderShipStatusOverlays(
     const hPx = dim.h * scale * (view.chase ? 3.2 : .9)
     const barW = Math.min(view.chase ? 72 : Infinity, Math.max(12, dim.l * scale * 0.65))
     const transport = ship.templateId === 'hull.enemy.transport'
-    let barY = transport
+    const player = ship.id === 'ship.player'
+    const boss = ship.team === 'enemy' && ship.templateId === 'hull.enemy.boss.dreadnought'
+    if (crowded && ship.team === 'enemy' && !transport && !boss && dim.l * scale < 12 && ship.hp >= ship.maxHp) {
+      distant.push(cx, cy)
+      continue
+    }
+    let barY = transport || player
       ? Math.min(threeRenderer.shipWaterlinePoint(ship.id, -.5)?.[1] ?? cy,
         threeRenderer.shipWaterlinePoint(ship.id, .5)?.[1] ?? cy) - dim.w * scale * 2 - 9
       : cy - hPx - 12
@@ -102,11 +111,11 @@ export function renderShipStatusOverlays(
       // Clear both the tall central superstructure and the uphill end of a turning hull.
       const top = Math.min(threeRenderer.shipWaterlinePoint(ship.id, -.5)?.[1] ?? cy,
         threeRenderer.shipWaterlinePoint(ship.id, .5)?.[1] ?? cy)
-      barY = Math.max(30, Math.min(top - dim.h * scale, cy - dim.h * scale * 3.3) - 12)
+      const peak = threeRenderer.shipMastY?.(ship.id) ?? Infinity
+      barY = Math.max(30, Math.min(top - dim.h * scale, cy - dim.h * scale * 3.3, peak - 4) - 12)
     }
     const hpRatio = Math.max(0, Math.min(1, ship.hp / ship.maxHp))
     const accent = ship.team === 'player' ? '94,234,212' : '250,204,21'
-    const boss = ship.team === 'enemy' && ship.templateId === 'hull.enemy.boss.dreadnought'
     const compact = (compactView || zoomLevel < 1) && ship.team !== 'player'
 
     ctx.save()
@@ -132,7 +141,7 @@ export function renderShipStatusOverlays(
       ctx.fill()
       ctx.restore()
     }
-    if (!compact && (boss || ship.team === 'player')) {
+    if (!compact && (boss || (ship.team === 'player' && !player))) {
       ctx.globalCompositeOperation = 'screen'
       ctx.strokeStyle = `rgba(${accent},0.30)`
       ctx.lineWidth = 1
@@ -175,11 +184,31 @@ export function renderShipStatusOverlays(
       ctx.font = 'bold 12px sans-serif'
       ctx.strokeStyle = '#061725'
       ctx.lineWidth = 2
-      ctx.strokeText(label, cx + barW * 1.07, barY - 14)
+      ctx.textAlign = 'center'
+      ctx.strokeText(label, cx, barY - 7)
       ctx.fillStyle = '#90ffec'
-      ctx.fillText(label, cx + barW * 1.07, barY - 14)
+      ctx.fillText(label, cx, barY - 7)
     } else if (ship.id.startsWith('ship.escort.')) ctx.fillText('僚' + ship.id.slice(-1), cx + barW / 2 + 3, barY + 5)
     else ctx.fillText(ship.id === 'ship.transport' ? '輸送' : 'ALLY', cx + barW * 1.07, barY - 14)
     ctx.restore()
   }
+  if (!distant.length) return
+  // Put tiny undamaged contacts behind the health bars, in one path.
+  ctx.save()
+  ctx.globalCompositeOperation = 'destination-over'
+  ctx.beginPath()
+  for (let i = 0; i < distant.length; i += 2) {
+    const x = distant[i]!, y = distant[i + 1]!
+    ctx.moveTo(x, y - 4)
+    ctx.lineTo(x + 4, y)
+    ctx.lineTo(x, y + 4)
+    ctx.lineTo(x - 4, y)
+    ctx.closePath()
+  }
+  ctx.fillStyle = '#ff8971'
+  ctx.fill()
+  ctx.lineWidth = 2.5
+  ctx.strokeStyle = '#031421'
+  ctx.stroke()
+  ctx.restore()
 }

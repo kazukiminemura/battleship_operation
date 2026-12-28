@@ -204,7 +204,25 @@ export function getWeaponStrategy(type: WeaponType): WeaponStrategy {
   return WEAPON_STRATEGIES[type]
 }
 
+// Catalogue ballistics are fixed for a weapon ID and class. A bounded
+// cache also handles compatible imported loadouts with custom IDs.
+const flightData = new Map<string, Partial<Record<WeaponType, WeaponConfig>>>()
+
+export function weaponBallistics(weaponId: string, type: WeaponType): Readonly<WeaponConfig> {
+  const cached = flightData.get(weaponId)
+  const config = cached?.[type]
+  if (config) return config
+  const result = Object.freeze(resolveConfig(weaponId, type))
+  if (flightData.size >= 1024) flightData.clear()
+  flightData.set(weaponId, { ...cached, [type]: result })
+  return result
+}
+
 export function getWeaponConfig(weaponId: string, type: WeaponType): WeaponConfig {
+  return { ...weaponBallistics(weaponId, type) }
+}
+
+function resolveConfig(weaponId: string, type: WeaponType): WeaponConfig {
   const override = WEAPON_CONFIG_OVERRIDES[weaponId]
   const config = { ...WEAPON_CONFIGS[type], muzzleMps: undefined, ...override }
   // Registered entries include their complete flight data, including one-tick beams.

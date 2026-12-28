@@ -96,6 +96,11 @@ export function aircraftPose(plane: AircraftEntity, scale: number, w2s: WorldToS
     const [fx, fy] = w2s(x + Math.cos(plane.angle), y + Math.sin(plane.angle))
     yaw = Math.atan2(sx - fx, (sy - fy) / tilt)
   }
+  return { ...aircraftMotion(plane, tick, scale), x: sx, y: chase ? sy : sy - z * scale, yaw }
+}
+
+export function aircraftMotion(plane: AircraftEntity, tick: number, scale: number) {
+  const { z } = plane.pos
   const falling = plane.phase === 'crashing'
   const age = tick - (plane.crashTick ?? tick)
   const pitch = falling ? -.72 : plane.phase === 'takeoff' && z > 0 ? .23
@@ -104,7 +109,44 @@ export function aircraftPose(plane: AircraftEntity, scale: number, w2s: WorldToS
   const spin = (falling ? tick - age : tick) * .73
   const compact = plane.airframe === 'fighter' || plane.airframe === 'rocket'
   return { spin, loaded: plane.phase === 'takeoff' || plane.phase === 'attack',
-    x: sx, y: chase ? sy : sy - z * scale, yaw, pitch, roll, pixelsPerUnit: Math.max(compact ? 1.6 : 1.35, 1 + scale * 8.4) }
+    pitch, roll, pixelsPerUnit: Math.max(compact ? 1.6 : 1.35, 1 + scale * 8.4) }
+}
+
+const material = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 18 })
+const rotor = new THREE.BufferGeometry()
+const bladePaint = new THREE.MeshPhongMaterial({ color: palette.dark })
+rotor.setAttribute('position', new THREE.Float32BufferAttribute(parts.rotor.positions, 3))
+rotor.setAttribute('normal', new THREE.Float32BufferAttribute(parts.rotor.normals, 3))
+rotor.setIndex(parts.rotor.indices)
+const templates = new Map<Airframe, THREE.Mesh>()
+
+// The chart thumbnail and the chase scene share geometry, never live pose.
+export function airframeModel(kind: Airframe) {
+  let model = templates.get(kind)
+  if (!model) {
+    model = new THREE.Mesh(aircraftGeometry(kind), material)
+    const stores = externalStores(kind)
+    if (stores) model.add(stores)
+    const hubs = kind === 'gull' ? [[0,0,-4.56]]
+      : kind === 'twin' ? [[-2.48,0,-4.1],[2.48,0,-4.1]]
+      : kind === 'naval-jet' || kind === 'strike-jet' || kind === 'flying-wing' ? [] : parts.hubs[baseFrames[kind]]
+    for (const hub of hubs) {
+      const propeller = new THREE.Mesh(rotor, bladePaint)
+      propeller.position.fromArray(hub)
+      propeller.scale.setScalar(kind === 'gull' ? 1.48 : kind === 'twin' ? 1.31 : 1)
+      model.add(propeller)
+    }
+    model.name = kind
+    templates.set(kind, model)
+  }
+  return model.clone()
+}
+
+export function rigAircraft(model: THREE.Mesh, pose: ReturnType<typeof aircraftMotion>) {
+  for (const child of model.children) {
+    if (child instanceof THREE.Group) child.visible = pose.loaded
+    else child.rotation.z = pose.spin
+  }
 }
 
 // Terrain and fog are on the 2D overlay above the sea. Composite a small
@@ -114,15 +156,8 @@ class AircraftView {
   private readonly camera = new THREE.OrthographicCamera(-10, 10, 10, -10, .1, 60)
   private readonly scene = new THREE.Scene()
   private readonly models = new Map<Airframe, THREE.Mesh>()
-  private readonly material = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 18 })
-
-  private readonly rotor = new THREE.BufferGeometry()
-  private readonly bladePaint = new THREE.MeshPhongMaterial({ color: palette.dark })
 
   constructor() {
-    this.rotor.setAttribute('position', new THREE.Float32BufferAttribute(parts.rotor.positions, 3))
-    this.rotor.setAttribute('normal', new THREE.Float32BufferAttribute(parts.rotor.normals, 3))
-    this.rotor.setIndex(parts.rotor.indices)
     this.renderer.setSize(192, 192, false)
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.2)
     sun.position.set(-4, 8, 3)
@@ -132,25 +167,11 @@ class AircraftView {
   draw(kind: Airframe, pose: ReturnType<typeof aircraftPose>, tilt: number) {
     let model = this.models.get(kind)
     if (!model) {
-      model = new THREE.Mesh(aircraftGeometry(kind), this.material)
-      const stores = externalStores(kind)
-      if (stores) model.add(stores)
-      const hubs = kind === 'gull' ? [[0,0,-4.56]]
-        : kind === 'twin' ? [[-2.48,0,-4.1],[2.48,0,-4.1]]
-        : kind === 'naval-jet' || kind === 'strike-jet' || kind === 'flying-wing' ? [] : parts.hubs[baseFrames[kind]]
-      for (const hub of hubs) {
-        const propeller = new THREE.Mesh(this.rotor, this.bladePaint)
-        propeller.position.fromArray(hub)
-        propeller.scale.setScalar(kind === 'gull' ? 1.48 : kind === 'twin' ? 1.31 : 1)
-        model.add(propeller)
-      }
+      model = airframeModel(kind)
       this.models.set(kind, model)
       this.scene.add(model)
     }
-    for (const child of model.children) {
-      if (child instanceof THREE.Group) child.visible = pose.loaded
-      else child.rotation.z = pose.spin
-    }
+    rigAircraft(model, pose)
     model.visible = true
     model.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ')
     this.camera.position.set(0, 25 * tilt, 25 * Math.sqrt(1 - tilt * tilt))

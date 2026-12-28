@@ -4,8 +4,8 @@ import { shellEnd } from './blender-battleship'
 type Point = { x: number; y: number }
 export type BowProfile = { angle: number; sides: Point[][]; length: number }
 
-// Translation is handled by the waterline anchor. Reuse the outline until
-// the heading, zoom, tilt or direction changes.
+// Cache in the bow's frame. A world-space turn rotates the foam without
+// changing its outline. Chart tilt, zoom, flooding or reversing may change it.
 const cache = new WeakMap<Object3D, { basis: number[]; direction: number; profile: BowProfile }>()
 
 // The battle camera is orthographic with one screen pixel per scene unit.
@@ -16,10 +16,17 @@ export function projectBow(model: Object3D, direction: number): BowProfile | und
   if (!scale) return
   model.updateWorldMatrix(true, false)
   const m = model.matrixWorld.elements
-  const cached = cache.get(model)
-  if (cached?.direction === direction && cached.basis.every((value, i) => value === m[i])) return cached.profile
   const angle = Math.atan2(direction * m[1], -direction * m[0])
   const cos = Math.cos(angle), sin = Math.sin(angle)
+  const basis = [
+    Math.hypot(m[0], m[1]), m[4] * cos - m[5] * sin, -m[5] * cos - m[4] * sin,
+    m[8] * cos - m[9] * sin, -m[9] * cos - m[8] * sin,
+  ]
+  const cached = cache.get(model)
+  if (cached?.direction === direction && basis.every((v, i) => Math.abs(v - cached.basis[i]!) < 1e-9)) {
+    if (cached.profile.angle !== angle) cached.profile = { ...cached.profile, angle }
+    return cached.profile
+  }
   const length = model.userData.waterlineLength * Math.hypot(m[0], m[1])
   const vertices: { x: number; y: number; z: number }[] =
     model.userData.shellEnds?.[direction] ?? shellEnd(model.userData.historicalClass, direction)
@@ -44,6 +51,6 @@ export function projectBow(model: Object3D, direction: number): BowProfile | und
     return edge
   })
   const profile = { angle, sides, length }
-  cache.set(model, { basis: m.slice(0, 10), direction, profile })
+  cache.set(model, { basis, direction, profile })
   return profile
 }

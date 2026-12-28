@@ -3,6 +3,7 @@
 import json
 import math
 from pathlib import Path
+from random import Random
 
 import bmesh
 import bpy
@@ -15,7 +16,9 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 parts = {}
 bm = bmesh.new()
 IRON, GOLD, RED, LIGHT, GLASS, BLACK, PAINT, LAMP = range(8)
-palette = [0x405259, 0xEA9D32, 0xA9462A, 0xCDD5CA, 0x205368, 0x192124, 0x798884, 0xFFE296]
+ASH, SOOT, RUST, BEACON, COPPER = range(8, 13)
+palette = [0x405259, 0xEA9D32, 0xA9462A, 0xCDD5CA, 0x205368, 0x192124, 0x798884, 0xFFE296,
+           0x564F44, 0x241E1D, 0x733C2A, 0xFF4131, 0x698D78]
 
 
 def box(pos, size, paint=IRON, rotation=None):
@@ -27,9 +30,30 @@ def box(pos, size, paint=IRON, rotation=None):
 
 
 def beam(a, b, width, paint=IRON):
+    # Narrow rails are only a few pixels across in the closest view.
+    if width <= 3:
+        pipe(a, b, width * .72, paint, sides=3)
+        return
     a, b = Vector(a), Vector(b)
     d = b - a
     box((a + b) / 2, (width, width, d.length), paint, d.to_track_quat("Z", "Y"))
+
+
+def pipe(a, b, radius, paint, sides=8):
+    a, b = Vector(a), Vector(b)
+    axis = b - a
+    matrix = Matrix.LocRotScale((a + b) / 2, axis.to_track_quat("Z", "Y"), None)
+    result = bmesh.ops.create_cone(
+        bm, cap_ends=True, segments=sides, radius1=radius, radius2=radius,
+        depth=axis.length, matrix=matrix)
+    for vertex in result["verts"]:
+        for face in vertex.link_faces:
+            face.material_index = paint
+
+
+def panel(points, paint):
+    face = bm.faces.new([bm.verts.new(p) for p in points])
+    face.material_index = paint
 
 
 def finish(name):
@@ -86,20 +110,26 @@ def crane():
     box((157, 0, 50), (10, 9, 9), RED)
     box((157, 0, 44), (3, 3, 6), BLACK)
     box((-13, 0, 164), (7, 21, 6), RED)
+    box((-13, 0, 169), (5, 5, 5), BEACON)
+    for x in (-38, -18, 9):
+        beam((x, 17, 89), (x, 17, 105), 1, LIGHT)
+    beam((-38, 17, 105), (9, 17, 105), 1.1, LIGHT)
+    for s in (-1, 1):
+        box((22, s * 15, 88), (5, 5, 5), LAMP)
     finish("crane")
 
 
 def tank():
-    for i in range(16):
-        a, b = math.tau * i / 16, math.tau * (i + 1) / 16
+    for i in range(12):
+        a, b = math.tau * i / 12, math.tau * (i + 1) / 12
         x, y = 43 * math.cos(a), 43 * math.sin(a)
         beam((x, y, 67), (x, y, 76), 1, IRON)
         beam((x, y, 76), (43 * math.cos(b), 43 * math.sin(b), 76), 1.2, IRON)
     for x in (-4, 4):
         box((x, -51, 38), (1.4, 1.5, 76), GOLD)
         beam((x, -51, 76), (x, -43, 76), 1.3, GOLD)
-    for z in range(4, 72, 5):
-        box((0, -51, z), (8, 1, 1), LIGHT)
+    for z in range(4, 72, 7):
+        beam((-4, -51, z), (4, -51, z), 1, LIGHT)
     for s in (-1, 1):
         x = s * 19
         beam((x, -47, 5), (x, -47, 74), 3, RED)
@@ -113,8 +143,8 @@ def tank():
 def shed():
     # 144 x 136, 42 high. The client scales it to the depot / hangar dimensions.
     for s in (-1, 1):
-        for y in range(-60, 61, 15):
-            box((s * 68.6, y, 21), (2, 2, 42), PAINT)
+        for y in range(-60, 61, 24):
+            beam((s * 68.6, y, 0), (s * 68.6, y, 42), 2, PAINT)
             beam((0, y, 68), (s * 73, y, 44), 1.4, PAINT)
         for y in (-36, 36):
             box((s * 68.7, y, 29), (1.2, 38, 9), GLASS)
@@ -125,7 +155,7 @@ def shed():
         box((s * 34, 22, 68), (15, 15, 3), BLACK)
     box((0, 0, 67), (7, 138, 3), PAINT)
     for x in range(-48, 49, 12):
-        box((x, -68.2, 18), (1, 1, 33), PAINT)
+        beam((x, -68.2, 1.5), (x, -68.2, 34.5), 1, PAINT)
     finish("shed")
 
 
@@ -179,8 +209,32 @@ def tower():
             box((x, s * 20, 69), (2, 2, 16), LIGHT)
             box((s * 21, x, 69), (2, 2, 16), LIGHT)
     box((0, 0, 92), (2, 2, 24), RED)
-    box((0, 0, 104), (4, 4, 4), LAMP)
+    box((0, 0, 104), (5, 5, 5), BEACON)
     finish("tower")
+
+
+def apron_ribs():
+    # All hangar variants use the same wall span. The vaulted variant has
+    # curved ribs, the others have a corrugated pitched roof.
+    for s in (-1, 1):
+        for y in (-61, 0, 61):
+            box((s * 68.8, y, 21), (2.4, 3, 42), PAINT)
+        box((s * 69, 0, 30), (2, 108, 9), GLASS)
+        box((s * 60, -66, 13), (12, 4, 26), IRON)
+        box((s * 56, 68, 38), (6, 4, 3), LAMP)
+    finish("hangar")
+    for s in (-1, 1):
+        for y in (-59, 0, 59):
+            beam((0, y, 68), (s * 73, y, 44), 1.9, PAINT)
+        box((s * 24, 4, 61), (15, 80, 3), GLASS)
+    box((0, 0, 67), (8, 138, 3), PAINT)
+    finish("ridge")
+    for y in (-66, 66):
+        for i in range(8):
+            a, b = math.pi * i / 8, math.pi * (i + 1) / 8
+            beam((74 * math.cos(a), y, 42 + 25 * math.sin(a)),
+                 (74 * math.cos(b), y, 42 + 25 * math.sin(b)), 2.6, LIGHT)
+    finish("arch")
 
 
 def apron_door():
@@ -205,6 +259,114 @@ def aircraft():
         box((s * 19, 5, 5), (3, 8, 2.3), GOLD)
     finish("plane")
 
+def truck(forklift):
+    # Facing +X. The wheels are separate from the undercarriage so the tyres
+    # meet the apron at z=0, even when the truck is rotated.
+    wheelbase = 8 if forklift else 16
+    for x in (-wheelbase, wheelbase):
+        for side in (-1, 1):
+            pipe((x, side * 5, 4), (x, side * 9, 4), 4, BLACK)
+    if forklift:
+        box((-3, 0, 8), (23, 14, 9), GOLD)
+        box((-6, 0, 16), (11, 12, 8), GLASS)
+        box((-5, 0, 21), (15, 15, 2), BLACK)
+        for side in (-4, 4):
+            box((11, side, 16), (3, 2, 31), IRON)
+            box((19, side, 4), (17, 2, 2), BLACK)
+        box((21, 0, 12), (14, 17, 14), COPPER)
+        finish("forklift")
+    else:
+        box((0, 0, 7), (49, 15, 6), IRON)
+        pipe((-25, 0, 16), (8, 0, 16), 8.8, LIGHT, 12)
+        for x in (-20, 1):
+            pipe((x - 1, 0, 16), (x + 1, 0, 16), 9.2, RED)
+        box((-9, 0, 25), (8, 6, 2), IRON)
+        box((17, 0, 12), (14, 17, 9), RED)
+        box((16, 0, 19), (12, 15, 6), GLASS)
+        box((16, 0, 23), (14, 17, 2), RED)
+        for side in (-6, 6):
+            box((24, side, 11), (2, 3, 3), LAMP)
+        finish("tanker")
+
+
+def service_yard():
+    # Tank manifolds behind the sheds. The two halves leave an open approach
+    # to the command building and clear all battery and warehouse footprints.
+    for side in (-1, 1):
+        for y, color in ((155, RUST), (164, PAINT)):
+            pipe((side * 137, y, 9), (side * 647, y, 9), 3.5, color)
+        for i in range(5):
+            x = side * (190 + 108 * i)
+            box((x, 160, 3), (10, 20, 6), IRON)
+            pipe((x, 164, 9), (x, 183, 9), 3.5, RED)
+            box((x, 172, 14), (5, 4, 6), GOLD)
+        for y in (8, 16):
+            beam((side * 121, 287, y), (side * 639, 287, y), 1.4, PAINT)
+        for x in range(121, 640, 43):
+            box((side * x, 287, 9), (2, 2, 18), IRON)
+        for x in (117, 727):
+            # Harbor floodlight gantries with a ladder and two lamp faces.
+            u = x * side
+            box((u, -138, 4), (14, 14, 8), PAINT)
+            for v in (-5, 5):
+                beam((u + v, -138, 8), (u + v * .5, -138, 83), 2.5, IRON)
+                beam((u + v, -138, 8), (u - v * .5, -138, 83), 1.1, IRON)
+                box((u + 1.5 * v, -138, 84), (12, 6, 10), IRON)
+                box((u + 1.5 * v, -141.2, 84), (10, 1.4, 7), LAMP)
+            box((u, -138, 78), (34, 8, 3), GOLD)
+    finish("yard")
+
+
+def burned_tank():
+    # Fold the shell inwards and leave a breached arc facing the water.
+    rng = Random(371)
+    n = 16
+    edges = []
+    for i in range(n + 1):
+        angle = math.tau * (i / n - .25)
+        dx, dy = math.cos(angle), math.sin(angle)
+        z = rng.uniform(10, 45) if 1 < i < n - 1 else 3
+        r = rng.uniform(32, 49)
+        edges.append(((dx * 46, dy * 46, 0), (dx * r, dy * r, z)))
+    for (a, b), (c, d) in zip(edges, edges[1:]):
+        panel((a, c, d, b), rng.choice((ASH, SOOT, RUST)))
+        panel((b, d, c, a), SOOT)
+        beam(b, d, 2, IRON)
+    box((5, -11, 6), (42, 11, 3), RUST, Matrix.Rotation(-.31, 3, "Y").to_quaternion())
+    finish("buckled")
+
+
+def wreckage():
+    rng = Random(712)
+    # Short, broken steel frames with slumped corrugated roof sections.
+    for s in (-1, 1):
+        for y in (-52, -12, 29, 58):
+            top = (s * rng.uniform(39, 67), y, rng.uniform(10, 38))
+            beam((s * 65, y, 0), top, 4, SOOT)
+            beam(top, (s * rng.uniform(-7, 26), y, rng.uniform(3, 17)), 4, ASH)
+        box((s * 61, 0, 5), (11, 123, 10), ASH)
+    for i in range(9):
+        box((rng.uniform(-38, 38), rng.uniform(-46, 46), 7 + i * .8),
+            (rng.uniform(26, 53), rng.uniform(7, 22), 2), rng.choice((SOOT, ASH, RUST)),
+            Matrix.Rotation(rng.uniform(-.55, .55), 3, "Y").to_quaternion())
+    finish("collapse")
+
+
+def crater():
+    rng = Random(952)
+    # Local radius 1. The raised, fractured lip hides the pavement below.
+    rim = []
+    for i in range(16):
+        a = math.tau * i / 16
+        r = rng.uniform(.65, 1)
+        rim.append([(r * f * math.cos(a), r * f * math.sin(a), z) for f, z in
+                    ((.52, .04), (.77, rng.uniform(.08, .22)), (1, .018))])
+    for a, b in zip(rim, rim[1:] + rim[:1]):
+        panel(((0, 0, .04), a[0], b[0]), SOOT)
+        panel((a[0], a[1], b[1], b[0]), RUST)
+        panel((a[1], a[2], b[2], b[1]), ASH)
+    finish("crater")
+
 
 crane()
 tank()
@@ -214,9 +376,117 @@ bunker()
 artillery()
 tower()
 apron_door()
+apron_ribs()
 aircraft()
-bm.free()
+truck(True)
+truck(False)
+service_yard()
+burned_tank()
+wreckage()
+crater()
 (OUT / "fittings.json").write_text(
     json.dumps(dict(palette=palette, parts=parts), separators=(",", ":")) + "\n",
     encoding="utf8",
 )
+
+
+def tactical_hangars():
+    # Add the wall and roof volumes used by facility-geometry.ts. Keep
+    # these bake-only parts out of the indexed chase-camera model.
+    for style in ("gable", "arch", "monitor"):
+        box((0, 0, 21), (137, 126, 42), LIGHT if style != "arch" else PAINT)
+        box((0, -65, 17), (106, 4, 34), IRON)
+        box((0, -68, 25), (102, 3, 8), GLASS)
+        if style == "arch":
+            for i in range(12):
+                a, b = math.pi * i / 12, math.pi * (i + 1) / 12
+                ax, az = 74 * math.cos(a), 42 + 24 * math.sin(a)
+                bx, bz = 74 * math.cos(b), 42 + 24 * math.sin(b)
+                panel(((ax, -68, az), (ax, 68, az), (bx, 68, bz), (bx, -68, bz)), COPPER)
+                panel(((0, -68, 42), (ax, -68, az), (bx, -68, bz)), PAINT)
+        else:
+            panel(((-69, -65, 42), (69, -65, 42), (0, -65, 64)), LIGHT)
+            for side in (-1, 1):
+                box((side * 36, 0, 53), (78, 136, 5), IRON if style == "gable" else RUST,
+                    Matrix.Rotation(side * .32, 3, "Y").to_quaternion())
+            if style == "monitor":
+                box((0, 0, 67), (31, 110, 13), GLASS)
+                box((0, 0, 74), (36, 116, 4), PAINT)
+        finish(style + "_shell")
+
+
+def tactical_atlas():
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 8
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 2
+    scene.render.film_transparent = True
+    scene.render.resolution_x = 1280
+    scene.render.resolution_y = 512
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.world = bpy.data.worlds.new("Cloudy sky")
+    scene.world.color = (.54, .67, .78)
+    scene.view_settings.view_transform = "AgX"
+    scene.view_settings.look = "AgX - Medium High Contrast"
+    bpy.ops.object.light_add(type="SUN", location=(0, 0, 200))
+    sun = bpy.context.object
+    sun.data.energy = 4.6
+    sun.data.angle = .18
+    sun.rotation_euler = Vector((.25, .65, -1)).to_track_quat("-Z", "Y").to_euler()
+    bpy.ops.object.camera_add()
+    camera = scene.camera = bpy.context.object
+    camera.data.type = "ORTHO"
+    camera.data.ortho_scale = 5
+    direction = Vector((1, -1, math.sqrt(2) * math.tan(.6))).normalized()
+    right = Vector((1, 1, 0)).normalized()
+    up = direction.cross(right)
+    camera.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
+    camera.location = direction * 6
+    paint = []
+    for value in palette:
+        material = bpy.data.materials.new("Pigment")
+        rgb = [((value >> shift & 255) / 255) ** 2.2 for shift in (16, 8, 0)]
+        shader = material.node_tree.nodes.get("Principled BSDF")
+        shader.inputs["Base Color"].default_value = (*rgb, 1)
+        shader.inputs["Roughness"].default_value = .67
+        paint.append(material)
+
+    def place(index, span, names, angle=0, proportions=(1, 1, 1)):
+        for name in names:
+            data = parts[name]
+            p, ids = data["positions"], data["indices"]
+            mesh = bpy.data.meshes.new(name)
+            mesh.from_pydata([p[i:i + 3] for i in range(0, len(p), 3)], [],
+                             [ids[i:i + 3] for i in range(0, len(ids), 3)])
+            for color in paint:
+                mesh.materials.append(color)
+            for face in mesh.polygons:
+                face.material_index = data["colors"][face.vertices[0]]
+            model = bpy.data.objects.new(name, mesh)
+            model.location = right * (index % 5 - 2) + up * (.28 - index // 5)
+            model.scale = Vector(proportions) / span
+            model.rotation_euler.z = angle
+            bpy.context.collection.objects.link(model)
+
+    place(0, 320, ("crane",))
+    place(1, 320, ("crane",), math.pi)
+    place(2, 70, ("tanker",))
+    place(3, 78, ("forklift",), .24)
+    place(4, 66, ("plane",), -.2)
+    for i, style in enumerate(("gable", "arch", "monitor")):
+        names = ["hangar", "door", style + "_shell"]
+        if style != "monitor":
+            names.append("arch" if style == "arch" else "ridge")
+        place(5 + i, 220, names, proportions=(1, .78, 1.08))
+    place(8, 220, ("collapse",))
+    place(9, 155, ("buckled",))
+    scene.render.filepath = str(OUT / "machinery.png")
+    bpy.ops.render.render(write_still=True)
+
+
+tactical_hangars()
+bm.free()
+tactical_atlas()

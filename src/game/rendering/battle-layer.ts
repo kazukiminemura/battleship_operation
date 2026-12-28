@@ -1,9 +1,13 @@
+import type { CombatEvent, ProjectileEntity } from '../simulation/types'
 import type { ChaseCamera } from './chase-camera'
 
 export interface BattleLayer {
   ctx: CanvasRenderingContext2D
   chase?: ChaseCamera
   night?: boolean
+  detailedSites?: ReadonlySet<string>
+  modelledShells?: ReadonlySet<ProjectileEntity>
+  volumetric?: ReadonlySet<CombatEvent>
   iso: { scale: number; tiltFactor: number }
   project: (x: number, y: number) => [number, number]
 }

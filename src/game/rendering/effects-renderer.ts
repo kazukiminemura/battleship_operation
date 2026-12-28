@@ -109,7 +109,7 @@ export function renderShipExplosions(
     if (ev.type === 'entity.destroyed' && ev.targetId) destruction.set(ev.targetId, ev.tick)
   }
   for (const ev of events) {
-    if (!ev.position) continue
+    if (!ev.position || ev.type === 'weapon.fired') continue
     const iso = chase?.surfaceAt(ev.position) ?? projection
     const pulse = (ev.type === 'weapon.hit' || ev.type === 'weapon.missed') && ev.launchPosition &&
       ev.weaponId !== WAVE_CANNON_ID && traceFor(ev.weaponId) === 'beam'

@@ -9,16 +9,16 @@ export function isBossHull(ship: ShipEntity) {
   return ship.team === 'enemy' && ship.templateId === 'hull.enemy.boss.dreadnought'
 }
 
-const magazineTick = 18
+export const magazineTick = 18
 export const bossWreckTicks = 118
 
 // The aft charges ignite first, then the main magazine and forward guns.
 // Times are simulation ticks. Offsets and diameters are fractions of hull length.
 const charges = [
-  [0, -.31, .26, 58], [5, -.19, .32, 63], [10, -.07, .28, 65],
-  [13, .22, .23, 56], [16, .34, .29, 60], [magazineTick, .025, .69, 98],
-  [23, -.2, .43, 74], [27, .18, .42, 82], [31, -.05, .39, 69],
-  [37, .33, .23, 55], [42, .09, .25, 52],
+  [0, -.29, .24, 58], [5, -.19, .32, 63], [10, -.07, .28, 65],
+  [13, .22, .23, 56], [16, .31, .23, 60], [magazineTick, .025, .69, 98],
+  [23, -.16, .34, 74], [27, .16, .33, 82], [31, -.05, .39, 69],
+  [37, .27, .2, 55], [42, .09, .25, 52],
 ] as const
 
 export function bossFlash(age: number) {
@@ -104,7 +104,9 @@ export function drawBossSinking(ctx: Pen, ship: ShipEntity, pos: Vec3, project: 
     if (chase && chase.forwardDistance(p.x, p.y) <= 0) continue
     const [sx, sy] = project(p.x, p.y)
     const diameter = fraction * Math.min(limit, Math.max(70, length * (chase?.scaleAt(p.x, p.y) ?? scale)))
-    const rise = diameter * ((chase ? .15 : .08) + .32 * t)
+    // The hot cloud climbs clear of the deck as the two ends lift.
+    const lift = Math.min(1, t * 3.5)
+    const rise = diameter * (chase ? .12 + .41 * lift + .16 * t : .08 + .32 * t)
     const drift = diameter * t * (.11 + .09 * Math.cos(start))
     ctx.save()
     if (chase) {
@@ -112,6 +114,7 @@ export function drawBossSinking(ctx: Pen, ship: ShipEntity, pos: Vec3, project: 
       ctx.rect(sx - diameter, sy - 2 * diameter, diameter * 2, diameter * 2 + diameter * tilt * .11)
       ctx.clip()
     }
+    if (chase && start !== magazineTick) ctx.globalAlpha *= 1 - .39 * lift
     drawBlast(ctx, sx + drift, sy - rise, diameter, t, seed + start)
     ctx.restore()
     if (t < .28) glow(ctx, sx, sy - rise, diameter * .56, (1 - t / .28) * (reduced ? .1 : .62))
@@ -130,7 +133,10 @@ export function drawBossSinking(ctx: Pen, ship: ShipEntity, pos: Vec3, project: 
     if (chase && chase.forwardDistance(p.x, p.y) <= 0) continue
     const surface = chase?.surfaceAt(p)
     const r = size * radius
+    ctx.save()
+    if (chase && start < 30) ctx.globalAlpha *= .84 - .45 * t
     drawWaterImpact(ctx, ...project(p.x, p.y), r, t, seed + start, start < 30 ? 'column' : 'fan',
       chase && surface ? { chase, pos: p, radius: r / surface.scale, tilt: surface.tiltFactor, night } : undefined)
+    ctx.restore()
   }
 }

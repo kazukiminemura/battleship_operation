@@ -126,9 +126,12 @@ export class SoundSystem {
         pulseTone(ctx, this.dest(), ctx.currentTime + 0.065, pitch * 1.5, 0.036, 0.12, 'sine')
       }
     }
-    const playerMain = (event: CombatEvent) => event.type === 'weapon.fired' &&
-      event.sourceId === 'ship.player' && event.weaponId?.startsWith('weapon.gun.') &&
-      inferWeaponSoundClass(event.weaponId) === 'cannon'
+    const playerMain = (event: CombatEvent) => {
+      if (event.type !== 'weapon.fired' || event.sourceId !== 'ship.player' ||
+          !event.weaponId?.startsWith('weapon.gun.')) return false
+      const kind = inferWeaponSoundClass(event.weaponId)
+      return kind === 'cannon' || kind === 'railgun'
+    }
     // An area detonation has a blast radius but no direct-hit event.
     const explosion = (event: CombatEvent) => event.type === 'weapon.hit' ||
       (event.type === 'weapon.missed' && !!event.blastRadius && isDepthCharge(event.weaponId))
@@ -370,6 +373,10 @@ export class SoundSystem {
       this.effectsGain.gain.value = this.paused ? 0 : this.effectsVolume
       this.effectsGain.connect(this.bus)
       const context = this.actx
+      // Prepare the longest synthesized shot off the first salvo's frame.
+      globalThis.requestIdleCallback?.(() => {
+        this.energyBuffers.railgun ??= energyBuffer(context, 'railgun')
+      })
       const loadUi = (url: string) => fetch(url)
         .then(response => response.arrayBuffer())
         .then(data => context.decodeAudioData(data))

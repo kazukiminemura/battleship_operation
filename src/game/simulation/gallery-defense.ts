@@ -23,7 +23,7 @@ function approach(current: number, goal: number, limit: number) {
 
 // Each gun stays in its outboard sector. Never wrap through the superstructure
 // when an aircraft crosses the bow or stern.
-export function stepGalleryDefense(state: CombatState, rng: SeededRandom): CombatState {
+export function stepGalleryDefense(state: CombatState, rng: SeededRandom, owned?: CombatState['entities']): CombatState {
   const ship = state.entities.get('ship.player')
   if (ship?.kind !== 'ship' || ship.destroyed || !ship.gallery?.length || state.missionResult !== 'none') return state
   const planes: AircraftEntity[] = []
@@ -36,7 +36,7 @@ export function stepGalleryDefense(state: CombatState, rng: SeededRandom): Comba
   if (!planes.length && ship.gallery.every(g => g.yaw === 0 && g.pitch === g.rest)) return state
   const scale = combatModelScale(ship.templateId, ship.superweaponScale)
   const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
-  const entities = new Map(state.entities)
+  const entities = owned ?? new Map(state.entities)
   const eventLog = [...state.eventLog]
   let shots = 0
   const delay = commandDelayTicks(ship.systems?.command ?? 0)

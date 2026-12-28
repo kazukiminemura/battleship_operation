@@ -3,7 +3,7 @@ import type { CombatState, Command, ShipEntity, Vec3 } from './types'
 import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc, pointsInboard } from './firing-arcs'
 import { TICKS_PER_SECOND } from './ticker'
 import { safeYaw, type DeckBox, type Turret } from './turret-clearance'
-import { getWeaponConfig } from './weapon-strategies'
+import { weaponBallistics } from './weapon-strategies'
 import { traceFor } from '../data/extended-weapons'
 import { resolveTurretOrders, type TurretOrder } from './turret-orders'
 
@@ -32,7 +32,7 @@ export function gunPitch(ship: ShipEntity, t: Turret, target: Vec3) {
   const range = Math.max(1, Math.hypot(target.x - pivot.x, target.y - pivot.y) - t.barrel.forward * scale)
   const rise = target.z - t.barrel.height * scale
   const arc = weapon.type === 'aa' || traceFor(weapon.id) ? 0
-    : (weapon.type === 'secondary' ? .42 : .96) * Math.min(1, range / getWeaponConfig(weapon.id, weapon.type).maxRange)
+    : (weapon.type === 'secondary' ? .42 : .96) * Math.min(1, range / weaponBallistics(weapon.id, weapon.type).maxRange)
   // Avoid depressing the tubes into the deck at point-blank range.
   return Math.max(0, Math.min(Math.PI * 4 / 9, Math.atan(rise / range + arc)))
 }
@@ -58,10 +58,10 @@ function closest(ship: ShipEntity, opponents: readonly ShipEntity[]) {
 
 // One slew per fixed tick, even if multiple sources request the same slot.
 // Retain single-click orders briefly. Automatic fire submits fresh leads each tick.
-export function trainGuns(state: CombatState, commands: Command[], automatic: Command[], aim?: Command) {
-  const entities = new Map(state.entities)
+export function trainGuns(state: CombatState, commands: Command[], automatic: Command[], aim?: Command, entities = new Map(state.entities)) {
   const fire: Command[] = []
   const requests = new Map<string, Command[]>()
+  const idle = new Map<number, TurretOrder>()
   for (const cmd of [...commands, ...automatic]) {
     if (!cmd.target) continue
     const group = requests.get(cmd.actorId)
@@ -76,12 +76,15 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
   }
   for (const ship of state.entities.values()) {
     if (ship.kind !== 'ship' || ship.destroyed || !ship.traverse) continue
-    const orders = resolveTurretOrders(ship, state.tick, requests.get(ship.id) ?? [], commands)
+    const request = requests.get(ship.id)
+    const orders = request || ship.traverse.orders.length
+      ? resolveTurretOrders(ship, state.tick, request ?? [], commands) : idle
     const fallback = closest(ship, ship.team === 'enemy' ? allies : contacts)
-    const slewing = new Set<number>()
+    let slewing: Set<number> | undefined
     const mounts = ship.traverse.mounts.slice()
     // Later mounts must see the new yaw of earlier mounts when checking clearance.
-    for (const [i, t] of mounts.entries()) {
+    for (let i = 0; i < mounts.length; i++) {
+      const t = mounts[i]!
       const weapon = ship.weapons[t.slot]
       // The live beam holds its world bearing through the helm step.
       if (weapon?.waveBeam) continue
@@ -114,14 +117,17 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
       const snap = weapon && order && firesImmediately(ship.id, weapon.type)
       const end = t.yaw + (snap ? turn : Math.max(-limit, Math.min(limit, turn)))
       const yaw = safeYaw(t, end, mounts)
-      if (target && yaw === end && Math.abs(turn) > limit) slewing.add(t.slot)
+      if (order && target && yaw === end && Math.abs(turn) > limit) {
+        slewing ??= new Set<number>()
+        slewing.add(t.slot)
+      }
       mounts[i] = { ...t, yaw, pitch: elevation }
     }
     for (const [slot, order] of orders) {
       const weapon = ship.weapons[slot]
       if (!weapon || weapon.waveCharge || weapon.waveBeam) continue
       if (!firesImmediately(ship.id, weapon.type) &&
-        (slewing.has(slot) || !mounts.some(t => t.slot === slot && onTarget(ship, t, order.target)))) continue
+        (slewing?.has(slot) || !mounts.some(t => t.slot === slot && onTarget(ship, t, order.target)))) continue
       fire.push({ type: 'fire.slot', tick: state.tick, actorId: ship.id, value: slot, target: order.target })
     }
     entities.set(ship.id, { ...ship, traverse: { ...ship.traverse, mounts, orders: [...orders.values()] } })

@@ -11,6 +11,7 @@ let breaker: OffscreenCanvas | undefined
 let mist: OffscreenCanvas | undefined
 
 interface ImpactProjection {
+  volumetric?: boolean
   night?: boolean
   chase: ChaseCamera
   pos: { x: number; y: number }
@@ -162,6 +163,7 @@ export function drawWaterImpact(
     }
     ctx.globalAlpha *= Math.min(1, (.8 - t) * 4)
     ctx.transform(Math.sin(seed) < 0 ? -1 : 1, 0, .09 * Math.cos(seed * 3), 1 + .05 * Math.sin(seed * 7), 0, 0)
+    if (projection?.volumetric) ctx.globalAlpha *= .86
     const spray = detailed && typeof OffscreenCanvas !== 'undefined'
     const w = width * radius, h = height * radius
     if (spray) {
@@ -197,5 +199,5 @@ export function drawWaterImpact(
     }
   }
   ctx.restore()
-  if (detailed) drawDroplets(ctx, projection, t, seed, width * projection.radius, height * projection.radius, radius)
+  if (detailed && !projection.volumetric) drawDroplets(ctx, projection, t, seed, width * projection.radius, height * projection.radius, radius)
 }

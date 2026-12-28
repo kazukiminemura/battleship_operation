@@ -13,11 +13,12 @@ export function shellFrame(diameterPx: number, aspect: number, type: GunProfile[
 }
 
 export function drawChaseShell(ctx: CanvasRenderingContext2D, chase: ChaseCamera, age: number,
-  metres: number, units: number, type: GunProfile['shellType'], hostile: boolean, at: FlightPath) {
+  metres: number, units: number, type: GunProfile['shellType'], hostile: boolean, at: FlightPath, modelled = false) {
   const pose = flightPose(ctx, chase, age, at)
   if (!pose) return
   const { x, y, scale, aspect, angle, speed } = pose
   const { width, column, row, base } = shellFrame(metres * units * scale, aspect, type)
+  const bx = x + base * Math.cos(angle), by = y + base * Math.sin(angle)
   const hot = hostile ? '#ff6421' : '#ffb542'
   ctx.save()
   // Sample the actual arc, including barrel elevation and dispersion. Limit
@@ -25,17 +26,17 @@ export function drawChaseShell(ctx: CanvasRenderingContext2D, chase: ChaseCamera
   const exposure = Math.min(age, 3 + metres * 7, 60 / Math.max(1, speed))
   const tail = at(age - exposure)
   const [tx, ty] = chase.project(tail.x, tail.y, tail.z)
-  if (chase.forwardDistance(tail.x, tail.y) > 0 && Math.hypot(x - tx, y - ty) > 1) {
+  if (chase.forwardDistance(tail.x, tail.y) > 0 && Math.hypot(x - tx, y - ty) > 1 - base) {
     const mid = at(age - exposure * .5)
     const [mx, my] = chase.project(mid.x, mid.y, mid.z)
-    const streak = ctx.createLinearGradient(tx, ty, x, y)
+    const streak = ctx.createLinearGradient(tx, ty, bx, by)
     streak.addColorStop(0, hot + '00')
     streak.addColorStop(.6, hot + '91')
     streak.addColorStop(1, '#fffacb')
     ctx.strokeStyle = streak
     ctx.beginPath()
     ctx.moveTo(tx, ty)
-    ctx.quadraticCurveTo(2 * mx - (x + tx) / 2, 2 * my - (y + ty) / 2, x, y)
+    ctx.quadraticCurveTo(2 * mx - (x + tx) / 2, 2 * my - (y + ty) / 2, bx, by)
     ctx.globalAlpha = .16
     ctx.lineWidth = width * 1.7
     ctx.stroke()
@@ -46,17 +47,17 @@ export function drawChaseShell(ctx: CanvasRenderingContext2D, chase: ChaseCamera
   ctx.translate(x, y)
   ctx.rotate(angle)
   const { shells } = chaseArt()
-  if (shells?.complete && shells.naturalWidth) {
+  if (!modelled && shells?.complete && shells.naturalWidth) {
     ctx.drawImage(shells, 128 * column, 64 * row, 128, 64, -2 * width, -width, 4 * width, 2 * width)
   }
   ctx.translate(base, 0)
-  const radius = width * (1.8 + .7 * Math.max(0, aspect))
+  const radius = width * (1.05 + .72 * Math.max(0, aspect))
   // When looking at the nose, keep the warning glow but don't cover the cap.
   if (aspect < 0) ctx.globalAlpha *= 1 + .65 * aspect
   const flare = ctx.createRadialGradient(0, 0, 0, 0, 0, radius)
   flare.addColorStop(0, '#ffffff')
-  flare.addColorStop(.13, '#fff9ca')
-  flare.addColorStop(.25, hot + 'ad')
+  flare.addColorStop(.17, '#fff9ca')
+  flare.addColorStop(.31, hot + 'a9')
   flare.addColorStop(.54, hot + '39')
   flare.addColorStop(1, hot + '00')
   ctx.fillStyle = flare

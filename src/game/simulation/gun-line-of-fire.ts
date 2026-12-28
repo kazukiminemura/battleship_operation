@@ -16,10 +16,46 @@ export function blockedByStructure(ship: ShipEntity, origin: Vec3, target: Vec3)
   const dx = (target.x - origin.x) * c + (target.y - origin.y) * s
   const dz = (target.y - origin.y) * c - (target.x - origin.x) * s
   const dy = (target.z - origin.z) / scale
-  return intersects(boxes, x, y, z, dx, dy, dz)
+  return intersects(boxes, x, y, z, dx, dy, dz, true)
 }
 
-function intersects(boxes: DeckBox[], x: number, y: number, z: number, dx: number, dy: number, dz: number): boolean {
+// Measured superstructure sections are immutable and shared between ticks.
+// Some contain over a thousand small fittings. Group them by height and
+// athwartship position, retaining every original box for the final test.
+const detailGroups = new WeakMap<DeckBox[], DeckBox[]>()
+
+function groupDetails(parts: DeckBox[]) {
+  if (parts.length < 64) return parts
+  const known = detailGroups.get(parts)
+  if (known) return known
+  const bins = new Map<number, DeckBox[]>()
+  for (const b of parts) {
+    const key = Math.floor(b.z * 4) + 256 * Math.floor((b.bottom + b.top) * 2)
+    const bin = bins.get(key)
+    if (bin) bin.push(b)
+    else bins.set(key, [b])
+  }
+  const groups = Array.from(bins.values(), bin => {
+    let left = Infinity, back = Infinity, bottom = Infinity
+    let right = -Infinity, front = -Infinity, top = -Infinity
+    for (const b of bin) {
+      left = Math.min(left, b.x - b.halfX)
+      right = Math.max(right, b.x + b.halfX)
+      back = Math.min(back, b.z - b.halfZ)
+      front = Math.max(front, b.z + b.halfZ)
+      bottom = Math.min(bottom, b.bottom)
+      top = Math.max(top, b.top)
+    }
+    // Pad only this broad phase, including near-parallel grazing rays.
+    return { x: (left + right) / 2, z: (back + front) / 2,
+      halfX: (right - left) / 2 + 1e-8, halfZ: (front - back) / 2 + 1e-8,
+      bottom: bottom - 1e-8, top: top + 1e-8, parts: bin }
+  })
+  detailGroups.set(parts, groups)
+  return groups
+}
+
+function intersects(boxes: DeckBox[], x: number, y: number, z: number, dx: number, dy: number, dz: number, sections = false): boolean {
   for (const b of boxes) {
     if (dy >= 0 && y > b.top || dy <= 0 && y < b.bottom) continue
     let start = 0, end = 1
@@ -41,7 +77,30 @@ function intersects(boxes: DeckBox[], x: number, y: number, z: number, dx: numbe
     }
     const a = y + start * dy, h = y + end * dy
     if (Math.min(a, h) > b.top || Math.max(a, h) < b.bottom) continue
-    if (!b.parts || intersects(b.parts, x, y, z, dx, dy, dz)) return true
+    if (b.faces && !hitsPlating(b.faces, x, y, z, dx, dy, dz)) continue
+    if (!b.parts || intersects(sections ? groupDetails(b.parts) : b.parts, x, y, z, dx, dy, dz)) return true
+  }
+  return false
+}
+
+// A box around sloped armour can cover a clear line beside the plate.
+// Only cells touched by the segment need the double-sided triangle test.
+function hitsPlating(faces: number[], x: number, y: number, z: number, dx: number, dy: number, dz: number) {
+  for (let i = 0; i < faces.length; i += 9) {
+    const ax = faces[i]!, ay = faces[i + 1]!, az = faces[i + 2]!
+    const ux = faces[i + 3]! - ax, uy = faces[i + 4]! - ay, uz = faces[i + 5]! - az
+    const vx = faces[i + 6]! - ax, vy = faces[i + 7]! - ay, vz = faces[i + 8]! - az
+    const px = dy * vz - dz * vy, py = dz * vx - dx * vz, pz = dx * vy - dy * vx
+    const det = ux * px + uy * py + uz * pz
+    if (Math.abs(det) < 1e-12) continue
+    const tx = x - ax, ty = y - ay, tz = z - az
+    const u = (tx * px + ty * py + tz * pz) / det
+    if (u < 0 || u > 1) continue
+    const qx = ty * uz - tz * uy, qy = tz * ux - tx * uz, qz = tx * uy - ty * ux
+    const v = (dx * qx + dy * qy + dz * qz) / det
+    if (v < 0 || u + v > 1) continue
+    const t = (vx * qx + vy * qy + vz * qz) / det
+    if (t >= 0 && t <= 1) return true
   }
   return false
 }
