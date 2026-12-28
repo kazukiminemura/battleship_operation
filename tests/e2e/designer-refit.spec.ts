@@ -2,6 +2,33 @@ import type { SavedDesignerState } from '../../src/designer/types'
 import { test, expect } from '@playwright/test'
 import { openDesigner, openFundedDesigner, purchaseAndDeploy, selectHull } from './designer-helpers'
 
+test('exclusive auxiliaries block a second slot but allow direct replacement', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const equipment = ['part.bridge.dd.front.de', 'part.bridge.dd.rear.de', 'part.aux.radio-jammer.mk1', 'part.aux.drain']
+    localStorage.setItem('battleship-campaign-v1', JSON.stringify({ equipment, credits: 50000 }))
+  })
+  await openDesigner(page)
+  await page.getByRole('button', { name: '手動設計' }).click()
+  const jammer = page.locator('[data-equip-aux="part.aux.radio-jammer.mk1"]')
+  const drain = page.locator('[data-equip-aux="part.aux.drain"]')
+  await jammer.click()
+  await expect(drain).toBeDisabled()
+  await expect(drain).toContainText('併用不可')
+  await expect(drain).toHaveAttribute('title', /電波妨害装置I/)
+  const slots = page.getByRole('list', { name: '補助兵装一覧' })
+  const dialog = page.locator('dialog.sd-refit')
+  const replacement = dialog.getByRole('button', { name: /^脱力装置/ })
+  await slots.getByRole('button', { name: / 空$/ }).first().click()
+  await expect(replacement).toBeDisabled()
+  await replacement.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('auxiliary-conflict.png') })
+  await dialog.getByRole('button', { name: '閉じる' }).click()
+  await slots.getByRole('button', { name: /電波妨害装置/ }).click()
+  await replacement.click()
+  await expect(slots.getByRole('button', { name: /脱力装置/ })).toHaveCount(1)
+  await expect(jammer).toBeDisabled()
+})
+
 test('all sixteen mounted slots fit without scrolling', async ({ page }, testInfo) => {
   await openDesigner(page)
   const strip = page.locator('.sd-mounted')

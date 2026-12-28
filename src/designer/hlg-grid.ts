@@ -81,6 +81,24 @@ export function hlgCellZones(hull: HullCatalogEntry, cell: HLGCell): HLGZone[] {
   return [lengthZone, Math.abs(nx) > 0.58 ? 'side' : 'deck', 'internal']
 }
 
+const machineryRooms = new WeakMap<HullCatalogEntry, readonly HLGCell[]>()
+
+// Central internal cells, ordered once for repeated machinery trials.
+export function machineryRoom(hull: HullCatalogEntry) {
+  const cached = machineryRooms.get(hull)
+  if (cached) return cached
+  const spec = hlgGridSpec(hull)
+  const cells: HLGCell[] = []
+  for (let r = 0; r < spec.rows; r++) {
+    if (!hlgCellZones(hull, { c: spec.centerC, r }).includes('mid')) continue
+    for (let c = 0; c < spec.cols; c++) {
+      if (hlgCellIsInsideHull(hull, { c, r }, true)) cells.push({ c, r })
+    }
+  }
+  machineryRooms.set(hull, cells)
+  return cells
+}
+
 export function componentRect(component: HLGComponentInstance, part: HLGPartDefinition): { left: number; top: number; w: number; h: number } {
   const footprint = rotateFootprint(part.footprint, part.fixedRotation ?? component.rotation)
   return {

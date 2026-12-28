@@ -149,7 +149,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
     </div>}
     {engine ? <p className="sd-lab-guide">
       {family === 'engine'
-        ? '原子力はボイラーと同じ枠で、併用できません。原子力に煙突は不要です。ガスタービンを併用する場合はその分の排煙が必要です。'
+        ? '原子炉はボイラーの代わりに蒸気を供給します。蒸気タービンが必須で、煙突は不要です。ガスタービンを併用する場合はその分の排煙が必要です。'
         : '小型煙突は駆逐艦・軽巡洋艦専用です。煙突は同じ型式で統一してください。原子力に煙突は不要です。'}
     </p> : family === 'machinegun' ? <p className="sd-lab-guide">
       <strong>✓ 20mm 機銃　開発済</strong>　各口径を連装 → 三連装 → 四連装の順に開発できます。

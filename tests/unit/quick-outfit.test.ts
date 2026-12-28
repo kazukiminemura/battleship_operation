@@ -12,6 +12,12 @@ const basic = HULL_CATALOG.filter(h => h.minStage === 1)
 const destroyer = basic.find(h => h.shipType === 'destroyer')!
 
 describe('quick outfit', () => {
+  it('does not install an unavailable starter in a free slot', () => {
+    const stock = defaultHLGDesign(destroyer)
+    const design = { ...stock, components: stock.components.filter(c => c.category !== 'weapon') }
+    expect(quickOutfit(destroyer, design, 'gun', true, [])).toEqual({ reason: '使用できる兵装がありません' })
+  })
+
   it('repairs mixed starter racks without changing all-quad designs', () => {
     const design = defaultHLGDesign(destroyer)
     const racks = (d: typeof design) => d.components.filter(c => c.partId.endsWith('.torpedo.533mm.basic'))

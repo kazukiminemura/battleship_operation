@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { equipmentSeries } from '../../src/game/data/equipment-series'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { enlargeDesign } from '../../src/designer/data'
-import { sensorConflict } from '../../src/designer/hlg-placement'
+import { auxiliaryConflict } from '../../src/designer/hlg-placement'
 import {
   auxiliarySlots, calculateHLGStats, calculateVitalPartRatio, canPlaceHLGPart, defaultHLGDesign, designLayoutFromHLG,
   equipAuxiliary, findNearestValidCell, hlgGridSpec, HLG_PART_BY_ID, makeComponent, normalizeHLGDesign, validateHLGDesign,
@@ -51,9 +51,48 @@ it('ignores only the sensor being replaced when checking a refit', () => {
   const sonar = HLG_PART_BY_ID['part.aux.sonar']!
   const loaded = equipAuxiliary(hull, initial, radar, 6)
   const single = auxiliarySlots(loaded)
-  expect(sensorConflict(single, sonar, single[6])).toBeUndefined()
+  expect(auxiliaryConflict(single, sonar, single[6])).toBeUndefined()
   const both = auxiliarySlots(equipAuxiliary(hull, loaded, HLG_PART_BY_ID['part.aux.acoustic']!, 7))
-  expect(sensorConflict(both, sonar, both[6])).toContain('併用できません')
+  expect(auxiliaryConflict(both, sonar, both[6])).toContain('併用できません')
+})
+
+const battleship = HULL_CATALOG.find(h => h.shipType === 'battleship')!
+const bare = { ...defaultHLGDesign(battleship), components: [] }
+
+it.each([
+  ['charm', 'em-barrier'], ['bargain', 'ammo-magazine'], ['drain', 'radio-jammer'],
+  ['aegis-basic', 'aegis'], ['auto-loader', 'infinite-loader'], ['fantasy-radar', 'satellite-vision'],
+])('blocks %s with %s across all marks but allows replacing the conflicting slot', (a, b) => {
+  const models = (key: string) => Object.values(HLG_PART_BY_ID)
+    .filter(part => (part.seriesId ?? part.partId) === 'part.aux.' + key)
+  const left = models(a), right = models(b)
+  expect(left.length * right.length).toBeGreaterThan(0)
+  for (const first of left) for (const second of right) {
+    const one = equipAuxiliary(battleship, bare, first, 0)
+    const two = equipAuxiliary(battleship, bare, second, 1)
+    expect(one).not.toBe(bare)
+    expect(two).not.toBe(bare)
+    expect(equipAuxiliary(battleship, one, second)).toBe(one)
+    expect(equipAuxiliary(battleship, two, first, 0)).toBe(two)
+    const slots = auxiliarySlots(one)
+    expect(auxiliaryConflict(slots, second)).toContain(first.name)
+    expect(auxiliaryConflict(slots, second, slots[0])).toBeUndefined()
+    const standard = defaultHLGDesign(battleship)
+    const components = [...standard.components, ...one.components, ...two.components]
+    const restored = normalizeHLGDesign(battleship, { ...standard, components })
+    expect(validateHLGDesign(battleship, restored)).toContain(`${second.name}と${first.name}は併用できません`)
+    expect(calculateHLGStats(battleship, restored).canDeploy).toBe(false)
+  }
+})
+
+it.each([
+  ['radar', 'aegis-basic'], ['radar', 'aegis'], ['radio-sight', 'fire-director'],
+  ['convergence', 'perfect-aim'], ['thruster', 'mystery-drive'],
+])('still allows complementary auxiliaries %s and %s', (a, b) => {
+  const one = equipAuxiliary(battleship, bare, HLG_PART_BY_ID['part.aux.' + a]!)
+  const both = equipAuxiliary(battleship, one, HLG_PART_BY_ID['part.aux.' + b]!)
+  expect(auxiliarySlots(both).filter(Boolean)).toHaveLength(2)
+  expect(validateHLGDesign(battleship, both)).toEqual([])
 })
 
 it('preserves conflicting legacy sensors for removal but blocks deployment', () => {

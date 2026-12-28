@@ -34,7 +34,6 @@ export function ComparisonStats({ part, peers, spreadBarrels }: Props) {
   const size = <span>占有マス{comparedNumber(area(part), base && area(base),
     footprintLabel(part), true)}</span>
   if (part.engineType || part.category === 'funnel') {
-    const standalone = part.engineType === 'gas' || part.engineType === 'nuclear'
     return <div className="sd-national-stats">
       {reference}
       {part.category === 'funnel' ? stat('排煙能力', p => p.provides?.smokeExhaust) : <>
@@ -43,7 +42,8 @@ export function ComparisonStats({ part, peers, spreadBarrels }: Props) {
           ? stat('出力要求', p => p.requires?.power, '', true)
           : part.engineType === 'nuclear' ? <span>煙突<b>不要</b></span>
           : stat('排煙要求', p => p.requires?.funnelCapacity ?? 0, '', true)}
-        {standalone && <span>主缶・主機<b>兼用</b></span>}
+        {part.engineType === 'gas' && <span>主缶・主機<b>兼用</b></span>}
+        {part.engineType === 'nuclear' && <span>蒸気タービン<b>必須</b></span>}
       </>}
       {stat('重量', p => p.weight, ' t', true)}
       {size}

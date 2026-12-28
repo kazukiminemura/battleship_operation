@@ -1,7 +1,7 @@
 import { skipOpening, selectHull, openDesigner } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
-test('nuclear propulsion deploys with no funnels', async ({ page }) => {
+test('a reactor requires a steam turbine but no funnels to deploy', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
     shipClass: 'battleship', credits: 50000, equipment: ['part.nuclear.1'],
   })))
@@ -39,6 +39,16 @@ test('nuclear propulsion deploys with no funnels', async ({ page }) => {
   const stock = page.getByRole('dialog', { name: '装備倉庫' })
   await expect(stock.locator('[data-stock-id^="part.funnel."]')).toContainText('予備 ' + count + '基')
   await stock.getByRole('button', { name: '閉じる' }).click()
+  await expect(page.locator('.sd-btn-deploy')).toHaveText('要修正')
+  await page.locator('#sd-tab-stats').click()
+  await expect(page.locator('.sd-hlg-warnings')).toContainText('原子炉には蒸気タービンが必要です')
+  await page.locator('#sd-tab-parts').click()
+  await page.getByRole('searchbox').fill('タービンI')
+  await page.locator('button.sd-hlg-part').click()
+  await page.getByRole('button', { name: '候補に置く' }).click()
+  await page.locator('#sd-tab-loadout').click()
+  await expect(page.locator('.sd-installed-engines')).toContainText('タービンI')
+  await expect(funnels).toHaveCount(0)
   await page.getByRole('button', { name: '出撃', exact: true }).click()
   await skipOpening(page)
   await expect(page.locator('.sd-root')).toHaveCount(0)
@@ -114,7 +124,8 @@ test('engine research preserves separate boiler, turbine, gas and nuclear upgrad
     await expect(grid.locator('[data-develop]')).toHaveCount(24)
   }
   await openResearch()
-  await expect(grid.locator('[data-model^="part.nuclear."] .sd-national-stats').filter({ hasText: '煙突不要' })).toHaveCount(5)
+  const reactors = grid.locator('[data-model^="part.nuclear."] .sd-national-stats')
+  await expect(reactors.filter({ hasText: '煙突不要' }).filter({ hasText: '蒸気タービン必須' })).toHaveCount(5)
   for (const name of ['ボイラーI', 'タービンII', 'ボイラーVII', 'ガスタービンV', '原子力V']) {
     await expect(grid.getByText(name, { exact: true })).toBeVisible()
   }

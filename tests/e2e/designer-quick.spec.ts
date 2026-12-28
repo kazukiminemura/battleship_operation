@@ -220,7 +220,21 @@ test('おまかせ keeps national battleship propulsion optimized across weapon 
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('機関設計').click()
   await button('おまかせ').click()
-  await expect(page.locator('button.sd-hlg-component--boiler')).toHaveCount(5)
+  // The bow points right. The machinery planner can now use multiple rows.
+  const columns = (kind: string) => page.locator('button.sd-hlg-component--' + kind)
+    .evaluateAll(nodes => nodes.map(node => Number((node as HTMLElement).style.gridColumnStart)))
+  const boilers = await columns('boiler')
+  const turbines = await columns('turbine')
+  expect(boilers.length).toBeGreaterThan(5)
+  expect(turbines.length).toBeGreaterThan(0)
+  expect(Math.min(...boilers)).toBeGreaterThan(Math.max(...turbines))
+  const machinery = () => page.locator(['boiler', 'turbine', 'funnel', 'bridge']
+    .map(kind => 'button.sd-hlg-component--' + kind).join(',')).evaluateAll(nodes =>
+    nodes.map(node => [node.getAttribute('aria-label'), node.getAttribute('style')].join('|')).sort())
+  const installed = await machinery()
+  const stacks = page.locator('.sd-blueprint-part[aria-label="大型煙突Iを選択"]')
+  const count = await stacks.count()
+  expect(count).toBeGreaterThan(0)
   await button('兵装設計').click()
   for (const mode of ['均衡', '機雷重視', '主砲重視', '対空重視']) {
     await button('おまかせ').click()
@@ -230,13 +244,32 @@ test('おまかせ keeps national battleship propulsion optimized across weapon 
   // 40.6 and 41 cm have equal salvo damage. The lighter 40.6 reloads faster.
   await expect(page.getByRole('button', { name: /^兵装スロット/ }).first()).toContainText('40.6cm 3連装')
   await page.screenshot({ path: testInfo.outputPath('national-bb.png') })
-  const speed = await page.locator('.sd-quick-capacity b').last().innerText()
+  const speed = () => page.locator('.sd-quick-capacity b').last().innerText()
+  const armedSpeed = parseFloat(await speed())
   await button('機関設計').click()
-  await expect(page.locator('.sd-blueprint-part[aria-label="大型煙突Iを選択"]')).toHaveCount(2)
+  expect(await machinery()).toEqual(installed)
+  await expect(stacks).toHaveCount(count)
   await expect(page.locator('.sd-blueprint-part[aria-label^="小型煙突"]')).toHaveCount(0)
   await button('おまかせ').click()
+  const optimized = await speed()
+  expect(parseFloat(optimized)).toBeGreaterThanOrEqual(armedSpeed)
+  await button('おまかせ').click()
   await expect(page.locator('.sd-quick-info')).toContainText('現在の機関を維持')
-  await expect(page.locator('.sd-quick-capacity b').last()).toHaveText(speed)
+  await expect(page.locator('.sd-quick-capacity b').last()).toHaveText(optimized)
+})
+
+test('機関のおまかせ selects the newest researched reactor over gas and removes funnels', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
+    shipClass: 'battleship', credits: 50000,
+    equipment: ['part.gas.1', 'part.gas.2', 'part.gas.3', 'part.nuclear.1', 'part.nuclear.2'],
+  })))
+  await openDesigner(page)
+  await selectHull(page, 'hull.battleship.basic')
+  await page.getByRole('button', { name: '機関設計' }).click()
+  await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
+  await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了（原子力II＋タービンI）')
+  await expect(page.locator('.sd-blueprint-part[aria-label*="煙突"]')).toHaveCount(0)
+  await expect(page.locator('.sd-quick-ready')).toHaveAttribute('data-ready', 'true')
 })
 
 test('おまかせ restores propulsion on the selected hull in one undoable edit', async ({ page }, testInfo) => {
@@ -252,7 +285,7 @@ test('おまかせ restores propulsion on the selected hull in one undoable edit
   await page.getByRole('button', { name: 'かんたん設計', exact: true }).click()
   await expect(page.locator('.sd-quick-ready')).toContainText('主機がありません')
   const auto = page.getByRole('button', { name: 'おまかせ', exact: true })
-  await expect(auto).toContainText('速力優先')
+  await expect(auto).toContainText('最新型優先')
   await auto.click()
   await expect(page.getByRole('button', { name: '機関設計' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.sd-quick-info')).toContainText('0.0 →')
@@ -297,7 +330,7 @@ test('おまかせ staggers mirrored pulse guns on battleship III', async ({ pag
   await selectHull(page, 'hull.bb.super')
   await page.getByRole('button', { name: 'おまかせ', exact: true }).click()
   await expect(page.locator('.sd-quick-info')).toContainText('おまかせ配置完了')
-  await expect(page.locator('button.sd-hlg-component[aria-label*="パルス機銃"]')).toHaveCount(4)
+  await expect(page.locator('button.sd-hlg-component[aria-label*="パルス機銃"]')).toHaveCount(6)
   await expect(page.locator('.sd-fire-status')).toContainText('射線遮蔽なし')
   await page.screenshot({ path: testInfo.outputPath('staggered.png') })
   await purchaseAndDeploy(page)

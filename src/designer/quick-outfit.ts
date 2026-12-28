@@ -2,7 +2,7 @@ import { starterWeapons } from '../game/data/weapon-catalog'
 import { starterMine } from '../game/data/weapon-branches'
 import { GUN_MOUNT_HEIGHTS } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import { MAX_WEAPON_SLOTS } from '../game/simulation/types'
+import { nextAvailableWeaponSlot } from './hlg-slots'
 import { designerLayerForPart } from './design-placement'
 import { barrelsInterfere, bodiesInterfere, gunClearance } from './gun-clearance'
 import {
@@ -22,10 +22,8 @@ export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: Qui
   const stats = calculateHLGStats(hull, design)
   if (!stats.canDeploy) return { reason: stats.warnings[0] ?? '設計を確認してください' }
   const groups = new Map<string, number>()
-  const occupied = new Set<number>()
   for (const component of design.components) {
     if (component.weaponSlot == null) continue
-    occupied.add(component.weaponSlot)
     const part = HLG_PART_BY_ID[component.partId]
     if (available && (!part || !available.includes(part))) continue
     const matches = role === 'mine' ? component.partId === starterMine : part?.type === role && part.weaponFamily !== '機雷兵装' && !depthMount(part)
@@ -33,11 +31,11 @@ export function quickOutfit(hull: HullCatalogEntry, design: HLGDesign, role: Qui
       groups.set(component.partId, component.weaponSlot)
     }
   }
-  let free = 0
-  while (occupied.has(free)) free++
+  const free = nextAvailableWeaponSlot(design.components)
   const starter = starterPartId(role)
-  if ((allowStarterFallback || !groups.size) && free < MAX_WEAPON_SLOTS && !groups.has(starter)) groups.set(starter, free)
-  if (!groups.size) return { reason: '兵装枠が満杯です。使わない兵装を外してください' }
+  if ((allowStarterFallback || !groups.size) && free != null && !groups.has(starter) &&
+    (!available || available.includes(HLG_PART_BY_ID[starter]!))) groups.set(starter, free)
+  if (!groups.size) return { reason: free == null ? '兵装枠が満杯です。使わない兵装を外してください' : '使用できる兵装がありません' }
 
   let serial = design.components.length + 1
   while (design.components.some(c => c.instanceId === `quick.${serial}`)) serial++

@@ -2,12 +2,13 @@ import { designHullSize } from '../game/data/hull-size'
 import { systemRatings } from '../game/data/system-ratings'
 import { gallerySection, galleryRating } from '../game/data/yamato-aa'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
-import type { PlayerShipType } from '../game/data/masterdata'
+import { LIGHT_CRUISER_ID } from '../game/data/default-armament'
 import type { HLGDesign, HLGPartDefinition, HLGStats } from './hlg-types'
 import { HLG_PART_BY_ID } from './hlg-parts'
 import { calculateArmorStats } from './hlg-armor'
 import { mountedWeight, isTorpedoRack, mountCount } from './hlg-slots'
 import { validateHLGDesign } from './hlg-placement'
+import { machineryRoom } from './hlg-grid'
 
 export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HLGStats {
   const warnings = validateHLGDesign(hull, design)
@@ -52,8 +53,8 @@ export function calculateHLGStats(hull: HullCatalogEntry, design: HLGDesign): HL
   const systemWarnings = [
     systems.command <= 0 ? '艦橋がありません' : null,
     smokeProvided < smokeRequired ? '排煙能力が不足しています' : null,
-    !hasPowerSource ? (needsSteam ? '蒸気タービンにはボイラーが必要です' : '主缶がありません') : null,
-    !hasTurbine ? '主機がありません' : null,
+    !hasPowerSource ? (needsSteam ? '蒸気タービンにはボイラーか原子炉が必要です' : '主缶がありません') : null,
+    !hasTurbine ? (nuclearOutput ? '原子炉には蒸気タービンが必要です' : '主機がありません') : null,
     totalWeight > maxWeight ? '重量超過です' : null,
   ].filter((value): value is string => !!value)
 
@@ -119,16 +120,15 @@ const steamDriveScale = starterShaftPower / 20
 
 function propulsion(hull: HullCatalogEntry, plant: Plant, weightRatio: number) {
   const { steamSupply, turbineDemand, turbineOutput, gasOutput, nuclearOutput, auxPowerRequired } = plant
-  const hasPowerSource = steamSupply + nuclearOutput > 0 || (!turbineDemand && gasOutput > 0)
-  const hasTurbine = turbineOutput + nuclearOutput + gasOutput > 0
+  const steamOutput = steamSupply + nuclearOutput
+  const hasPowerSource = steamOutput > 0 || (!turbineDemand && gasOutput > 0)
+  const hasTurbine = turbineOutput > 0 || (!nuclearOutput && gasOutput > 0)
   if (!hasPowerSource || !hasTurbine) return { hasPowerSource, hasTurbine, shaftPower: 0, speed: 0 }
-  // Supply auxiliaries from the boiler first, then from the direct drives.
-  const steam = Math.max(0, steamSupply - auxPowerRequired)
-  const direct = Math.max(0, gasOutput + nuclearOutput - Math.max(0, auxPowerRequired - steamSupply))
-  // Reactor power routed through a steam turbine cannot also drive the shaft directly.
-  const diverted = Math.min(nuclearOutput, direct, Math.max(0, turbineDemand - steam))
-  const utilization = turbineDemand ? Math.min(1, (steam + diverted) / turbineDemand) : 0
-  const shaftPower = direct - diverted + steamDriveScale * turbineOutput * utilization
+  // Reactors and boilers supply steam only. Only gas turbines drive the shaft directly.
+  const steam = Math.max(0, steamOutput - auxPowerRequired)
+  const direct = Math.max(0, gasOutput - Math.max(0, auxPowerRequired - steamOutput))
+  const utilization = turbineDemand ? Math.min(1, steam / turbineDemand) : 0
+  const shaftPower = direct + steamDriveScale * turbineOutput * utilization
   return { hasPowerSource, hasTurbine, shaftPower, speed: speedForPower(hull, shaftPower, weightRatio) }
 }
 
@@ -136,17 +136,39 @@ export function propulsionSpeed(hull: HullCatalogEntry, plant: Plant, weightRati
   return propulsion(hull, plant, weightRatio).speed
 }
 
-function speedForPower(hull: HullCatalogEntry, power: number, weightRatio: number) {
-  // An installed drive retains its base speed even when auxiliaries consume the entire supply.
-  const target = propulsionTarget(hull.shipType)
-  // Preserve starter speeds while tapering each additional unit of shaft power.
-  const starter = starterShaftPower / target
-  const drive = starter * Math.log1p(power / target) / Math.log1p(starter)
-  // Above rated output, hull resistance increasingly offsets extra thrust.
-  const ratio = drive <= 1 ? drive : 1 + Math.log1p(3 * (drive - 1)) / 3
-  return hull.maxSpeed * 10 * (0.42 + ratio * 0.72) * (1 - Math.min(0.45, weightRatio * 0.28))
+// Reference knots before applying the load penalty.
+function referenceSpeed(hull: HullCatalogEntry) {
+  const family = hull.national?.family
+  if (hull.shipType === 'destroyer') return 122
+  if (hull.shipType === 'battleship') return 80
+  if (family === '空母') return 92
+  if (family === '潜水艦') return 86
+  if (family === '潜水空母') return 82
+  if (hull.templateId === LIGHT_CRUISER_ID || family === '軽巡洋艦') return 97
+  return 86
 }
 
-function propulsionTarget(shipClass: PlayerShipType): number {
-  return shipClass === 'destroyer' ? 70 : shipClass === 'cruiser' ? 130 : 190
+function referencePower(hull: HullCatalogEntry) {
+  const { maxWeight } = designHullSize(hull.templateId)
+  // Reserve space in the weight budget for the prototype batteries before
+  // sizing the plant. A turbine VII and its share of a reactor V use ~36 cells.
+  const reserve = hull.shipType === 'destroyer' ? 0 : 4000
+  const byWeight = (maxWeight - reserve) / (hull.shipType === 'destroyer' ? 1700 : 1500)
+  const byArea = machineryRoom(hull).length * .6 / 36
+  return 270 * Math.max(2, Math.floor(Math.min(byWeight, byArea)))
+}
+
+function speedForPower(hull: HullCatalogEntry, power: number, weightRatio: number) {
+  const target = hull.shipType === 'destroyer' ? 70 : hull.shipType === 'cruiser' ? 130 : 190
+  const starter = starterShaftPower / target
+  const weightFactor = 1 - Math.min(0.45, weightRatio * 0.28)
+  if (power > starterShaftPower) {
+    const initial = hull.maxSpeed * 10 * (0.42 + starter * 0.72)
+    const ratio = (power - starterShaftPower) / (referencePower(hull) - starterShaftPower)
+    // Above design power the remaining gain is small enough for extra mass to matter.
+    const gain = ratio <= 1 ? ratio ** .85 : 1 + .08 * (1 - 1 / ratio)
+    return (initial + (referenceSpeed(hull) - initial) * gain) * weightFactor
+  }
+  const drive = starter * Math.log1p(power / target) / Math.log1p(starter)
+  return hull.maxSpeed * 10 * (0.42 + drive * 0.72) * weightFactor
 }

@@ -44,23 +44,35 @@ export function auxiliarySlots(design: HLGDesign): (HLGComponentInstance | undef
   return slots
 }
 
-const combinedSensor = 'part.aux.sonar'
-function sensorWarning(series: string, installed: (id: string) => boolean) {
-  if (series === combinedSensor ? starterSensors.some(installed) : starterSensors.includes(series) && installed(combinedSensor)) {
-    return '新型探信儀は音波探信儀・電波探信儀と併用できません'
+const exclusiveAuxiliaries: [string, string][] = [
+  ['part.aux.charm', 'part.aux.em-barrier'],
+  ['part.aux.bargain', 'part.aux.ammo-magazine'],
+  ['part.aux.drain', 'part.aux.radio-jammer'],
+  ['part.aux.aegis-basic', 'part.aux.aegis'],
+  ['part.aux.auto-loader', 'part.aux.infinite-loader'],
+  ['part.aux.fantasy-radar', 'part.aux.satellite-vision'],
+]
+for (const sensor of starterSensors) exclusiveAuxiliaries.push([sensor, 'part.aux.sonar'])
+
+function auxiliaryWarning(part: HLGPartDefinition, installed: (id: string) => HLGPartDefinition | undefined) {
+  const series = part.seriesId ?? part.partId
+  for (const [a, b] of exclusiveAuxiliaries) {
+    const other = series === a ? installed(b) : series === b ? installed(a) : undefined
+    if (other) return `${part.name}と${other.name}は併用できません`
   }
 }
 
-export function sensorConflict(slots: ReturnType<typeof auxiliarySlots>, part: HLGPartDefinition, replaced?: HLGComponentInstance) {
-  if (!part.seriesId) return
-  return sensorWarning(part.seriesId, id => slots.some(item =>
-    item && item !== replaced && HLG_PART_BY_ID[item.partId]?.seriesId === id))
+export function auxiliaryConflict(slots: ReturnType<typeof auxiliarySlots>, part: HLGPartDefinition, replaced?: HLGComponentInstance) {
+  return auxiliaryWarning(part, id => {
+    const item = slots.find(c => c && c !== replaced && (HLG_PART_BY_ID[c.partId]?.seriesId ?? c.partId) === id)
+    return item && HLG_PART_BY_ID[item.partId]
+  })
 }
 
 export function equipAuxiliary(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, auxSlot?: number): HLGDesign {
   if (part.category !== 'aux' || !fitsHullClass(part, hull)) return design
   const slots = auxiliarySlots(design)
-  if (sensorConflict(slots, part)) return design
+  if (auxiliaryConflict(slots, part)) return design
   const previous = part.seriesId && design.components.find(c => HLG_PART_BY_ID[c.partId]?.seriesId === part.seriesId)
   if (previous && (previous.partId === part.partId || auxSlot !== undefined)) return design
   const slot = previous ? slots.indexOf(previous) : auxSlot ?? slots.indexOf(undefined)
@@ -145,7 +157,7 @@ function inspectDesign(hull: HullCatalogEntry, design: HLGDesign, moving?: HLGCo
     if (slotPart && slotPart !== part.partId) warnings.push(`兵装スロット${slot + 1}に複数種類の兵装があります`)
     weaponSlots.set(slot, part.partId)
   }
-  const auxiliarySeries = new Map<string, string>()
+  const auxiliarySeries = new Map<string, HLGPartDefinition>()
   if (auxiliaryCount > MAX_AUX_SLOTS) {
     warnings.push(`補助兵装は${MAX_AUX_SLOTS}基までです。超過分を外してください`)
   }
@@ -155,16 +167,16 @@ function inspectDesign(hull: HullCatalogEntry, design: HLGDesign, moving?: HLGCo
     if (!part) continue
     if (!fitsHullClass(part, hull)) warnings.push(`${part.name}はこの艦種に搭載できません`)
     if (part.category === 'aux') {
+      const conflict = auxiliaryWarning(part, id => auxiliarySeries.get(id))
+      if (conflict) warnings.push(conflict)
       if (part.seriesId) {
-        const conflict = sensorWarning(part.seriesId, id => auxiliarySeries.has(id))
-        if (conflict) warnings.push(conflict)
         // Designs saved before numbered research could carry several identical originals.
-        const previous = auxiliarySeries.get(part.seriesId)
+        const previous = auxiliarySeries.get(part.seriesId)?.partId
         if (previous && (previous !== part.seriesId || part.partId !== part.seriesId)) {
           warnings.push(`${part.name}と同系統の補助兵装は1基までです`)
         }
-        auxiliarySeries.set(part.seriesId, part.partId)
       }
+      auxiliarySeries.set(part.seriesId ?? part.partId, part)
       continue
     }
     if (component === moving) continue

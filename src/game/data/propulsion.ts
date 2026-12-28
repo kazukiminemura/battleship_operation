@@ -24,8 +24,7 @@ function series(key: EngineType, name: string, specs: [weight: number, power: nu
 }
 
 // Installed width and length in grid cells. Odd spans center each machine on its pivot.
-// Boilers provide steam, turbines convert it into drive power. Gas and nuclear
-// engines also support direct drive without an external boiler.
+// Boilers and reactors supply steam to turbines. Only gas turbines drive the shaft directly.
 export const engineSeries = [
   series('boiler', 'ボイラー', [
     [420, 55, 0, 25, 5, 5], [900, 110, 0, 45, 7, 7], [860, 130, 0, 50, 5, 7], [820, 150, 0, 55, 5, 7],

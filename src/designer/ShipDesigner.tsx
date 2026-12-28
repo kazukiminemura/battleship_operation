@@ -1,4 +1,4 @@
-import { aviationArea, layoutIssue, preparePlacement, sensorConflict } from './hlg-placement'
+import { aviationArea, layoutIssue, preparePlacement, auxiliaryConflict } from './hlg-placement'
 import { gallerySection } from '../game/data/yamato-aa'
 import { fitsHullClass, galleryOptions } from './hlg-parts'
 import { armamentQuote, buyArmaments } from './armament-cost'
@@ -478,13 +478,15 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
         return
       }
       if (next === design) {
-        setNotice(`速力と煙突構成を確認し、現在の機関を維持します（${stats.speed.toFixed(1)} kt）`)
+        setNotice(`現在の機関を維持します（${stats.speed.toFixed(1)} kt）`)
         return
       }
       onPlaced?.()
       replaceDesign(next, false, outfitMode)
       setDrawingView('plan')
-      setNotice(`おまかせ配置完了（速力優先） ${stats.speed.toFixed(1)} → ${calcStats(next, hull).speed.toFixed(1)} kt`)
+      const engines = new Set(next.components.filter(c => c.category === 'boiler' || c.category === 'turbine')
+        .map(c => HLG_PART_BY_ID[c.partId]!.name))
+      setNotice(`おまかせ配置完了（${[...engines].join('＋')}） ${stats.speed.toFixed(1)} → ${calcStats(next, hull).speed.toFixed(1)} kt`)
       return
     }
     const result = optimalOutfit(hull, design, availableParts, outfitTurn.current)
@@ -539,7 +541,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     return groups
   }, [design])
   const auxiliaryCard = (part: HLGPartDefinition) => {
-    const conflict = sensorConflict(auxSlots, part)
+    const conflict = auxiliaryConflict(auxSlots, part)
     const equipped = auxiliaries.get(part) ?? []
     const last = equipped.at(-1)
     const previous = part.seriesId && !last && [...auxiliaries.keys()].find(p => p.seriesId === part.seriesId)
@@ -567,7 +569,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       <button type="button" className="sd-hlg-part" data-equip-aux={part.partId}
         aria-label={part.name + (replacing ? 'に換装' : 'を装備')} title={conflict} disabled={!!conflict || full || !availableParts.includes(part) || !!(part.seriesId && last)} onClick={equip}>
         <PartSymbol part={part} />
-        <span className="sd-hlg-part-kind"><VitalPartBadge part={part} />{conflict ? '探信儀の併用不可' : full ? '補助兵装の空きなし' : replacing ? '換装' : last ? (part.seriesId ? '' : '＋ 装備　') + equipped.length + '基搭載中' : '＋ 装備　未装備'}</span>
+        <span className="sd-hlg-part-kind"><VitalPartBadge part={part} />{conflict ? '併用不可' : full ? '補助兵装の空きなし' : replacing ? '換装' : last ? (part.seriesId ? '' : '＋ 装備　') + equipped.length + '基搭載中' : '＋ 装備　未装備'}</span>
         <span className="sd-hlg-part-name">{part.name}</span>
         <PartRatings part={part} />
         <span className="sd-hlg-part-meta">内装 ／ {part.weight}t{partSystemMeta(part)}<ArmamentPrice part={part} /></span>
@@ -964,7 +966,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const editedSlot = editing && 'slot' in editing ? weaponSlots[editing.slot] : undefined
   const auxIndex = editing && 'aux' in editing ? editing.aux : undefined
   const editedAux = auxIndex == null ? undefined : auxSlots[auxIndex]
-  const refitConflict = (part: HLGPartDefinition) => sensorConflict(auxSlots, part, editedAux)
+  const refitConflict = (part: HLGPartDefinition) => auxiliaryConflict(auxSlots, part, editedAux)
   const targets = editedSlot?.components ?? (editedAux ? [editedAux] : [])
   const refitWeapon = (slot: WeaponSlotItem, part: HLGPartDefinition, requestedBarrels?: number, inline = false): string => {
     if (!availableParts.includes(part)) return 'この艦に搭載できない装備です'
@@ -1243,8 +1245,8 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
               <button type="button" aria-pressed={drawingView === 'dock'} onClick={() => setDrawingView('dock')}>3Dドック</button>
             </div>
             {quick && <button type="button" className="sd-quick-auto" data-placement-action="" onClick={autoOutfit}
-              aria-label="おまかせ" aria-description={machinery ? '兵装を維持して速力を優先' : outfitMode ? '適用中のモードは' + outfitLabels[outfitMode] : undefined}>
-              おまかせ{(machinery || outfitMode) && <span className="sd-outfit-mode">{machinery ? '速力優先' : outfitMode && outfitLabels[outfitMode]}</span>}
+              aria-label="おまかせ" aria-description={machinery ? '原子炉＋蒸気タービン、ガスタービン、ボイラー＋蒸気タービンの順で各方式の最新型を優先' : outfitMode ? '適用中のモードは' + outfitLabels[outfitMode] : undefined}>
+              おまかせ{(machinery || outfitMode) && <span className="sd-outfit-mode">{machinery ? '最新型優先' : outfitMode && outfitLabels[outfitMode]}</span>}
             </button>}
             {selectedPart && isGunMount(selectedPart.type) && <label>新規砲台高 <select aria-label="新規砲台高" value={placementHeight} onChange={event => setPlacementHeight(Number(event.target.value))}>{GUN_MOUNT_HEIGHTS.map(height => <option key={height} value={height}>{height} m</option>)}</select></label>}
             {((selectedPart && !isSharedDeckPart(selectedPart.category)) || (selectedComponent && (partner || canMirror(selectedComponent)))) && <label><input type="checkbox" checked={mirrorPlacement} onChange={event => setMirrorPlacement(event.target.checked)} /> 左右対称配置</label>}

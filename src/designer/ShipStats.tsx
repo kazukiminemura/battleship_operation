@@ -131,7 +131,7 @@ export function armorSelectValue(value: HLGDesign['armorPlan']['belt']): ArmorDe
 
 export function EngineBalancePanel({ stats }: { stats: ReturnType<typeof calcStats> }) {
   const boilerBalance = stats.powerProvided - stats.powerRequired
-  const availableSteam = Math.max(0, Math.min(stats.steamSupply + stats.nuclearOutput, stats.powerProvided - stats.auxPowerRequired))
+  const availableSteam = Math.max(0, stats.steamSupply + stats.nuclearOutput - stats.auxPowerRequired)
   const smokeBalance = stats.smokeProvided - stats.smokeRequired
   const boilerDemand = Math.max(1, stats.turbinePowerRequired + stats.auxPowerRequired)
   const smokeDemand = Math.max(1, stats.smokeRequired)
@@ -158,7 +158,7 @@ export function EngineBalancePanel({ stats }: { stats: ReturnType<typeof calcSta
         ratio={stats.smokeProvided / smokeDemand}
       />}
       <div className="sd-engine-note">
-        蒸気が不足するとタービンの出力が下がります。余った蒸気はタービンを増やすと活用できます。原子力とガスタービンは単独でも使えます。
+        原子炉とボイラーには蒸気タービンが必要です。蒸気が不足すると出力が下がり、余った蒸気はタービンを増やすと活用できます。ガスタービンは単独でも使えます。
       </div>
     </div>
   )

@@ -1,3 +1,4 @@
+import { armamentProfile } from './armament-profile'
 import { usesStarterBatteries } from '../game/data/default-armament'
 import { GUN_MOUNT_HEIGHTS } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
@@ -22,17 +23,18 @@ function matchingPairs(mounts: Component[]) {
 }
 
 // Refit the chosen inventory without changing slot membership or firing order.
-export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign): HLGDesign | null {
-  const compact = usesStarterBatteries(hull.templateId) ? arrange(hull, design, true) : null
+export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign, keepSystems = false): HLGDesign | null {
+  const compact = usesStarterBatteries(hull.templateId) ? arrange(hull, design, true, keepSystems) : null
   if (compact?.clear) return compact.design
-  return arrange(hull, design, false)?.design ?? compact?.design ?? null
+  return arrange(hull, design, false, keepSystems)?.design ?? compact?.design ?? null
 }
 
-function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean) {
+function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean, keepSystems: boolean) {
   const spec = hlgGridSpec(hull)
+  const profile = armamentProfile(hull)
   const { centerC, lengthCells, beamCells } = spec
   const group = (name: string) => design.components.filter(c => (HLG_PART_BY_ID[c.partId]?.type ?? c.category) === name)
-  const placed = design.components.filter(c => c.category === 'armor' || c.category === 'aux')
+  const placed = design.components.filter(c => keepSystems ? c.category !== 'weapon' : c.category === 'armor' || c.category === 'aux')
   const row = (fraction: number) => spec.topR + Math.round(fraction * (lengthCells - 1) - .5)
 
   // Validate both sides together, including the actual 3D barrel and deck clearances.
@@ -41,7 +43,8 @@ function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean) {
     let fallback: Component[] | undefined
     const offsets = items.length === 2
       ? [...new Set([.34, .38, .29, .23].map(ratio => Math.round(beamCells * ratio)))]
-      : [0]
+      : profile.flightDeck === 'full' && items[0]?.category === 'weapon'
+        ? [.24, .36, .48].map(x => -Math.round(x * beamCells)) : [0]
     for (let d = 0; d <= Math.ceil(lengthCells * .16); d++) {
       for (const r of d ? [target - d, target + d] : [target]) {
         for (const offset of offsets) for (const height of gun ? GUN_MOUNT_HEIGHTS : [0]) {
@@ -68,23 +71,25 @@ function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean) {
     return true
   }
 
-  const boilers = group('boiler')
-  const funnels = group('funnel')
-  // Pack additional turbines behind the boilers without stretching the
-  // requested positions beyond the engine room on long multi-shaft plants.
-  const engines = group('turbine')
-  const engineRow = (i: number) => .5 + i * (.15 / Math.max(2, boilers.length))
-  const machinery = [...boilers, ...engines]
-  const lengths = machinery.map(item => componentRect(item, HLG_PART_BY_ID[item.partId]!).h)
-  let start = (lengthCells - 1 - lengths.reduce((sum, h) => sum + h, 0)) / 2
-  for (const [i, item] of machinery.entries()) {
-    const length = lengths[i]!
-    if (!place([item], engines.length > 1 ? (start + length / 2) / (lengthCells - 1) : engineRow(i))) return null
-    start += length
-  }
-  if (!place(group('bridge'), hull.shipType === 'battleship' ? .47 : .43)) return null
-  for (const [i, funnel] of funnels.entries()) {
-    if (!place([funnel], engineRow(i))) return null
+  if (!keepSystems) {
+    const boilers = group('boiler')
+    const funnels = group('funnel')
+    // Pack additional turbines behind the boilers without stretching the
+    // requested positions beyond the engine room on long multi-shaft plants.
+    const engines = group('turbine')
+    const engineRow = (i: number) => .5 + i * (.15 / Math.max(2, boilers.length))
+    const machinery = [...boilers, ...engines]
+    const lengths = machinery.map(item => componentRect(item, HLG_PART_BY_ID[item.partId]!).h)
+    let start = (lengthCells - 1 - lengths.reduce((sum, h) => sum + h, 0)) / 2
+    for (const [i, item] of machinery.entries()) {
+      const length = lengths[i]!
+      if (!place([item], engines.length > 1 ? (start + length / 2) / (lengthCells - 1) : engineRow(i))) return null
+      start += length
+    }
+    if (!place(group('bridge'), hull.shipType === 'battleship' ? .47 : .43)) return null
+    for (const [i, funnel] of funnels.entries()) {
+      if (!place([funnel], engineRow(i))) return null
+    }
   }
 
   // Keep a clear projection lane beyond the guns for fixed anti-submarine racks.
@@ -94,40 +99,50 @@ function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean) {
   }
   // Start at the ends so inboard turrets can fire over the lower outer ones.
   const guns = group('gun').sort((a, b) => a.cell.r - b.cell.r)
-  const forward = Math.ceil(guns.length / 2)
-  for (const bow of [true, false]) {
-    const battery = bow ? guns.slice(0, forward) : guns.slice(forward).reverse()
-    for (const [rank, gun] of battery.entries()) {
-      // Leave more barrel clearance in a three-turret battery so the inner
-      // mount need not reach the height limit and mask the wing guns.
-      const spread = hull.shipType === 'battleship' && battery.length >= 3
-      const distance = compact ? .26 + rank * .06 : hull.shipType === 'destroyer' ? .1 + rank * .075 : spread ? .1 + rank * .115 : .12 + rank * .095
-      if (!place([gun], bow ? distance : 1 - distance, 0, true)) return null
+  const forward = profile.flightDeck === 'aft' ? guns.length : Math.ceil(guns.length / 2)
+  function mainBattery() {
+    for (const bow of [true, false]) {
+      const battery = bow ? guns.slice(0, forward) : guns.slice(forward).reverse()
+      for (const [rank, gun] of battery.entries()) {
+        // Leave more barrel clearance in a three-turret battery so the inner
+        // mount need not reach the height limit and mask the wing guns.
+        const spread = hull.shipType === 'battleship' && battery.length >= 3
+        const distance = compact && !profile.flightDeck ? .26 + rank * .06
+          : profile.gunStart + rank * (hull.shipType === 'destroyer' ? .075 : spread ? .115 : .095)
+        if (!place([gun], bow ? distance : 1 - distance, 0, true)) return false
+      }
     }
+    return true
+  }
+  function wingBattery(type: 'torpedo' | 'secondary' | 'aa') {
+    const targets = type === 'torpedo' ? profile.torpedoes : type === 'aa' ? profile.aa : [.32, .68]
+    const mounts = group(type).filter(item => !depthMount(HLG_PART_BY_ID[item.partId]!)).sort((a, b) => a.cell.r - b.cell.r)
+    // The port runway precludes mirrored pairs on full-deck carriers.
+    const { pairs, singles } = profile.flightDeck === 'full' ? { pairs: [], singles: mounts } : matchingPairs(mounts)
+
+    for (const [i, single] of singles.entries()) {
+      const target = targets[i % targets.length]!
+      if (!place([single], target) && !place([single], 1 - target)) return false
+    }
+    for (const [i, pair] of pairs.entries()) {
+      const fraction = targets[i % targets.length]!
+      if (place(pair, fraction)) continue
+      if (type === 'torpedo' && place(pair, 1 - fraction)) continue
+      // Narrow destroyers can stow launchers across the centreline in tandem.
+      if (type !== 'torpedo') return false
+      for (const launcher of pair) {
+        if (!place([launcher], fraction) && !place([launcher], 1 - fraction) &&
+          !place([launcher], .48)) return false
+      }
+    }
+    return true
+  }
+  for (const type of new Set([...profile.priority, 'gun', 'torpedo', 'aa', 'secondary'] as const)) {
+    if (!(type === 'gun' ? mainBattery() : wingBattery(type))) return null
   }
   for (const missile of group('missile')) {
     if (hull.shipType === 'destroyer' && place([missile], .615)) continue
     if (!place([missile], .38) && !place([missile], .71)) return null
-  }
-  for (const type of ['torpedo', 'secondary', 'aa']) {
-    const mounts = group(type).filter(item => !depthMount(HLG_PART_BY_ID[item.partId]!)).sort((a, b) => a.cell.r - b.cell.r)
-    const { pairs, singles } = matchingPairs(mounts)
-
-    for (const [i, single] of singles.entries()) {
-      const target = type === 'torpedo' && i === 0 ? .67 : .34
-      if (!place([single], target) && !place([single], 1 - target)) return null
-    }
-    for (const [i, pair] of pairs.entries()) {
-      const fraction = pairs.length === 1 ? .64 : .32 + .4 * i / (pairs.length - 1)
-      if (place(pair, fraction)) continue
-      if (type === 'torpedo' && place(pair, 1 - fraction)) continue
-      // Narrow destroyers can stow launchers across the centreline in tandem.
-      if (type !== 'torpedo') return null
-      for (const launcher of pair) {
-        if (!place([launcher], fraction) && !place([launcher], 1 - fraction) &&
-          !place([launcher], .48)) return null
-      }
-    }
   }
   if (placed.length !== design.components.length) return null
   const byId = new Map(placed.map(c => [c.instanceId, c]))
