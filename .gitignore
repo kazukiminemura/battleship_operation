@@ -14,6 +14,12 @@ src/assets/audio/local/
 __pycache__/
 
 # Reproducible Blender scenes containing workstation-specific paths
+/assets/blender/chase-shells.blend
+/assets/blender/chase-smoke.blend
+/assets/blender/chase-water.blend
+/assets/blender/chase-energy.blend
+/assets/blender/chase-ordnance.blend
+/assets/blender/chase-wake.blend
 /assets/blender/flight.blend
 /assets/blender/ground.blend
 /assets/blender/impact.blend

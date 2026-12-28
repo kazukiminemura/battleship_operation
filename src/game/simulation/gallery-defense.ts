@@ -34,7 +34,7 @@ export function stepGalleryDefense(state: CombatState, rng: SeededRandom): Comba
         target.phase !== 'crashing' && target.phase !== 'crashed' && target.pos.z > 0) planes.push(target)
   }
   if (!planes.length && ship.gallery.every(g => g.yaw === 0 && g.pitch === g.rest)) return state
-  const scale = combatModelScale(ship.templateId)
+  const scale = combatModelScale(ship.templateId, ship.superweaponScale)
   const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
   const entities = new Map(state.entities)
   const eventLog = [...state.eventLog]

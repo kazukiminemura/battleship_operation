@@ -1,5 +1,5 @@
-import { firstLaserContact, hullEntry } from './laser-contact'
-import { recordWeaponHit } from './weapon-metrics'
+import { firstLaserContact, hullEntry, waveContacts } from './laser-contact'
+import { addWeaponTotal, recordWeaponHit } from './weapon-metrics'
 import { ballisticProfile } from './gun-profiles'
 import { applyBlast } from './projectile-blast'
 import { applyOngoingDamage } from './damage-control'
@@ -7,12 +7,13 @@ import { shipImpact } from './ship-impact'
 import { isAnchoredMine, mineKind, mineTriggerRadius } from './mines'
 import { isDepthCharge } from './depth-charge'
 import { TICKS_PER_SECOND } from './ticker'
-import { traceFor } from '../data/extended-weapons'
+import { traceFor, WAVE_CANNON_ID, WAVE_PULSE_TICKS } from '../data/extended-weapons'
+import { waveBeamRays } from './weapons'
 import { firstShoreImpact } from './shore-contact'
 import { isPortSite, onPortSite } from '../data/port'
 import { recordBuildingDestruction, stepPortBlasts } from './port-damage'
 import { airfieldAxes, onAirfieldPavement, onRunway } from '../data/airfield'
-import type { CombatEvent, CombatState, ProjectileEntity, ShipEntity, Vec3 } from './types'
+import type { BuildingEntity, CombatEvent, CombatState, ProjectileEntity, ShipEntity, Vec3 } from './types'
 import type { SeededRandom } from './random'
 import { applyDamage, checkDestroyed } from './damage'
 import { isInterceptableProjectile, projectileInterceptRadius } from './interception'
@@ -27,6 +28,46 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
   const events: CombatEvent[] = []
   let metrics = { ...state.metrics }
   applyOngoingDamage(entities, state.tick, events, metrics)
+
+  function creditDamage(metricId: string, damage: number) {
+    // Count a sustained beam's first contact once, but credit every loss of HP.
+    metrics = metricId === WAVE_CANNON_ID
+      ? { ...metrics, damageByWeapon: addWeaponTotal(metrics.damageByWeapon, metricId, damage) }
+      : recordWeaponHit(metrics, metricId, damage)
+  }
+
+  // A pulse uses the same armour, damage control, structure damage and kill
+  // credit as a single round. Only the selection of contacts differs.
+  function hitShip(ship: ShipEntity, shot: ProjectileEntity, radius: number, credit: boolean, metricId: string) {
+    const updated = shipImpact(ship, shot, radius)
+    const damage = ship.hp - updated.hp
+    const event = makeHitEvent(state.tick, shot, ship.id)
+    events.push(event, makeDamageEvent(state.tick, { ...shot, damage }, ship.id))
+    if (credit) creditDamage(metricId, damage)
+    if (ship.id === 'ship.player') metrics = { ...metrics, playerDamageTaken: metrics.playerDamageTaken + damage }
+    if (updated.destroyed && !ship.destroyed) {
+      events.push({ tick: state.tick, type: 'entity.destroyed', targetId: ship.id, position: { ...ship.pos } })
+      if (ship.team === 'enemy') metrics = { ...metrics, enemiesDestroyed: metrics.enemiesDestroyed + 1 }
+    }
+    entities.set(ship.id, updated)
+    return event
+  }
+
+  function hitBuilding(building: BuildingEntity, shot: ProjectileEntity, credit: boolean, metricId: string) {
+    let updated = checkDestroyed(applyDamage(building, shot.damage))
+    if (building.templateId.includes('airfield')) {
+      const [along, across] = airfieldAxes(building, shot.pos.x - building.pos.x, shot.pos.y - building.pos.y)
+      if (onRunway(along, across)) {
+        updated.runwayHits = [...(building.runwayHits ?? []).slice(-15), { along, across, tick: state.tick }]
+      }
+    }
+    const event = makeHitEvent(state.tick, shot, building.id)
+    events.push(event, makeDamageEvent(state.tick, shot, building.id))
+    if (credit) creditDamage(metricId, building.hp - updated.hp)
+    if (updated.destroyed && !building.destroyed) updated = recordBuildingDestruction(updated, state.tick, events)
+    entities.set(building.id, updated)
+    return event
+  }
 
   const ships: ShipEntity[] = []
   const allies: ShipEntity[] = []
@@ -205,30 +246,18 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       if (shore && (currentShip.pos.x - shore.x) * proj.vel.x + (currentShip.pos.y - shore.y) * proj.vel.y > 0) continue
       const onHull = proj.lifetime <= 0 && !laser && (shell || trace === 'rail' || proj.weaponType === 'missile')
         && hullEntry(currentShip, proj.pos, proj.pos) === 0
-      const impact = contact?.point ?? (onHull ? proj.pos :
+      // A torpedo can cross a superweapon's bow far from the centre hit circle.
+      const entry = currentShip.superweaponScale && proj.weaponType === 'torpedo' && !mine
+        ? hullEntry(currentShip, prevProj.pos, proj.pos) : Infinity
+      const impact = entry <= 1 ? {
+        x: prevProj.pos.x + (proj.pos.x - prevProj.pos.x) * entry,
+        y: prevProj.pos.y + (proj.pos.y - prevProj.pos.y) * entry,
+        z: 0,
+      } : contact?.point ?? (onHull ? proj.pos :
         segmentCircleImpact(shell || mine ? proj.pos : prevProj.pos, proj.pos, currentShip.pos, radius))
       if (impact) {
         if (mine && firstShoreImpact(impact, currentShip.pos, state.mapObstacles)) continue
-        const impactProj = { ...proj, pos: impact }
-        const updatedShip = shipImpact(currentShip, impactProj, radius)
-        const damage = currentShip.hp - updatedShip.hp
-
-        detonation = makeHitEvent(state.tick, impactProj, currentShip.id)
-        events.push(detonation, makeDamageEvent(state.tick, { ...impactProj, damage }, currentShip.id))
-        if (ownerTeam === 'player') metrics = recordWeaponHit(metrics, metricId, damage)
-
-        if (currentShip.id === 'ship.player') {
-          metrics = { ...metrics, playerDamageTaken: metrics.playerDamageTaken + damage }
-        }
-
-        if (updatedShip.destroyed && !currentShip.destroyed) {
-          events.push({ tick: state.tick, type: 'entity.destroyed', targetId: currentShip.id, position: { ...currentShip.pos } })
-          if (currentShip.team === 'enemy') {
-            metrics = { ...metrics, enemiesDestroyed: metrics.enemiesDestroyed + 1 }
-          }
-        }
-
-        entities.set(currentShip.id, updatedShip)
+        detonation = hitShip(currentShip, { ...proj, pos: impact }, radius, ownerTeam === 'player', metricId)
         proj = { ...proj, destroyed: true }
         hit = true
         break
@@ -254,23 +283,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
         const impact = contact || pavement || port ? proj.pos :
           segmentCircleImpact(shell ? proj.pos : prevProj.pos, proj.pos, currentBuilding.pos, Math.max(config.hitRadius, currentBuilding.radius))
         if (impact) {
-          const impactProj = { ...proj, pos: impact }
-          let updatedBuilding = applyDamage(currentBuilding, proj.damage)
-          updatedBuilding = checkDestroyed(updatedBuilding)
-          if (pavement && onRunway(...pavement)) {
-            const [along, across] = pavement
-            updatedBuilding.runwayHits = [...(currentBuilding.runwayHits ?? []).slice(-15), { along, across, tick: state.tick }]
-          }
-
-          detonation = makeHitEvent(state.tick, impactProj, currentBuilding.id)
-          events.push(detonation, makeDamageEvent(state.tick, impactProj, currentBuilding.id))
-          if (ownerTeam === 'player') metrics = recordWeaponHit(metrics, metricId, currentBuilding.hp - updatedBuilding.hp)
-
-          if (updatedBuilding.destroyed && !currentBuilding.destroyed) {
-            updatedBuilding = recordBuildingDestruction(updatedBuilding, state.tick, events)
-          }
-
-          entities.set(currentBuilding.id, updatedBuilding)
+          detonation = hitBuilding(currentBuilding, { ...proj, pos: impact }, ownerTeam === 'player', metricId)
           proj = { ...proj, destroyed: true }
           hit = true
           break
@@ -287,6 +300,43 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       metrics = applyBlast(detonation, proj, ownerTeam, entities, state.mapObstacles, events, metrics, state)
     }
     entities.set(id, proj)
+  }
+
+  // Resolve instant rays against the live fleet. The shot exists only for
+  // this damage calculation, so neither a second impact nor a miss can follow.
+  for (const ship of ships) {
+    if (!ship.weapons.some(w => w.waveBeam)) continue
+    let owner = entities.get(ship.id)
+    if (owner?.kind !== 'ship' || owner.destroyed) continue
+    for (const [slot, weapon] of owner.weapons.entries()) {
+      const beam = weapon.waveBeam
+      if (!beam || state.tick >= beam.endsAt || (state.tick - beam.startedAt) % WAVE_PULSE_TICKS !== 0) continue
+      const strategy = getWeaponStrategy('gun')
+      const radius = getWeaponConfig(WAVE_CANNON_ID, 'gun').hitRadius
+      let emitters = beam.emitters
+      for (const { start, end, emitter } of waveBeamRays(owner, slot)) {
+        const hits = waveContacts(start, end, owner, entities, state, strategy, weapon.id)
+        if (hits.length && owner.team === 'player' && !emitter.hit) {
+          metrics = recordWeaponHit(metrics, weapon.id)
+          emitters = emitters.map(e => e === emitter ? { ...e, hit: true } : e)
+        }
+        for (const { target, point } of hits) {
+          const shot: ProjectileEntity = {
+            id: 'wave.' + ship.id + '.' + slot, kind: 'projectile', ownerId: ship.id, weaponId: weapon.id, weaponType: 'gun',
+            pos: point, launchPos: start, vel: { x: end.x - start.x, y: end.y - start.y, z: 0 }, damage: emitter.pulseDamage,
+            initialLifetime: 1, lifetime: 0, maxHeight: 0, destroyed: true,
+          }
+          if (target.kind === 'ship') hitShip(target, shot, radius, owner.team === 'player', weapon.id)
+          else hitBuilding(target, shot, owner.team === 'player', weapon.id)
+        }
+      }
+      if (emitters !== beam.emitters) {
+        const weapons = owner.weapons.slice()
+        weapons[slot] = { ...weapon, waveBeam: { ...beam, emitters } }
+        owner = { ...owner, weapons }
+        entities.set(ship.id, owner)
+      }
+    }
   }
 
   const blasts = stepPortBlasts(entities, state.tick, events, state)

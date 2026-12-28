@@ -10,6 +10,7 @@ import { activeRefits } from './equipment'
 import { systemRatings } from '../data/system-ratings'
 import { applyRefits } from './refits'
 import { stations } from '../simulation/escort-formation'
+import { escortShop, type PurchasedEscort } from '../data/escort-projects'
 import { deployEscorts, escortProjects, type EscortRole } from '../simulation/escorts'
 import { campaignStages } from '../data/campaign-stages'
 import { phaseFor } from '../data/campaign-phases'
@@ -26,6 +27,7 @@ export interface CampaignProgress {
   approach?: Approach
   // Null keeps later ships at their assigned stations.
   escorts: (EscortRole | null)[]
+  escortStock?: Partial<Record<PurchasedEscort, number>>
   stage: number
   unlocked: number
   credits: number
@@ -217,14 +219,38 @@ export function developedEscorts(p: CampaignProgress) {
   return escortProjects.filter(role => p.equipment.includes(role.id))
 }
 
+export function escortReserve(p: CampaignProgress, id: PurchasedEscort) {
+  return (p.escortStock?.[id] ?? 0) - p.escorts.filter(role => role === id).length
+}
+
+export function assignPurchasedEscort(p: CampaignProgress, id: PurchasedEscort, index: number) {
+  if (!stations[index] || p.escorts[index] === id) return p
+  if (!p.escorts[index] && escortCount(p) >= rankAt(p.totalScore).escortLimit) return p
+  const escorts = [...p.escorts]
+  while (escorts.length <= index) escorts.push(null)
+  escorts[index] = id
+  if (escortReserve(p, id) > 0) return { ...p, escorts }
+  const { price } = escortShop.find(item => item.id === id)!
+  if (p.credits < price) return p
+  const escortStock = { ...p.escortStock, [id]: (p.escortStock?.[id] ?? 0) + 1 }
+  return { ...p, escorts, escortStock, credits: p.credits - price }
+}
+
 export function eligibleEscorts(p: CampaignProgress, roles: readonly unknown[]): CampaignProgress['escorts'] {
   const limit = rankAt(p.totalScore).escortLimit
   const developed = developedEscorts(p)
+  const remaining = { ...p.escortStock }
   const result: CampaignProgress['escorts'] = []
   let count = 0
   for (let i = 0; i < stations.length && count < limit; i++) {
     const role = roles[i]
-    const valid = role === 'guard' || role === 'aa' || role === 'torpedo' ? role : developed.find(item => item.id === role)?.id
+    const purchased = escortShop.find(item => item.id === role)?.id
+    if (purchased) {
+      const available = remaining[purchased] ?? 0
+      if (available <= 0) continue
+      remaining[purchased] = available - 1
+    }
+    const valid = role === 'guard' || role === 'aa' || role === 'torpedo' ? role : purchased ?? developed.find(item => item.id === role)?.id
     if (!valid) continue
     while (result.length < i) result.push(null)
     result.push(valid)

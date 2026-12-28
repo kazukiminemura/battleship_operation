@@ -1,6 +1,10 @@
 import type { RushState } from '../simulation/types'
 import { CHAIN_TICKS, RUSH_TICKS } from '../simulation/rush'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
+import salvoIcon from './skills/salvo.svg'
+
+const salvo = typeof Image === 'undefined' ? undefined : new Image()
+if (salvo) salvo.src = salvoIcon
 
 const rushPanel = { x: 12, y: 148, w: 240, h: 60 }
 export const skillPanel = { x: rushPanel.x, y: rushPanel.y + rushPanel.h + 6, w: rushPanel.w, h: 78 }
@@ -31,7 +35,8 @@ export function drawRush(ctx: CanvasRenderingContext2D, rush: RushState, tick: n
   ctx.fillText('F', 14, 18)
   ctx.fillStyle = '#fff'
   ctx.font = 'bold 15px sans-serif'
-  ctx.fillText(active ? '装填速度 ×3' : rush.armed ? '目標捕捉待ち' : '一斉射撃', 38, 18)
+  if (salvo?.naturalWidth) ctx.drawImage(salvo, 36, 6, 24, 24)
+  ctx.fillText(active ? '装填速度 ×3' : rush.armed ? '目標捕捉待ち' : '一斉射撃', 66, 18)
   ctx.fillStyle = accent
   ctx.textAlign = 'right'
   ctx.fillText(status, w - 9, 18)

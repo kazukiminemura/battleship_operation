@@ -483,3 +483,43 @@ test('VP markers match the palette, selection, plan and defense help', async ({ 
   await expect(gun).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('vp-markers-mobile.png') })
 })
+
+test('plan selects a battleship turret at the housing edge and barrel tip', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 940 })
+  await openBattleshipWithGallery(page)
+  const guns = page.locator('button.sd-hlg-component--weapon[aria-label^="46cm"]')
+  await expect(guns).toHaveCount(3)
+  const map = page.locator('canvas.sd-placement-map')
+  await expect(page.locator('.sd-hlg-cell[data-vacant]').first()).toBeVisible()
+  await expect.poll(() => map.evaluate(el => {
+    const canvas = el as HTMLCanvasElement
+    const bounds = canvas.getBoundingClientRect()
+    const ctx = canvas.getContext('2d')!
+    const hardware = document.querySelectorAll('.sd-weapon-hits rect')
+    return hardware.length > 0 && Array.from(hardware).every(item => {
+      const box = item.getBoundingClientRect()
+      const x = (box.left + box.width / 2 - bounds.left) * canvas.width / bounds.width
+      const y = (box.top + box.height / 2 - bounds.top) * canvas.height / bounds.height
+      return ctx.getImageData(x, y, 1, 1).data[3] === 0
+    })
+  })).toBe(true)
+  await page.screenshot({ path: info.outputPath('deck-vacancies.png') })
+  const outlines = page.locator('.sd-plan-equipment [data-outline="weapon"]')
+  for (const index of [0, 2]) {
+    const gun = guns.nth(index)
+    const pivot = (await gun.boundingBox())!
+    const drawing = (await outlines.nth(index).boundingBox())!
+    const x = index === 0 ? drawing.x + drawing.width - 2 : drawing.x + 2
+    expect(x < pivot.x || x > pivot.x + pivot.width).toBe(true)
+    await page.mouse.click(x, drawing.y + drawing.height / 2)
+    await expect(gun).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await expect(gun).toHaveAttribute('aria-pressed', 'false')
+    const housing = (await outlines.nth(index).boundingBox())!
+    const button = (await gun.boundingBox())!
+    await page.mouse.click(button.x + button.width / 2, housing.y + housing.height * .18)
+    await expect(gun).toHaveAttribute('aria-pressed', 'true')
+    await page.screenshot({ path: info.outputPath('turret-' + index + '.png') })
+    await page.keyboard.press('Escape')
+  }
+})

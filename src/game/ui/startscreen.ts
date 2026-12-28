@@ -69,9 +69,10 @@ export class StartScreen {
     this.showLevel(level)
   }
 
-  setExercise(begin: (units: number) => void) {
+  setExercise(begin: (units?: number, wave?: boolean) => void) {
     const dialog = this.exerciseDialog
-    const input = dialog.querySelector('input')!
+    const input = dialog.querySelector<HTMLInputElement>('#exercise-size')!
+    const wave = dialog.querySelector<HTMLInputElement>('#exercise-wave')!
     input.min = String(MIN_MAP_SHIPS)
     input.max = input.value = String(MAX_MAP_SHIPS)
     const hint = dialog.querySelector('output')!
@@ -88,7 +89,7 @@ export class StartScreen {
     dialog.querySelector('form')!.addEventListener('submit', e => {
       e.preventDefault()
       dialog.close()
-      begin(input.valueAsNumber)
+      begin(input.valueAsNumber, wave.checked)
     })
   }
 

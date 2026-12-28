@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { prepareGunPitch } from './gun-pitch'
+import { funnelOutlets } from './funnel-smoke'
 
 // Tactical-scale ships share a reduced copy of their actual ship. Collapse
 // sub-pixel details in local coordinates, keeping each turret on its own pivot.
@@ -47,9 +48,16 @@ function compactMesh(root: THREE.Group, cell: number) {
   return new THREE.Mesh(geometry, paint)
 }
 
-export function tacticalShip(source: THREE.Group): THREE.Group {
+export function tacticalShip(source: THREE.Group, distant = false): THREE.Group {
   source.updateMatrixWorld(true)
   const result = source.clone(false)
+  result.userData.funnelOutlets = funnelOutlets(source)
+  // At this distance even a main turret is only a few pixels across. Keep
+  // the actual silhouette but draw the entire ship as one shared mesh.
+  if (distant) {
+    result.add(compactMesh(source, source.userData.waterlineLength / 42))
+    return result
+  }
   // Keep independent Blender yaw/pitch axes. Bake only their fixed parent
   // transforms so the same combat angles can be applied at both detail levels.
   for (const axis of [...source.getObjectsByProperty('name', 'aa-yaw'), ...source.getObjectsByProperty('name', 'drill-rotor')]) {

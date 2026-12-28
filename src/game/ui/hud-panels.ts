@@ -3,9 +3,11 @@ import { weaponIndexForSlot } from '../simulation/player-commands'
 import { isAnchoredMine, mineKind } from '../simulation/mines'
 import { depthChargeRadius, isDepthCharge } from '../simulation/depth-charge'
 import { isDebugBattery } from '../data/debug-batteries'
+import { WAVE_CANNON_ID } from '../data/extended-weapons'
 import { phaseFor } from '../data/campaign-phases'
 import { MAX_WEAPON_SLOTS, type ShipEntity, type WeaponType, type SpeedLevel } from '../simulation/types'
 import { fitText, roundRect } from '../rendering/canvas-utils'
+import { waveChargeHint, waveStatus, waveStopLabel } from '../rendering/aim-reticle'
 import { SPEED_LEVEL_LABEL, SPEED_LEVEL_ORDER, KNOTS_PER_UNIT } from '../simulation/movement'
 import { firesImmediately } from '../simulation/firing-arcs'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
@@ -121,7 +123,8 @@ export function drawTopBar(
     const isAuto = weapon?.autoFire ?? false
     const mine = mineKind(weapon?.id)
     const fault = weaponFault(player, index)
-    const ready = !fault && weapon && weapon.ammo > 0 && weapon.cooldownTick <= 0 && player.hp > 0
+    const wave = waveStatus(weapon, state.tick, fault)
+    const ready = !wave && !fault && weapon && weapon.ammo > 0 && weapon.cooldownTick <= 0 && player.hp > 0
 
     // slot bg
     ctx.fillStyle = isSelected ? '#113e48' : '#102638'
@@ -141,7 +144,7 @@ export function drawTopBar(
     ctx.fillText(`[${i + 1}] ${weaponLabel(weapon)}`, x + 6, slotY + 17)
 
     ctx.font = isDebugBattery(weapon?.id) ? 'bold 12px sans-serif' : '10px monospace'
-    ctx.fillStyle = ready ? '#ffcb71' : weapon ? '#cbd5e1' : '#7f99ae'
+    ctx.fillStyle = wave?.color ?? (ready ? '#ffcb71' : weapon ? '#cbd5e1' : '#7f99ae')
     ctx.fillText(fitText(ctx, weapon?.name ?? '未装備', slotW - 12), x + 6, slotY + 31)
 
     // ammo
@@ -165,8 +168,8 @@ export function drawTopBar(
     const cdRatio = weapon && weapon.cooldownTick > 0 ? weapon.cooldownTick / cdMax : 0
     ctx.fillStyle = '#1e293b'
     ctx.fillRect(x + 6, slotY + 49, slotW - 12, 4)
-    ctx.fillStyle = cdRatio > 0 ? '#f59e0b' : '#22c55e'
-    ctx.fillRect(x + 6, slotY + 49, (slotW - 12) * (cdRatio > 0 ? 1 - cdRatio : 1), 4)
+    ctx.fillStyle = wave?.color ?? (cdRatio > 0 ? '#f59e0b' : '#22c55e')
+    ctx.fillRect(x + 6, slotY + 49, (slotW - 12) * (wave?.progress ?? 1 - cdRatio), 4)
 
     // AUTO/MAN toggle
     const btnX = x + 6
@@ -185,8 +188,9 @@ export function drawTopBar(
     ctx.fillText(!weapon ? 'EMPTY' : isAuto ? '● AUTO' : '○ MAN', btnX + btnW / 2, btnY + 11)
     ctx.textAlign = 'left'
 
-    ctx.fillStyle = !weapon ? '#8fa4b8' : fault || weapon.ammo === 0 ? '#f87171' : cdRatio > 0 ? '#e9bd69' : '#b9d78d'
-    const status = !weapon ? '—' : weapon.ammo <= 0 ? '弾薬なし' : fault ? fault : cdRatio > 0 ? '装填中'
+    ctx.fillStyle = wave?.color ?? (!weapon ? '#8fa4b8' : fault || weapon.ammo === 0 ? '#f87171' : cdRatio > 0 ? '#e9bd69' : '#b9d78d')
+    const status = !weapon ? '—' : wave ? wave.label : weapon.ammo <= 0 ? '弾薬なし' : fault ? fault : cdRatio > 0 ? '装填中'
+      : weapon.id === WAVE_CANNON_ID ? waveChargeHint
       : mine ? '敷設準備完了' : firesImmediately(player.id, weapon.type) ? '射撃準備完了' : '装填済み'
     ctx.fillText(status, x + 6, slotY + 91, slotW - 12)
     // A simple original equipment silhouette, rather than a borrowed icon.
@@ -287,10 +291,11 @@ function drawHullSectionStatus(ctx: CanvasRenderingContext2D, player: ShipEntity
 }
 
 function drawSpeedIndicator(ctx: CanvasRenderingContext2D, player: ShipEntity, x: number, y: number): void {
-  const level = player.speedLevel
+  const stopped = player.weapons.some(w => w.waveCharge)
+  const level = stopped ? 'stop' : player.speedLevel
   const knots = Math.abs(player.speed * KNOTS_PER_UNIT)
   const targetKnots = Math.abs(player.targetSpeed * KNOTS_PER_UNIT)
-  const label = SPEED_LEVEL_LABEL[level]
+  const label = stopped ? waveStopLabel : SPEED_LEVEL_LABEL[level]
 
   // level label color
   const levelColor: Record<SpeedLevel, string> = {
@@ -301,13 +306,13 @@ function drawSpeedIndicator(ctx: CanvasRenderingContext2D, player: ShipEntity, x
     reverse: '#a78bfa',
   }
   ctx.font = 'bold 12px monospace'
-  ctx.fillStyle = levelColor[level]
+  ctx.fillStyle = stopped ? '#ffd48c' : levelColor[level]
   ctx.fillText(label, x, y)
 
   const barW = 140
   ctx.font = '11px monospace'
   ctx.fillStyle = '#adc6d7'
-  ctx.fillText(`${knots.toFixed(1)} kt → ${targetKnots.toFixed(0)} kt`, x, y + 13, barW)
+  ctx.fillText(stopped ? `${knots.toFixed(1)} kt` : `${knots.toFixed(1)} kt → ${targetKnots.toFixed(0)} kt`, x, y + 13, barW)
 
   const barH = 4
   const totalLevels = SPEED_LEVEL_ORDER.length

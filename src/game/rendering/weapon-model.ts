@@ -12,16 +12,18 @@ import { barrelCount, barrelPitch } from './barrel-layout'
 import { firingArcForWeapon } from '../simulation/firing-arcs'
 import { isDepthCharge } from '../simulation/depth-charge'
 
+// Rigid batches discard UVs. Keep their finishes uniform and distinguish
+// dielectric marine paint from exposed machined steel by reflected light.
 export const MATERIALS = {
-  hull: new THREE.MeshStandardMaterial({ color: 0x59666a, roughness: 0.76, metalness: 0.18 }),
-  armor: new THREE.MeshStandardMaterial({ color: 0x303a3e, roughness: 0.48, metalness: 0.52 }),
-  metal: new THREE.MeshStandardMaterial({ color: 0x56636a, roughness: 0.5, metalness: 0.48 }),
-  dark: new THREE.MeshStandardMaterial({ color: 0x12181c, roughness: 0.48, metalness: 0.55 }),
-  glass: new THREE.MeshStandardMaterial({ color: 0x223f49, roughness: 0.17, metalness: 0.65 }),
+  hull: new THREE.MeshStandardMaterial({ color: 0x606d72, roughness: .74, metalness: .05 }),
+  armor: new THREE.MeshStandardMaterial({ color: 0x354147, roughness: .65, metalness: .14 }),
+  metal: new THREE.MeshStandardMaterial({ color: 0x75828a, roughness: .46, metalness: .7 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x182125, roughness: .6, metalness: .34 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x183441, roughness: .17, metalness: .04 }),
   selection: new THREE.MeshBasicMaterial({ color: 0xf4cf6a, transparent: true, opacity: 0.78 }),
-  torpedo: new THREE.MeshStandardMaterial({ color: 0x4c5555, roughness: 0.72, metalness: 0.25 }),
-  aa: new THREE.MeshStandardMaterial({ color: 0x505a57, roughness: 0.72, metalness: 0.25 }),
-  missile: new THREE.MeshStandardMaterial({ color: 0x515b5c, roughness: 0.72, metalness: 0.25 }),
+  torpedo: new THREE.MeshStandardMaterial({ color: 0x4c5555, roughness: .67, metalness: .13 }),
+  aa: new THREE.MeshStandardMaterial({ color: 0x505a57, roughness: .75, metalness: .1 }),
+  missile: new THREE.MeshStandardMaterial({ color: 0x515b5c, roughness: .69, metalness: .12 }),
 }
 
 export const MOUNT_LENGTH_SCALE = 0.42

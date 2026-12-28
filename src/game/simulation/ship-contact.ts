@@ -3,7 +3,7 @@ import type { ShipEntity } from './types'
 
 export function shipContactDimensions(ship: ShipEntity): { length: number; beam: number } {
   const shape = SHIP_SHAPES[ship.templateId] ?? 'destroyer'
-  const length = modelDimensions(ship.templateId, shape, ship.armorBonus).l * worldUnitsPerMetre(shape)
+  const length = modelDimensions(ship.templateId, shape, ship.armorBonus).l * worldUnitsPerMetre(shape) * (ship.superweaponScale ?? 1)
   return { length, beam: length / shipLengthToBeam(shape, ship.templateId) }
 }
 

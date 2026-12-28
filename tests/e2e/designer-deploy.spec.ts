@@ -236,7 +236,7 @@ test('a cleared ten-stage save unlocks the first coastal mission only', async ({
 test('grand marshal can fill and reload nine escort stations', async ({ page }, info) => {
   await page.addInitScript(() => {
     const key = 'battleship-campaign-v1'
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ totalScore: 999_999_999 }))
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ totalScore: 999_999_999, equipment: ['escort-1'] }))
   })
   await openPort(page)
   await page.locator('.port-rank').click()
@@ -247,7 +247,7 @@ test('grand marshal can fill and reload nine escort stations', async ({ page }, 
   await page.screenshot({ path: info.outputPath('marshal.png') })
   await page.keyboard.press('Escape')
   await page.locator('[data-panel="fleet"]').click()
-  const add = page.locator('[data-escort="guard"]')
+  const add = page.locator('[data-escort="escort-1"]')
   for (let i = 0; i < 9; i++) await add.click()
   await expect(add).toBeDisabled()
   await openPort(page)
@@ -260,25 +260,55 @@ test('grand marshal can fill and reload nine escort stations', async ({ page }, 
   await expect(add).toBeEnabled()
 })
 
-test('place, swap and move escorts in any of nine stations at the initial rank', async ({ page }, info) => {
+const legacyButtons = '[data-escort="guard"], [data-escort="aa"], [data-escort="torpedo"]'
+
+test('legacy escorts can move and be removed without restoring the old buttons', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'battleship-campaign-v1'
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ escorts: ['guard'] }))
+  })
   await openPort(page)
   const fleet = page.locator('[data-panel="fleet"]')
   await fleet.click()
+  await page.locator('[data-station="0"]').click()
+  await expect(page.locator(legacyButtons)).toHaveCount(0)
+  await expect(page.getByText(/交代・解除すると再追加できません/)).toBeVisible()
+  const last = page.locator('[data-station="8"]')
+  await last.click()
+  await expect(last).toContainText('護衛艦')
+  await last.click()
+  await page.getByRole('button', { name: '外す', exact: true }).click()
+  await openPort(page)
+  await fleet.click()
+  await expect(page.locator('[data-station][data-filled=true]')).toHaveCount(0)
+  await expect(page.locator(legacyButtons)).toHaveCount(0)
+})
+
+test('place, swap and move escorts in any of nine stations at the initial rank', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const key = 'battleship-campaign-v1'
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ credits: 5000 }))
+  })
+  await openPort(page)
+  const fleet = page.locator('[data-panel="fleet"]')
+  await fleet.click()
+  await expect(page.locator('.sd-escort-options')).toHaveCount(0)
+  await expect(page.locator(legacyButtons)).toHaveCount(0)
   const cell = (n: number) => page.locator(`[data-station="${n - 1}"]`)
   const role = (id: string) => page.locator(`[data-escort="${id}"]`)
   await cell(9).click()
-  await role('guard').click()
+  await role('destroyer').click()
   await cell(4).click()
-  await role('aa').click()
-  await role('torpedo').click()
-  await expect(role('guard')).toBeDisabled()
+  await role('lightCruiser').click()
+  await role('cruiser').click()
+  await expect(role('destroyer')).toBeDisabled()
   await cell(9).click()
   await cell(4).click()
-  await expect(cell(4)).toContainText('護衛艦')
+  await expect(cell(4)).toContainText('駆逐艦')
   await cell(4).click()
   await cell(7).click()
   await cell(7).click()
-  await role('torpedo').click()
+  await role('cruiser').click()
   await cell(1).click()
   await page.getByRole('button', { name: '外す', exact: true }).click()
   await openPort(page)
@@ -286,13 +316,13 @@ test('place, swap and move escorts in any of nine stations at the initial rank',
   await fleet.click()
   await expect(cell(1)).toContainText('空き')
   await expect(cell(4)).toContainText('空き')
-  await expect(cell(7)).toContainText('雷撃艦')
-  await expect(cell(9)).toContainText('防空艦')
+  await expect(cell(7)).toContainText('重巡洋艦')
+  await expect(cell(9)).toContainText('軽巡洋艦')
   await page.screenshot({ path: info.outputPath('stations.png') })
   await page.setViewportSize({ width: 390, height: 844 })
   await cell(9).click()
   await cell(8).click()
-  await expect(cell(8)).toContainText('防空艦')
+  await expect(cell(8)).toContainText('軽巡洋艦')
   await expect(cell(9)).toContainText('空き')
 })
 
@@ -302,7 +332,7 @@ test('a saved three-ship escort joins the stage 20 battle against the carrier', 
   await accelerateBattle(page, 1)
   await page.addInitScript(() => {
     if (!localStorage.getItem('battleship-campaign-v1')) {
-      localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 20, unlocked: 20 }))
+      localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 20, unlocked: 20, escorts: ['guard', 'aa', 'torpedo'] }))
     }
     const draw = CanvasRenderingContext2D.prototype.fillText
     CanvasRenderingContext2D.prototype.fillText = function (label, x, y, maxWidth) {
@@ -313,8 +343,10 @@ test('a saved three-ship escort joins the stage 20 battle against the carrier', 
   })
   await openPort(page)
   await page.locator('[data-panel="fleet"]').click()
-  for (const role of ['guard', 'aa', 'torpedo']) await page.locator('[data-escort="' + role + '"]').click()
-  await expect(page.locator('[data-escort="guard"]')).toBeDisabled()
+  await expect(page.locator(legacyButtons)).toHaveCount(0)
+  await expect(page.locator('[data-station="0"]')).toContainText('護衛艦')
+  await expect(page.locator('[data-station="1"]')).toContainText('防空艦')
+  await expect(page.locator('[data-station="2"]')).toContainText('雷撃艦')
   await openPort(page)
   await expect(page.locator('[data-panel="fleet"]')).toContainText(/3\s*\/\s*3/)
   await page.getByRole('button', { name: '出撃', exact: true }).click()

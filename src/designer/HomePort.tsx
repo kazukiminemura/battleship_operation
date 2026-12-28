@@ -6,7 +6,7 @@ import { gameLevels } from '../game/campaign/game-level'
 import { difficultyOf } from '../game/campaign/career'
 import { campaignStory } from '../game/data/campaign-story'
 import { approachLabels } from '../game/ui/approach-labels'
-import { portActionLabel, stations, type Station } from './StationNav'
+import { portActionLabel, stations, StationIcon, type Station } from './StationNav'
 import './HomePort.css'
 
 interface Props {
@@ -61,10 +61,7 @@ export function HomePort({ progress, ship, flagship, guide, recommended, speed, 
   return <main className="home-port">
     <header>
       <h1>
-        <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="16" cy="6" r="3" />
-          <path d="M16 9v20 M9 13h14 M3 18q2 9 13 11 11-2 13-11 M3 23v-5l5 2 M29 23v-5l-5 2" />
-        </svg>
+        <StationIcon name="port" />
         母港 <small>HOME PORT</small>
       </h1>
       <OfficerRank rank={rank} />
@@ -75,9 +72,9 @@ export function HomePort({ progress, ship, flagship, guide, recommended, speed, 
     {flagship}
     {guide}
     <nav aria-label="母港施設">
-      {stations.map(([key, title, icon]) =>
+      {stations.map(([key, title]) =>
         <button key={key} data-panel={key} data-recommended={recommended === key} type="button" aria-label={title} onClick={() => onSelect(key)}>
-          <svg viewBox="0 0 32 32" aria-hidden="true" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" fill="none"><path d={icon} /></svg>
+          <StationIcon name={key} />
           <span>{title}</span>
           {key === 'fleet' && <small>{escortCount(progress)}/{rank.escortLimit}</small>}
         </button>)}

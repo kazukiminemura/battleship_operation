@@ -24,9 +24,9 @@ export const SHIP_DIMS: Record<string, { l: number; w: number; h: number }> = {
 }
 
 /** Returns ship dimensions scaled by armor grade (armorBonus 0→100 yields +0%→+20% size). */
-export function scaledShipDims(templateId: string, armorBonus = 0): { l: number; w: number; h: number } {
+export function scaledShipDims(templateId: string, armorBonus = 0, size = 1): { l: number; w: number; h: number } {
   const base = SHIP_DIMS[templateId] ?? { l: 100, w: 22, h: 12 }
-  const s = 1 + armorBonus * 0.002
+  const s = size * (1 + armorBonus * 0.002)
   return { l: base.l * s, w: base.w * s, h: base.h * s }
 }
 
@@ -124,7 +124,8 @@ export function worldUnitsPerMetre(shape: ShipShapeClass): number {
 
 /** Keep legacy weapon origins on the original ships. The enlarged models use
  * their actual waterline footprint for launchers without a traversing turret. */
-export function weaponMountDimensions(templateId: string): { l: number; w: number } {
+export function weaponMountDimensions(templateId: string, multiplier = 1): { l: number; w: number } {
+  if (multiplier !== 1) return scaledShipDims(templateId, 0, multiplier)
   const size = enlarged.get(templateId)
   if (!size) return SHIP_DIMS[templateId] ?? { l: 100, w: 22 }
   const scale = worldUnitsPerMetre(SHIP_SHAPES[templateId]!)
@@ -132,8 +133,8 @@ export function weaponMountDimensions(templateId: string): { l: number; w: numbe
 }
 
 /** Converts unscaled, ship-local kit positions to combat world distances. */
-export function combatModelScale(templateId: string): number {
-  return visualScaleForShip(SHIP_SHAPES[templateId] ?? 'destroyer') / MODEL_UNIT_SCALE
+export function combatModelScale(templateId: string, multiplier = 1): number {
+  return multiplier * visualScaleForShip(SHIP_SHAPES[templateId] ?? 'destroyer') / MODEL_UNIT_SCALE
 }
 
 /** Legacy mounts shared by rendering and simulation. Unassigned slots have

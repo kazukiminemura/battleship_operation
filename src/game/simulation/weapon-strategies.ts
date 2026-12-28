@@ -2,7 +2,7 @@ import { weaponRange } from '../data/weapon-range'
 import { standardTorpedoReloadSeconds as torpedoReload } from '../data/default-armament'
 import { galleryGuns } from '../data/yamato-aa'
 import { gunReloadSeconds, machineGunSpeed, muzzleSpeedMps } from '../data/gun-sizes'
-import { extendedWeapons, gunFlight, projectileFlight, reloadTicks, traceFor } from '../data/extended-weapons'
+import { extendedWeapons, gunFlight, projectileFlight, reloadTicks, traceFor, WAVE_CANNON_ID } from '../data/extended-weapons'
 import { mainGunRange } from '../data/main-gun-range'
 import { addGunMountAliases, ballisticProfile } from './gun-profiles'
 import { triple500 } from '../data/debug-batteries'
@@ -83,7 +83,12 @@ export const WEAPON_AIM_ERRORS: Record<WeaponType, number> = {
   missile: 130,
 }
 
+const waveRange = weaponRange(WAVE_CANNON_ID)!
 const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
+  [WAVE_CANNON_ID]: {
+    ...projectileFlight(waveRange, waveRange), cooldown: reloadTicks(12), maxHeight: 0,
+    damageMin: 620 * .85, damageMax: 620 * 1.15, hitRadius: 24,
+  },
   'weapon.torpedo.533mm.basic': { cooldown: reloadTicks(torpedoReload.basic533) },
   'weapon.missile.rocket.20cm': { speed: 12, cooldown: reloadTicks(12) },
   'weapon.missile.dimension': { cooldown: reloadTicks(18) },

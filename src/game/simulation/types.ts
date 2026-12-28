@@ -40,6 +40,13 @@ export interface WeaponState extends WeaponMount {
   type: WeaponType
   mounts?: WeaponMount[]
   cooldownTick: number
+  waveCharge?: { startedAt: number; fireAt: number; target: Vec3 }
+  waveBeam?: {
+    startedAt: number
+    endsAt: number
+    aimDistance: number
+    emitters: { index: number; barrel: number; direction: Vec3; pulseDamage: number; hit?: boolean }[]
+  }
   /** Remaining post-reload wait for automatic fire only. */
   autoFireDelayTicks?: number
   reloadRate?: number
@@ -54,6 +61,7 @@ export interface ShipEntity {
   barrier?: number
   lastDrillTick?: number
   damageControl?: import('./damage-control').DamageControl
+  superweaponScale?: number
   superweapon?: '疾風' | '天蓋' | '大和城'
   directHits?: Partial<Record<'艦首' | '艦尾' | '左舷' | '右舷', number>>
   brokenSection?: '機関' | '飛行甲板' | '誘導弾発射機'

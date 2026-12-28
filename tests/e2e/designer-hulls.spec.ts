@@ -19,7 +19,11 @@ for (const [shipClass, hull, main, count] of [
     await expect(page.locator('.sd-design-status')).toContainText('装備費 0')
     if (national) {
       await page.getByRole('button', { name: '3Dドック' }).click()
-      await expect(page.locator('.sd-root--design canvas').first()).toBeVisible()
+      await expect(page.locator('.sd-center .sd-3d-preview-stage')).toBeVisible()
+      await expect(page.locator('.sd-center .sd-drawing-tools')).toBeHidden()
+      const center = (await page.locator('.sd-center').boundingBox())!
+      const dock = (await page.locator('.sd-3d-preview-stage').boundingBox())!
+      expect(dock.height).toBeGreaterThan(center.height * .7)
       await page.screenshot({ path: info.outputPath('factory-dock.png') })
     }
     await page.locator('.sd-btn-deploy').click()
@@ -362,4 +366,24 @@ test('fit the giant drill inside both design views', async ({ page }, info) => {
     expect(bounds).toBeCloseTo(1248, -1)
   }
   await page.screenshot({ path: info.outputPath('drawings.png') })
+})
+
+test('side and plan share the same hull scale and horizontal origin', async ({ page }, info) => {
+  const drill = 'hull.national.jp.bb.megadrill'
+  await page.addInitScript(id => localStorage.setItem('battleship-campaign-v1',
+    JSON.stringify({ shipClass: 'battleship', nationalHulls: [...[1, 2, 3, 4].map(n => 'hull.national.jp.bb.' + n), id] })), drill)
+  await page.setViewportSize({ width: 1500, height: 810 })
+  await openDesigner(page)
+  for (const id of ['hull.destroyer.basic', 'hull.battleship.basic', drill]) {
+    await selectHull(page, id)
+    const positions = await page.evaluate(() => {
+      const measure = (selector: string) => {
+        const matrix = document.querySelector<SVGSVGElement>(selector)!.getScreenCTM()!
+        return [20, 500, 980].map(x => new DOMPoint(x, 0).matrixTransform(matrix).x)
+      }
+      return { side: measure('.sd-blueprint > svg'), plan: measure('.sd-plan-equipment') }
+    })
+    await page.screenshot({ path: info.outputPath(id + '.png') })
+    positions.side.forEach((x, i) => expect.soft(Math.abs(x - positions.plan[i]!), id).toBeLessThan(1))
+  }
 })

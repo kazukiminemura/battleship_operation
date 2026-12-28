@@ -64,6 +64,7 @@ function main(): void {
   const params = new URLSearchParams(window.location.search)
   const debugMapEnabled = params.get('debug') === 'map'
   const debugHayate = debugMapEnabled && params.get('ship') === 'hayate'
+  let exerciseWave = debugMapEnabled && !debugHayate && params.get('weapon') === 'wave'
   const requestedUnits = debugMapEnabled && params.get('units')
   let exerciseUnits = requestedUnits ? Number(requestedUnits) : undefined
   let debugMode = debugMapEnabled
@@ -197,7 +198,7 @@ function main(): void {
   const updateCampaign = (next: CampaignProgress) => {
     const saved = saveProgress(next)
     // Keep payment and ownership together if the browser refuses the purchase.
-    if (!saved && next.armaments !== campaign.armaments) return false
+    if (!saved && (next.armaments !== campaign.armaments || next.escortStock !== campaign.escortStock)) return false
     campaign = next
     currentStage = next.stage
     return saved
@@ -214,7 +215,8 @@ function main(): void {
   let paused           = false
   let pauseRegions: PauseRegion[] = []
   let state: CombatState = debugMode
-    ? withTurretGeometry(createDebugState(debugHayate ? 'destroyer' : 'battleship', debugHayate ? HAYATE_ID : undefined, exerciseUnits))
+    ? withTurretGeometry(createDebugState(debugHayate ? 'destroyer' : 'battleship', debugHayate ? HAYATE_ID : undefined,
+      exerciseUnits, exerciseWave))
     : createInitialState(selectedShip, currentStage)
 
   // ── Screen manager (owns mode state machine + screen lifecycle) ───────────
@@ -298,8 +300,9 @@ function main(): void {
     enterCombat(BASE_SEED + currentStage * 1009)
   }
 
-  const beginDebugCombat = (units?: number): void => {
+  const beginDebugCombat = (units?: number, wave = false): void => {
     exerciseUnits = units
+    exerciseWave = wave
     paused = false
     if (!debugMode) {
       normalShip = selectedShip
@@ -307,10 +310,10 @@ function main(): void {
     }
     debugMode = true
     reward = undefined
-    const hayate = selectedTemplateId === HAYATE_ID
+    const hayate = !wave && selectedTemplateId === HAYATE_ID
     selectedShip = hayate ? 'destroyer' : 'battleship'
     input.clearWeaponSelection()
-    state = withTurretGeometry(createDebugState(selectedShip, hayate ? HAYATE_ID : undefined, exerciseUnits))
+    state = withTurretGeometry(createDebugState(selectedShip, hayate ? HAYATE_ID : undefined, exerciseUnits, wave))
 
     currentStage = state.stage
     enterCombat(BASE_SEED + 99099)
@@ -341,7 +344,7 @@ function main(): void {
   const applyResultAction = (action: ResultAction | null): void => {
     if (action === 'title' || (debugMode && action === 'retry')) sound.playButton()
     if (debugMode && action === 'retry') {
-      beginDebugCombat(exerciseUnits)
+      beginDebugCombat(exerciseUnits, exerciseWave)
     } else if (action === 'next' || action === 'retry') {
       openDesigner(true)
     } else if (action === 'title') {

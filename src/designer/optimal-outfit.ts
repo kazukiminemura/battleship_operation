@@ -15,7 +15,7 @@ import {
 } from './hlg-system'
 import { inDesignArea } from './design-area'
 import { arrangeMachinery } from './arrange-machinery'
-import { arrangeOutfit } from './arrange-outfit'
+import { arrangeOutfit, needsBowRefit } from './arrange-outfit'
 import { quickOutfit } from './quick-outfit'
 import { isTorpedoRack, mountedWeight, nextAvailableWeaponSlot } from './hlg-slots'
 import { gunObstructions } from './gun-obstructions'
@@ -247,15 +247,24 @@ export function optimalOutfit(hull: HullCatalogEntry, current: HLGDesign, availa
   const equipped = fillAuxiliary(hull, design, parts, true)
   const upgraded = fixed ? equipped : upgradeGroups(hull, equipped, weapons, false)
   function finish(candidate: HLGDesign, mode: OutfitMode): Outfit {
+    const design = finalize(candidate, mode)
+    if (needsBowRefit(hull, design)) {
+      const aligned = arrangeOutfit(hull, design, true)
+      if (aligned && !needsBowRefit(hull, aligned) && hasOperatingPower(calculateHLGStats(hull, aligned)) &&
+        gunObstructions(hull, aligned).size <= gunObstructions(hull, design).size) return { design: aligned, mode }
+    }
+    return { design, mode }
+  }
+  function finalize(candidate: HLGDesign, mode: OutfitMode) {
     if (fixed) {
       // Secure a working battery first. Never sacrifice mounts for a heavier model.
       const refit = upgradeGroups(hull, fillArmament(hull, candidate, mode), weapons, true)
-      return { design: fillAuxiliary(hull, refit, parts), mode }
+      return fillAuxiliary(hull, refit, parts)
     }
     const fitted = fit(fillAuxiliary(hull, candidate, parts))
     const aligned = arrangeMachinery(hull, fitted, true)
     const layout = aligned && hasOperatingPower(calculateHLGStats(hull, aligned)) ? aligned : fitted
-    return { design: fillArmament(hull, layout, mode), mode }
+    return fillArmament(hull, layout, mode)
   }
   function fit(equipped: HLGDesign) {
     // Prototype plans retain their researched engine set unless exhaust needs consolidation.

@@ -2,6 +2,7 @@ import { armamentProfile } from './armament-profile'
 import { usesStarterBatteries } from '../game/data/default-armament'
 import { GUN_MOUNT_HEIGHTS } from '../game/data/gun-mount-geometry'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
+import { ballisticProfile } from '../game/simulation/gun-profiles'
 import { firingArcForWeapon } from '../game/simulation/firing-arcs'
 import { cellToMount } from './gun-clearance'
 import { gunObstructions } from './gun-obstructions'
@@ -22,14 +23,47 @@ function matchingPairs(mounts: Component[]) {
   return { pairs, singles }
 }
 
-// Refit the chosen inventory without changing slot membership or firing order.
-export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign, keepSystems = false): HLGDesign | null {
-  const compact = usesStarterBatteries(hull.templateId) ? arrange(hull, design, true, keepSystems) : null
-  if (compact?.clear) return compact.design
-  return arrange(hull, design, false, keepSystems)?.design ?? compact?.design ?? null
+function caliber(gun: Component) {
+  return ballisticProfile(gun.partId.replace('part.weapon.', ''))?.caliber ?? 0
 }
 
-function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean, keepSystems: boolean) {
+function mainGuns(design: HLGDesign) {
+  return design.components.filter(c => HLG_PART_BY_ID[c.partId]?.type === 'gun').sort((a, b) => a.cell.r - b.cell.r)
+}
+
+function forwardCount(hull: HullCatalogEntry, count: number) {
+  return armamentProfile(hull).flightDeck === 'aft' ? count : Math.ceil(count / 2)
+}
+
+function strongestFirst(a: Component, b: Component) {
+  return caliber(b) - caliber(a) || (b.barrels ?? 1) - (a.barrels ?? 1)
+}
+
+// Late slot upgrades can change calibers after the battery has been positioned.
+export function needsBowRefit(hull: HullCatalogEntry, design: HLGDesign) {
+  const guns = mainGuns(design)
+  const forward = forwardCount(hull, guns.length)
+  return guns.some((gun, i) => (gun.rotation === 0) !== (i < forward) ||
+    (i > 0 && strongestFirst(guns[i - 1]!, gun) > 0))
+}
+
+// Keep slot membership and firing order intact. If the bow is too narrow,
+// retry the original order before sacrificing any of the requested battery.
+export function arrangeOutfit(hull: HullCatalogEntry, design: HLGDesign, keepSystems = false): HLGDesign | null {
+  const original = mainGuns(design)
+  const preferred = [...original].sort(strongestFirst)
+  function fit(guns: Component[]) {
+    const compact = usesStarterBatteries(hull.templateId) ? arrange(hull, design, true, keepSystems, guns) : null
+    if (compact?.clear) return compact
+    return arrange(hull, design, false, keepSystems, guns) ?? compact
+  }
+  const result = fit(preferred)
+  if (result?.clear || preferred.every((gun, i) => gun === original[i])) return result?.design ?? null
+  const fallback = fit(original)
+  return fallback?.clear ? fallback.design : result?.design ?? fallback?.design ?? null
+}
+
+function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean, keepSystems: boolean, guns: Component[]) {
   const spec = hlgGridSpec(hull)
   const profile = armamentProfile(hull)
   const { centerC, lengthCells, beamCells } = spec
@@ -38,7 +72,9 @@ function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean, ke
   const row = (fraction: number) => spec.topR + Math.round(fraction * (lengthCells - 1) - .5)
 
   // Validate both sides together, including the actual 3D barrel and deck clearances.
-  function place(items: Component[], fraction: number, rotation?: HLGRotation, gun = false) {
+  function place(items: Component[], fraction: number, rotation?: HLGRotation, bow?: boolean) {
+    const gun = bow !== undefined
+    const bridge = gun && placed.find(c => c.category === 'bridge')
     const target = row(fraction)
     let fallback: Component[] | undefined
     const offsets = items.length === 2
@@ -47,6 +83,8 @@ function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean, ke
         ? [.24, .36, .48].map(x => -Math.round(x * beamCells)) : [0]
     for (let d = 0; d <= Math.ceil(lengthCells * .16); d++) {
       for (const r of d ? [target - d, target + d] : [target]) {
+        if (gun && (r + .5 <= spec.topR + (lengthCells - 1) / 2) !== bow) continue
+        if (bridge && (r < bridge.cell.r) !== bow) continue
         for (const offset of offsets) for (const height of gun ? GUN_MOUNT_HEIGHTS : [0]) {
           const batch = items.map((item, i): Component => {
             const cell = { c: centerC + (i ? offset : -offset), r }
@@ -98,8 +136,7 @@ function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean, ke
     if (role && !place([rack], role === 'rocket' ? .03 : .975)) return null
   }
   // Start at the ends so inboard turrets can fire over the lower outer ones.
-  const guns = group('gun').sort((a, b) => a.cell.r - b.cell.r)
-  const forward = profile.flightDeck === 'aft' ? guns.length : Math.ceil(guns.length / 2)
+  const forward = forwardCount(hull, guns.length)
   function mainBattery() {
     for (const bow of [true, false]) {
       const battery = bow ? guns.slice(0, forward) : guns.slice(forward).reverse()
@@ -109,7 +146,7 @@ function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean, ke
         const spread = hull.shipType === 'battleship' && battery.length >= 3
         const distance = compact && !profile.flightDeck ? .26 + rank * .06
           : profile.gunStart + rank * (hull.shipType === 'destroyer' ? .075 : spread ? .115 : .095)
-        if (!place([gun], bow ? distance : 1 - distance, 0, true)) return false
+        if (!place([gun], bow ? distance : 1 - distance, 0, bow)) return false
       }
     }
     return true
@@ -168,9 +205,10 @@ function arrange(hull: HullCatalogEntry, design: HLGDesign, compact: boolean, ke
         port.cell.c = centerC - distance
         starboard.cell.c = centerC + distance
       }
-      for (let step = 1; step < beamCells / 2 && blocked.size; step++) {
+      // The editable deck extends beyond the legacy ±1 mount coordinates.
+      for (let step = 1; step < centerC && blocked.size; step++) {
         for (const distance of [offset + step, offset - step]) {
-          if (distance <= 0 || distance > beamCells / 2) continue
+          if (distance <= 0 || distance > centerC) continue
           const candidateArc = arcAt(distance)
           if (candidateArc.center !== arc.center || candidateArc.width !== arc.width) continue
           move(distance)

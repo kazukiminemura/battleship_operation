@@ -8,7 +8,7 @@ import { bores, gunSizes } from '../game/data/gun-sizes'
 import { HLG_PART_BY_ID } from './hlg-system'
 import { ComparisonStats } from './ComparisonStats'
 import { WeaponPreview } from './WeaponPreview'
-import { ResearchIcon, projectIcons } from './ResearchIcon'
+import { ResearchIcon } from './ResearchIcon'
 import type { equipmentTrees } from './equipment-catalog'
 
 interface Props {
@@ -26,6 +26,7 @@ interface Props {
 const standardGuns = gunSizes().map(gun => ({
   ...gun, part: HLG_PART_BY_ID['part.weapon.weapon.gun.' + gun.key]!,
 }))
+const gunIcons = ['light', 'medium', 'heavy', 'long', 'super'] as const
 const families = [0, 1, 2, 4]
 
 const boreParts = bores.map(sizes => standardGuns.find(g => g.mm === sizes.at(-1) && g.length === 30)!.part)
@@ -58,7 +59,7 @@ export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherS
     const locked = !done && !!steps[0]!.requires && !owned(steps[0]!.requires)
     return <section ref={barrel ? lengths : undefined} key={node.id} className="sd-lab-stage" data-project={node.id} data-locked={locked}
       data-current={node.rewards.some(r => r.id === selected)} aria-label={node.name}>
-      <h3><ResearchIcon name={projectIcons.artillery[index]!} />{node.name}<small>{done}/{steps.length}</small></h3>
+      <h3><ResearchIcon name={gunIcons[index]!} />{node.name}<small>{done}/{steps.length}</small></h3>
       <div className="sd-gun-steps">
         {steps.map((level, i) => {
           const id = node.rewards[i]!.id

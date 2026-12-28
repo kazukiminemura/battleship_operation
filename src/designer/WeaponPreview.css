@@ -16,6 +16,9 @@
   min-height: 0;
 }
 .sd-campaign button.sd-weapon-preview:enabled:hover { background: #25506a; border-color: #87f2df; }
+.sd-enemy-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 12px; }
+.sd-enemy-cards > div { border-top: 1px solid #445b65; padding-top: 6px; }
+.sd-campaign .sd-enemy-cards button.sd-weapon-preview { height: auto; aspect-ratio: 640 / 288; }
 .sd-weapon-preview canvas { display: block; height: 100%; width: 100%; object-fit: contain; }
 .sd-campaign .sd-weapon-preview span {
   position: absolute;

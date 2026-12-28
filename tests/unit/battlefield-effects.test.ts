@@ -7,6 +7,7 @@ import { createDebugState, createInitialState } from '../../src/game/data/master
 import { CanvasRenderer } from '../../src/game/rendering/canvas'
 import { renderShipExplosions } from '../../src/game/rendering/effects-renderer'
 import { drawBlast } from '../../src/game/rendering/blast-art'
+import { bossFlash, bossWreckTicks } from '../../src/game/rendering/boss-sinking'
 import { drawGroundDebris } from '../../src/game/rendering/ground-art'
 import type { CombatEvent } from '../../src/game/simulation/types'
 
@@ -30,6 +31,30 @@ function render(events: CombatEvent[], tick: number, project = (x: number, y: nu
 }
 
 describe('battlefield effects', () => {
+  it('propagates boss detonations along the hull, then extinguishes the magazine and smoke', () => {
+    const exercise = 'ship.debug.enemy.boss.dreadnought'
+    const flagship = 'ship.enemy.boss.dreadnought'
+    function explosion(stage: number, age: number) {
+      const entities = stage ? createInitialState('battleship', stage).entities : state.entities
+      const targetId = stage ? flagship : exercise
+      const boss = entities.get(targetId)
+      if (boss?.kind !== 'ship') throw new Error('Missing boss')
+      const events: CombatEvent[] = [{ type: 'entity.destroyed', targetId, tick: 1, position: boss.pos }]
+      return render(events, 1 + age, (x, y) => [400 + (x - boss.pos.x) * .25, 300 + (y - boss.pos.y) * .25], entities)
+        .map(([, x, y, diameter]) => ({ x, y, diameter }))
+    }
+    expect(explosion(0, 0)).toHaveLength(1)
+    const peak = explosion(60, 25)
+    expect(peak).toEqual(explosion(60, 25))
+    expect(new Set(peak.map(point => point.y)).size).toBeGreaterThan(4)
+    const size = (stage: number) => Math.max(...explosion(stage, 25).map(point => point.diameter))
+    expect(size(60)).toBeGreaterThan(size(10))
+    expect(bossFlash(20)).toBeGreaterThan(bossFlash(0))
+    expect(bossFlash(64)).toBe(0)
+    expect(explosion(60, 80).length).toBeGreaterThan(0)
+    expect(explosion(60, bossWreckTicks)).toHaveLength(0)
+  })
+
   it('adds a fireball and debris only to surface misses on land', () => {
     const miss: CombatEvent = { ...hit, type: 'weapon.missed', targetId: undefined, blastRadius: 100 }
     const land = [{ id: 'island', x: 300, y: 260, rx: 50, ry: 50 }]

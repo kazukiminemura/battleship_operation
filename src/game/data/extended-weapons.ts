@@ -225,6 +225,12 @@ register('secondary', '研究開発', 'research.laser', '連射レーザー',
 export const extendedWeapons: readonly Specification[] = entries
 export const specifications = new Map(entries.map(w => [w.id, w]))
 
+export const WAVE_CANNON_ID = 'weapon.gun.wave'
+export const WAVE_CHARGE_TICKS = reloadTicks(1.2)
+export const WAVE_BEAM_TICKS = reloadTicks(1.2)
+export const WAVE_PULSE_TICKS = reloadTicks(.2)
+
 export function traceFor(id?: string) {
+  if (id === WAVE_CANNON_ID) return 'beam'
   return id ? specifications.get(id)?.trace : undefined
 }

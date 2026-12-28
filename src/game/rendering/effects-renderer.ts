@@ -1,4 +1,4 @@
-import { traceFor } from '../data/extended-weapons'
+import { traceFor, WAVE_CANNON_ID } from '../data/extended-weapons'
 import { isDepthCharge, isSeabedBase } from '../simulation/depth-charge'
 import { drawChargeRadius } from './depth-charge-art'
 import { pulseTravelTicks } from './energy-traces'
@@ -12,6 +12,7 @@ import { drawGroundDebris } from './ground-art'
 import { shipContactDimensions } from '../simulation/ship-contact'
 import { drawBlast } from './blast-art'
 import { drawSinking } from './sinking'
+import { drawBossSinking, isBossHull } from './boss-sinking'
 import { drawImpactCrown, impactLayer } from './impact-art'
 import { isLightGun } from './munition-art'
 import type { WorldToScreen } from './ship-projection'
@@ -101,7 +102,7 @@ function burst(
 export function renderShipExplosions(
   ctx: CanvasRenderingContext2D, projection: { scale: number; tiltFactor?: number }, w2s: WorldToScreen,
   events: CombatEvent[], tick: number, entities: Map<string, Entity>, obstacles: readonly MapObstacle[] = [],
-  chase?: ChaseCamera,
+  chase?: ChaseCamera, night = false, reducedMotion = false,
 ) {
   const destruction = new Map<string, number>()
   for (const ev of events) {
@@ -110,7 +111,8 @@ export function renderShipExplosions(
   for (const ev of events) {
     if (!ev.position) continue
     const iso = chase?.surfaceAt(ev.position) ?? projection
-    const pulse = (ev.type === 'weapon.hit' || ev.type === 'weapon.missed') && ev.launchPosition && traceFor(ev.weaponId) === 'beam'
+    const pulse = (ev.type === 'weapon.hit' || ev.type === 'weapon.missed') && ev.launchPosition &&
+      ev.weaponId !== WAVE_CANNON_ID && traceFor(ev.weaponId) === 'beam'
     const age = tick - ev.tick - (pulse ? pulseTravelTicks : 0)
     if (age < 0) continue
     if (ev.type === 'tank.exploded' && ev.blastRadius) {
@@ -200,6 +202,10 @@ export function renderShipExplosions(
       continue
     }
     if (target.kind === 'ship') {
+      if (isBossHull(target)) {
+        drawBossSinking(ctx, target, pos, w2s, iso.scale, iso.tiltFactor ?? .5, age, seed, chase, night, reducedMotion)
+        continue
+      }
       const length = shipContactDimensions(target).length
       const [bx, by] = w2s(pos.x + length * Math.cos(target.angle), pos.y + length * Math.sin(target.angle))
       const size = Math.max(30, Math.min(480, 145 + length * .46) * iso.scale)

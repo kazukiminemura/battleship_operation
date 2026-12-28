@@ -5,7 +5,6 @@ export function visualTrace(id?: string): 'beam' | 'rail' | undefined {
   switch (id) {
     case 'weapon.gun.rail.ultimate':
     case 'weapon.gun.particle':
-    case 'weapon.gun.wave':
       return 'rail'
     case 'weapon.aa.pulse-laser':
     case 'weapon.aa.pulse-laser.ii':

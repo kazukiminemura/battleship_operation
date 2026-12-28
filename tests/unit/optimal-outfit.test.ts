@@ -12,6 +12,7 @@ import { fastMachinery } from '../../src/designer/fast-machinery'
 import { armamentProfile } from '../../src/designer/armament-profile'
 import { isTorpedoRack, mountedWeight } from '../../src/designer/hlg-slots'
 import { componentRect, machineryRoom } from '../../src/designer/hlg-grid'
+import { arrangeOutfit } from '../../src/designer/arrange-outfit'
 import { optimalOutfit } from '../../src/designer/optimal-outfit'
 import { gunObstructions } from '../../src/designer/gun-obstructions'
 
@@ -73,6 +74,32 @@ function expectOrganized(hull: typeof HULL_CATALOG[number], design: HLGDesign) {
 describe('optimal outfit', () => {
   const battleship = HULL_CATALOG.find(h => h.shipType === 'battleship')!
   const destroyer = HULL_CATALOG.find(h => h.shipType === 'destroyer')!
+
+  it('puts the 127 mm battery ahead of both 100 mm mounts on the three-gun destroyer', () => {
+    const parts = HLG_PARTS.filter(p => p.allowedShipClasses.includes('destroyer') &&
+      !neededResearch(p.partId, 'destroyer', initialProgress()))
+    const { design } = optimalOutfit(destroyer, defaultHLGDesign(destroyer), parts, 3)!
+    const guns = design.components.filter(c => HLG_PART_BY_ID[c.partId]?.type === 'gun').sort((a, b) => a.cell.r - b.cell.r)
+    expect(guns.map(c => c.rotation)).toEqual([0, 0, 180])
+    expect(guns.map(c => c.partId)).toEqual(['part.weapon.weapon.gun.127mm.l30',
+      'part.weapon.weapon.gun.100mm.l30', 'part.weapon.weapon.gun.100mm.l30'])
+    expect(gunObstructions(destroyer, design).size).toBe(0)
+    expect(calculateHLGStats(destroyer, design).canDeploy).toBe(true)
+  })
+
+  it('splits four mixed guns equally and gives both forward stations to 46 cm turrets', () => {
+    const base = defaultHLGDesign(battleship)
+    const first = base.components.find(c => c.partId.endsWith('460mm.l45'))
+    base.components = base.components.filter(c => c !== first)
+    const arranged = arrangeOutfit(battleship, base)!
+    const guns = arranged.components.filter(c => HLG_PART_BY_ID[c.partId]?.type === 'gun')
+    expect(guns).toHaveLength(4)
+    expect(guns.filter(c => c.rotation === 0).map(c => c.partId)).toEqual(Array(2).fill('part.weapon.weapon.gun.460mm.l45'))
+    expect(guns.filter(c => c.rotation === 180)).toHaveLength(2)
+    expect(weapons(arranged)).toEqual(weapons(base))
+    expect(calculateHLGStats(battleship, arranged).canDeploy).toBe(true)
+    expect(gunObstructions(battleship, arranged).size).toBe(0)
+  })
 
   it.each([
     ['dd.3', 'torpedo'], ['ca.1', 'torpedo'], ['ca.7', 'gun'], ['bb.8', 'gun'],

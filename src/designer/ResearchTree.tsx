@@ -88,8 +88,8 @@ export default function ResearchTree({ design, progress, onChange, shipType }: P
       <button type="button" aria-pressed={mode === 'equipment'} onClick={() => setMode('equipment')}><ResearchIcon name="equipment" />設計部品</button>
       <button type="button" aria-pressed={mode === 'ships'} onClick={() => setMode('ships')}><ResearchIcon name="ships" />艦種開発</button>
       <button type="button" aria-pressed={mode === 'base'} onClick={() => setMode('base')}><ResearchIcon name="base" />基礎研究</button>
-      <button type="button" aria-pressed={mode === 'fleet'} onClick={() => setMode('fleet')}><ResearchIcon name="cruiser" />改装・僚艦</button>
-      <button type="button" aria-pressed={mode === 'relics'} onClick={() => setMode('relics')}><ResearchIcon name="lightning" />レア装備</button>
+      <button type="button" aria-pressed={mode === 'fleet'} onClick={() => setMode('fleet')}><ResearchIcon name="fleet" />改装・僚艦</button>
+      <button type="button" aria-pressed={mode === 'relics'} onClick={() => setMode('relics')}><ResearchIcon name="relic" />レア装備</button>
     </div>
     {mode === 'relics' ? <RelicResearch progress={progress} onChange={onChange} />
       : mode === 'fleet' ? <FleetResearch progress={progress} onChange={onChange} />

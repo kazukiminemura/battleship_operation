@@ -2,7 +2,7 @@ import { airfieldAxes, pavementRects } from '../data/airfield'
 import { fuelTank, shedHalfDepth, shedHalfWidth, tankRadius, warehouse } from '../data/port'
 import { isInterceptableProjectile, projectileInterceptRadius } from './interception'
 import { shipContactDimensions } from './ship-contact'
-import type { CombatState, Entity, ProjectileEntity, ShipEntity, Vec3 } from './types'
+import type { BuildingEntity, CombatState, Entity, ProjectileEntity, ShipEntity, Vec3 } from './types'
 import type { WeaponStrategy } from './weapon-strategies'
 
 // Clip a finite segment in local coordinates. Infinity means the segment misses.
@@ -39,6 +39,37 @@ export function hullEntry(ship: ShipEntity, from: Vec3, to: Vec3) {
   return boxEntry(x * c + y * s, y * c - x * s, dx * c + dy * s, dy * c - dx * s, length / 2, beam / 2)
 }
 
+function buildingEntry(target: BuildingEntity, x: number, y: number, dx: number, dy: number) {
+  if (target.templateId.includes('airfield')) {
+    const [u, v] = airfieldAxes(target, x, y)
+    const [du, dv] = airfieldAxes(target, dx, dy)
+    let first = Infinity
+    for (const rect of pavementRects) {
+      first = Math.min(first, boxEntry(u - rect.x, v - rect.y, du, dv, rect.halfX, rect.halfY))
+    }
+    return first
+  }
+  if (target.templateId === warehouse) return boxEntry(x, y, dx, dy, shedHalfWidth, shedHalfDepth)
+  return circleEntry(x, y, dx, dy, target.templateId === fuelTank ? tankRadius : target.radius)
+}
+
+// Each live surface target contributes one entry point, even where several
+// sections of its geometry intersect the same ray.
+export function waveContacts(from: Vec3, to: Vec3, owner: ShipEntity, entities: Map<string, Entity>,
+  state: CombatState, strategy: WeaponStrategy, weaponId: string) {
+  const dx = to.x - from.x, dy = to.y - from.y
+  const hits: { target: ShipEntity | BuildingEntity; t: number; point: Vec3 }[] = []
+  for (const target of entities.values()) {
+    if ((target.kind !== 'ship' && target.kind !== 'building') || target.destroyed ||
+      target.team === owner.team || target.team === 'neutral') continue
+    const t = target.kind === 'ship'
+      ? strategy.canDamageShip(target, weaponId, state) ? hullEntry(target, from, to) : Infinity
+      : strategy.canTargetBuilding(target) ? buildingEntry(target, from.x - target.pos.x, from.y - target.pos.y, dx, dy) : Infinity
+    if (t <= 1) hits.push({ target, t, point: { x: from.x + dx * t, y: from.y + dy * t, z: 0 } })
+  }
+  return hits.sort((a, b) => a.t - b.t || (a.target.id < b.target.id ? -1 : 1))
+}
+
 export function firstLaserContact(from: Vec3, shot: ProjectileEntity, team: ShipEntity['team'] | undefined,
   entities: Map<string, Entity>, state: CombatState, strategy: WeaponStrategy, aaRadius: number, aaFactor: number) {
   const dx = shot.pos.x - from.x, dy = shot.pos.y - from.y
@@ -52,17 +83,7 @@ export function firstLaserContact(from: Vec3, shot: ProjectileEntity, team: Ship
     if (target.kind === 'ship' && !shot.aircraftOnly && strategy.canDamageShip(target, shot.weaponId, state)) {
       t = hullEntry(target, from, shot.pos)
     } else if (target.kind === 'building' && !shot.aircraftOnly && strategy.canTargetBuilding(target)) {
-      if (target.templateId.includes('airfield')) {
-        const [u, v] = airfieldAxes(target, x, y)
-        const [du, dv] = airfieldAxes(target, dx, dy)
-        for (const rect of pavementRects) {
-          t = Math.min(t, boxEntry(u - rect.x, v - rect.y, du, dv, rect.halfX, rect.halfY))
-        }
-      } else if (target.templateId === warehouse) {
-        t = boxEntry(x, y, dx, dy, shedHalfWidth, shedHalfDepth)
-      } else {
-        t = circleEntry(x, y, dx, dy, target.templateId === fuelTank ? tankRadius : target.radius)
-      }
+      t = buildingEntry(target, x, y, dx, dy)
     } else if (shot.weaponType === 'aa') {
       if (target.kind === 'aircraft') {
         if (shot.aircraftOnly && Math.abs(shot.pos.z - target.pos.z) > 22) continue

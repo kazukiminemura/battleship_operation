@@ -20,13 +20,14 @@ export interface ShipVisual {
   templateId: string
   scale: number
   compact: boolean
+  distant: boolean
   shadow: THREE.Mesh
   team: string
   designKey: string
 }
 
 export function shipDesignKey(ship: ShipEntity): string {
-  return JSON.stringify([ship.superweapon, ship.refits, ship.armorBonus, ship.towerMount, ship.designLayout,
+  return JSON.stringify([ship.superweapon, ship.superweaponScale, ship.refits, ship.armorBonus, ship.towerMount, ship.designLayout,
     ship.weapons.map(weapon => [weapon.id, weapon.instanceId, weapon.mount, weapon.mounts, weapon.barrels])])
 }
 
@@ -35,25 +36,32 @@ const tacticalTemplates = new Map<string, THREE.Group>()
 const shadowGeometry = ellipseShapeGeometry(1, 1, 20)
 const shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .30, depthWrite: false })
 
-export function createShipVisual(ship: ShipEntity, scale: number, designKey = shipDesignKey(ship), compact = false): ShipVisual {
+// Local ship coordinates are shared by the interactive archive and combat.
+export function buildCombatModel(ship: ShipEntity) {
+  const model = buildShip(combatShipPreviewConfig(ship))
+  if (ship.superweapon) fitSuperstructure(model, ship.superweapon)
+  return model
+}
+
+export function createShipVisual(ship: ShipEntity, scale: number, designKey = shipDesignKey(ship), compact = false, distant = false): ShipVisual {
   const group = new THREE.Group()
   const { length, beam } = shipContactDimensions(ship)
   let designerShip: THREE.Group
   if (compact) {
-    const key = ship.templateId + designKey
+    const key = (distant ? 'far:' : '') + ship.templateId + designKey
     let template = tacticalTemplates.get(key)
     if (!template) {
-      template = tacticalShip(buildShip(combatShipPreviewConfig(ship)))
+      template = tacticalShip(buildShip(combatShipPreviewConfig(ship)), distant)
       tacticalTemplates.set(key, template)
     }
     designerShip = template.clone()
   } else {
-    designerShip = buildShip(combatShipPreviewConfig(ship))
+    designerShip = buildCombatModel(ship)
   }
   const weaponMounts = collectWeaponMounts(designerShip)
   if (!compact) weaponMounts.forEach(prepareGunPitch)
-  if (ship.superweapon) fitSuperstructure(designerShip, ship.superweapon)
-  const designerScale = scale * combatModelScale(ship.templateId)
+  if (compact && ship.superweapon) fitSuperstructure(designerShip, ship.superweapon)
+  const designerScale = scale * combatModelScale(ship.templateId, ship.superweaponScale)
   designerShip.rotation.x = Math.PI / 2
   // Rotation about X maps deck +Z to -Y. Keep starboard on world +Y at heading zero.
   designerShip.scale.set(designerScale, designerScale, -designerScale)
@@ -70,16 +78,24 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
     axis, pitch: axis.getObjectByName('aa-pitch')!, home: axis.rotation.y,
   }))
   const rotor = designerShip.getObjectByName('drill-rotor')
-  return { group, shadow, compact, gallery, rotor, model: designerShip, weaponMounts, templateId: ship.templateId, scale, team: ship.team, designKey }
+  return { group, shadow, compact, distant, gallery, rotor, model: designerShip, weaponMounts, templateId: ship.templateId, scale, team: ship.team, designKey }
 }
 
 const compactSpecialists = new Set(specialistClasses.map(entry => entry.templateId))
 
-export function useTacticalModel(ship: ShipEntity, scale: number, allowCompact = false) {
-  if (!allowCompact || ship.designLayout || ship.towerMount) return false
+export function shipDetail(ship: ShipEntity, scale: number, allowCompact: boolean, wasDistant = false) {
+  if (!allowCompact || ship.designLayout || ship.towerMount) return 'full'
   const pixels = shipContactDimensions(ship).length * scale
-  if (ship.team === 'player') return pixels < 285
-  return (compactSpecialists.has(ship.templateId) || ship.templateId === 'hull.enemy.destroyer.basic' || ship.templateId === 'hull.cruiser.basic') && pixels < 220
+  if (ship.team === 'player') return pixels < 285 ? 'compact' : 'full'
+  const eligible = compactSpecialists.has(ship.templateId) ||
+    ship.templateId === 'hull.enemy.destroyer.basic' || ship.templateId === 'hull.cruiser.basic'
+  if (!eligible || pixels >= 220) return 'full'
+  // Separate enter/exit thresholds prevent rebuilding mounts on small camera movements.
+  return ship.team === 'enemy' && !ship.superweapon && pixels < (wasDistant ? 48 : 40) ? 'distant' : 'compact'
+}
+
+export function useTacticalModel(ship: ShipEntity, scale: number, allowCompact = false) {
+  return shipDetail(ship, scale, allowCompact) !== 'full'
 }
 
 export function rescaleShipVisual(visual: ShipVisual, scale: number) {

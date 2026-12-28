@@ -58,10 +58,33 @@ const roster = {
 export const enemyClasses = Object.entries(roster).map(([role, [label, stages, group, template]]) =>
   ({ role, label, debut: role === 'submarine' ? 4 : stages[0], rotationStart: stages[0], stages, group, templateId: `hull.enemy.${role}`, template }))
 
-const originalNames = new Map([
-  ['hull.enemy.boat', '高速ボート'], ['hull.enemy.patrol', '哨戒艇'], ['hull.enemy.transport', '輸送船'],
-  ['hull.enemy.destroyer.basic', '駆逐艦'], ['hull.cruiser.basic', '巡洋艦'], ['hull.enemy.boss.dreadnought', '弩級旗艦'],
-])
+export const flagshipTemplateId = 'hull.enemy.boss.dreadnought'
+const basicEnemies = [
+  { id: 'hull.enemy.boat', name: '高速ボート' },
+  { id: 'hull.enemy.patrol', name: '哨戒艇' },
+  { id: 'hull.enemy.transport', name: '輸送船' },
+  { id: 'hull.enemy.destroyer.basic', name: '駆逐艦' },
+  { id: 'hull.cruiser.basic', name: '巡洋艦' },
+]
+const flagship = { id: flagshipTemplateId, name: '弩級旗艦', boss: true }
+const originalNames = new Map([...basicEnemies, flagship].map(entry => [entry.id, entry.name]))
+
+// IDs belong to the save format. Named flagships share a hull but unlock separately.
+interface EnemyCatalogEntry {
+  id: string
+  name: string
+  debut?: number
+  boss?: boolean
+  superweapon?: ShipEntity['superweapon']
+}
+
+export const enemyCatalog: EnemyCatalogEntry[] = [
+  ...basicEnemies,
+  ...enemyClasses.map(({ templateId, label, debut }) => ({ id: templateId, name: label, debut })),
+  flagship,
+  ...(['疾風', '天蓋', '大和城'] as const).map(id => ({ id, name: id, boss: true, superweapon: id })),
+]
+
 const byId = new Map(enemyClasses.map(entry => [entry.templateId, entry]))
 
 export const specialistClasses = enemyClasses.filter(entry => entry.group === 'specialist')
@@ -82,7 +105,7 @@ export function enemyGrade(stage: number, templateId: string) {
 export function enemyLabel(stage: number, templateId: string): string {
   const name = byId.get(templateId)?.label ?? originalNames.get(templateId)
   if (!name) return '敵艦'
-  if (templateId === 'hull.enemy.boss.dreadnought' || templateId === 'hull.enemy.transport') return name
+  if (templateId === flagshipTemplateId || templateId === 'hull.enemy.transport') return name
   return `${name} ${enemyGrade(stage, templateId)}`
 }
 

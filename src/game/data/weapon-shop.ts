@@ -1,4 +1,4 @@
-import { extendedWeapons } from './extended-weapons'
+import { extendedWeapons, WAVE_CANNON_ID } from './extended-weapons'
 import type { WeaponTemplate } from './masterdata'
 
 export interface ShopWeapon extends WeaponTemplate {
@@ -23,7 +23,7 @@ export const WEAPON_SHOP: ShopWeapon[] = [
   { id: 'weapon.gun.1000mm.hyper', family: '超大口径主砲', name: '100cm 超弩級砲',   type: 'gun', ammo: 24,  desc: '非現実級・超重量・絶大火力', cost: 4200, minStage: 7 },
   { id: 'weapon.gun.rail.ultimate', family: '特殊兵装', name: '試製レールキャノン', type: 'gun', ammo: 80, desc: '架空兵装・高初速・高命中', cost: 2600, minStage: 7 },
   { id: 'weapon.gun.particle', family: '粒子兵装',    name: '荷電粒子砲',        type: 'gun', ammo: 60,  desc: '架空光学兵装・高威力',     cost: 3200, minStage: 7 },
-  { id: 'weapon.gun.wave', family: '特殊兵装',        name: '波動砲',            type: 'gun', ammo: 12,  desc: '特殊兵装・決戦火力',       cost: 5200, minStage: 7 },
+  { id: WAVE_CANNON_ID, family: '特殊兵装',          name: '波動砲',            type: 'gun', ammo: 12,  desc: '1.2秒停止・充填後、艦船と陸地を貫くビームを1.2秒照射', cost: 5200, minStage: 7 },
 
   // ── Secondaries ─────────────────────────────────────────────────────────
   { id: 'weapon.secondary.127mm.twin',   name: '12.7cm 速射副砲',  type: 'secondary', ammo: 400, desc: '高発射速度・汎用',         cost: 280, minStage: 1 },

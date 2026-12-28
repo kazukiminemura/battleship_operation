@@ -7,101 +7,12 @@ import { fuelTank, shedHalfDepth, shedHalfWidth, tankRadius, warehouse } from '.
 import { isSeabedBase } from '../simulation/depth-charge'
 import type { BuildingEntity, MapObstacle } from '../simulation/types'
 import { islandCoast } from './island-surface'
+import { groundMaterial, headland, shoreline, type Shoreline } from './landscape'
+import { harborFinish, siteUV } from './harbor-finish'
+import { disposeFacilityDetails, facilityDetails, quayDetails } from './facility-details'
 
 const quayHeight = 10
 const siteHeight = 20
-
-// Repeating canopy and exposed rock detail at three scales. The world-locked
-// mipmapped tile is shared across the whole chart, including small islands.
-function groundTexture() {
-  const size = 128
-  const pixels = new Uint8Array(size * size * 4)
-  const field = new Float32Array(size * size)
-  for (const stride of [16, 5, 1]) {
-    const n = Math.round(size / stride)
-    const sample = (x: number, y: number) => {
-      const h = Math.imul((x % n) + 19, 374761393) ^ Math.imul((y % n) + 11, 668265263)
-      return (Math.imul(h ^ (h >>> 13), 1274126177) >>> 24) / 255
-    }
-    for (let i = 0; i < field.length; i++) {
-      const u = (i % size) * n / size, v = Math.floor(i / size) * n / size
-      const x = Math.floor(u), y = Math.floor(v)
-      const row = (b: number) => THREE.MathUtils.lerp(sample(x, b), sample(x + 1, b), u - x)
-      field[i] = field[i]! + THREE.MathUtils.lerp(row(y), row(y + 1), v - y)
-    }
-  }
-  for (let i = 0; i < field.length; i++) {
-    const tone = THREE.MathUtils.clamp(57 + field[i]! * 94, 0, 255)
-    pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = tone
-    pixels[i * 4 + 3] = 255
-  }
-  const texture = new THREE.DataTexture(pixels, size, size)
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
-  texture.magFilter = THREE.LinearFilter
-  texture.minFilter = THREE.LinearMipmapLinearFilter
-  texture.anisotropy = 4
-  texture.generateMipmaps = texture.needsUpdate = true
-  return texture
-}
-
-// Subdivide *after* triangulating the coast. A fan from the island centre
-// would bridge inlets, and some chart centres are outside the polygon.
-function headland(outline: THREE.Vector2[]) {
-  let faces = THREE.ShapeUtils.triangulateShape(outline, [])
-  const points = outline.slice()
-  for (let pass = 0; pass < 2; pass++) {
-    const splits = new Map<number, number>()
-    const count = points.length
-    function midpoint(a: number, b: number) {
-      const key = Math.min(a, b) * count + Math.max(a, b)
-      const index = splits.get(key)
-      if (index !== undefined) return index
-      const next = points.push(points[a]!.clone().lerp(points[b]!, .5)) - 1
-      splits.set(key, next)
-      return next
-    }
-    const triangles: number[][] = []
-    for (const face of faces) {
-      const a = face[0]!, b = face[1]!, c = face[2]!
-      const ab = midpoint(a, b), bc = midpoint(b, c), ca = midpoint(c, a)
-      triangles.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca])
-    }
-    faces = triangles
-  }
-  const edges = outline.map((a, i) => {
-    const b = outline[(i + 1) % outline.length]!
-    return { a, b, dx: b.x - a.x, dy: b.y - a.y, d2: Math.max(.001, a.distanceToSquared(b)) }
-  })
-  const positions: number[] = [], colors: number[] = [], uv: number[] = []
-  const sand = new THREE.Color(0xb4a57f), stone = new THREE.Color(0x74786a)
-  const pine = new THREE.Color(0x244437), scrub = new THREE.Color(0x82905a)
-  const forest = new THREE.Color(), tint = new THREE.Color()
-  for (const { x, y } of points) {
-    let distance = 900
-    for (const { a, b, dx, dy, d2 } of edges) {
-      if (x < Math.min(a.x, b.x) - distance || x > Math.max(a.x, b.x) + distance ||
-        y < Math.min(a.y, b.y) - distance || y > Math.max(a.y, b.y) + distance) continue
-      const t = THREE.MathUtils.clamp(((x - a.x) * dx + (y - a.y) * dy) / d2, 0, 1)
-      distance = Math.min(distance, Math.hypot(x - a.x - t * dx, y - a.y - t * dy))
-    }
-    // The low gradient at the waterline keeps the stern visible near shore.
-    const slope = Math.sin(x / 540 + y / 340) * Math.cos(y / 370 - x / 590)
-    const folds = Math.sin(x / 215 - y / 178) * Math.sin(y / 92)
-    const height = Math.min(125, distance * (.118 + .045 * slope + .031 * folds))
-    forest.copy(pine).lerp(scrub, .45 + .31 * folds + .18 * slope)
-    tint.copy(sand).lerp(stone, Math.min(1, distance / 32)).lerp(forest, Math.min(1, distance / 105))
-    positions.push(x, y, height)
-    uv.push(x / 365, y / 365)
-    colors.push(tint.r, tint.g, tint.b)
-  }
-  const surface = new THREE.BufferGeometry()
-  surface.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  surface.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-  surface.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  surface.setIndex(faces.flat())
-  surface.computeVertexNormals()
-  return surface
-}
 
 // Bake the fixed fittings into one draw call per site. All coordinates below
 // are local to the site, with +Y north and +Z up.
@@ -113,7 +24,7 @@ class Site {
     const colors = new THREE.BufferAttribute(new Float32Array(shape.getAttribute('position').count * 3), 3)
     for (let i = 0; i < colors.count; i++) colors.setXYZ(i, rgb.r, rgb.g, rgb.b)
     shape.setAttribute('color', colors)
-    shape.deleteAttribute('uv')
+    siteUV(shape)
     if (!shape.index) shape.setIndex(Array.from({ length: colors.count }, (_, i) => i))
     this.parts.push(shape.translate(x, y, z))
   }
@@ -226,8 +137,8 @@ function buildingModel(building: BuildingEntity, base: number) {
   return site.geometry()
 }
 
-type Land = { obstacle: MapObstacle; mesh: THREE.Mesh; original?: Float32Array }
-type Structure = { mesh: THREE.Mesh; templateId: string; destroyed: boolean; onQuay: boolean }
+type Land = { obstacle: MapObstacle; mesh: THREE.Mesh; original?: Float32Array; shore?: Shoreline; quay?: THREE.Object3D }
+type Structure = { mesh: THREE.Mesh; templateId: string; destroyed: boolean; onQuay: boolean; detail?: THREE.Object3D }
 
 // Cut a level pad only on triangles that touch a visible facility. Store the
 // original relief so losing sight of a site cannot leave its shape on the map.
@@ -238,7 +149,16 @@ function levelSites({ mesh, original }: Land, sites: readonly THREE.Box3[]) {
   const index = geometry.index!
   if (!geometry.boundingBox) geometry.computeBoundingBox()
   const nearby = sites.filter(site => site.intersectsBox(geometry.boundingBox!))
-  for (let i = 0; i < pos.count; i++) pos.setZ(i, original[i]!)
+  // Blend steep inland terrain down into the apron outside each pad.
+  for (let i = 0; i < pos.count; i++) {
+    let height = original[i]!
+    for (const { min, max } of nearby) {
+      const x = pos.getX(i), y = pos.getY(i)
+      const distance = Math.hypot(Math.max(min.x - x, 0, x - max.x), Math.max(min.y - y, 0, y - max.y))
+      height = Math.min(height, siteHeight - 2 + distance * .12)
+    }
+    pos.setZ(i, height)
+  }
   for (let i = 0; nearby.length && i < index.count; i += 3) {
     const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2)
     const x1 = pos.getX(a), x2 = pos.getX(b), x3 = pos.getX(c)
@@ -254,12 +174,18 @@ function levelSites({ mesh, original }: Land, sites: readonly THREE.Box3[]) {
 
 export class ChaseTerrain {
   readonly group = new THREE.Group()
-  private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true })
-  private readonly ground = new THREE.MeshLambertMaterial({ vertexColors: true, map: groundTexture() })
+  private readonly material = harborFinish()
+  private readonly ground = groundMaterial()
   private readonly land: Land[] = []
   private readonly buildings = new Map<string, Structure>()
 
-  update(obstacles: readonly MapObstacle[], buildings: readonly BuildingEntity[], _tick: number) {
+  nearShore(eye: THREE.Vector3) {
+    return this.land.some(({ mesh, obstacle }) => obstacle.port
+      ? mesh.position.distanceToSquared(eye) < 5000 ** 2
+      : mesh.geometry.boundingBox!.distanceToPoint(eye) < 4200)
+  }
+
+  update(obstacles: readonly MapObstacle[], buildings: readonly BuildingEntity[], tick: number, camera?: THREE.PerspectiveCamera) {
     if (this.land.length !== obstacles.length || this.land.some(({ obstacle }, i) => {
       const next = obstacles[i]!
       if (obstacle === next) return false
@@ -271,17 +197,28 @@ export class ChaseTerrain {
         const outline = islandCoast(obstacle).map(p => obstacle.port
           ? new THREE.Vector2(p.x - obstacle.x, obstacle.y - p.y) : new THREE.Vector2(p.x, -p.y))
         const geometry = obstacle.port ? station(outline) : headland(outline)
+        if (!geometry.boundingBox) geometry.computeBoundingBox()
         const mesh = new THREE.Mesh(geometry, obstacle.port ? this.material : this.ground)
+        mesh.castShadow = mesh.receiveShadow = true
         mesh.name = obstacle.id
         if (obstacle.port) mesh.position.set(obstacle.x, -obstacle.y, 0)
         const pos = geometry.getAttribute('position')
         const original = obstacle.port ? undefined : Float32Array.from({ length: pos.count }, (_, i) => pos.getZ(i))
-        this.land.push({ obstacle, mesh, original })
+        const entry: Land = { obstacle, mesh, original }
+        if (camera) {
+          if (obstacle.port) {
+            entry.quay = quayDetails(quayHeight)
+            mesh.add(entry.quay)
+          } else {
+            entry.shore = shoreline(outline, geometry)
+            mesh.add(entry.shore)
+          }
+        }
+        this.land.push(entry)
         this.group.add(mesh)
       }
     }
 
-    if (!buildings.length && !this.buildings.size) return
     const visible = new Set<string>()
     let updatePads = false
     for (const b of buildings) {
@@ -293,6 +230,9 @@ export class ChaseTerrain {
       if (current) this.removeBuilding(b.id, current)
       const onQuay = obstacles.some(o => o.port && Math.abs(b.pos.x - o.x) <= o.rx && Math.abs(b.pos.y - o.y) <= o.ry)
       const mesh = new THREE.Mesh(buildingModel(b, onQuay ? quayHeight : siteHeight), this.material)
+      mesh.castShadow = mesh.receiveShadow = true
+      const detail = camera && !b.destroyed ? facilityDetails(b, onQuay ? quayHeight : siteHeight) : undefined
+      if (detail) mesh.add(detail)
       mesh.name = b.id
       mesh.position.set(b.pos.x, -b.pos.y, 0)
       if (b.templateId === 'building.airfield.ns') {
@@ -301,7 +241,7 @@ export class ChaseTerrain {
         mesh.scale.y = -1
       }
       this.group.add(mesh)
-      this.buildings.set(b.id, { mesh, templateId: b.templateId, destroyed: b.destroyed, onQuay })
+      this.buildings.set(b.id, { mesh, detail, templateId: b.templateId, destroyed: b.destroyed, onQuay })
       if (!onQuay || current?.onQuay === false) updatePads = true
     }
     for (const [id, site] of this.buildings) {
@@ -309,12 +249,22 @@ export class ChaseTerrain {
       this.removeBuilding(id, site)
       if (!site.onQuay) updatePads = true
     }
+    if (camera) for (const { mesh, detail } of this.buildings.values()) {
+      if (detail) detail.visible = mesh.position.distanceToSquared(camera.position) < 4800 ** 2
+    }
     if (updatePads) {
       const pads: THREE.Box3[] = []
       for (const site of this.buildings.values()) {
         if (!site.onQuay) pads.push(new THREE.Box3().setFromObject(site.mesh))
       }
-      for (const island of this.land) levelSites(island, pads)
+      for (const island of this.land) {
+        levelSites(island, pads)
+        island.shore?.setPads(pads)
+      }
+    }
+    if (camera) for (const { mesh, quay, shore } of this.land) {
+      if (quay) quay.visible = mesh.position.distanceToSquared(camera.position) < 6500 ** 2
+      shore?.update(camera.position, tick)
     }
   }
 
@@ -325,7 +275,10 @@ export class ChaseTerrain {
   }
 
   private resetMap() {
-    for (const { mesh } of this.land) mesh.geometry.dispose()
+    for (const { mesh, shore } of this.land) {
+      shore?.dispose()
+      mesh.geometry.dispose()
+    }
     for (const { mesh } of this.buildings.values()) mesh.geometry.dispose()
     this.group.clear()
     this.land.length = 0
@@ -334,8 +287,12 @@ export class ChaseTerrain {
 
   clear() {
     this.resetMap()
+    disposeFacilityDetails()
+    this.material.map?.dispose()
+    this.material.bumpMap?.dispose()
     this.material.dispose()
     this.ground.map?.dispose()
+    this.ground.normalMap?.dispose()
     this.ground.dispose()
   }
 }

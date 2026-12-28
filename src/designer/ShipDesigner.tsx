@@ -8,7 +8,7 @@ import {
   COPY_PREVIEW_ID,
   type ComponentMovePreview,
 } from './design-preview'
-import { refitDrawing } from './drawing-frame'
+import { drawingFrame, refitDrawing } from './drawing-frame'
 import { VitalPartBadge } from './VitalPartGuide'
 import { adjustGunHeights } from './adjust-gun-heights'
 import { gunObstructions } from './gun-obstructions'
@@ -21,6 +21,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { Ship3DPreview } from './Ship3DPreview'
@@ -78,7 +79,6 @@ import {
   findNearestValidCell,
   hlgCellIsInsideHull,
   hlgCellZones,
-  hlgGridSpec,
   placementRotation,
   makeComponent,
   rotateFootprint,
@@ -123,7 +123,7 @@ import { HLGStatsPanel, ArmorPlanPanel, armorSelectValue, EngineBalancePanel } f
 import { GroupedLoadoutPanel, WeaponSlotStrip } from './LoadoutPanel'
 import { adjustableMount, BarrelPicker, barrelLabel, refitName, ArmamentPrice, GunSpread, RefitDialog } from './WeaponRefit'
 import { type WeaponSlotItem, availableSlot, weaponSlotItems, preferredCellForGroupedPart } from './weapon-slots'
-import { componentAtCell, nextRotation } from './grid-selection'
+import { componentAtCell, deckOccupancy, nextRotation } from './grid-selection'
 
 interface Props {
   onPlaced?: () => void
@@ -153,8 +153,9 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   const [progress, setProgress] = useState(() => campaign ?? { ...initialProgress(), stage: initialStage, unlocked: initialStage })
   const [saveFailed, setSaveFailed] = useState(false)
   const changeCampaign = (next: CampaignProgress) => {
-    setProgress(next)
-    setSaveFailed(onCampaignChange?.(next) === false)
+    const failed = onCampaignChange?.(next) === false
+    setSaveFailed(failed)
+    if (!failed || next.escortStock === progress.escortStock) setProgress(next)
   }
   // Replaying an earlier stage keeps all earned hulls and the current design.
   const [initialHull] = useState(() => {
@@ -258,7 +259,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
     mirrorPlacement && (!!oppositeWeapon(hull, design, source) ||
       (canMirror(source) && source.cell.c !== cell.c)),
   [mirrorPlacement, canMirror, hull, design])
-  const spec = hlgGridSpec(hull)
+  const { spec, sideHeight, planHeight } = useMemo(() => drawingFrame(hull), [hull])
   const drawingDesign = useMemo(() => {
     if (movePreview && !movePreview.copying) {
       const source = design.components.find(c => c.instanceId === movePreview.instanceId)
@@ -372,12 +373,21 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
       if ((component === selectedComponent || component === selectedMate) && !movePreviewCopy) continue
       const part = HLG_PART_BY_ID[component.partId]
       if (!part || part.category === 'aux') continue
-      const rect = designerLayerForPart(part) === layer ? componentRect(component, part)
-        : layer === 'internal' ? turretRing(component, part) : null
-      if (!rect) continue
-      for (let r = Math.floor(rect.top); r < rect.top + rect.h; r++) {
-        for (let c = Math.max(0, Math.floor(rect.left)); c < Math.min(spec.cols, rect.left + rect.w); c++) {
-          free.delete(r * spec.cols + c)
+      const occupied = []
+      if (designerLayerForPart(part) === layer) {
+        if (machinery) occupied.push(componentRect(component, part))
+        else occupied.push(...deckOccupancy(component, part, hull))
+      } else if (layer === 'internal') {
+        const ring = turretRing(component, part)
+        if (ring) occupied.push(ring)
+      }
+      for (const rect of occupied) {
+        const endRow = Math.min(spec.rows, rect.top + rect.h)
+        const endCol = Math.min(spec.cols, rect.left + rect.w)
+        for (let r = Math.max(0, Math.floor(rect.top)); r < endRow; r++) {
+          for (let c = Math.max(0, Math.floor(rect.left)); c < endCol; c++) {
+            free.delete(r * spec.cols + c)
+          }
         }
       }
     }
@@ -587,6 +597,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
   }
 
   const choosePart = (part: HLGPartDefinition) => {
+    setDrawingView('plan')
     if (selectedWeaponSlot != null && weaponSlots[selectedWeaponSlot]?.part) setSelectedWeaponSlot(null)
     setPlacement({ partId: part.partId })
     setSelectedComponentId(null)
@@ -1242,7 +1253,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
               <button type="button" aria-pressed={drawingView === 'plan' && !expanded} onClick={() => { setDrawingView('plan'); setExpandPlan(false) }}>配置図</button>
               <button type="button" className="sd-expand-plan" aria-pressed={expanded}
                 onClick={() => { setDrawingView('plan'); setExpandPlan(true) }}>上面拡大</button>
-              <button type="button" aria-pressed={drawingView === 'dock'} onClick={() => setDrawingView('dock')}>3Dドック</button>
+              <button type="button" aria-pressed={drawingView === 'dock'} onClick={() => { clearSelection(); setDrawingView('dock') }}>3Dドック</button>
             </div>
             {quick && <button type="button" className="sd-quick-auto" data-placement-action="" onClick={autoOutfit}
               aria-label="おまかせ" aria-description={machinery ? '原子炉＋蒸気タービン、ガスタービン、ボイラー＋蒸気タービンの順で各方式の最新型を優先' : outfitMode ? '適用中のモードは' + outfitLabels[outfitMode] : undefined}>
@@ -1254,6 +1265,11 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
               !partner &&
               <button type="button" data-placement-action="" onClick={() => applyMirror(selectedComponent)}>反対舷に複製</button>}
           </div>
+          {drawingView === 'dock' && (
+            <Ship3DPreview hull={hull} design={design} refits={progress.refits} armorBonus={stats.armorDefense} />
+          )}
+          {/* Keep the placement cursor tracking pointer-down when returning from the dock. */}
+          <div className="sd-drawing-tools" hidden={drawingView === 'dock'}>
           <div className={selectedPart && !selectedComponent ? "sd-selection-toolbar sd-placing" : "sd-selection-toolbar"} aria-label="選択部品の調整">
             {selectedComponent ? <>
               <strong>{quick && selectedSlot && <b className="sd-slot-number">{selectedSlot.slot + 1}</b>}{selectedDefinition?.name}{selectedComponent.factoryGallery && '（原型・対空砲付き）'}{selectedMate && ' ×2'}</strong>
@@ -1329,13 +1345,12 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
             <span>{obstruction.gun.name}（{obstruction.gun.height}m）　{obstruction.blockers.map(({ direction, target }) => direction + "を" + target.name + "（" + target.height + "m）が遮蔽").join(" ／ ")}　向き・砲台高・位置を調整</span>
           </div> : <span className="sd-clear-fire">主砲・副砲　射線遮蔽なし</span>}
           </div>
-          <div className="sd-hlg-stage" data-expanded={expanded} onClick={activePart ? clearSelection : undefined}>
-            {drawingView === 'dock'
-              ? <Ship3DPreview hull={hull} design={drawingDesign} refits={progress.refits} armorBonus={stats.armorDefense} />
-              : <ShipBlueprint legalCells={legalCells} vacantCells={vacantCells} machinery={machinery} hull={hull} design={drawingDesign} refitSide={refitLines.side}
+          <div className="sd-hlg-stage" style={{ '--sd-side-share': sideHeight / (sideHeight + planHeight) } as CSSProperties}
+            data-expanded={expanded} onClick={activePart ? clearSelection : undefined}>
+            <ShipBlueprint legalCells={legalCells} vacantCells={vacantCells} machinery={machinery} hull={hull} design={drawingDesign} refitSide={refitLines.side}
                 mateId={mateId} planLayer={setSideLayer} placement={sidePlacement} onPlace={handleGridClick}
                 selectedId={activeId} onSelect={selectComponent} onMovePreview={setMovePreview} onMove={handleMoveComponent}
-                onStartCopy={startCopy} onCopy={handleCopyComponent} />}
+                onStartCopy={startCopy} onCopy={handleCopyComponent} />
             <div className="sd-drawing-caption"><span>PLAN / {layer === 'deck' ? (machinery ? '甲板・煙突・艦橋' : '上面・上部構造') : '船内機関　◎ 砲塔旋回部'}</span>{vacantCells && !legalCells.size && <span className="sd-legal-key">空きマス {vacantCells.size}</span>}{legalCells.size > 0 && <span className="sd-legal-key">{copying ? copyLabel : placementPart ? '連続配置' : movePreviewCopy ? '複製先' : '移動先'} {legalCells.size}か所{centreTrack ? '・中心線' : ''}</span>}<span>← 艦尾　左舷 ↑ / 右舷 ↓　艦首 →</span></div>
             <div className="sd-plan-viewport"><HLGGrid
               sideLayer={sideLayer}
@@ -1379,6 +1394,7 @@ export function ShipDesigner({ move, onPlaced, onRemoved, onClose, onConfirm, in
             : selectedComponent ? 'クリックで移動　／　Ctrlでコピー先を選択　／　Escで中止'
             : quick ? 'クリックで編集　／　ドラッグで移動　／　Ctrl＋クリックでコピー'
             : '緑のマスに配置　／　赤枠は干渉　／　ドラッグで移動　／　Escで中止'}</div>
+          </div>
         </main>
 
         {!quick && <aside key={machinery ? 'machinery' : 'weapons'} className="sd-inspector" aria-label="設計パネル">

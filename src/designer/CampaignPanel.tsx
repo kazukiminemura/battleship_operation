@@ -10,10 +10,12 @@ import { OperationChart } from '../game/ui/operation-chart'
 import { CareerPanel, DifficultyPicker } from './CareerPanel'
 import type { HLGDesign } from './hlg-system'
 import { escortProjects } from '../game/simulation/escorts'
+import { escortShop } from '../game/data/escort-projects'
+import { ResearchIcon } from './ResearchIcon'
 import { stations } from '../game/simulation/escort-formation'
 import { rankAt } from '../game/campaign/rank'
 import { operationBrief } from '../game/simulation/operations'
-import { approachPayout, developedEscorts, eligibleEscorts, escortCount, relics, victoryPoints, type CampaignProgress } from '../game/campaign/progress'
+import { approachPayout, assignPurchasedEscort, developedEscorts, eligibleEscorts, escortCount, escortReserve, relics, victoryPoints, type CampaignProgress } from '../game/campaign/progress'
 import { campaignStages } from '../game/data/campaign-stages'
 import { campaignStory } from '../game/data/campaign-story'
 import { campaignPhases, phaseFor } from '../game/data/campaign-phases'
@@ -34,12 +36,12 @@ interface Props {
   deployButton: ReactNode
 }
 
-const baseEscortOptions = [
-  { id: 'guard', label: '護衛', attack: '対艦砲撃' },
-  { id: 'aa', label: '防空', attack: '対空射撃' },
-  { id: 'torpedo', label: '雷撃', attack: '魚雷攻撃' },
+const legacyEscorts = [
+  { id: 'guard', label: '護衛艦' },
+  { id: 'aa', label: '防空艦' },
+  { id: 'torpedo', label: '雷撃艦' },
 ] as const
-const escortName = (label: string) => label.endsWith('艦') ? label : label + '艦'
+const stationRoles = [...legacyEscorts, ...escortProjects, ...escortShop]
 const formationGrid = [
   7, 9, 8,
   3, '↑ 前方', 4,
@@ -172,11 +174,11 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
   const full = count >= escortLimit
   const occupied = selected !== null && !!escorts[selected]
   const atLimit = full && !occupied
+  const target = selected ?? stations.findIndex((_, i) => !escorts[i])
   function assign(role: CampaignProgress['escorts'][number], moveTo?: number) {
-    const index = selected ?? stations.findIndex((_, i) => !escorts[i])
     const next = [...escorts]
-    if (moveTo !== undefined) next[moveTo] = escorts[index]!
-    next[index] = role
+    if (moveTo !== undefined) next[moveTo] = escorts[target]!
+    next[target] = role
     onChange({ ...progress, escorts: eligibleEscorts(progress, next) })
     select(null)
   }
@@ -186,7 +188,6 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
   }
   const activeRelic = relics.find(relic => relic.id === equipped)
   const developed = developedEscorts(progress)
-  const escortOptions = [...baseEscortOptions, ...developed]
   return <>
     <section aria-labelledby="sd-escort-heading">
       <div className="sd-campaign-label">
@@ -201,12 +202,12 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
         {formationGrid.map(position => {
           if (typeof position === 'string') return <span key={position} data-flagship={position === '自艦'}>{position}</span>
           const index = position - 1
-          const role = escortOptions.find(option => option.id === escorts[index])
+          const role = stationRoles.find(option => option.id === escorts[index])
           return <button key={index} type="button" data-station={index} data-filled={!!role}
             disabled={atLimit && !role} aria-pressed={selected === index}
             onClick={() => choose(index)}>
             <b>{position}　{stations[index]!.label}</b>
-            <small>{role ? escortName(role.label) : occupied ? '移動先' : '空き'}</small>
+            <small>{role ? role.label : occupied ? '移動先' : '空き'}</small>
           </button>
         })}
       </div>
@@ -217,16 +218,40 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
         {occupied && <button type="button" onClick={() => assign(null)}>外す</button>}
         {selected !== null && <button type="button" onClick={() => select(null)}>取消</button>}
       </div>
-      <div className="sd-escort-grid sd-escort-options" role="group" aria-label="配置する僚艦">
-        {escortOptions.map(role => (
+      {occupied && legacyEscorts.some(role => role.id === escorts[target]) &&
+        <p role="status">選択中の艦は交代・解除すると再追加できません。</p>}
+      {developed.length > 0 && <div className="sd-escort-grid sd-escort-options" role="group" aria-label="配置する僚艦">
+        {developed.map(role => (
           <button key={role.id} type="button" data-escort={role.id} disabled={atLimit}
-            aria-label={escortName(role.label) + (occupied ? 'に交代' : 'を追加') + '　' + role.attack}
+            aria-label={role.label + (occupied ? 'に交代' : 'を追加') + '　' + role.attack}
             onClick={() => assign(role.id)}>
             <b>{occupied ? '交代 ' : '＋ '}{role.label}</b><small>{role.attack}</small>
           </button>
         ))}
-      </div>
+      </div>}
       <p>技術開発 → 改装・僚艦 → 僚艦　{developed.length} / {escortProjects.length} 開発済み</p>
+      <div className="sd-campaign-label">
+        <h3>護衛艦の購入</h3>
+        <span aria-live="polite">資金 {progress.credits.toLocaleString('ja-JP')}</span>
+      </div>
+      <p>1隻ごとの買い切りです。外した艦は予備に戻り、無料で再配置できます。</p>
+      <div className="sd-escort-grid sd-paid-escorts" role="group" aria-label="購入・再配置する護衛艦">
+        {escortShop.map(({ id, label, attack, price }) => {
+          const reserve = escortReserve(progress, id)
+          const same = escorts[target] === id
+          const short = !reserve && price > progress.credits
+          return <button key={id} type="button" data-escort={id} disabled={atLimit || same || short}
+            onClick={() => {
+              onChange(assignPurchasedEscort(progress, id, target))
+              select(null)
+            }}>
+            <b><ResearchIcon name={id} />{label}</b>
+            <small>{attack}</small>
+            <small>{same ? '配置中' : reserve ? `予備 ${reserve}隻・無料配置`
+              : `購入 ${price.toLocaleString("ja-JP")}${short ? "（不足）" : ""}`}</small>
+          </button>
+        })}
+      </div>
       <p>技術開発 → レア装備　{activeRelic ? activeRelic.name + 'を搭載中' : '未搭載'}</p>
     </section>
     <CareerPanel design={design} progress={progress} />

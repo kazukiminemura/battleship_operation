@@ -49,7 +49,7 @@
   flex: 1;
   white-space: nowrap;
 }
-.home-port h1 svg { grid-row: 1 / 3; width: 40px; color: var(--navy-cyan); }
+.home-port h1 svg { grid-row: 1 / 3; width: 40px; }
 .home-port h1 small { font: bold 11px 'Segoe UI', sans-serif; letter-spacing: .2em; color: var(--navy-muted); }
 .home-port > header .port-rank {
   display: grid;
@@ -116,7 +116,7 @@
   box-shadow: 0 3px 10px #0003;
 }
 .home-port nav button::after { content: ''; width: 8px; height: 8px; margin-left: auto; border: solid var(--navy-muted); border-width: 1px 1px 0 0; transform: rotate(45deg); }
-.home-port nav svg { width: 32px; color: var(--navy-muted); }
+.home-port nav svg { width: 32px; opacity: .84; }
 .home-port nav small { font: 14px monospace; color: var(--navy-muted); }
 .home-port footer { border-top: 1px solid var(--navy-line); border-bottom: 0; padding-block: clamp(14px,2.4vh,28px); }
 .home-port footer div { flex: 1; min-width: 0; }
@@ -147,7 +147,7 @@
   background: #113540f7;
   box-shadow: inset 4px 0 var(--navy-cyan);
 }
-.home-port nav button:is([data-recommended=true], :hover, :focus-visible) svg { color: var(--navy-cyan); }
+.home-port nav button:is([data-recommended=true], :hover, :focus-visible) svg { opacity: 1; }
 .sd-root .home-port nav button:hover { background: #1c455e; border-color: var(--navy-cyan); }
 @media (max-width: 900px), (max-height: 520px) {
   .home-port { --menu: 205px; --gutter: 14px; font-size: 13px; }

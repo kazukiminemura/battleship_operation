@@ -1,5 +1,8 @@
 import { roundRect } from './canvas-utils'
 import type { ChaseCamera } from './chase-camera'
+import { drawChaseShell } from './chase-shell'
+import { drawOrdnance, ordnanceKind } from './chase-ordnance'
+import { ballisticProfile } from '../simulation/gun-profiles'
 import { specialShot, visualTrace } from './attack-style'
 import { drawProjectedTrace } from './energy-traces'
 import { isAnchoredMine, mineKind } from '../simulation/mines'
@@ -10,7 +13,7 @@ import type { ProjectileEntity } from '../simulation/types'
 import { worldUnitsPerMetre, type ShipShapeClass } from '../data/ship-dimensions'
 import { caliberMm, drawMunition, drawExhaust, drawBubbleWake, isLightGun, munitionDimensions } from './munition-art'
 
-export interface ProjectionContext { scale: number, tiltFactor?: number, chase?: ChaseCamera }
+export interface ProjectionContext { scale: number, tiltFactor?: number, chase?: ChaseCamera, night?: boolean }
 export type WorldToScreen = (wx: number, wy: number) => [number, number]
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
@@ -43,7 +46,7 @@ function altitude(proj: ProjectileEntity, p: number) {
   return baseline + peak * 4 * p * (1 - p)
 }
 
-export function projectileVisualPoint(iso: ProjectionContext, w2s: WorldToScreen, proj: ProjectileEntity, progress: number) {
+function projectileWorldPoint(proj: ProjectileEntity, progress: number) {
   const p = clamp01(progress)
   const elapsed = proj.initialLifetime - proj.lifetime
   const dt = p * proj.initialLifetime - elapsed
@@ -60,9 +63,14 @@ export function projectileVisualPoint(iso: ProjectionContext, w2s: WorldToScreen
     y += (origin.y - proj.launchPos.y) * fade + (speed * direction.y - proj.vel.y) * curve
     barrelHeight = origin.z + direction.z * speed * curve + ((proj.targetPos?.z ?? 0) - origin.z) * p * p
   }
-  const [sx, sy] = w2s(x, y)
   const height = proj.weaponType === 'torpedo' && isDepthCharge(proj.weaponId)
     ? chargeHeight(proj, p) : Math.max(0, barrelHeight ?? altitude(proj, p))
+  return { x, y, z: height }
+}
+
+export function projectileVisualPoint(iso: ProjectionContext, w2s: WorldToScreen, proj: ProjectileEntity, progress: number) {
+  const { x, y, z: height } = projectileWorldPoint(proj, progress)
+  const [sx, sy] = w2s(x, y)
   if (iso.chase) {
     const [hx, hy] = iso.chase.project(x, y, height)
     return { sx, sy, hx, hy, heightPx: sy - hy }
@@ -91,6 +99,29 @@ export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionC
   const life = Math.max(1, proj.initialLifetime)
   const age = Math.max(0, life - proj.lifetime)
   const p = clamp01(age / life)
+  const id = proj.weaponId ?? ''
+  const trace = visualTrace(id)
+  if (iso.chase && !trace && !specialShot(id) && !id.includes('yukimura.') && !isDepthCharge(id) && !mineKind(id)) {
+    const kind = ordnanceKind(proj.weaponType, id)
+    const units = worldUnitsPerMetre(shape)
+    if (kind) {
+      return drawOrdnance(ctx, iso.chase, proj, kind, age, units, !!iso.night, hostile, tick => {
+        const point = projectileWorldPoint(proj, tick / life)
+        // Older launchers specify only the waterline. Lift their exhaust
+        // to deck level at ignition, fading into the existing flight path.
+        if (kind !== 'torpedo' && kind !== 'bomb' && !proj.launchPos?.z) {
+          point.z += 12 * (1 - smoothstep(tick / Math.min(18, life)))
+        }
+        return point
+      })
+    }
+    if (proj.weaponType === 'gun' || proj.weaponType === 'secondary') {
+      const profile = ballisticProfile(id)
+      const diameter = profile ? profile.caliber / 1000 : munitionDimensions(proj).diameter
+      return drawChaseShell(ctx, iso.chase, age, diameter, units, profile?.shellType ?? 'HE', hostile,
+        tick => projectileWorldPoint(proj, tick / life))
+    }
+  }
   const head = projectileVisualPoint(iso, w2s, proj, p)
   const { sx, sy, hx, hy, heightPx } = head
   const margin = 60 + iso.scale * 900
@@ -98,12 +129,10 @@ export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionC
   const prev = projectileVisualPoint(iso, w2s, proj, (age - 1) / life)
   const next = projectileVisualPoint(iso, w2s, proj, (age + 1) / life)
   const angle = Math.atan2(next.hy - prev.hy, next.hx - prev.hx)
-  const id = proj.weaponId ?? ''
-  const trace = visualTrace(id)
   if (trace) {
     // Preserve height and the actual head position of older travelling energy rounds.
     const tail = projectileVisualPoint(iso, w2s, proj, (age - 6) / life)
-    drawProjectedTrace(ctx, tail.hx, tail.hy, hx, hy, trace === 'beam', 1)
+    drawProjectedTrace(ctx, tail.hx, tail.hy, hx, hy, trace === 'beam', 1, iso.chase)
     return
   }
   if (isDepthCharge(id)) {

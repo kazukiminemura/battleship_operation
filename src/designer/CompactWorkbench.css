@@ -19,7 +19,8 @@
 .sd-root--design .sd-drawing-caption { flex: 0 0 auto; padding: 3px 2px; font-size: 9px; }
 .sd-plan-viewport { container-type: size; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 0; min-width: 0; padding: 5px 14px 14px; box-sizing: border-box; }
 .sd-root--design .sd-hlg-grid-wrap { flex: 0 1 auto; max-width: 100%; min-width: 0; min-height: 0; position: relative; }
-.sd-root--design .sd-3d-preview { display: flex; flex-direction: column; min-height: 0; height: 100%; padding: 0; }
+.sd-drawing-tools:not([hidden]) { display: contents; }
+.sd-root--design .sd-3d-preview { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; padding: 0; }
 .sd-root--design .sd-3d-preview-header { padding: 3px 6px; flex: 0 0 auto; }
 .sd-root--design .sd-3d-preview-title { font-size: 10px; }
 .sd-root--design .sd-3d-preview-subtitle { display: none; }
@@ -333,13 +334,9 @@
 /* Two orthographic views share the same pixels per metre even on short screens. */
 .sd-root--design .sd-hlg-stage:has(.sd-blueprint) {
   container-type: size;
-  grid-template-rows: calc(18px + (100% - 36px) * 296 / 501) 18px minmax(0, 1fr);
+  grid-template-rows: calc(18px + (100% - 36px) * var(--sd-side-share)) 18px minmax(0, 1fr);
 }
 .sd-root--design .sd-hlg-stage:has(.sd-blueprint) .sd-drawing-caption { box-sizing: border-box; height: 18px; }
-.sd-root--design .sd-blueprint ~ .sd-plan-viewport { container-type: normal; }
-.sd-root--design .sd-blueprint ~ .sd-plan-viewport .sd-hlg-grid-wrap {
-  max-width: min(100cqw, calc((100cqh - 36px) * 1000 / 501));
-}
 
 /* Touch workbench */
 @media (max-width: 999px), (max-height: 499px) {

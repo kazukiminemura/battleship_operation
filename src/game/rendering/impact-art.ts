@@ -1,6 +1,7 @@
 import { loadSpriteSheet } from './canvas-utils'
 import sheetUrl from '../../assets/impact/impact.png'
 import { visualTrace } from './attack-style'
+import { WAVE_CANNON_ID } from '../data/extended-weapons'
 
 const { image: sheet, ready: impactReady } = loadSpriteSheet(sheetUrl)
 export { impactReady }
@@ -15,6 +16,7 @@ export const layers = {
 } as const
 
 export function impactLayer(id = '') {
+  if (id === WAVE_CANNON_ID) return layers.rail
   const trace = visualTrace(id)
   if (trace) return layers[trace]
   if (id.includes('torpedo') || id.includes('.asw.') || id.endsWith('.water') || id.endsWith('.foam')) return layers.water

@@ -1,16 +1,16 @@
 import { defaultHLGDesign } from '../../designer/hlg-layout'
 import { designLayoutFromHLG, hlgDesignToLoadout, towerMountFromHLG } from '../../designer/hlg-loadout'
 import { systemRatings } from './system-ratings'
-import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, prototypeForHull, YUKIMURA_ID } from './default-armament'
+import { DEFAULT_ARMAMENT, LIGHT_CRUISER_ID, PROTOTYPE_HULLS, prototypeForHull, YUKIMURA_ID } from './default-armament'
 import { coastalBatteries } from './coastal-battery'
-import { enemyClasses, gradePatrol } from './enemy-classes'
+import { enemyClasses, flagshipTemplateId, gradePatrol } from './enemy-classes'
 import { enemyFormation, type Opening } from './enemy-formation'
 import { FLAGSHIP_ID } from '../simulation/mission'
 import { debugBatteries, TEST_SHIP_ID, TEST_SHIP } from './debug-batteries'
 import { mineKind } from '../simulation/mines'
 import { HAYATE_HULL, HAYATE_ID, HAYATE_WEAPONS } from './hayate'
 import type { WeaponMount } from '../simulation/types'
-import { equipSuperweapon } from '../simulation/superweapon'
+import { equipSuperweapon, superweaponScale } from '../simulation/superweapon'
 import { buildingScale, buildingSite } from './facilities'
 import { isPortSite, portSites } from './port'
 import { campaignStages } from './campaign-stages'
@@ -21,7 +21,8 @@ import { naturalCoastline } from './coastlines'
 import { hullById, NATIONAL_HULLS } from './hull-catalog'
 import shipTemplates from './ships.json'
 import { getDefaultLoadout, mountedWeapon, starterLoadout } from './weapon-catalog'
-import { specifications } from './extended-weapons'
+import { WEAPON_SHOP } from './weapon-shop'
+import { specifications, WAVE_CANNON_ID } from './extended-weapons'
 import type { ShipDesignLayout } from './ship-design-layout'
 import { KNOTS_PER_UNIT, WORLD_SIZE } from '../simulation/movement'
 import { clearShore } from '../simulation/shore-contact'
@@ -292,13 +293,21 @@ export function createInitialState(
   }
 
   if (stage.boss) {
-    entities.set(FLAGSHIP_ID, makeShipFromTemplate({
+    const flagship = makeShipFromTemplate({
       id: FLAGSHIP_ID,
-      templateId: 'hull.enemy.boss.dreadnought',
+      templateId: flagshipTemplateId,
       ...stage.boss,
       angle: Math.PI / 2,
       team: 'enemy',
-    }))
+    })
+    // Shore clearance must already use the full encounter footprint.
+    flagship.superweaponScale = superweaponScale[stage.stage]
+    // Apply once at spawn, before campaign modifiers and phase changes.
+    if (flagship.superweaponScale !== undefined) {
+      flagship.maxHp *= 3
+      flagship.hp = flagship.maxHp
+    }
+    entities.set(FLAGSHIP_ID, flagship)
   }
 
   return equipSuperweapon({
@@ -315,10 +324,15 @@ export function createInitialState(
   })
 }
 
-export function createDebugState(playerType: PlayerShipType = 'battleship', customTemplateId?: string, units?: number): CombatState {
+export function createDebugState(playerType: PlayerShipType = 'battleship', customTemplateId?: string, units?: number, wave = false): CombatState {
   const entities = new Map<string, Entity>()
   const templateId = customTemplateId ?? (playerType === 'battleship' ? TEST_SHIP_ID : undefined)
   const player = makePlayerShip(playerType, { x: 8000, y: 15000, angle: -Math.PI / 2 }, templateId)
+  if (wave && templateId === TEST_SHIP_ID) {
+    const cannon = WEAPON_SHOP.find(w => w.id === WAVE_CANNON_ID)!
+    const bow = DEFAULT_ARMAMENT.battleship[0]!.positions.map(position => ({ ...position, barrels: 1 }))
+    player.weapons[0] = { ...makeWeaponState(mountedWeapon(cannon, bow, 0)), autoFire: false }
+  }
   entities.set('ship.player', {
     ...player,
     systems: systemRatings([{ partId: 'part.aux.radar' }]),
@@ -347,7 +361,7 @@ export function createDebugState(playerType: PlayerShipType = 'battleship', cust
   for (const patrol of patrols) entities.set(patrol.id, patrol)
   const boss = hardenDebugEnemy(makeShipFromTemplate({
     id: 'ship.debug.enemy.boss.dreadnought',
-    templateId: 'hull.enemy.boss.dreadnought',
+    templateId: flagshipTemplateId,
     x: 8000,
     y: 1450,
     angle: Math.PI / 2,
@@ -406,7 +420,7 @@ function shapeIsland(island: MapObstacle, variant: number, axis?: 'x' | 'y') {
 DEBUG_MAP_OBSTACLES.forEach((obstacle, i) => shapeIsland(obstacle, i, obstacle.id === 'debug.island.mid-spine-a' ? 'y' : undefined))
 
 function hardenDebugEnemy(ship: ShipEntity): ShipEntity {
-  const multiplier = ship.templateId === 'hull.enemy.boss.dreadnought'
+  const multiplier = ship.templateId === flagshipTemplateId
     ? DEBUG_BOSS_HP_MULTIPLIER
     : DEBUG_ENEMY_HP_MULTIPLIER
   const maxHp = Math.round(ship.maxHp * multiplier)

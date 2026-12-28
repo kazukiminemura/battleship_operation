@@ -1,3 +1,5 @@
+import { ResearchPreview, WeaponPreviews } from './WeaponPreview'
+import { enemyCards } from '../game/rendering/enemy-preview'
 import { useState } from 'react'
 import { crewLevel, designKey, difficultyOf, enemies, medals, newCareer,
   type Difficulty, type ServiceRecord } from '../game/campaign/career'
@@ -47,6 +49,7 @@ export function CareerPanel({ progress, design }: Pick<Props, 'progress'> & { de
   const c = progress.career ?? newCareer()
   const key = designKey(design, design.hullTemplateId)
   const current = c.records.find(r => r.key === key)
+  const [showShips, setShowShips] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
@@ -64,11 +67,20 @@ export function CareerPanel({ progress, design }: Pick<Props, 'progress'> & { de
     <section className="sd-archive">
       <div className="sd-campaign-label"><h3>図鑑</h3>
         <span>達成率 {Math.floor(100 * (c.enemies.length + used.size) / (enemies.length + WEAPON_SHOP.length))}%</span></div>
-      <details><summary>撃沈した敵艦　{c.enemies.length} / {enemies.length}</summary>
+      <details onToggle={event => setShowShips(event.currentTarget.open)}><summary>撃沈した敵艦　{c.enemies.length} / {enemies.length}</summary>
         <p>ボスを撃沈すると未所持のレア装備を1つ獲得します。</p>
-        {enemies.map(enemy => <p key={enemy.id}>
-          {c.enemies.includes(enemy.id) ? '撃沈済' : '未撃沈'}　{enemy.name}{'debut' in enemy && <>（第{enemy.debut}海域〜）</>}{'boss' in enemy && ' ／ ボス'}
-        </p>)}
+        {showShips && <WeaponPreviews>
+          <div className="sd-enemy-cards">
+            {enemyCards.map(enemy => {
+              const sunk = c.enemies.includes(enemy.id)
+              return <div key={enemy.id}>
+                <p>{sunk ? '撃沈済' : '未撃沈'}　<strong>{enemy.name}</strong>
+                  {enemy.debut !== undefined && <>（第{enemy.debut}海域〜）</>}{enemy.boss && ' ／ ボス'}</p>
+                {sunk && <ResearchPreview part={enemy} />}
+              </div>
+            })}
+          </div>
+        </WeaponPreviews>}
       </details>
       <details onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary>実戦に持ち込んだ兵装　{used.size} / {WEAPON_SHOP.length}</summary>

@@ -60,6 +60,19 @@ it('keeps the return voyage patrols stronger without a simultaneous reload and h
   }
 })
 
+it.each([[10, 2660], [20, 3230], [30, 3610], [40, 3990], [50, 4370], [60, 4750]] as const)(
+  'triples only the superweapon HP on stage %i before applying lap bonuses', (stage, previousHp) => {
+    const base = createInitialState('battleship', stage)
+    const regular = ship(createInitialState('battleship', 21), FLAGSHIP_ID)
+    expect(regular.maxHp).toBe(3800)
+    expect(ship(base, FLAGSHIP_ID).maxHp).toBe(regular.maxHp * 3)
+    for (const laps of [0, 1]) {
+      const fleet = outfitFleet(base, { ...initialProgress(), stage, unlocked: stage, laps })
+      const hp = Math.round(previousHp * 3 * (1 + laps * .2))
+      expect(ship(fleet, FLAGSHIP_ID)).toMatchObject({ hp, maxHp: hp })
+    }
+  })
+
 it('ramps up the nine flagships and keeps the six superweapon encounters distinct', () => {
   function hp(stage: number) {
     const fleet = outfitFleet(createInitialState('battleship', stage), { ...initialProgress(), stage, unlocked: stage })

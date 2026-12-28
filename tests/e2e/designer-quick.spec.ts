@@ -360,6 +360,9 @@ test('おまかせ mirrors matching launchers on the starting destroyer', async 
   const bridge = parts.find(p => p.category === 'bridge')
   if (!bridge) throw new Error('Missing bridge')
   const center = bridge.cell.c
+  const guns = parts.filter(p => p.partId.includes('.gun.')).sort((a, b) => a.cell.r - b.cell.r)
+  expect(guns[0]?.partId).toBe('part.weapon.weapon.gun.127mm.l30')
+  expect(guns.filter(g => g.cell.r < bridge.cell.r)).toHaveLength(Math.ceil(guns.length / 2))
   const launchers = parts.filter(p => p.partId.endsWith('.torpedo.533mm.basic'))
   expect(launchers.every(p => p.barrels === 3)).toBe(true)
   // Four triple racks fit in mirrored pairs with the stern depth-charge mount installed.

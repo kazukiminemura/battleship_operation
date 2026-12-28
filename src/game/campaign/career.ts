@@ -1,4 +1,4 @@
-import { enemyClasses } from '../data/enemy-formation'
+import { enemyCatalog as enemies } from '../data/enemy-classes'
 import { approachStage } from '../data/approach'
 import type { HLGDesign } from '../../designer/hlg-system'
 import { naturalCoastline } from '../data/coastlines'
@@ -32,18 +32,7 @@ export interface Career {
 export const newCareer = (): Career => ({
   difficulty: 'normal', victories: 0, scrap: 0, plans: 0, nightWins: [], records: [], weapons: [], enemies: [],
 })
-export const enemies = [
-  { id: 'hull.enemy.boat', name: '高速ボート' },
-  { id: 'hull.enemy.patrol', name: '哨戒艇' },
-  { id: 'hull.enemy.transport', name: '輸送船' },
-  { id: 'hull.enemy.destroyer.basic', name: '駆逐艦' },
-  { id: 'hull.cruiser.basic', name: '巡洋艦' },
-  ...enemyClasses.map(({ templateId, label, debut }) => ({
-    id: templateId, name: label, debut,
-  })),
-  { id: 'hull.enemy.boss.dreadnought', name: '弩級旗艦', boss: true },
-  ...['疾風', '天蓋', '大和城'].map(id => ({ id, name: id, boss: true })),
-]
+export { enemies }
 
 export function difficultyOf(p: CampaignProgress) {
   const mode = p.career?.difficulty

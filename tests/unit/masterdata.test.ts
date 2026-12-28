@@ -251,7 +251,8 @@ describe('createInitialState', () => {
       e => e.kind === 'ship' && (e as ShipEntity).templateId === 'hull.enemy.destroyer.basic',
     ) as ShipEntity
     const debugBoss = debugState.entities.get('ship.debug.enemy.boss.dreadnought') as ShipEntity
-    const normalBoss = normalState.entities.get('ship.enemy.boss.dreadnought') as ShipEntity
+    // Compare the exercise against a regular flagship, not stage 10's superweapon.
+    const normalBoss = createInitialState('battleship', 21).entities.get('ship.enemy.boss.dreadnought') as ShipEntity
 
     expect(debugDestroyer.maxHp).toBe(normalDestroyer.maxHp * 4)
     expect(debugDestroyer.hp).toBe(debugDestroyer.maxHp)

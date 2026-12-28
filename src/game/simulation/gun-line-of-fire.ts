@@ -8,7 +8,7 @@ import type { ShipEntity, Vec3 } from './types'
 export function blockedByStructure(ship: ShipEntity, origin: Vec3, target: Vec3): boolean {
   const boxes = ship.traverse?.structures
   if (!boxes?.length) return false
-  const scale = combatModelScale(ship.templateId)
+  const scale = combatModelScale(ship.templateId, ship.superweaponScale)
   const c = Math.cos(ship.angle) / scale, s = Math.sin(ship.angle) / scale
   const x = (origin.x - ship.pos.x) * c + (origin.y - ship.pos.y) * s
   const z = (origin.y - ship.pos.y) * c - (origin.x - ship.pos.x) * s
@@ -48,8 +48,8 @@ function intersects(boxes: DeckBox[], x: number, y: number, z: number, dx: numbe
 
 /** Test the aim segment before dispersion, independently of the gun's traverse radius. */
 export function blockedByGun(ship: ShipEntity, slot: number, index: number, target: Vec3): boolean {
-  const scale = combatModelScale(ship.templateId)
-  const dim = weaponMountDimensions(ship.templateId)
+  const scale = combatModelScale(ship.templateId, ship.superweaponScale)
+  const dim = weaponMountDimensions(ship.templateId, ship.superweaponScale)
   // Use the same local axes as turretPivot. Headless battles only have mount coordinates.
   function position(slot: number, index: number) {
     const weapon = ship.weapons[slot]!

@@ -5,19 +5,23 @@ import { batchWeaponMount } from './gun-pitch'
 import { ShipWakeRenderer, buildWakeAtlas } from './wake-renderer'
 import { FoamBatch } from './foam-batch'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
-import { battleOceanMaterial } from './battle-ocean'
+import { battleOceanMaterial, surfaceUniforms } from './battle-ocean'
+import { beamPower, type WaveRay } from './wave-cannon-art'
 import * as THREE from 'three'
 import { projectBow } from './bow-profile'
 import { projectShipWaterline, shipWaterlinePosition } from './ship-waterline'
-import type { BuildingEntity, CombatState, ShipEntity } from '../simulation/types'
+import type { BuildingEntity, CombatEvent, CombatState, ShipEntity } from '../simulation/types'
 import { WORLD_SIZE } from '../data/sea-scale'
 import { ChaseStage, setMoonlight } from './chase-stage'
 import type { ChaseCamera } from './chase-camera'
-import { createShipVisual, rescaleShipVisual, useTacticalModel, shipDesignKey, type ShipVisual } from './combat-ship-visual'
+import { createShipVisual, rescaleShipVisual, shipDetail, shipDesignKey, type ShipVisual } from './combat-ship-visual'
 import { setShipScreenPose, setShipWorldPose, sinkShipPose, type WorldToScreen } from './ship-projection'
 import { spinDrill } from './drill-rotation'
 import { updateWeaponTraverse } from './ship-turret-traverse'
 import { shipContactDimensions } from '../simulation/ship-contact'
+import { FLAGSHIP_ID } from '../simulation/mission'
+import { bossFlash, isBossHull } from './boss-sinking'
+import { sinkingTicks } from './sinking'
 
 interface ProjectionContext {
   scale: number
@@ -38,6 +42,7 @@ export class ThreeBattlefieldRenderer {
   private chase?: ChaseCamera
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000)
   private readonly oceanMaterial: THREE.ShaderMaterial
+  private readonly surface = surfaceUniforms()
   private readonly ocean: THREE.Mesh
   private readonly shipVisuals = new Map<string, ShipVisual>()
   private readonly shipWakeRenderer = new ShipWakeRenderer()
@@ -59,6 +64,7 @@ export class ThreeBattlefieldRenderer {
       powerPreference: 'high-performance',
     })
     this.renderer.setClearColor(0x000000, 0)
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 0.9
@@ -68,7 +74,7 @@ export class ThreeBattlefieldRenderer {
     const rimLight = new THREE.DirectionalLight(0x6db7ff, 0.55)
     rimLight.position.set(-260, 90, -220)
 
-    this.oceanMaterial = battleOceanMaterial()
+    this.oceanMaterial = battleOceanMaterial(this.surface)
     this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1), this.oceanMaterial)
     this.ocean.position.z = -40
     this.daylight.add(
@@ -86,6 +92,8 @@ export class ThreeBattlefieldRenderer {
     this.height = Math.max(1, height)
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(this.width, this.height, false)
+    this.surface.uTorpedoes.value?.dispose()
+    this.surface.uTorpedoes.value = null
     this.camera.left = -this.width / 2
     this.camera.right = this.width / 2
     this.camera.top = this.height / 2
@@ -95,6 +103,24 @@ export class ThreeBattlefieldRenderer {
     this.camera.updateProjectionMatrix()
     this.ocean.scale.set(this.width, this.height, 1)
     ;(this.oceanMaterial.uniforms.uResolution!.value as THREE.Vector2).set(this.width, this.height)
+  }
+
+  private updateTorpedoes(canvas?: HTMLCanvasElement) {
+    const { uTorpedoes, uSurfacePixel } = this.surface
+    if (!canvas) {
+      uSurfacePixel.value.set(0, 0)
+      return
+    }
+    if (!uTorpedoes.value) {
+      const texture = new THREE.CanvasTexture(canvas)
+      texture.generateMipmaps = false
+      texture.minFilter = THREE.LinearFilter
+      texture.premultiplyAlpha = true
+      uTorpedoes.value = texture
+    }
+    uTorpedoes.value.needsUpdate = true
+    const size = this.renderer.getDrawingBufferSize(uSurfacePixel.value)
+    size.set(1 / size.x, 1 / size.y)
   }
 
   render(
@@ -108,33 +134,57 @@ export class ThreeBattlefieldRenderer {
     chase?: ChaseCamera,
     buildings: readonly BuildingEntity[] = [],
     reducedMotion = false,
+    effects: readonly CombatEvent[] = [],
+    torpedoCanvas?: HTMLCanvasElement,
+    beam?: WaveRay,
   ): void {
     this.resize(this.canvas.clientWidth || window.innerWidth, this.canvas.clientHeight || window.innerHeight, state.stage >= 90)
+    this.updateTorpedoes(torpedoCanvas)
     if (this.chase !== chase) {
       this.chase = chase
       this.foamState = undefined
       this.tactical.visible = !chase
+      this.renderer.shadowMap.enabled = !!chase
       if (chase) {
-        if (!this.chaseStage) this.scene.add(this.chaseStage = new ChaseStage())
+        if (!this.chaseStage) this.scene.add(this.chaseStage = new ChaseStage(this.surface))
+        this.scene.environment = this.chaseStage.environment
+        this.scene.environmentRotation.x = Math.PI / 2
         this.scene.fog = this.chaseStage.fog
         this.foam.mesh.position.set(WORLD_SIZE / 2, -WORLD_SIZE / 2, .65)
       } else {
         this.chaseStage?.hide()
+        this.scene.environment = null
         this.scene.fog = null
         this.foam.mesh.position.set(0, 0, -39)
       }
     }
-    if (chase) this.chaseStage!.update(chase.camera, state, roughSea, buildings)
+    const { uWreck, uBlast, uWaveTime, uBeam, uBeamPower } = this.surface
+    // One reflected beam keeps shader cost fixed in large exercises.
+    uBeamPower.value = beam ? beamPower(beam.age) * (reducedMotion ? .24 : 1) : 0
+    if (beam) uBeam.value.set(beam.start.x, beam.start.y, beam.end.x, beam.end.y)
+    uWreck.value.set(0, 0, 0, 0)
+    uBlast.value = 0
+    let storm = roughSea ? 1 : 0
+    for (const [ship, progress] of sinking) {
+      if (!isBossHull(ship)) continue
+      uWreck.value.set(ship.pos.x, ship.pos.y, shipContactDimensions(ship).length, progress)
+      uBlast.value = bossFlash(progress * sinkingTicks) * (reducedMotion ? .18 : 1)
+      if (!roughSea) storm = 1 - progress * progress * (3 - 2 * progress)
+      break
+    }
+    // Keep the wave phase continuous while the boss storm clears.
+    uWaveTime.value = state.tick / TICKS_PER_SECOND * (roughSea || state.entities.has(FLAGSHIP_ID) ? 1.48 : 1)
+    if (chase) this.chaseStage!.update(chase.camera, state, storm, buildings, effects, reducedMotion, beam)
     const night = state.weather === 'night'
+    this.scene.environmentIntensity = night ? .065 : .63 - .42 * storm
     this.daylight.visible = !night
     this.moon.visible = this.nightSky.visible = night
-    if (night && !chase) setMoonlight(this.moon, this.nightSky, roughSea)
+    if (night && !chase) setMoonlight(this.moon, this.nightSky, storm)
     this.oceanMaterial.uniforms.uNight!.value = night
     if (night) this.foam.tint.setRGB(.47, .64, .82)
     else this.foam.tint.setRGB(1, 1, 1)
     this.oceanMaterial.uniforms.uDebugMap!.value = state.stage >= 90
-    this.oceanMaterial.uniforms.uTime!.value = state.tick / TICKS_PER_SECOND
-    this.oceanMaterial.uniforms.uWeather!.value = roughSea ? 1 : 0
+    this.oceanMaterial.uniforms.uWeather!.value = storm
     
     const { uOrigin, uScale } = this.oceanMaterial.uniforms
     const [ox, oy] = chase ? [0, 0] : w2s(0, 0)
@@ -155,12 +205,15 @@ export class ThreeBattlefieldRenderer {
       let visual = this.shipVisuals.get(ship.id)
       const key = shipDesignKey(ship)
       const apparentScale = chase?.scaleAt(ship.pos.x, ship.pos.y) ?? scale
-      const compact = !(chase && ship.id === 'ship.player') &&
-        useTacticalModel(ship, apparentScale, !!chase || state.stage >= 90 ||
-          (fleetBattle && ship.id !== 'ship.player'))
-      if (!visual || visual.templateId !== ship.templateId || visual.compact !== compact || visual.team !== ship.team || visual.designKey !== key) {
+      const isPlayer = ship.id === 'ship.player'
+      const allowCompact = chase ? !isPlayer : state.stage >= 90 || (fleetBattle && !isPlayer)
+      const detail = shipDetail(ship, apparentScale, allowCompact, visual?.distant)
+      const compact = detail !== 'full'
+      const distant = detail === 'distant'
+      if (!visual || visual.templateId !== ship.templateId || visual.compact !== compact || visual.distant !== distant ||
+        visual.team !== ship.team || visual.designKey !== key) {
         if (visual) this.removeShip(visual)
-        visual = createShipVisual(ship, scale, key, compact)
+        visual = createShipVisual(ship, scale, key, compact, distant)
         if (!compact) visual.weaponMounts.forEach(batchWeaponMount)
         this.shipVisuals.set(ship.id, visual)
         this.scene.add(visual.group)
@@ -217,6 +270,10 @@ export class ThreeBattlefieldRenderer {
   private removeShip(visual: ShipVisual) {
     disposeInstances(visual.group)
     this.scene.remove(visual.group)
+  }
+
+  shipModel(id: string): THREE.Object3D | undefined {
+    return this.shipVisuals.get(id)?.model
   }
 
   bowProfile(id: string, direction: number) {

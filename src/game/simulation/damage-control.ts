@@ -47,7 +47,7 @@ export function weaponFault(ship: ShipEntity, slot: number) {
   return !stopped ? '' : stopped === total ? '砲停止' : '稼働 ' + (total - stopped) + '/' + total
 }
 
-export function repairMode(ship: ShipEntity): string {
+export function repairMode(ship: ShipEntity) {
   return priorities[ship.damageControl?.priority ?? 0] ?? '自動'
 }
 

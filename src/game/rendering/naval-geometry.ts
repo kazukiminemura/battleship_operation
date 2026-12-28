@@ -33,9 +33,11 @@ export function deckWaterway(deck: THREE.BufferGeometry, metres: number) {
   }
   const edge = [...stations].sort(([a], [b]) => a - b)
   const vertices: number[] = [], indices: number[] = [], colors: number[] = []
-  // Inboard margin, drain channel, raised lip and the return onto the hull.
-  const section = [[.55, .018, .55], [.47, .024, 1.18], [.14, .024, .65],
-    [.06, .105, 1.6], [0, .105, .88], [0, -.18, .52]] as const
+  // The raised lip rolls down onto the shell. Split the last normal so the
+  // tall vertical return cannot pull the bevel's highlight off the edge.
+  const section = [[.55, .018, .55], [.47, .024, 1.18], [.18, .024, .58],
+    [.105, .105, 1.15], [.054, .105, 1.62], [0, .048, 1.35],
+    [0, .048, .81], [0, -.18, .52]] as const
   const stride = section.length
   for (const side of [-1, 1]) {
     for (const [x, [y, half]] of edge) {
@@ -49,6 +51,7 @@ export function deckWaterway(deck: THREE.BufferGeometry, metres: number) {
       }
       if (x === edge[0]![0]) continue
       for (let i = start; i < start + stride - 1; i++) {
+        if (i === start + stride - 3) continue
         const k = i - stride
         if (side > 0) indices.push(k, k + 1, i, i, k + 1, i + 1)
         else indices.push(k, i, k + 1, i, i + 1, k + 1)

@@ -5,13 +5,12 @@ import { escortCommands } from './escorts'
 import { stepBonusMission } from './bonus-mission'
 import { prepareRush, scoreSalvo } from './rush'
 import { stepGalleryDefense } from './gallery-defense'
-import { recordShots } from './weapon-metrics'
 import { fireSlot, trainGuns, turretSlot } from './turret-traverse'
 import { activeFlagship, type CombatState, type Command, type ShipEntity, type CombatEvent } from './types'
 import type { RngStreams } from './random'
 import type { StaticData } from '../data/masterdata'
 import { stepMovementAndCollisions, applyMoveCommand, applySpeedUpCommand, applySpeedDownCommand, applyRotateCommand, applyStopCommand } from './movement'
-import { stepWeaponCooldowns, fireWeaponAtSlot, slotAim } from './weapons'
+import { stepWeaponCooldowns, fireWeaponAtSlot, slotAim, stepWaveCharges } from './weapons'
 import { stepAircraft } from './aircraft'
 import { stepCoastalBattery } from './coastal-battery'
 import { stepProjectiles } from './projectiles'
@@ -105,6 +104,7 @@ export function combatStep(
 
   // 5. movement step
   s = stepMovementAndCollisions(s)
+  s = stepWaveCharges(s, rng.combat)
 
   if (!s.entryPath?.length) {
     s = stepCoastalBattery(s)
@@ -171,12 +171,6 @@ function applyCommands(state: CombatState, commands: Command[], rng: RngStreams)
       const slot = fireSlot(ship, cmd)
       if (slot === undefined) continue
       s = fireWeaponAtSlot(s, cmd.actorId, slot, cmd.target, rng.combat)
-      if (ship.team !== 'player') continue
-      const updatedShip = s.entities.get(cmd.actorId)
-      if (updatedShip?.kind !== 'ship' || updatedShip === ship) continue
-      const weapon = ship.weapons[slot]!
-      const spent = weapon.ammo - (updatedShip.weapons[slot]?.ammo ?? 0)
-      if (spent > 0) s = { ...s, metrics: recordShots(s.metrics, weapon.id, spent) }
     }
   }
 

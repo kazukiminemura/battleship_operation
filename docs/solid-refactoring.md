@@ -108,7 +108,8 @@
 ## 艦船描画の責務分担
 
 - `combat-ship-config.ts`: 戦闘中の艦船データを、設計画面と共通の船体生成設定へ変換する。
-- `combat-ship-visual.ts`: 共通モデル、影、砲塔参照を生成する。船首はモデルのローカル +X とする。
+- [敵艦図鑑](../src/designer/CareerPanel.tsx) は [艦名・保存ID](../src/game/data/enemy-classes.ts) と [プレビュー](../src/game/rendering/enemy-preview.ts) を使う。撃沈済みのカードだけが戦闘と共通の `buildCombatModel` を呼ぶ。[図鑑の操作テスト](../tests/e2e/enemy-codex.spec.ts)。
+- [combat-ship-visual.ts](../src/game/rendering/combat-ship-visual.ts) の `shipDetail` は画面上の全長と直前の表示から精細度を決める。[切替境界のテスト](../tests/unit/fleet-rendering.test.ts)。共通モデル、影、砲塔参照を生成する。船首はモデルのローカル +X とする。
 - `ship-projection.ts`: 艦の位置と角度を、注入された `w2s` に従って画面へ投影する。Canvas の下向き Y と Three.js の上向き Y の変換をここに集約する。
 - `ship-turret-traverse.ts`: 目標選択と砲塔の旋回表示を担当する。
 - `ThreeBattlefieldRenderer`: シーンと描画ライフサイクルを管理し、上記の関数へ委譲する。

@@ -5,6 +5,13 @@ import { TICKS_PER_SECOND } from '../simulation/ticker'
 import { fleetOrderLabel, selectedEscort } from '../simulation/fleet-orders'
 import type { CombatState, CommandType } from '../simulation/types'
 import './bridge-controls.css'
+import auto from './skills/auto.svg'
+import fire from './skills/fire.svg'
+import pump from './skills/pump.svg'
+import repairTool from './skills/repair.svg'
+import smokeCloud from './skills/smoke.svg'
+
+const repairIcons = { 自動: auto, 消火: fire, 排水: pump, 修理: repairTool }
 
 export function createBridgeControls(send: (action: CommandType) => void) {
   const bar = document.createElement('div')
@@ -39,9 +46,12 @@ export function createBridgeControls(send: (action: CommandType) => void) {
     const button = control(key, action, title, skills)
     const badge = document.createElement('kbd')
     badge.textContent = key
+    const icon = document.createElement('img')
+    icon.alt = ''
+    icon.src = action === 'repair' ? auto : smokeCloud
     const status = document.createElement('span')
-    button.append(badge, name, status)
-    return { button, status }
+    button.append(badge, icon, name, status)
+    return { button, icon, status }
   }
   const repair = skill('C', 'repair', '応急', '応急班の優先作業を変更　自動 → 消火 → 排水 → 修理')
   const smoke = skill('X', 'smoke', '煙幕', '付近の味方を6秒間、遠距離索敵から隠す')
@@ -75,7 +85,11 @@ export function createBridgeControls(send: (action: CommandType) => void) {
       }
       if (bar.hidden) bar.hidden = false
       label(menu, damageStatus(player) ? '指令 !' : '指令')
-      label(repair.status, repairMode(player))
+      const mode = repairMode(player)
+      if (repair.status.textContent !== mode) {
+        repair.icon.src = repairIcons[mode]
+        repair.status.textContent = mode
+      }
       const ticks = player.damageControl?.cooldown ?? 0
       const cooling = ticks > 0
       const seconds = Math.ceil(ticks / TICKS_PER_SECOND)

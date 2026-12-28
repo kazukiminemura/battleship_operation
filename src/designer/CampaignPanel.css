@@ -102,6 +102,8 @@
   font-size: 14px;
 }
 .sd-escort-grid small { display: block; font-size: 12px; margin-top: 2px; }
+.sd-paid-escorts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sd-paid-escorts small:last-child { color: var(--navy-gold); font-weight: bold; }
 .sd-escort-grid > span {
   display: grid;
   place-items: center;

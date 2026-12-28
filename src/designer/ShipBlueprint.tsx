@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { drawingOrder, sideDragCell, type ComponentMovePreview } from './design-preview'
 import { PartElevation } from './PartDrawing'
 import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
-import { DRAWING_HEIGHT, drawingFrame, deckDrawing, hullDrawing, partDrawing } from './drawing-frame'
+import { drawingFrame, deckDrawing, hullDrawing, partDrawing } from './drawing-frame'
 import { hullMetres } from '../game/data/ship-dimensions'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { HLG_PART_BY_ID, mountedWeight, placementRotation, turretRing, type HLGDesign, type HLGCell, type HLGComponentInstance, type HLGPartDefinition } from './hlg-system'
@@ -49,8 +49,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
   const [pointerRow, setPointerRow] = useState<number | null>(null)
   const { spec, waterline, metre, pitch } = frame
   // The snowman rises above the normal mast limit. Keep the drag scale in sync with the viewBox.
-  const headroom = frame.model.shape === 'yukimura' ? 215 : 0
-  const drawingHeight = DRAWING_HEIGHT + headroom
+  const { headroom, sideHeight: drawingHeight } = frame
   // Side drags keep the transverse position. For new parts project all available rows.
   const source = placement ?? design.components.find(c => c.instanceId === (dragRef.current?.id ?? selectedId))
   const track = placement ? undefined : dragRef.current?.origin.c ?? source?.cell.c

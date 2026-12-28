@@ -50,6 +50,9 @@ export function superweaponRange(ship: ShipEntity, state: CombatState): number |
   return mode && profiles[mode].range
 }
 
+// Both campaigns share the same hull. Scale the encounter, not its template.
+export const superweaponScale: Readonly<Partial<Record<number, number>>> = { 10: 1.5, 20: 1.75, 30: 2, 40: 2, 50: 2.5, 60: 3 }
+
 function configure(state: CombatState, ship: ShipEntity, mode: Mode): CombatState {
   const { maxSpeed: baseSpeed, turnRate, armor, reload } = profiles[mode]
   const maxSpeed = baseSpeed * (state.enemyModifiers?.speed ?? 1)

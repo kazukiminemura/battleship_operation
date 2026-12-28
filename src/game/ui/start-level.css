@@ -46,13 +46,6 @@
   color: var(--navy-cyan);
   border-color: var(--navy-cyan);
 }
-.start-level label:has(:focus-visible),
-.title-actions button:focus-visible,
-.title-dialog :focus-visible {
-  outline: 2px solid var(--navy-gold);
-  outline-offset: 2px;
-}
-.start-level input:focus-visible { outline: none; }
 .start-level span {
   grid-column: 1 / -1;
   font-size: .95em;
@@ -92,7 +85,7 @@
   }
   .start-level span { grid-column: auto; }
 }
-.title-actions button, .title-dialog button, .title-dialog input {
+.title-actions button, .title-dialog button, .title-dialog input[type=number] {
   background: var(--navy-panel);
   color: var(--navy-text);
   border: 1px solid var(--navy-line);
@@ -102,6 +95,13 @@
   font: 15px var(--navy-font);
 }
 .title-actions button, .title-dialog button { cursor: pointer; }
+.start-level label:has(:focus-visible),
+.title-actions button:focus-visible,
+.title-dialog :focus-visible {
+  outline: 2px solid var(--navy-gold);
+  outline-offset: 2px;
+}
+.start-level input:focus-visible { outline: none; }
 .title-actions {
   position: fixed;
   z-index: 2;
@@ -128,15 +128,24 @@
 .title-dialog::backdrop { background: #020b14bd; }
 .title-dialog h2 { color: var(--navy-cyan); font-size: 20px; }
 #exercise-dialog p { margin: 12px 0; }
-#exercise-dialog footer { margin-top: 12px; }
-#exercise-dialog input { width: 6em; margin-left: 6px; font-size: 16px; color-scheme: dark; }
+#exercise-size { width: 6em; margin-left: 6px; font-size: 16px; color-scheme: dark; }
 #exercise-dialog output { display: block; margin-top: 6px; color: var(--navy-muted); }
+.exercise-wave {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 6px;
+  cursor: pointer;
+}
+#exercise-wave { width: 18px; height: 18px; accent-color: var(--navy-cyan); color-scheme: dark; cursor: pointer; }
 .title-dialog footer, #game-reset-dialog form {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 12px;
 }
+#exercise-dialog footer { margin-top: 12px; }
 #game-reset { color: #ffcebf; font-size: 14px; }
 #game-reset-dialog { width: min(420px, 92vw); }
 #game-reset-dialog h2 { margin-bottom: 10px; }

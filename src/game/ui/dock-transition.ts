@@ -1,3 +1,4 @@
+import anchor from './anchor.svg'
 import { flushSync } from 'react-dom'
 import './dock-transition.css'
 
@@ -32,10 +33,7 @@ export async function enterDock(destination: Destination, changeScreen: () => vo
       <svg viewBox="-60 -60 120 120" fill="none" stroke="currentColor">
         <circle r="56" stroke-width="2" stroke-dasharray="1 4.864"/>
         <circle r="50"/><circle r="46" opacity=".45"/>
-        <g stroke-width="5">
-          <circle cy="-26" r="7"/><path d="M0 -19V34M-19 -11H19M-31 5Q-26 25 0 32Q26 25 31 5"/>
-        </g>
-        <path fill="currentColor" d="M-35 18L-33 0L-20 11ZM35 18L33 0L20 11Z"/>
+        <image href="${anchor}" x="-36" y="-36" width="72" height="72"/>
       </svg>
       <strong>${label}</strong>
       <span>${english}</span>

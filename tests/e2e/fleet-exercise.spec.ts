@@ -1,5 +1,45 @@
 import { expect, test } from '@playwright/test'
 
+test('the wave cannon can be selected and fired manually from the first exercise slot', async ({ page }) => {
+  const renderer = page.waitForResponse(response => new URL(response.url()).pathname === '/src/game/rendering/canvas.ts')
+  await page.goto('/')
+  await page.getByRole('button', { name: '艦隊演習' }).click()
+  await page.getByRole('spinbutton', { name: /合計艦数/ }).fill('2')
+  const wave = page.getByRole('checkbox', { name: /波動砲/ })
+  await expect(wave).not.toBeChecked()
+  await wave.check()
+  await page.evaluate(async url => {
+    const { CanvasRenderer }: typeof import('/src/game/rendering/canvas.ts') = await import(url)
+    const record = CanvasRenderer.prototype.recordEffects
+    CanvasRenderer.prototype.recordEffects = function (state) {
+      const player = state.entities.get('ship.player')
+      if (player?.kind === 'ship' && player.weapons[0]?.id === 'weapon.gun.wave') {
+        document.body.dataset.waveAmmo = String(player.weapons[0].ammo)
+        if (player.weapons[0].waveCharge) {
+          document.body.dataset.waveCharging = 'true'
+          if (player.speed !== 0 || player.vel.x || player.vel.y) document.body.dataset.waveDrift = 'true'
+        }
+        if (player.weapons[0].waveBeam) document.body.dataset.waveBeam = 'true'
+        if (state.eventLog.some(e => e.type === 'weapon.fired' && e.weaponId === 'weapon.gun.wave' && e.sourceId === player.id)) {
+          document.body.dataset.waveFired = 'true'
+        }
+      }
+      return record.call(this, state)
+    }
+  }, (await renderer).url())
+  await page.getByRole('button', { name: '演習開始' }).click()
+  const body = page.locator('body')
+  await expect(body).toHaveAttribute('data-wave-ammo', '144', { timeout: 20000 })
+  await page.keyboard.press('1')
+  await page.mouse.move(890, 350)
+  await page.mouse.click(890, 350)
+  await expect(body).toHaveAttribute('data-wave-charging', 'true', { timeout: 10000 })
+  await expect(body).toHaveAttribute('data-wave-fired', 'true', { timeout: 10000 })
+  await expect(body).toHaveAttribute('data-wave-beam', 'true')
+  expect(await body.getAttribute('data-wave-drift')).toBeNull()
+  await expect(body).toHaveAttribute('data-wave-ammo', '143')
+})
+
 test('title exercise accepts up to 300 ships and returns without campaign rewards', async ({ page }, info) => {
   await page.goto('/')
   const enter = page.getByRole('button', { name: '艦隊演習' })

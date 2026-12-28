@@ -59,6 +59,23 @@ test('renders every weapon and phase using the battlefield canvas effects', asyn
   expect(empty).toEqual([])
 })
 
+test('shows a dedicated wave charge, continuous beam and animated impacts', async ({ page }) => {
+  await page.goto('/effects.html')
+  await page.getByLabel('飛翔エフェクト').selectOption({ label: '波動チャージ・照射' })
+  const row = page.locator('.row')
+  await expect(row).toHaveCount(1)
+  await expect(row).toHaveAttribute('title', 'weapon.gun.wave')
+  const frames = () => row.locator('canvas').evaluateAll(nodes =>
+    nodes.map(node => (node as HTMLCanvasElement).toDataURL()))
+  await expect.poll(() => row.getByLabel('飛翔・敷設').evaluate(node => {
+    const canvas = node as HTMLCanvasElement
+    return canvas.width && canvas.getContext('2d')!.getImageData(canvas.width - 3, canvas.height / 2, 1, 1).data[3]
+  })).toBeGreaterThan(200)
+  const still = await frames()
+  await row.click()
+  await expect.poll(async () => (await frames()).map((frame, i) => frame !== still[i])).toEqual([true, true, true, true, true])
+})
+
 test('loads Blender artwork and animates all five phases of a salvo', async ({ page }) => {
   await page.goto('/effects.html')
   const row = page.locator('.row').first()

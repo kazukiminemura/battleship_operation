@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { createDebugState } from '../../src/game/data/masterdata'
-import { createShipVisual, rescaleShipVisual, useTacticalModel } from '../../src/game/rendering/combat-ship-visual'
+import { createShipVisual, rescaleShipVisual, shipDetail, useTacticalModel } from '../../src/game/rendering/combat-ship-visual'
 import { shipInViewport } from '../../src/game/rendering/ship-projection'
 import { batchRigidMeshes, disposeInstances } from '../../src/game/rendering/mount-parts'
+import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
 const state = createDebugState()
@@ -61,6 +62,24 @@ describe('fleet rendering', () => {
     expect(useTacticalModel(player, .2, true)).toBe(true)
     expect(useTacticalModel(player, .6, true)).toBe(false)
     expect(useTacticalModel({ ...player, designLayout: { weapons: [], structures: [] } }, .2, true)).toBe(false)
+  })
+
+  it('keeps the previous detail level between the two distant thresholds', () => {
+    const length = shipContactDimensions(enemy).length
+    expect(shipDetail(enemy, 39 / length, true)).toBe('distant')
+    expect(shipDetail(enemy, 40 / length, true)).toBe('compact')
+    expect(shipDetail(enemy, 47 / length, true, true)).toBe('distant')
+    expect(shipDetail(enemy, 48 / length, true, true)).toBe('compact')
+    expect(shipDetail(enemy, 221 / length, true)).toBe('full')
+    expect(shipDetail(enemy, 39 / length, false)).toBe('full')
+  })
+
+  it('batches distant enemies without shrinking their waterline', () => {
+    const far = createShipVisual(enemy, .05, undefined, true, true)
+    const mid = createShipVisual(enemy, .05, undefined, true)
+    expect(triangles(far.model)).toBeLessThan(triangles(mid.model))
+    expect(far.model.children).toHaveLength(1)
+    expect(far.model.userData.waterlineLength).toBe(mid.model.userData.waterlineLength)
   })
 
   it('preserves pivots, angles and waterline through level and zoom changes', () => {

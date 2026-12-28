@@ -30,7 +30,7 @@ export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[],
     }
     if (hpRatio > 0.64 && !ship.damageControl?.fire) continue
 
-    const dim = scaledShipDims(ship.templateId, ship.armorBonus)
+    const dim = scaledShipDims(ship.templateId, ship.armorBonus, ship.superweaponScale)
     const cosA = Math.cos(ship.angle)
     const sinA = Math.sin(ship.angle)
     const damage = Math.max(ship.damageControl?.fire ? .6 : 0, 1 - hpRatio)
@@ -74,7 +74,7 @@ export function renderShipSmoke(
     if (!severity) continue
     const anchor = threeRenderer.shipWaterlinePoint(ship.id, 0.06)
     if (!anchor) continue
-    const dim = scaledShipDims(ship.templateId, ship.armorBonus)
+    const dim = scaledShipDims(ship.templateId, ship.armorBonus, ship.superweaponScale)
     const scale = surfaceScale(view, ship.pos)
     damageSmoke.render(ctx, anchor[0], anchor[1] - dim.h * scale * .8,
       Math.max(5, dim.w * scale * .8), severity, tick, ship.id.length)
@@ -88,16 +88,22 @@ export function renderShipStatusOverlays(
   const { ctx } = view
   for (const ship of ships) {
     if (view.chase && ship.id === 'ship.player') continue
-    const dim = scaledShipDims(ship.templateId, ship.armorBonus)
+    const dim = scaledShipDims(ship.templateId, ship.armorBonus, ship.superweaponScale)
     const [cx, cy] = view.project(ship.pos.x, ship.pos.y)
     const scale = surfaceScale(view, ship.pos)
     const hPx = dim.h * scale * (view.chase ? 3.2 : .9)
     const barW = Math.min(view.chase ? 72 : Infinity, Math.max(12, dim.l * scale * 0.65))
     const transport = ship.templateId === 'hull.enemy.transport'
-    const barY = transport
+    let barY = transport
       ? Math.min(threeRenderer.shipWaterlinePoint(ship.id, -.5)?.[1] ?? cy,
         threeRenderer.shipWaterlinePoint(ship.id, .5)?.[1] ?? cy) - dim.w * scale * 2 - 9
       : cy - hPx - 12
+    if (ship.superweaponScale) {
+      // Clear both the tall central superstructure and the uphill end of a turning hull.
+      const top = Math.min(threeRenderer.shipWaterlinePoint(ship.id, -.5)?.[1] ?? cy,
+        threeRenderer.shipWaterlinePoint(ship.id, .5)?.[1] ?? cy)
+      barY = Math.max(30, Math.min(top - dim.h * scale, cy - dim.h * scale * 3.3) - 12)
+    }
     const hpRatio = Math.max(0, Math.min(1, ship.hp / ship.maxHp))
     const accent = ship.team === 'player' ? '94,234,212' : '250,204,21'
     const boss = ship.team === 'enemy' && ship.templateId === 'hull.enemy.boss.dreadnought'

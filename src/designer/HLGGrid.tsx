@@ -1,6 +1,7 @@
 import { usePlacementMap } from './usePlacementMap'
 import { placementTargets, COPY_PREVIEW_ID, type ComponentMovePreview } from './design-preview'
 import { drawingFrame, partDrawing } from './drawing-frame'
+import { gunClearance } from './gun-clearance'
 import { gunObstructions } from './gun-obstructions'
 import { isVitalPart } from './hlg-armor'
 import { VitalPartGuide } from './VitalPartGuide'
@@ -287,7 +288,7 @@ export function HLGGrid({
 
   const dragValid = drag && !drag.blocked && (!drag.moved || legalCells.has(drag.cell.r * spec.cols + drag.cell.c))
 
-  const beginDrag = (event: ReactPointerEvent<HTMLButtonElement>, component: HLGComponentInstance) => {
+  const beginDrag = (event: ReactPointerEvent<Element>, component: HLGComponentInstance) => {
     if (selectedPart && !mounted) return
     const pointerCell = cellFromClient(event.clientX, event.clientY)
     if (!pointerCell) return
@@ -307,7 +308,7 @@ export function HLGGrid({
   }
 
   // The pointer targets the highlighted centre, even when grabbing a part by its edge.
-  const dragAtPointer = (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const dragAtPointer = (event: ReactPointerEvent<Element>) => {
     const current = dragRef.current
     if (!current || (!current.moved && Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 5)) return current
     const target = cellFromClient(event.clientX, event.clientY)
@@ -324,7 +325,7 @@ export function HLGGrid({
     }
   }
 
-  const updateDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const updateDrag = (event: ReactPointerEvent<Element>) => {
     const next = dragAtPointer(event)
     const previous = dragRef.current
     if (next === previous || (next && previous && next.cell.c === previous.cell.c && next.cell.r === previous.cell.r &&
@@ -333,7 +334,7 @@ export function HLGGrid({
     setDragState(next)
   }
 
-  const finishDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const finishDrag = (event: ReactPointerEvent<Element>) => {
     const current = dragAtPointer(event)
     if (!current) return setDragState(null)
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
@@ -352,6 +353,28 @@ export function HLGGrid({
     }
     setDragState(null)
   }
+
+  const dragHandlers = (component: HLGComponentInstance) => ({
+    onPointerDown: (event: ReactPointerEvent<Element>) => beginDrag(event, component),
+    onPointerMove: updateDrag,
+    onPointerUp: finishDrag,
+    onPointerCancel: () => setDragState(null),
+    onLostPointerCapture: () => setDragState(null),
+  })
+
+  // Keep the extra pointer targets below the original buttons and at the saved
+  // positions. A preview must never intercept a click at its own destination.
+  const weaponHits = useMemo(() => {
+    if (layer !== 'deck' || machinery || selectedPart) return []
+    return design.components.flatMap(component => {
+      const part = HLG_PART_BY_ID[component.partId]
+      if (part?.category !== 'weapon') return []
+      const { body, barrels } = gunClearance(component, part, hull, spec)
+      return body ? [...barrels, body].map((box, index) => ({
+        component, box, index, body: box === body,
+      })) : []
+    }).sort((a, b) => Number(a.body) - Number(b.body))
+  }, [design, hull, spec, layer, machinery, selectedPart])
 
   const dragPartOverPointer = (event: ReactDragEvent<HTMLElement>) => {
     if (!isPalettePartDrag(event)) return
@@ -463,7 +486,7 @@ export function HLGGrid({
   const placementMap = usePlacementMap(gridRef, spec, legalCells, targets, vacantCells, !!selectedPart, hoverCell)
 
   return (
-    <div className="sd-hlg-grid-wrap" style={{ width: `min(100cqw, ${100 * frame.drawingWidth / (frame.beam + 70)}cqh)`, aspectRatio: `${frame.drawingWidth} / ${frame.beam + 70}` }}>
+    <div className="sd-hlg-grid-wrap" style={{ width: `min(100cqw, ${100 * frame.drawingWidth / frame.planHeight}cqh)`, aspectRatio: `${frame.drawingWidth} / ${frame.planHeight}` }}>
       <div
         ref={gridRef}
         className="sd-hlg-grid"
@@ -500,6 +523,16 @@ export function HLGGrid({
           ? [...drawingDesign.components, previewComponent] : drawingDesign.components} />
         {layer === 'deck' && <GunBarrelOverlay hull={hull} design={drawingDesign} selectedId={selectedComponentId}
           preview={previewComponent ?? moving} previewValid={previewComponent ? placementValid : moveValid} />}
+        {weaponHits.length > 0 && (
+          <svg className="sd-weapon-hits" viewBox={`0 0 ${spec.rows} ${spec.cols}`} preserveAspectRatio="none"
+            aria-hidden="true" onClick={event => event.stopPropagation()}>
+            {weaponHits.map(({ component, box, index, body }) => (
+              <rect key={`${component.instanceId}:${index}`} x={spec.rows - box.y - box.l} y={box.x}
+                width={box.l} height={box.w} strokeWidth={body ? 2 : 6}
+                vectorEffect="non-scaling-stroke" {...dragHandlers(component)} />
+            ))}
+          </svg>
+        )}
         <div
           className="sd-hlg-centerline"
           style={{ gridColumn: `1 / span ${spec.rows}`, gridRow: `${spec.centerC + 1}` }}
@@ -554,11 +587,7 @@ export function HLGGrid({
               key={component.instanceId}
               className={`sd-hlg-component sd-hlg-component--${component.category}${selected ? ' sd-hlg-component--selected' : ''}${drag?.id === component.instanceId ? ' sd-hlg-component--dragging' : ''}${drag?.id === component.instanceId && drag.copying ? ' sd-hlg-component--copying' : ''}${drag?.id === component.instanceId && drag.deleteCandidate ? ' sd-hlg-component--delete' : ''}${drag?.id === component.instanceId && !dragValid && !drag.deleteCandidate ? ' sd-hlg-component--invalid' : ''}`}
               style={gridStyle(displayedComponent, part)}
-              onPointerDown={(event) => beginDrag(event, component)}
-              onPointerMove={updateDrag}
-              onPointerUp={finishDrag}
-              onPointerCancel={() => setDragState(null)}
-              onLostPointerCapture={() => setDragState(null)}
+              {...dragHandlers(component)}
               onClick={(event) => {
                 if (event.detail && suppressDropClick.current) {
                   event.stopPropagation()

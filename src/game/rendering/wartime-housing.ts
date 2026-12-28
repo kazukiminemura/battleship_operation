@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { MountParts } from './mount-parts'
+import { navalPaintFinish, plateUV } from './naval-finish'
 
 const finish = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: .68, metalness: .25 })
 const paint = finish(0x849195)
+const plating = navalPaintFinish(0x8a979a)
 const edge = finish(0x58666d)
 const dark = finish(0x18272f)
 const roof = finish(0x95a1a2)
@@ -11,19 +13,39 @@ const templates = new Map<string, THREE.Group>()
 // Horizontal sections in fractions of the housing envelope. Forward is -Z.
 // Split normals at the knuckles so each armour plate catches the light separately.
 function plates(w: number, h: number, d: number, rows: [number, number, number, number, number, number, number][]) {
-  const sections = rows.map(([level, beam, nose, flat, shoulder, stern, rear]) => {
+  const rings = rows.map(([level, beam, nose, flat, shoulder, stern, rear]) => {
     const x = beam * w / 2, y = level * h
     const half: [number, number][] = [[flat * x, -nose], [x, -shoulder], [x, stern - .07], [rear * x, stern]]
     const port = half.slice().reverse().map(([a, b]) => [-a, b] as const)
-    return [...port, ...half].map(([a, b]) => [a, y, b * d])
+    return [...port, ...half].map(([a, b]) => new THREE.Vector3(a, y, b * d))
   })
+  // Cut the crown back inside its original envelope. The lower edge of the
+  // bevel follows the rake of each plate, including the sloping gun face.
+  const crown = rings.pop()!, shoulder = rings.at(-1)!
+  const centre = new THREE.Box3().setFromPoints(crown).getCenter(new THREE.Vector3())
+  rings.push(crown.map((p, i) => p.clone().lerp(shoulder[i]!, .13)),
+    crown.map(p => p.clone().lerp(centre, .055)))
+  // The foot keeps the original corners for the traverse envelope at any
+  // bearing. Blend the upright chamfers out just above the gun race.
+  const foot = rings[0]!
+  rings[0] = foot.map((p, i) => p.clone().lerp(rings[1]![i]!, .10))
+  const sections = rings.map(ring => ring.flatMap((p, i) => {
+    const cut = (q: THREE.Vector3) => p.clone().lerp(q, Math.min(.24, h * .035 / p.distanceTo(q)))
+    return [cut(ring[(i + ring.length - 1) % ring.length]!), cut(ring[(i + 1) % ring.length]!)]
+  }))
   const xyz: number[] = [], indices: number[] = []
-  function face(points: number[][]) {
+  function face(points: THREE.Vector3[]) {
     const offset = xyz.length / 3
-    for (const point of points) xyz.push(...point)
+    for (const point of points) xyz.push(point.x, point.y, point.z)
     for (let i = 2; i < points.length; i++) indices.push(offset, offset + i - 1, offset + i)
   }
-  face(sections[0]!)
+  face(foot)
+  const lower = sections[0]!
+  for (let i = 0; i < foot.length; i++) {
+    const j = (i + 1) % foot.length
+    face([foot[i]!, lower[2 * i]!, lower[2 * i + 1]!])
+    face([foot[i]!, lower[2 * i + 1]!, lower[2 * j]!, foot[j]!])
+  }
   for (let k = 1; k < sections.length; k++) {
     const lower = sections[k - 1]!, upper = sections[k]!
     for (let i = 0; i < lower.length; i++) {
@@ -63,7 +85,9 @@ export function wartimeHousing(mm: number, w: number, h: number, d: number, axes
     [light ? .78 : .65, .99, .45, flat, shoulder, .49, rear],
     [1, crown, slope, flat, Math.min(slope - .04, shoulder), light ? .45 : .47, rear],
   ])
-  const shell = new THREE.Mesh(armor, paint)
+  // Gunhouse geometry is in metres, unlike the normalized bridge template.
+  plateUV(armor, 1 / 12, 1 / 20)
+  const shell = new THREE.Mesh(armor, plating)
   shell.castShadow = shell.receiveShadow = true
   shell.name = light ? 'destroyer-shield' : !heavy ? 'cruiser-armor' : quad ? 'quad-armor' : massive ? 'superheavy-armor' : 'heavy-armor'
   const box = (material: THREE.Material, x: number, y: number, z: number, width: number, height: number, depth: number) =>
@@ -104,6 +128,10 @@ export function wartimeHousing(mm: number, w: number, h: number, d: number, axes
     box(edge, .17, 1.07, .19, .068, .021, .021)
     for (const x of [-.31, .31]) box(edge, x, 1.022, .24, .016, .05, .25)
   } else {
+    // A transverse roof joint just aft of the sight hoods. Its raised edge
+    // and recessed seam share the same batches as the hatches.
+    box(edge, 0, 1, .115, crown * .925, .009, .009)
+    box(roof, 0, 1.004, .123, crown * .925, .01, .007)
     // Protected sighting stations and transverse rangefinder with end windows.
     const y = massive ? .88 : .89
     const z = massive ? .3 : .22

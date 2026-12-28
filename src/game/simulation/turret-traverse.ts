@@ -17,7 +17,7 @@ function delta(from: number, to: number) {
 }
 
 export function turretPivot(ship: ShipEntity, t: Turret) {
-  const scale = combatModelScale(ship.templateId)
+  const scale = combatModelScale(ship.templateId, ship.superweaponScale)
   const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
   return { x: ship.pos.x + (c * t.x - s * t.z) * scale, y: ship.pos.y + (s * t.x + c * t.z) * scale }
 }
@@ -28,7 +28,7 @@ export function gunPitch(ship: ShipEntity, t: Turret, target: Vec3) {
   const weapon = ship.weapons[t.slot]
   if (!weapon || !t.barrel) return 0
   const pivot = turretPivot(ship, t)
-  const scale = combatModelScale(ship.templateId)
+  const scale = combatModelScale(ship.templateId, ship.superweaponScale)
   const range = Math.max(1, Math.hypot(target.x - pivot.x, target.y - pivot.y) - t.barrel.forward * scale)
   const rise = target.z - t.barrel.height * scale
   const arc = weapon.type === 'aa' || traceFor(weapon.id) ? 0
@@ -83,7 +83,9 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
     // Later mounts must see the new yaw of earlier mounts when checking clearance.
     for (const [i, t] of mounts.entries()) {
       const weapon = ship.weapons[t.slot]
-      const order = orders.get(t.slot)
+      // The live beam holds its world bearing through the helm step.
+      if (weapon?.waveBeam) continue
+      const order = weapon?.waveCharge ?? orders.get(t.slot)
       const pointer = aim?.actorId === ship.id && aim.value === t.slot ? aim.target : undefined
       const requested = order?.target ?? pointer ?? fallback
       const target = requested && weapon && pointsInboard(ship, t.slot, t.index, requested) ? undefined : requested
@@ -117,7 +119,7 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
     }
     for (const [slot, order] of orders) {
       const weapon = ship.weapons[slot]
-      if (!weapon) continue
+      if (!weapon || weapon.waveCharge || weapon.waveBeam) continue
       if (!firesImmediately(ship.id, weapon.type) &&
         (slewing.has(slot) || !mounts.some(t => t.slot === slot && onTarget(ship, t, order.target)))) continue
       fire.push({ type: 'fire.slot', tick: state.tick, actorId: ship.id, value: slot, target: order.target })

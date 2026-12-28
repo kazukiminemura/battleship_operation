@@ -10,6 +10,8 @@ import { yamatoStern } from './yamato-stern'
 import * as THREE from 'three'
 import { Water } from 'three/examples/jsm/objects/Water.js'
 import { seaNormals } from './naval-finish'
+import { marineEnvironment } from './naval-lighting'
+import { DockOcclusion } from './dock-occlusion'
 import { addDeckFittings } from './deck-fittings'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { buildYukimuraSnowman } from './yukimura-snowman'
@@ -30,11 +32,12 @@ export interface ShipDesignerPreviewConfig {
   structures?: DesignedStructure[]
 }
 
-const sunlight = new THREE.Vector3(11, 10, 4)
+const sunlight = new THREE.Vector3(10, 8, 8)
 
 export class ThreeShipDesignerRenderer {
   private readonly container: HTMLDivElement
   private readonly renderer: THREE.WebGLRenderer
+  private readonly occlusion?: DockOcclusion
   private readonly scene = new THREE.Scene()
   private readonly camera: THREE.PerspectiveCamera
   private readonly controls: OrbitControls
@@ -75,14 +78,16 @@ export class ThreeShipDesignerRenderer {
     this.container.style.pointerEvents = 'auto'
     document.body.appendChild(this.container)
 
-    this.scene.background = this.scene.environment = this.createSkyTexture()
-    this.scene.environmentIntensity = .55
+    this.scene.background = this.scene.environment = marineEnvironment(sunlight)
+    this.scene.backgroundBlurriness = .12
+    this.scene.environmentIntensity = .75
     this.scene.fog = new THREE.Fog(0x9ab2be, 24, 152)
 
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1000)
     this.camera.position.set(12, 7, 12)
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+    if (this.renderer.extensions.has('EXT_color_buffer_float')) this.occlusion = new DockOcclusion()
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
@@ -139,7 +144,8 @@ export class ThreeShipDesignerRenderer {
     spinDrill(this.rotor, elapsed)
     this.shipRoot.rotation.y = Math.sin(elapsed * 0.18) * 0.05
     this.controls.update()
-    this.renderer.render(this.scene, this.camera)
+    if (this.occlusion) this.occlusion.render(this.renderer, this.scene, this.camera)
+    else this.renderer.render(this.scene, this.camera)
   }
 
   dispose(): void {
@@ -150,6 +156,7 @@ export class ThreeShipDesignerRenderer {
     this.waterUniforms.normalSampler.value.dispose()
     this.waterUniforms.mirrorSampler.value.renderTarget?.dispose()
     this.sun.shadow.dispose()
+    this.occlusion?.dispose()
     this.ocean.material.dispose()
     if (this.scene.background instanceof THREE.Texture) this.scene.background.dispose()
     this.renderer.dispose()
@@ -157,16 +164,17 @@ export class ThreeShipDesignerRenderer {
   }
 
   private setupLighting(): void {
-    this.scene.add(new THREE.HemisphereLight(0xd8e8ff, 0x617e83, 1.15))
+    this.scene.add(new THREE.HemisphereLight(0xd8e8ff, 0x617e83, .55))
 
     const { sun } = this
     sun.position.copy(sunlight)
     sun.castShadow = true
     sun.shadow.mapSize.set(2048, 2048)
+    sun.shadow.radius = 1.45
     sun.shadow.bias = -.00006
     this.scene.add(sun)
 
-    const rim = new THREE.DirectionalLight(0xc4e2ff, 1.55)
+    const rim = new THREE.DirectionalLight(0xc4e2ff, 1.15)
     rim.position.set(-8, 5, -10)
     this.scene.add(rim)
   }
@@ -221,27 +229,6 @@ export class ThreeShipDesignerRenderer {
     this.shipRoot.add(ship)
   }
 
-  private createSkyTexture(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas')
-    canvas.width = 512
-    canvas.height = 256
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Cannot create sky texture')
-    const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height)
-    gradient.addColorStop(0, '#376489')
-    gradient.addColorStop(.4, '#779eb7')
-    gradient.addColorStop(.485, '#cbd5d4')
-    gradient.addColorStop(.5, '#9ab2be')
-    gradient.addColorStop(.53, '#9ab2be')
-    gradient.addColorStop(.62, '#416477')
-    gradient.addColorStop(1, '#193344')
-    ctx.fillStyle = gradient
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    const texture = new THREE.CanvasTexture(canvas)
-    texture.mapping = THREE.EquirectangularReflectionMapping
-    texture.colorSpace = THREE.SRGBColorSpace
-    return texture
-  }
 }
 
 /** Hero framing for the designer; geometry and gameplay dimensions stay intact. */

@@ -3,13 +3,16 @@ import { createDebugState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { ballisticProfile } from '../../src/game/simulation/gun-profiles'
 import { TEST_SHIP_ID } from '../../src/game/data/debug-batteries'
+import { HAYATE_ID } from '../../src/game/data/hayate'
+import { WAVE_CHARGE_TICKS } from '../../src/game/data/extended-weapons'
+import { selectedWeapon } from '../../src/game/simulation/player-commands'
 import { worldUnitsPerMetre } from '../../src/game/data/ship-dimensions'
 import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
 import { combatStep } from '../../src/game/simulation/combat'
 import { stepProjectiles } from '../../src/game/simulation/projectiles'
 import { createRngStreams } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
-import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
+import { fireWeaponAtSlot, waveBeamRays, waveChargeMuzzles } from '../../src/game/simulation/weapons'
 
 function rangeTest(slot: number, distance: number, targets: number[]) {
   const state = createDebugState()
@@ -41,6 +44,48 @@ describe('debug battleship batteries', () => {
     ])
     expect(ship.weapons[6]).toMatchObject({ autoFire: false, barrels: 3, firingArc: { center: 0 } })
     expect(ship.weapons[7]).toMatchObject({ autoFire: false, barrels: 1, firingArc: { center: Math.PI } })
+  })
+
+  it('stops to charge key 1, then holds the beam bearing underway and restocks the next exercise', () => {
+    const exercise = () => createDebugState('battleship', undefined, 2, true)
+    const state = withTurretGeometry(exercise())
+    const ship = state.entities.get('ship.player') as ShipEntity
+    const gun = selectedWeapon(state, 0)!
+    expect(gun).toMatchObject({
+      id: 'weapon.gun.wave', name: '波動砲', type: 'gun', barrels: 1, autoFire: false,
+      ammo: 144, maxAmmo: 144, reloadRate: 4, mounts: [{ barrels: 1 }],
+    })
+    const target = { ...ship.pos, x: ship.pos.x + 350, y: ship.pos.y - 2600 }
+    const rng = createRngStreams(5)
+    let charging = combatStep(state, [{ actorId: ship.id, tick: 1, type: 'fire.slot', value: 0, target }], rng, STATIC_DATA)
+    const muzzle = waveChargeMuzzles(charging.entities.get(ship.id) as ShipEntity, 0)[0]!
+    expect(muzzle.z).toBeGreaterThan(0)
+    expect(selectedWeapon(charging, 0)?.ammo).toBe(gun.maxAmmo)
+    // The hull stays still through ignition, then the beam follows the moving muzzle.
+    for (let i = 1; i < WAVE_CHARGE_TICKS; i++) charging = combatStep(charging, [], rng, STATIC_DATA)
+    const fired = combatStep(charging, [], rng, STATIC_DATA)
+    const event = fired.eventLog.find(e => e.type === 'weapon.fired' && e.weaponId === gun.id)
+    expect(event).toMatchObject({ salvoCount: 1, targetPosition: target })
+    expect(event?.position).toEqual(event?.bores?.[0]?.origin)
+    expect(event!.position).toEqual(muzzle)
+    const beam = selectedWeapon(fired, 0)!.waveBeam!
+    expect(beam.aimDistance).toBeCloseTo(Math.hypot(target.x - muzzle.x, target.y - muzzle.y))
+    const moving = combatStep(fired, [], rng, STATIC_DATA)
+    const ray = waveBeamRays(moving.entities.get(ship.id) as ShipEntity, 0)[0]!
+    expect(ray.start.y).toBeLessThan(muzzle.y)
+    const { x, y } = beam.emitters[0]!.direction
+    expect((ray.end.x - ray.start.x) * y - (ray.end.y - ray.start.y) * x).toBeCloseTo(0)
+    expect(selectedWeapon(fired, 0)?.ammo).toBe(gun.maxAmmo - 1)
+    expect(selectedWeapon(exercise(), 0)?.ammo).toBe(gun.maxAmmo)
+
+    const standard = createDebugState('battleship', undefined, 2).entities.get(ship.id) as ShipEntity
+    expect(standard.weapons[0]?.id).toBe('weapon.gun.railgun')
+    expect(ship.weapons.slice(1)).toEqual(standard.weapons.slice(1))
+  })
+
+  it('keeps Hayate’s fixed weapons when the wave option is set', () => {
+    const state = createDebugState('destroyer', HAYATE_ID, 2, true)
+    expect(selectedWeapon(state, 0)?.id).toBe('weapon.gun.hayate.forward')
   })
 
   it.each([-1000, 1000])('trains the slot 6 rapid laser and fires repeatedly to either side (x offset %i)', x => {

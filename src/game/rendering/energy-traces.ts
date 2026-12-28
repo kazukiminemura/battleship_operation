@@ -1,19 +1,36 @@
-import { traceFor } from '../data/extended-weapons'
+import { traceFor, WAVE_CANNON_ID } from '../data/extended-weapons'
 import { visualTrace } from './attack-style'
 import type { CombatEvent, Vec3 } from '../simulation/types'
 import type { WorldToScreen } from './projectile-renderer'
+import type { ChaseCamera } from './chase-camera'
+import { drawChaseTrace, drawDischarge, visibleRay } from './chase-energy'
 
 export const pulseTravelTicks = 3
 
 // Instant hits need a short visual transit. Travelling rounds already have world positions.
-export function renderEnergyImpacts(ctx: CanvasRenderingContext2D, w2s: WorldToScreen, events: CombatEvent[], tick: number) {
+export function renderEnergyImpacts(ctx: CanvasRenderingContext2D, w2s: WorldToScreen, events: CombatEvent[], tick: number,
+  chase?: ChaseCamera) {
+  // The hit and discharge share the simulated launch point. Resolve each
+  // barrel separately, even when several shots land on the same tick.
+  let origins: Map<Vec3, Vec3> | undefined
   for (const event of events) {
+    if (event.weaponId === WAVE_CANNON_ID) continue
     const age = tick - event.tick
-    if (age < 0 || age >= pulseTravelTicks + 4 || !event.position) continue
-    if (event.type === 'weapon.fired' && age < 3) {
+    if (age < 0 || age > pulseTravelTicks + 4 || !event.position) continue
+    if (event.type === 'weapon.fired') {
+      if (!chase && age >= 3) continue
       const style = visualTrace(event.weaponId)
       if (!style) continue
       const red = style === 'beam'
+      if (chase) {
+        const positions = event.muzzlePositions?.length ? event.muzzlePositions : [event.position]
+        for (const [i, point] of positions.entries()) {
+          const pos = event.bores?.[i]?.origin ?? point
+          if (pos !== point) (origins ??= new Map()).set(point, pos)
+          if (age < 3) drawDischarge(ctx, chase, pos, red, age)
+        }
+        continue
+      }
       const [x, y] = w2s(event.position.x, event.position.y)
       const target = event.targetPosition
       const [tx, ty] = target ? w2s(target.x, target.y) : [x + 1, y]
@@ -35,23 +52,25 @@ export function renderEnergyImpacts(ctx: CanvasRenderingContext2D, w2s: WorldToS
       ctx.restore()
       continue
     }
-    if (!event.launchPosition) continue
+    if (!event.launchPosition || age >= pulseTravelTicks + 4) continue
     // Flash colour is visual only. Only instantaneous laser events need synthetic travel.
     const trace = traceFor(event.weaponId)
     if (!trace) continue
     const beam = trace === 'beam'
-    const start = event.launchPosition
+    const start = origins?.get(event.launchPosition) ?? event.launchPosition
     const end = event.position
     if (beam && age < pulseTravelTicks) {
       const p = (age + 1) / (pulseTravelTicks + 1)
       drawEnergyTrace(ctx, w2s, start, {
-        x: start.x + (end.x - start.x) * p, y: start.y + (end.y - start.y) * p, z: 0,
-      }, true, 1)
+        x: start.x + (end.x - start.x) * p, y: start.y + (end.y - start.y) * p,
+        z: start.z + (end.z - start.z) * p,
+      }, true, 1, chase)
       continue
     }
     const elapsed = beam ? age - pulseTravelTicks : age
     if (elapsed < 4) {
-      drawEnergyTrace(ctx, w2s, start, end, beam, (1 - elapsed / 4) ** 2)
+      drawEnergyTrace(ctx, w2s, start, end, beam, (1 - elapsed / 4) ** 2, chase)
+      if (chase) drawDischarge(ctx, chase, end, beam, elapsed)
     }
   }
 }
@@ -69,14 +88,21 @@ function glow(ctx: CanvasRenderingContext2D, x: number, y: number, beam: boolean
   ctx.restore()
 }
 
-export function drawEnergyTrace(ctx: CanvasRenderingContext2D, w2s: WorldToScreen, start: Vec3, end: Vec3, beam: boolean, strength: number) {
+export function drawEnergyTrace(ctx: CanvasRenderingContext2D, w2s: WorldToScreen, start: Vec3, end: Vec3, beam: boolean,
+  strength: number, chase?: ChaseCamera) {
+  if (chase) {
+    const ray = visibleRay(chase, start, end)
+    if (ray) drawChaseTrace(ctx, ...ray.start, ...ray.end, beam, strength, chase.scaleAt(end.x, end.y, end.z))
+    return
+  }
   const [x, y] = w2s(start.x, start.y)
   const [tx, ty] = w2s(end.x, end.y)
   drawProjectedTrace(ctx, x, y, tx, ty, beam, strength)
 }
 
 export function drawProjectedTrace(ctx: CanvasRenderingContext2D, x: number, y: number, tx: number, ty: number,
-  beam: boolean, strength: number) {
+  beam: boolean, strength: number, chase?: ChaseCamera) {
+  if (chase) return drawChaseTrace(ctx, x, y, tx, ty, beam, strength)
   const length = Math.min(beam ? 42 : 64, Math.hypot(tx - x, ty - y))
   const radius = beam ? 3 : 4.5
   ctx.save()

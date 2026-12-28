@@ -3,7 +3,7 @@ import type { Attack } from '../game/data/attack-catalog'
 import targetUrl from '../assets/impact/target.png'
 import { specialShot, visualTrace } from '../game/rendering/attack-style'
 import { flashTicks, launchKind } from '../game/rendering/muzzle-art'
-import { traceFor } from '../game/data/extended-weapons'
+import { traceFor, WAVE_BEAM_TICKS, WAVE_CANNON_ID, WAVE_PULSE_TICKS } from '../game/data/extended-weapons'
 import { createInitialState } from '../game/data/masterdata'
 import { galleryGuns } from '../game/data/yamato-aa'
 import { depthChargeRadius } from '../game/simulation/depth-charge'
@@ -15,6 +15,7 @@ import type { BattleLayer } from '../game/rendering/battle-layer'
 import { impactDuration, renderShipExplosions } from '../game/rendering/effects-renderer'
 import { createIslandSurface } from '../game/rendering/island-surface'
 import { renderEnergyImpacts, pulseTravelTicks } from '../game/rendering/energy-traces'
+import { drawWaveCharge, renderWaveCannons } from '../game/rendering/wave-cannon-art'
 import { projectileVisualPoint } from '../game/rendering/projectile-renderer'
 import { renderMuzzleBursts, renderProjectile, renderWaterSplashes } from '../game/rendering/weapon-effects'
 
@@ -44,6 +45,7 @@ const specialNames = {
 }
 
 export function effectName({ id, type }: Attack) {
+  if (id === WAVE_CANNON_ID) return '波動チャージ・照射'
   const special = specialShot(id)
   if (special) return specialNames[special]
   if (visualTrace(id) === 'beam') return '赤色光線'
@@ -62,7 +64,8 @@ export function paintAttack(ctx: CanvasRenderingContext2D, attack: Attack, phase
   const { width, height } = ctx.canvas
   ctx.clearRect(0, 0, width, height)
   const trace = traceFor(id)
-  const beam = trace === 'beam'
+  const wave = id === WAVE_CANNON_ID
+  const beam = !wave && trace === 'beam'
   const charge = depthChargeRadius(id)
   const mine = mineKind(id)
   const airOnly = id === galleryGuns.twin.id || id === galleryGuns.triple.id
@@ -74,7 +77,7 @@ export function paintAttack(ctx: CanvasRenderingContext2D, attack: Attack, phase
   const damage = (config.damageMin + config.damageMax) / 2
   const radius = charge || (trace || type === 'aa' || (water && type === 'torpedo' && mine !== 'timer')
     ? undefined : blastRadius(damage))
-  const splashSize = radius ? radius * 1.5 : type === 'torpedo' ? 190 : type === 'missile' ? 150 : type === 'gun' ? 85 : 65
+  const splashSize = radius ? radius * 1.5 : type === 'torpedo' ? 190 : wave || type === 'missile' ? 150 : type === 'gun' ? 85 : 65
   const kind = launchKind(id)
   const hitScale = type === 'aa' && !visualTrace(id) ? 1 : Math.min(.64, 34 / (radius ?? 90))
   const groundScale = radius ? Math.min(.9, 26 / radius) : type === 'aa' ? .72 : .31
@@ -85,6 +88,12 @@ export function paintAttack(ctx: CanvasRenderingContext2D, attack: Attack, phase
   }
   const tick = (duration: number, still: number) => progress === undefined ? still : Math.floor(progress * duration)
   if (launch) {
+    if (wave) {
+      view.project = () => [width / 2, height / 2]
+      view.iso.scale = .14
+      drawWaveCharge(view, start, progress ?? .78, false)
+      return
+    }
     const originX = kind === 'rocket' ? .69 : kind === 'release' || kind === 'mine' || kind === 'energy' ? .5 : .33
     view.project = (wx, wy) => [width * originX + wx * scale, height / 2 + wy * scale * .56]
     const fired: CombatEvent = { type: 'weapon.fired', weaponId: id, position: start, targetPosition: end, tick: 0 }
@@ -95,9 +104,13 @@ export function paintAttack(ctx: CanvasRenderingContext2D, attack: Attack, phase
   if (travel) {
     const p = progress ?? .55
     const x = width * (.18 + .64 * p)
-    if (beam) {
+    if (wave || beam) {
       const event: CombatEvent = { type: 'weapon.hit', weaponId: id, position: end, launchPosition: start, tick: 0 }
-      renderEnergyImpacts(ctx, wx => [wx / end.x * (width - 36) + 18, height / 2], [event], tick(4, 1))
+      if (wave) {
+        // Keep the impact outside this frame. The next columns show it up close.
+        view.project = wx => [width * (.16 + 1.18 * wx / end.x), height / 2]
+        renderWaveCannons(view, [], [], 0, false, [{ start, end, age: tick(WAVE_BEAM_TICKS, 4) }])
+      } else renderEnergyImpacts(ctx, wx => [wx / end.x * (width - 36) + 18, height / 2], [event], tick(4, 1))
       return
     }
     const anchored = !!mine && p >= .45
@@ -141,4 +154,8 @@ export function paintAttack(ctx: CanvasRenderingContext2D, attack: Attack, phase
   const age = tick(water ? 40 : land ? impactDuration(id, radius) : 30, water ? 12 : land ? 7 : 5)
   if (water) renderWaterSplashes(view, [event], age, [])
   renderShipExplosions(ctx, view.iso, view.project, [event], age + (beam ? pulseTravelTicks : 0), state.entities, land ? [island] : [])
+  if (wave) {
+    const exit = { ...end, x: end.x + width / scale }
+    renderWaveCannons(view, [], [event], age % WAVE_PULSE_TICKS, false, [{ start, end: exit, age }])
+  }
 }

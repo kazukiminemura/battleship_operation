@@ -321,6 +321,8 @@ test('research icons keep labels and costs readable on a narrow screen', async (
     '主砲', '副砲・防空', '機銃', '魚雷', '対潜', 'ミサイル', '特殊兵装', '艦船設備', '補助兵装',
   ])
   for (const family of await families.all()) {
+    await expect(family.locator('.sd-research-icon')).toBeVisible()
+    expect(await family.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await family.click()
     if (await family.getAttribute('data-family') === 'asw') {
       const grid = dialog.getByRole('region', { name: '対潜の性能比較' })

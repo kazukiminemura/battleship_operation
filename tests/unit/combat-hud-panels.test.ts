@@ -5,9 +5,49 @@ import { commandLayout, hasEscortControls } from '../../src/game/ui/command-layo
 import { drawOrders, plotOrders } from '../../src/game/ui/battle-orders'
 import { deployEscorts } from '../../src/game/simulation/escorts'
 import { createInitialState } from '../../src/game/data/masterdata'
+import { WAVE_BEAM_TICKS, WAVE_CANNON_ID, WAVE_CHARGE_TICKS } from '../../src/game/data/extended-weapons'
 import { systemRatings } from '../../src/game/data/system-ratings'
 
 describe('combat instrument panels', () => {
+  it.each([[1280, 720], [390, 844]])('tracks wave charge in the weapon control at %i × %i', (width, height) => {
+    const state = createInitialState()
+    const ship = state.entities.get('ship.player')
+    if (ship?.kind !== 'ship') throw new Error('missing flagship')
+    const gun = ship.weapons[0]!
+    gun.id = WAVE_CANNON_ID
+    gun.name = '波動砲'
+    const labels: string[] = []
+    const drawing = {
+      canvas: { width, height },
+      fillText: (text: string) => labels.push(text),
+      measureText: () => ({ width: 45 }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+    }
+    const ctx = new Proxy(drawing, { get: (obj, key) => obj[key as keyof typeof obj] ?? (() => {}) })
+    const hud = new HUD({ ...drawing.canvas, getContext: () => ctx } as unknown as HTMLCanvasElement)
+    const draw = () => {
+      labels.length = 0
+      hud.render(state, 0, 96000, false)
+      return labels
+    }
+    expect(draw().some(label => label.includes('波動砲'))).toBe(true)
+    gun.waveCharge = { target: ship.pos, startedAt: 10, fireAt: 10 + WAVE_CHARGE_TICKS }
+    state.tick = 10 + WAVE_CHARGE_TICKS / 2
+    expect(draw()).toContain('チャージ 50%')
+    expect(labels).toContain('波動砲・強制停止')
+    state.tick = gun.waveCharge.fireAt
+    gun.waveCharge = undefined
+    gun.waveBeam = { startedAt: state.tick, endsAt: state.tick + WAVE_BEAM_TICKS, aimDistance: 600, emitters: [] }
+    gun.ammo = 0
+    gun.cooldownTick = 10
+    expect(draw()).toContain('照射中')
+    expect(labels).not.toContain('波動砲・強制停止')
+    gun.waveBeam = undefined
+    gun.ammo = 1
+    expect(draw()).toContain('装填中')
+    expect(labels).not.toContain('チャージ 50%')
+  })
+
   it('shows nine escorts in three rows and keeps radar and orders active for the last survivor', () => {
     const state = deployEscorts({ ...createInitialState(), entryPath: [], bonus: undefined }, Array(9).fill('guard'))
     const labels: string[] = [], dots: number[] = []

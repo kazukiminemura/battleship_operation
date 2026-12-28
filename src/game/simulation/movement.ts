@@ -50,6 +50,10 @@ const ACCEL_RATE = 0.11
 // controls relative to the bow, with the same loss of steerage at low speed.
 export const HELM_TICKS = 6
 
+function isWaveCharging(ship: ShipEntity): boolean {
+  return ship.weapons.some(weapon => weapon.waveCharge)
+}
+
 function stepHelm(ship: ShipEntity, islands: readonly MapObstacle[]): ShipEntity {
   if (!ship.helm && !ship.rudder) return ship
   const current = ship.rudder ?? 0
@@ -71,10 +75,14 @@ export function stepMovement(state: CombatState, dt = 1, startTick = true): Comb
   for (const [id, entity] of entities) {
     if (entity.kind !== 'ship' || entity.destroyed) continue
 
-    const ship = startTick ? stepHelm(entity, state.mapObstacles) : entity
+    // Hold the hull immediately, including every substep. Keep the engine
+    // order for release and still resolve shore clearance and ship contacts.
+    const charging = isWaveCharging(entity)
+    const ship = charging ? { ...entity, speed: 0, helm: 0, rudder: 0 }
+      : startTick ? stepHelm(entity, state.mapObstacles) : entity
 
     // accelerate speed toward targetSpeed
-    const limit = availableSpeed(ship)
+    const limit = charging ? 0 : availableSpeed(ship)
     const diff = Math.max(-limit, Math.min(limit, ship.targetSpeed)) - ship.speed
     const acceleration = baseAcceleration * (1 + (ship.systems?.acceleration ?? 0) / 100)
     const step = Math.min(Math.abs(diff), acceleration * dt) * Math.sign(diff)
@@ -124,6 +132,7 @@ export function findLandObstacle(x: number, y: number, obstacles: readonly MapOb
 }
 
 export function applySpeedUpCommand(ship: ShipEntity): ShipEntity {
+  if (isWaveCharging(ship)) return ship
   const idx = SPEED_LEVEL_ORDER.indexOf(ship.speedLevel)
   const newIdx = Math.min(idx + 1, SPEED_LEVEL_ORDER.length - 1)
   const newLevel = SPEED_LEVEL_ORDER[newIdx]!
@@ -131,6 +140,7 @@ export function applySpeedUpCommand(ship: ShipEntity): ShipEntity {
 }
 
 export function applySpeedDownCommand(ship: ShipEntity): ShipEntity {
+  if (isWaveCharging(ship)) return ship
   const idx = SPEED_LEVEL_ORDER.indexOf(ship.speedLevel)
   const newIdx = Math.max(idx - 1, 0)
   const newLevel = SPEED_LEVEL_ORDER[newIdx]!
@@ -138,13 +148,13 @@ export function applySpeedDownCommand(ship: ShipEntity): ShipEntity {
 }
 
 export function applyRotateCommand(ship: ShipEntity, cmd: Command): ShipEntity {
-  if (cmd.type !== 'rotate') return ship
+  if (cmd.type !== 'rotate' || isWaveCharging(ship)) return ship
   const delta = cmd.value ?? 0
   return { ...ship, helm: Math.max(-ship.turnRate, Math.min(ship.turnRate, delta)) }
 }
 
 export function applyMoveCommand(ship: ShipEntity, cmd: Command): ShipEntity {
-  if (cmd.type !== 'move') return ship
+  if (cmd.type !== 'move' || isWaveCharging(ship)) return ship
   const speed = cmd.value ?? ship.maxSpeed
   const clamped = Math.min(Math.abs(speed), ship.maxSpeed) * Math.sign(speed)
   const speedLevel = inferSpeedLevel(clamped, ship.maxSpeed)
@@ -162,6 +172,7 @@ function inferSpeedLevel(target: number, max: number): SpeedLevel {
 }
 
 export function applyStopCommand(ship: ShipEntity): ShipEntity {
+  if (isWaveCharging(ship)) return ship
   return { ...ship, targetSpeed: 0, speedLevel: 'stop' }
 }
 

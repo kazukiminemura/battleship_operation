@@ -3,8 +3,15 @@ import { shipContactDimensions } from '../simulation/ship-contact'
 import type { AircraftEntity, BuildingEntity, CombatEvent, CombatState, Entity, ShipEntity, ProjectileEntity, Vec3 } from '../simulation/types'
 import { fleetObservers } from '../simulation/detection'
 import { isSubmerged } from '../simulation/anti-submarine'
+import { isDepthCharge } from '../simulation/depth-charge'
+import { mineKind } from '../simulation/mines'
+import { muzzleTicks } from './muzzle-art'
 import { sinkingTicks } from './sinking'
 import { type BattleLayer, surfaceScale } from './battle-layer'
+
+function travelsOnSea(id?: string) {
+  return !isDepthCharge(id) && !mineKind(id) && !id?.includes('yukimura.')
+}
 
 export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[], state: CombatState) {
   const { width, height } = view.ctx.canvas
@@ -25,8 +32,16 @@ export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[
   }
 
   const visibleEffects = effectLog.filter(canSeeEvent)
+  const tubeLaunches: CombatEvent[] = []
+  const muzzleBursts: CombatEvent[] = []
   const sinking = new Map<ShipEntity, number>()
   for (const ev of visibleEffects) {
+    if (ev.type === 'weapon.fired') {
+      if (ev.weaponId?.includes('torpedo') && travelsOnSea(ev.weaponId)) {
+        if (state.tick - ev.tick < muzzleTicks) tubeLaunches.push(ev)
+      } else muzzleBursts.push(ev)
+      continue
+    }
     if (ev.type !== 'entity.destroyed' || !ev.targetId || !ev.position) continue
     const age = state.tick - ev.tick
     if (age < 0 || age >= sinkingTicks) continue
@@ -40,6 +55,7 @@ export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[
   }
 
   const ships: ShipEntity[] = []
+  const torpedoes: ProjectileEntity[] = []
   const projectiles: ProjectileEntity[] = []
   const buildings: BuildingEntity[] = []
   const aircraft: AircraftEntity[] = []
@@ -52,7 +68,12 @@ export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[
         ships.push(e)
       }
     } else if (e.kind === 'projectile' && !e.destroyed && canSeePosition(e.pos)) {
-      projectiles.push(e)
+      if (e.weaponType === 'torpedo' && travelsOnSea(e.weaponId)) {
+        if (view.chase && view.chase.forwardDistance(e.pos.x, e.pos.y) <= 0) continue
+        const [x, y] = view.project(e.pos.x, e.pos.y)
+        const margin = view.chase ? 80 : 60 + view.iso.scale * 900
+        if (x >= -margin && x <= width + margin && y >= -margin && y <= height + margin) torpedoes.push(e)
+      } else projectiles.push(e)
     } else if (e.kind === 'building' && canSeeEntity(e, state, canSeePosition)) {
       buildings.push(e)
     } else if (e.kind === 'aircraft' && state.detectedByPlayer.has(e.id)) {
@@ -61,7 +82,7 @@ export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[
   }
   ships.sort((a, b) => a.pos.y - b.pos.y)
   buildings.sort((a, b) => (a.pos.x + a.pos.y) - (b.pos.x + b.pos.y))
-  return { player, roughSea, ships, sinking, projectiles, buildings, aircraft, visibleEffects }
+  return { player, roughSea, ships, sinking, projectiles, torpedoes, buildings, aircraft, visibleEffects, tubeLaunches, muzzleBursts }
 }
 
 function distanceSq(a: Vec3, b: Vec3): number {

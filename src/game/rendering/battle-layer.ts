@@ -3,6 +3,7 @@ import type { ChaseCamera } from './chase-camera'
 export interface BattleLayer {
   ctx: CanvasRenderingContext2D
   chase?: ChaseCamera
+  night?: boolean
   iso: { scale: number; tiltFactor: number }
   project: (x: number, y: number) => [number, number]
 }

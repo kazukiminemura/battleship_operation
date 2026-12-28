@@ -28,6 +28,17 @@ export function componentSelection(component: HLGComponentInstance, part: HLGPar
   return { left, top, w, h, rise }
 }
 
+// Keep green vacancy hints off the visible hardware as well as its mounting cells.
+// Individual tubes leave the gaps between them available.
+export function deckOccupancy(component: HLGComponentInstance, part: HLGPartDefinition, hull: HullCatalogEntry) {
+  const cells = componentRect(component, part)
+  const { body, barrels, decks } = gunClearance(component, part, hull, hlgGridSpec(hull))
+  if (!body) return [cells]
+  return [cells, ...[body, ...barrels, ...(decks ?? [])].map(box => ({
+    left: box.x, top: box.y, w: box.w, h: box.l,
+  }))]
+}
+
 export function componentAtCell(design: HLGDesign, cell: HLGCell, layer: 'deck' | 'internal'): HLGComponentInstance | null {
   const hull = hullById.get(design.hullTemplateId)
   return design.components.find(component => {

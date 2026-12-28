@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { MountParts } from './mount-parts'
+import { navalPaintFinish, plateUV } from './naval-finish'
 import type { BridgeShape, BridgeTier } from '../data/bridge-shape'
 import type { DesignedStructure } from '../data/ship-design-layout'
 import { MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE } from './weapon-model'
@@ -205,8 +206,13 @@ function buildBridge(shape: BridgeShape, m: Palette) {
   // Keep the rail on the bow round so the wing lamps remain unobstructed.
   function lookoutWalk({ outline, bottom, top }: BridgeTier, below: BridgeTier) {
     const deck = outline.map(([x, z]) => new THREE.Vector2(x * 1.065, -z * 1.16))
-    const ledge = new THREE.ExtrudeGeometry(new THREE.Shape(deck), { depth: .011, bevelEnabled: false })
-    place(ledge.rotateX(-Math.PI / 2), rim, 0, bottom - .005)
+    // Roll the edge of the gallery plate within the existing .011 thickness.
+    // The negative offset keeps the rail posts on the original perimeter.
+    const bevel = .0035
+    const ledge = new THREE.ExtrudeGeometry(new THREE.Shape(deck), {
+      depth: .011 - 2 * bevel, bevelThickness: bevel, bevelSize: .008, bevelOffset: -.008, bevelSegments: 1,
+    })
+    place(ledge.rotateX(-Math.PI / 2), rim, 0, bottom - .005 + bevel)
     const high = bottom + Math.min(.033, (top - bottom) * .34)
     const start = Math.max(...deck.map(p => p.x)) * .45
     const post = (p: THREE.Vector2): Point => [p.x, high, -p.y]
@@ -290,6 +296,11 @@ function buildBridge(shape: BridgeShape, m: Palette) {
   signalYard()
 
   const root = parts.build('national-bridge')
+  const walls = root.children.find(node => node instanceof THREE.Mesh && node.material === m.hull)
+  if (walls instanceof THREE.Mesh && m.hull instanceof THREE.MeshStandardMaterial) {
+    plateUV(walls.geometry, 1.6, 1.8)
+    walls.material = navalPaintFinish(m.hull.color)
+  }
   root.userData.hullKind = ({ dd: 'destroyer', ca: 'cruiser', bb: 'battleship' } as const)[shape.hull]
   return root
 }

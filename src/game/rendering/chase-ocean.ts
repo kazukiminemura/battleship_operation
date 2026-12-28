@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { moonlitWater } from './battle-ocean'
+import { moonlitWater, surfaceEffects, type SurfaceUniforms } from './battle-ocean'
 import windSea from '../../assets/ocean/wind-sea.png'
 import { shipContactDimensions } from '../simulation/ship-contact'
 import type { ShipEntity } from '../simulation/types'
@@ -35,8 +35,10 @@ export class ChaseOcean {
   private readonly fogRange = new THREE.Vector2()
   private readonly pose = new THREE.Vector4()
   private readonly hull = new THREE.Vector4()
+  readonly flash = new THREE.Vector4(0, 0, 0, 0)
+  readonly flashTint = new THREE.Color()
 
-  constructor(lightDirection: THREE.Vector3) {
+  constructor(lightDirection: THREE.Vector3, surface: SurfaceUniforms) {
     const waves = new THREE.TextureLoader().load(windSea)
     waves.wrapS = waves.wrapT = THREE.RepeatWrapping
     waves.anisotropy = 4
@@ -80,7 +82,8 @@ export class ChaseOcean {
     // Depth-test the far-plane sky after opaque objects to skip hidden pixels.
     sky.renderOrder = 1
     const sea = new THREE.Mesh(plane, new THREE.ShaderMaterial({
-      uniforms: { ...uniforms, pose: { value: this.pose }, hull: { value: this.hull } },
+      uniforms: { ...uniforms, ...surface, pose: { value: this.pose }, hull: { value: this.hull },
+        flash: { value: this.flash }, flashTint: { value: this.flashTint } },
       depthWrite: true, toneMapped: false,
       vertexShader: `
         uniform vec4 pose, hull;
@@ -91,8 +94,9 @@ export class ChaseOcean {
           local = vec2(dot(delta, pose.zw), dot(delta, vec2(pose.w, -pose.z))) * hull.xy;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
         }`,
-      fragmentShader: atmosphere + `
-        uniform vec4 hull;
+      fragmentShader: atmosphere + surfaceEffects + `
+        uniform vec4 hull, flash;
+        uniform vec3 flashTint;
         varying vec2 seaPoint, local;
         // Local X is in ship lengths, Y in beams. Only the active end
         // changes in reverse: the physical waterline stays under the hull.
@@ -128,7 +132,7 @@ export class ChaseOcean {
         }
         void main() {
           vec3 eye = normalize(cameraPosition - vec3(seaPoint, 0.));
-          float wind = time * (1. + .48 * storm);
+          float wind = uWaveTime;
           mat2 turn = mat2(.8, .6, -.6, .8);
           // World-locked swells bend the shorter cross sea. Rotate its
           // encoded slope back into the same axes before composing normals.
@@ -158,17 +162,25 @@ export class ChaseOcean {
             water *= ${moonlitWater};
             water += vec3(.39, .50, .60) * glint * (1. - storm);
           }
+          if (flash.w > 0.) {
+            vec3 toFlash = flash.xyz - vec3(seaPoint, 0.);
+            float falloff = 1. - smoothstep(0., 310., length(toFlash));
+            vec3 light = normalize(toFlash);
+            float reflection = exp2(22. * (dot(reflected, light) - 1.));
+            water += flashTint * flash.w * falloff *
+              (1.8 * reflection + .35 * max(dot(normal, light), 0.));
+          }
           float mist = smoothstep(fogRange.x, fogRange.y, 1. / gl_FragCoord.w);
-          gl_FragColor = vec4(mix(water, haze, mist), 1.);
+          gl_FragColor = vec4(mix(surfaceColor(water, seaPoint * vec2(1., -1.), slope), haze, mist), 1.);
         }`,
     }))
     this.group.add(sea, sky)
   }
 
-  setAtmosphere(fog: THREE.Fog, roughSea: boolean, night: boolean) {
+  setAtmosphere(fog: THREE.Fog, storm: number, night: boolean) {
     this.haze.copyLinearToSRGB(fog.color)
     this.fogRange.set(fog.near, fog.far)
-    this.storm.value = roughSea ? 1 : 0
+    this.storm.value = storm
     this.night.value = night
   }
 

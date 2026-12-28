@@ -1,5 +1,6 @@
 import { loadSpriteSheet } from './canvas-utils'
 import muzzleUrl from '../../assets/muzzle/muzzle.png'
+import { chaseArt, moonlitSheet } from './chase-art'
 import { isDepthCharge } from '../simulation/depth-charge'
 import { mineKind } from '../simulation/mines'
 import { specialShot, visualTrace } from './attack-style'
@@ -7,6 +8,9 @@ import { type BattleLayer, surfaceScale } from './battle-layer'
 import type { CombatEvent } from '../simulation/types'
 import { caliberMm, isMachineGun } from './munition-art'
 import { drawFlightBody } from './flight-art'
+import { drawChaseGunfire, maxSmokeTicks } from './chase-gunfire'
+import { drawRocketLaunch } from './chase-ordnance'
+import { drawTubeSpray } from './chase-wake'
 
 const { image: sheet, ready: muzzleReady } = loadSpriteSheet(muzzleUrl)
 export { muzzleReady }
@@ -75,23 +79,25 @@ function ignition(ctx: Pen, width: number, t: number, seed: number, gun: boolean
 
 export function renderMuzzleBursts(view: BattleLayer, events: CombatEvent[], tick: number) {
   const { ctx, project, iso } = view
+  const smoke = view.chase && chaseArt().smoke
+  const sheets = sheet?.complete && sheet.naturalWidth && smoke?.complete && smoke.naturalWidth
+    ? { flash: sheet, smoke: view.night ? moonlitSheet(smoke) : smoke } : null
   for (const ev of events) {
     if (ev.type !== 'weapon.fired' || !ev.position) continue
     const age = tick - ev.tick
-    if (age < 0 || age >= muzzleTicks) continue
+    if (age < 0 || age >= (view.chase ? maxSmokeTicks : muzzleTicks)) continue
     const id = ev.weaponId ?? ''
     const kind = launchKind(id)
     if (kind === 'energy') continue // renderEnergyImpacts handles the emitter and its trace together.
+    if (view.chase && id === 'weapon.aircraft.bomb') continue // The falling bomb is the release.
     const rapid = kind === 'rapid' || kind === 'machineGun'
     const duration = flashTicks(kind)
-    if (age >= duration) continue
+    if (age >= duration && !(sheets && kind === 'gun')) continue
     const t = age / duration
     const sea = kind === 'tube' || kind === 'mine'
     let size = rapid ? 64 : 110
-    if (kind === 'gun') {
-      const mm = caliberMm(id) || (id.includes('secondary') ? 100 : 203)
-      size = 80 + Math.min(mm, 520) * .18
-    }
+    const mm = kind === 'gun' ? caliberMm(id) || (id.includes('secondary') ? 100 : 203) : 0
+    if (mm) size = 80 + Math.min(mm, 520) * .18
     const scale = surfaceScale(view, ev.position)
     const width = Math.max(rapid ? 8 : 14, Math.min(200, size * scale))
     const target = ev.targetPosition && project(ev.targetPosition.x, ev.targetPosition.y)
@@ -99,6 +105,18 @@ export function renderMuzzleBursts(view: BattleLayer, events: CombatEvent[], tic
     for (const [index, launch] of positions.entries()) {
       const bore = ev.bores?.[index]
       const pos = bore?.origin ?? launch
+      if (view.chase && kind === 'tube' && !specialShot(id) && !id.includes('yukimura.')) {
+        drawTubeSpray(ctx, view.chase, pos, ev.targetPosition, age, !!view.night)
+        continue
+      }
+      if (view.chase && kind === 'rocket' && !isDepthCharge(id) && !specialShot(id)) {
+        drawRocketLaunch(ctx, view.chase, pos, ev.targetPosition, age, !!view.night)
+        continue
+      }
+      if (view.chase && sheets && kind === 'gun') {
+        drawChaseGunfire(ctx, view.chase, sheets, pos, bore?.direction, ev.targetPosition, mm, age, ev.tick + index)
+        continue
+      }
       const [x, y] = view.chase ? view.chase.project(pos.x, pos.y, sea ? 0 : pos.z) : project(pos.x, pos.y)
       const height = sea || view.chase ? 0 : pos.z * iso.scale
       let angle = target ? Math.atan2(target[1] - y, target[0] - x) : 0

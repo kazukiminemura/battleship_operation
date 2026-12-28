@@ -5,6 +5,7 @@ import { isInterceptableProjectile } from './interception'
 import { getWeaponConfig } from './weapon-strategies'
 import { activeRadar, missileRange, observerRange } from './detection'
 import { slotAim } from './weapons'
+import { WAVE_CANNON_ID, WAVE_CHARGE_TICKS } from '../data/extended-weapons'
 
 type Blocked = (slot: number, reason: 'range' | 'arc') => void
 
@@ -18,7 +19,7 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
   if (player.destroyed || player.team !== 'player') return cmds
 
   const enabled = (w: ShipEntity['weapons'][number], slot: number) => {
-    if (w.ammo <= 0 || !(w.autoFire || (salvo && w.type !== 'aa'))) return false
+    if (w.waveCharge || w.waveBeam || w.ammo <= 0 || !(w.autoFire || (salvo && w.type !== 'aa'))) return false
     if (player.damageControl?.jam && w.type !== 'aa') return false
     const mounts = w.mounts?.length ? w.mounts : [w]
     return mounts.some((_, index) => !player.damageControl?.guns[`${slot}:${index}`])
@@ -57,6 +58,8 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
 
     const countermeasure = weapon.id.startsWith('weapon.aa.chaff') || weapon.id === 'weapon.aa.decoy'
     const charge = isDepthCharge(weapon.id)
+    const wave = weapon.id === WAVE_CANNON_ID
+    if (wave && !ready(weapon)) continue
     const candidates = countermeasure ? projectileTargets
       : weapon.type === 'torpedo' && !charge ? enemies
       : weapon.type === 'aa' && airTargets.length ? airTargets
@@ -75,7 +78,7 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
       const d = Math.sqrt(dx * dx + dy * dy)
       if (!charge && d > maxRange) continue
       const aim = target.kind === 'aircraft' || ((weapon.type !== 'aa' || canAttackSubmarine(weapon.id)) && target.kind === 'ship')
-        ? predictLeadPosition(player.pos, target, speed)
+        ? predictLeadPosition(player.pos, target, speed, wave ? WAVE_CHARGE_TICKS : 0)
         : { ...target.pos }
       const solution = slotAim(player, weaponSlot, aim)
       if ((charge || weapon.type === 'gun' || weapon.type === 'secondary') && solution.distance > maxRange) continue
@@ -166,13 +169,14 @@ export function predictLeadPosition(
   shooterPos: Vec3,
   target: { pos: Vec3; vel: Vec3 },
   projectileSpeed: number,
+  delayTicks = 0,
 ): Vec3 {
   let predicted = { ...target.pos }
   for (let i = 0; i < 4; i++) {
     const dx = predicted.x - shooterPos.x
     const dy = predicted.y - shooterPos.y
     const dist = Math.sqrt(dx * dx + dy * dy)
-    const tof = dist / projectileSpeed
+    const tof = delayTicks + dist / projectileSpeed
     predicted = {
       x: target.pos.x + target.vel.x * tof,
       y: target.pos.y + target.vel.y * tof,

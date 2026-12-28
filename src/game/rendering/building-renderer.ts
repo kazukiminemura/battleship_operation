@@ -20,8 +20,8 @@ export class BuildingRenderer {
   renderBuilding(building: BuildingEntity, tick: number, target?: Vec3): void {
     const { ctx, iso } = this.view
     if (this.view.chase) {
-      if (building.destroyed) return
-      const [x, y] = this.view.chase.project(building.pos.x, building.pos.y, 75)
+      if (building.destroyed || (isPortSite(building) && building.hp === building.maxHp)) return
+      const [x, y] = this.view.chase.project(building.pos.x, building.pos.y, 112)
       const battery = batterySpec(building.templateId)
       if (isSeabedBase(building.templateId)) renderTargetLabel(ctx, '海底基地・爆雷有効', x, y, '#97faff')
       if (battery) renderTargetLabel(ctx, battery.name, x, y, batteryColor[battery.kind])

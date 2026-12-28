@@ -1,4 +1,4 @@
-import { Box3, Mesh, Raycaster, Vector3 } from 'three'
+import { Box3, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three'
 import { expect, it, vi } from 'vitest'
 import { airfield } from '../../src/game/data/airfield'
 import { createInitialState } from '../../src/game/data/masterdata'
@@ -16,6 +16,24 @@ function elevation(scene: ChaseTerrain, x: number, y: number) {
   const ray = new Raycaster(new Vector3(x, -y, 500), new Vector3(0, 0, -1))
   return ray.intersectObject(scene.group)[0]?.point.z
 }
+
+it('shows radar fittings only nearby and shares the shadow-casting base across distances', () => {
+  const terrain = new ChaseTerrain()
+  const camera = new PerspectiveCamera()
+  camera.position.set(600, -600, 180)
+  terrain.update([island], [building], 0, camera)
+  const site = terrain.group.getObjectByName(building.id) as Mesh
+  expect(site.material).toMatchObject({ bumpMap: expect.anything(), roughnessMap: expect.anything() })
+  expect(site.castShadow && site.receiveShadow).toBe(true)
+  expect(site.children[0]?.visible).toBe(true)
+  expect(terrain.nearShore(camera.position)).toBe(true)
+  camera.position.x += 9000
+  terrain.update([island], [building], 1, camera)
+  expect(terrain.group.getObjectByName(building.id)).toBe(site)
+  expect(site.children[0]?.visible).toBe(false)
+  expect(terrain.nearShore(camera.position)).toBe(false)
+  terrain.clear()
+})
 
 it('keeps a concave bay navigable and the coast low along the waterline', () => {
   const terrain = new ChaseTerrain()

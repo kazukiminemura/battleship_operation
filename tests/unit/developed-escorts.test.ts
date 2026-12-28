@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest'
+import { assignPurchasedEscort, eligibleEscorts, initialProgress, outfitFleet } from '../../src/game/campaign/progress'
+import { escortShop } from '../../src/game/data/escort-projects'
 import { createInitialState, makeShipFromTemplate } from '../../src/game/data/masterdata'
 import { systemRatings } from '../../src/game/data/system-ratings'
 import { stepDetection } from '../../src/game/simulation/detection'
@@ -12,6 +14,39 @@ const weapons = {
   'escort-4': ['gun', 'torpedo'],
   'escort-5': ['aa', 'missile'],
 }
+
+it.each(escortShop)('$label costs one purchase per hull and deploys at the selected station', ({ id, price }) => {
+  const start = { ...initialProgress(), credits: price }
+  const paid = assignPurchasedEscort(start, id, 7)
+  expect(paid.credits).toBe(0)
+  expect(paid.escortStock?.[id]).toBe(1)
+  expect(assignPurchasedEscort(paid, id, 2)).toBe(paid)
+  expect(eligibleEscorts(paid, [id, id])).toEqual([id])
+  const reused = assignPurchasedEscort({ ...paid, escorts: [] }, id, 7)
+  expect(reused).toEqual(paid)
+  const state = outfitFleet(createInitialState('destroyer', 1, []), reused)
+  const ship = state.entities.get('ship.escort.8') as ShipEntity
+  const loadout = {
+    destroyer: ['hull.dd.elite', 'gun', 'torpedo'],
+    lightCruiser: ['hull.cruiser.light', 'gun', 'torpedo'],
+    cruiser: ['hull.ca.elite', 'gun', 'secondary', 'aa'],
+    battleship: ['hull.bb.fast', 'gun', 'secondary', 'aa'],
+  }[id]
+  expect(ship.templateId).toBe(loadout[0])
+  expect(new Set(ship.weapons.map(w => w.type))).toEqual(new Set(loadout.slice(1)))
+})
+
+it('charges only for additional ships and respects the rank limit before payment', () => {
+  const start = { ...initialProgress(), credits: 6000 }
+  const first = assignPurchasedEscort(start, 'destroyer', 0)
+  const second = assignPurchasedEscort(first, 'destroyer', 1)
+  expect(second.credits).toBe(5400)
+  const full = assignPurchasedEscort(second, 'cruiser', 2)
+  expect(assignPurchasedEscort(full, 'battleship', 3)).toBe(full)
+  const swapped = assignPurchasedEscort(full, 'battleship', 1)
+  expect(swapped.credits).toBe(1600)
+  expect(assignPurchasedEscort(swapped, 'destroyer', 1).credits).toBe(1600)
+})
 
 it.each(escortProjects)('$label deploys its own weapons and engages contacts', ({ id }) => {
   const state = createInitialState('destroyer', 1, [])

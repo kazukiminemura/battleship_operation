@@ -24,12 +24,8 @@
 .sd-stations svg {
   width: 1.35em;
   height: 1.35em;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linejoin: round;
-  stroke-linecap: round;
 }
+.sd-stations button:not(:hover, :focus-visible) svg { opacity: .78; }
 @media (max-width: 1050px) {
   .sd-stations svg { display: none; }
 }

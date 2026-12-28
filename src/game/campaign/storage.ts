@@ -4,6 +4,8 @@ import { activeRefits, restoreEquipment } from './equipment'
 import { campaignKey } from '../storage/save-keys'
 import { currentGunPart, currentWeaponId } from '../data/weapon-catalog'
 import { WEAPON_SHOP } from '../data/weapon-shop'
+import { escortShop } from '../data/escort-projects'
+import { stations } from '../simulation/escort-formation'
 import { enemies, type Career } from './career'
 
 export { campaignKey }
@@ -88,6 +90,10 @@ export function loadProgress(): CampaignProgress {
     // Older saves only retained one best per area. Use that lower bound once.
     const bestTotal = p.bestScores.reduce((sum, score) => Math.min(Number.MAX_SAFE_INTEGER, sum + score), 0)
     p.totalScore = Math.max(bestTotal, integer(data.totalScore))
+    for (const { id } of escortShop) {
+      const owned = integer(data.escortStock?.[id], stations.length)
+      if (owned) (p.escortStock ??= {})[id] = owned
+    }
     if (Array.isArray(data.escorts)) p.escorts = eligibleEscorts(p, data.escorts)
     if (integer(data.huntBest)) p.huntBest = integer(data.huntBest)
     const resume = integer(data.huntReturnStage, p.unlocked)

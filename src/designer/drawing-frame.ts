@@ -45,7 +45,10 @@ export function drawingFrame(hull: HullCatalogEntry) {
     }
   }
   const drawingWidth = 1000 + DRAWING_LENGTH * (bowDrill(hull)?.reach ?? 0)
-  return { hull, model, spec, drawingWidth, scale, metre, beam, pitch, across, width, height, left, waterline, origin }
+  const headroom = model.shape === 'yukimura' ? 215 : 0
+  const sideHeight = DRAWING_HEIGHT + headroom
+  const planHeight = beam + 70
+  return { hull, model, spec, drawingWidth, headroom, sideHeight, planHeight, scale, metre, beam, pitch, across, width, height, left, waterline, origin }
 }
 type Frame = ReturnType<typeof drawingFrame>
 interface Lines { plan: string; side: string; silhouette?: string; battery?: { plan: string; side: string } }

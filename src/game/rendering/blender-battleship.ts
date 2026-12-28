@@ -2,22 +2,28 @@ import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js'
 import * as THREE from 'three'
 import { destroyer, cruiser, battleship } from './ship-models'
 import { deckWaterway } from './naval-geometry'
-import { broadsideFinish, navalFinishTexture, weatherDeckFinish } from './naval-finish'
+import { broadsideFinish, gunTubeFinish, navalPaintFinish, weatherDeckFinish } from './naval-finish'
 
 const kits = { destroyer, cruiser, battleship }
 export type FleetKind = keyof typeof kits
 type Part = keyof typeof battleship.parts
-const steelFinish = navalFinishTexture()
+const paint = navalPaintFinish(0x828f95)
+const tubePaint = gunTubeFinish()
+tubePaint.color.copy(paint.color) // Tactical LOD keeps the paint colour and omits the maps.
+const edge = paint.clone()
+edge.color.setHex(0x9ba5a6)
+edge.roughness = .78
+edge.metalness = .32
 const palette: Record<string, THREE.Material> = {
   canvas: new THREE.MeshStandardMaterial({ color: 0x9f9887, roughness: .97 }),
-  steel: new THREE.MeshStandardMaterial({ color: 0x53636a, metalness: .38, roughness: .53 }),
-  paint: new THREE.MeshStandardMaterial({ color: 0x869297, map: steelFinish, bumpMap: steelFinish, bumpScale: 0.004, roughness: 0.78, metalness: 0.18 }),
-  edge: new THREE.MeshStandardMaterial({ color: 0x9ba5a6, map: steelFinish, roughness: 0.65, metalness: 0.35 }),
-  dark: new THREE.MeshStandardMaterial({ color: 0x20292a, roughness: 0.60, metalness: 0.35 }),
-  red: new THREE.MeshStandardMaterial({ color: 0x702d25, roughness: 0.82, metalness: 0.1 }),
+  steel: new THREE.MeshStandardMaterial({ color: 0x738087, metalness: .69, roughness: .48 }),
+  paint,
+  edge,
+  dark: new THREE.MeshStandardMaterial({ color: 0x252d30, roughness: .66, metalness: .26 }),
+  red: new THREE.MeshStandardMaterial({ color: 0x702d25, roughness: .68, metalness: .03 }),
   deck: weatherDeckFinish(false),
   timber: weatherDeckFinish(true),
-  glass: new THREE.MeshStandardMaterial({ color: 0x244951, roughness: 0.2, metalness: 0.6 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x19333c, roughness: .18, metalness: .04 }),
 }
 
 type Surface = typeof battleship.parts.hull[number]
@@ -67,27 +73,45 @@ function surfaceMesh(geometry: THREE.BufferGeometry, finish: string, part?: Part
   return mesh
 }
 
+// The local -Z axis always points down the barrel. Use the actual paint
+// bounds after barrel extension. Canvas covers and bore interiors stay intact.
+function tubeSurface(geometry: THREE.BufferGeometry) {
+  geometry.computeBoundingBox()
+  const { min, max } = geometry.boundingBox!
+  const pos = geometry.getAttribute('position')
+  const uv = geometry.getAttribute('uv')
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, (pos.getZ(i) - min.z) / (max.z - min.z), (pos.getY(i) - min.y) / (max.y - min.y))
+  }
+  return tubePaint
+}
+
 export function blenderEquipment(name: string, surfaces: Surface[]): THREE.Group {
   const group = new THREE.Group()
   group.name = name
   group.userData.assetSource = 'Blender'
-  for (const data of surfaces) group.add(surfaceMesh(blenderGeometry(data), data.material))
+  for (const data of surfaces) {
+    const geometry = blenderGeometry(data)
+    const tube = name.endsWith('Barrel') && data.material === 'paint'
+    group.add(surfaceMesh(geometry, data.material, undefined, tube ? tubeSurface(geometry) : undefined))
+  }
   return group
 }
 
 // Raised armour over the parallel midbody, tapering into the shell before
 // the bow sheer. Widths follow the waterline and first strake in the loft.
-function armourBelt(kit: typeof battleship, thickness: number) {
+function armourBelt(kit: typeof battleship, thickness: number, paint: THREE.MeshStandardMaterial) {
   const { referenceLength: length, dimensions } = kit
   const beam = length * dimensions.beam / dimensions.length / 2
   const height = length * kit.freeboardRatio / .44
-  const positions: number[] = [], indices: number[] = []
+  const positions: number[] = [], indices: number[] = [], uv: number[] = []
   for (const side of [-1, 1]) {
     for (const [u, taper] of [[.22, 0], [.26, 1], [.57, 1], [.60, 0]] as const) {
       const offset = beam * thickness * taper
       const start = positions.length / 3
       for (const [level, width, lip] of [[0, .944, 0], [.018, .947, 1], [.148, .968, 1], [.16, .969, 0]] as const) {
         positions.push((u - .5) * length, level * height, side * (beam * width + lip * offset))
+        uv.push((u - .5) * length, level * height)
       }
       if (u === .22) continue
       for (let i = start; i < start + 3; i++) {
@@ -98,9 +122,14 @@ function armourBelt(kit: typeof battleship, thickness: number) {
   }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  const belt = new THREE.Mesh(geometry, palette['steel'])
+  // Continue the strakes and wet line across the raised belt. Its own
+  // dark base colour also survives the untextured tactical mesh.
+  const belt = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    color: 0x53626b, normalMap: paint.normalMap, roughnessMap: paint.roughnessMap, metalness: .11,
+  }))
   belt.name = 'waterline-armour'
   belt.receiveShadow = true
   return belt
@@ -118,6 +147,7 @@ export function blenderShipPart(kind: FleetKind, part: Part, scale = 1): THREE.G
     template.name = `blender-${part}`
     template.userData.hullKind = kind
     template.userData.assetSource = 'Blender'
+    const shell = part === 'hull' ? broadsideFinish(kit.referenceLength, kit.freeboardRatio) : undefined
     for (const data of kit.parts[part]) {
       if (part === 'hull' && (data.material === 'timber' || data.material === 'deck')) {
         template.add(...weatherDeck(data, kit))
@@ -131,13 +161,12 @@ export function blenderShipPart(kind: FleetKind, part: Part, scale = 1): THREE.G
         const pos = geometry.getAttribute('position')
         for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i), pos.getY(i))
 
-        const shell = broadsideFinish(kit.referenceLength, kit.freeboardRatio)
-        material = new THREE.MeshStandardMaterial({ map: shell, bumpMap: shell, bumpScale: .006, roughness: .63, metalness: .12 })
-      }
+        material = shell
+      } else if (part === 'barrel' && data.material === 'paint') material = tubeSurface(geometry)
       template.add(surfaceMesh(geometry, data.material, part, material))
     }
-    if (part === 'hull' && kind !== 'destroyer') {
-      template.add(armourBelt(kit, kind === 'battleship' ? .021 : .012))
+    if (shell && kind !== 'destroyer') {
+      template.add(armourBelt(kit, kind === 'battleship' ? .021 : .012, shell))
     }
     templates.set(key, template)
   }
