@@ -1,3 +1,5 @@
+import { specialWeaponStats } from '../../src/game/data/special-weapon-stats'
+import { weaponFamilies, weaponModels } from '../../src/game/data/weapon-branches'
 import { describe, expect, it } from 'vitest'
 import { HLG_PART_BY_ID } from '../../src/designer/hlg-parts'
 import { getWeaponConfig, getWeaponStrategy, WEAPON_CONFIGS } from '../../src/game/simulation/weapon-strategies'
@@ -48,11 +50,12 @@ describe('weapon strategies', () => {
   })
 
   it.each([
-    ['gun.203mm.l50', 15], ['gun.254mm.l50', 18], ['gun.356mm.l45', 18],
-    ['gun.381mm.l45', 20], ['gun.406mm.twin', 20], ['gun.410mm.l45', 20],
-    ['gun.432mm.l45', 22], ['gun.460mm', 22], ['gun.508mm.long', 24],
-    ['gun.560mm.l50', 25], ['gun.610mm.long', 27], ['gun.800mm.super', 31],
-    ['gun.1000mm.l50', 36],
+    ['gun.100mm.l65', 4], ['gun.127mm.l50', 5], ['gun.152mm.l50', 5.5],
+    ['gun.203mm.l50', 6], ['gun.254mm.l50', 7], ['gun.305mm.l45', 8], ['gun.356mm.l45', 9],
+    ['gun.381mm.l45', 10], ['gun.406mm.twin', 10], ['gun.410mm.l45', 10],
+    ['gun.432mm.l45', 11], ['gun.460mm', 11], ['gun.508mm.long', 12],
+    ['gun.560mm.l50', 13], ['gun.610mm.long', 14], ['gun.800mm.super', 16],
+    ['gun.1000mm.l50', 20],
     ['secondary.127mm.twin', 3], ['secondary.127mm.dual', 5],
     ['missile.antiship.dd', 8], ['missile.cruiser.standard', 10], ['missile.antiship.bb', 12],
     ['missile.battleship.longrange', 15], ['missile.cruise.cl', 18], ['missile.dimension', 18],
@@ -72,4 +75,31 @@ describe('weapon strategies', () => {
     expect(part.reload).toBe(seconds)
     expect(getWeaponConfig(id, part.type).cooldown / TICKS_PER_SECOND).toBe(seconds)
   })
+})
+
+it('increases special weapon damage through every research branch and matches the fitted weapon', () => {
+  const groups = weaponFamilies.special.groups
+  const parts = groups.flatMap(group => group.columns.flatMap(column => column.ids))
+  const weaponId = (part: string) => part.slice('part.weapon.'.length)
+  expect(parts).toHaveLength(39)
+  expect(new Set(parts.map(weaponId))).toEqual(new Set(specialWeaponStats.keys()))
+  for (const id of parts) {
+    const part = HLG_PART_BY_ID[id]!
+    const weapon = weaponId(id)
+    const { power, reload } = specialWeaponStats.get(weapon)!
+    const config = getWeaponConfig(weapon, part.type!)
+    expect((config.damageMin + config.damageMax) / 2, id).toBe(power)
+    expect(config.cooldown / TICKS_PER_SECOND, id).toBe(reload)
+    expect(part.reload, id).toBe(reload)
+    expect(part.type === 'aa' ? part.antiAir : part.firepower, id).toBe(power * part.barrels!)
+    const parent = weaponModels.get(id)!.requires
+    const previous = parent && specialWeaponStats.get(weaponId(parent))
+    if (previous) expect(power, id).toBeGreaterThan(previous.power)
+  }
+})
+
+it('trades longer reloads for heavier electromagnetic and superweapon hits', () => {
+  const ids = weaponFamilies.special.groups.find(group => group.name === '電磁砲・超兵器')!.columns.flatMap(column => column.ids)
+  const seconds = ids.map(id => HLG_PART_BY_ID[id]!.reload)
+  expect(seconds).toEqual([2.2, 3.4, 4.8, 6.4, 10, 14, 18, 30])
 })

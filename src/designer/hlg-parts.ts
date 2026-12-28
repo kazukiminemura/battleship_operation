@@ -1,3 +1,4 @@
+import { specialWeaponStats } from '../game/data/special-weapon-stats'
 import { forwardBattery } from '../game/data/weapon-branches'
 import { gallerySection } from '../game/data/yamato-aa'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
@@ -10,7 +11,7 @@ import { bridgeModels, equipmentSeries, bridgeMark } from '../game/data/equipmen
 import { specifications, WAVE_CANNON_ID } from '../game/data/extended-weapons'
 import { isDebugBattery } from '../game/data/debug-batteries'
 import { TICKS_PER_SECOND } from '../game/simulation/ticker'
-import { getWeaponConfig } from '../game/simulation/weapon-strategies'
+import { weaponBallistics } from '../game/simulation/weapon-strategies'
 import type { PlayerShipType } from '../game/data/masterdata'
 import type { WeaponType } from '../game/simulation/types'
 import { WEAPON_SHOP } from '../game/data/weapon-shop'
@@ -20,7 +21,7 @@ import type { HLGPartDefinition, HLGFootprint } from './hlg-types'
 
 export const FOOTPRINT_SCALE = 2
 
-const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?: number; accuracy: number; barrels: number }> = {
+const WEAPON_META: Record<string, { weight: number; mountPower?: number; firepower?: number; antiAir?: number; accuracy: number; barrels: number }> = {
   'weapon.gun.127mm.ap': { weight: 360, firepower: 27, accuracy: 0.76, barrels: 2 },
   'weapon.gun.152mm.twin': { weight: 520, firepower: 38, accuracy: 0.78, barrels: 2 },
   'weapon.gun.203mm': { weight: 850, firepower: 65, accuracy: 0.75, barrels: 1 },
@@ -31,9 +32,9 @@ const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?
   'weapon.gun.610mm.long': { weight: 4200, firepower: 240, accuracy: 0.64, barrels: 1 },
   'weapon.gun.800mm.super': { weight: 6800, firepower: 330, accuracy: 0.58, barrels: 1 },
   'weapon.gun.1000mm.hyper': { weight: 9800, firepower: 420, accuracy: 0.52, barrels: 1 },
-  'weapon.gun.rail.ultimate': { weight: 2600, firepower: 185, accuracy: 0.96, barrels: 1 },
-  'weapon.gun.particle': { weight: 3800, firepower: 250, accuracy: 0.92, barrels: 1 },
-  'weapon.gun.wave': { weight: 11000, firepower: 620, accuracy: 0.50, barrels: 1 },
+  'weapon.gun.rail.ultimate': { weight: 2600, accuracy: 0.96, barrels: 1 },
+  'weapon.gun.particle': { weight: 3800, accuracy: 0.92, barrels: 1 },
+  'weapon.gun.wave': { weight: 11000, accuracy: 0.50, barrels: 1 },
   'weapon.secondary.127mm.twin': { weight: 200, firepower: 14, antiAir: 18, accuracy: 0.82, barrels: 2 },
   'weapon.secondary.100mm.cl': { weight: 180, firepower: 11, antiAir: 32, accuracy: 0.85, barrels: 2 },
   'weapon.secondary.152mm.twin': { weight: 600, firepower: 48, antiAir: 8, accuracy: 0.76, barrels: 2 },
@@ -43,7 +44,7 @@ const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?
   'weapon.secondary.vulcan.88mm': { weight: 280, firepower: 16, antiAir: 42, accuracy: 0.78, barrels: 2 },
   'weapon.secondary.127mm.rapid': { weight: 260, firepower: 20, antiAir: 24, accuracy: 0.86, barrels: 1 },
   'weapon.secondary.155mm.ags': { weight: 520, firepower: 48, antiAir: 12, accuracy: 0.88, barrels: 1 },
-  'weapon.secondary.neutrino': { weight: 900, firepower: 42, antiAir: 54, accuracy: 0.95, barrels: 1 },
+  'weapon.secondary.neutrino': { weight: 900, antiAir: 54, accuracy: 0.95, barrels: 1 },
   'weapon.torpedo.533mm.basic': { weight: 120, firepower: 80, accuracy: 0.88, barrels: STARTER_TORPEDO_TUBES },
   'weapon.torpedo.610mm.dd': { weight: 200, firepower: 135, accuracy: 0.85, barrels: 4 },
   'weapon.torpedo.610mm.cl': { weight: 240, firepower: 145, accuracy: 0.84, barrels: 4 },
@@ -60,7 +61,7 @@ const WEAPON_META: Record<string, { weight: number; firepower?: number; antiAir?
   'weapon.aa.photon.ciws': { weight: 180, antiAir: 130, accuracy: 0.98, barrels: 4 },
   'weapon.aa.allround.30mm': { weight: 95, antiAir: 78, accuracy: 0.82, barrels: 4 },
   'weapon.aa.57mm.vulcan': { weight: 150, antiAir: 86, accuracy: 0.80, barrels: 2 },
-  'weapon.aa.pulse-laser': { weight: 260, antiAir: 155, accuracy: 0.97, barrels: 1 },
+  'weapon.aa.pulse-laser': { weight: 260, mountPower: 155, accuracy: 0.97, barrels: 1 },
   'weapon.missile.antiship.dd': { weight: 160, firepower: 90, accuracy: 0.92, barrels: 4 },
   'weapon.missile.sam.dd': { weight: 90, antiAir: 85, accuracy: 0.90, barrels: 4 },
   'weapon.missile.cruiser.standard': { weight: 220, firepower: 110, accuracy: 0.91, barrels: 4 },
@@ -216,13 +217,16 @@ function vitalWeapon({ id, type }: (typeof WEAPON_SHOP)[number]): boolean {
 
 function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
   const spec = specifications.get(weapon.id)
-  const power = spec ? Math.round((spec.config.damageMin + spec.config.damageMax) / 2) : 0
-  const meta = spec ? {
-    weight: spec.weight,
+  const config = weaponBallistics(weapon.id, weapon.type)
+  const stats = spec?.config
+  const power = specialWeaponStats.get(weapon.id)?.power
+    ?? (stats && Math.round((stats.damageMin + stats.damageMax) / 2))
+  const meta: typeof WEAPON_META[string] = spec ? {
+    weight: spec.weight, mountPower: spec.mountPower,
     accuracy: spec.trace ? .99 : .78, barrels: spec.barrels,
-    firepower: spec.type === 'aa' ? undefined : power,
-    antiAir: spec.type === 'aa' ? power : undefined,
   } : WEAPON_META[weapon.id] ?? { weight: Math.max(60, Math.round(weapon.cost * 0.42)), accuracy: 0.75, barrels: defaultBarrelsForType(weapon.type) }
+  const firepower = weapon.type === 'aa' ? meta.firepower : power ?? meta.firepower
+  const antiAir = weapon.type === 'aa' ? power ?? meta.antiAir : meta.antiAir
   return {
     partId: `part.weapon.${weapon.id}`,
     fixedRotation: forwardBattery(weapon.id) ? 0 : undefined,
@@ -233,16 +237,16 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
     type: weapon.type,
     vital: vitalWeapon(weapon),
     deckSupport: weapon.family === '機銃' ? 'pivot' : 'base',
-    footprint: weapon.family === '機銃' ? { w: 1, h: 1 } : weaponFootprintFor(weapon.id, weapon.type, meta.firepower ?? meta.antiAir ?? 0),
+    footprint: weapon.family === '機銃' ? { w: 1, h: 1 } : weaponFootprintFor(weapon.id, weapon.type, meta.mountPower ?? firepower ?? antiAir ?? 0),
     weight: meta.weight,
     cost: weapon.cost,
     allowedShipClasses: shipClassesForWeapon(weapon.id),
     allowedZones: ['fore', 'mid', 'aft', 'side', 'deck'],
     barrels: meta.barrels,
     ammo: weapon.ammo * PLAYER_AMMO_MULTIPLIER,
-    firepower: meta.firepower ? meta.firepower * meta.barrels : undefined,
-    antiAir: meta.antiAir ? meta.antiAir * meta.barrels : undefined,
-    reload: getWeaponConfig(weapon.id, weapon.type).cooldown / TICKS_PER_SECOND,
+    firepower: firepower ? firepower * meta.barrels : undefined,
+    antiAir: antiAir ? antiAir * meta.barrels : undefined,
+    reload: config.cooldown / TICKS_PER_SECOND,
     accuracy: meta.accuracy,
   }
 }

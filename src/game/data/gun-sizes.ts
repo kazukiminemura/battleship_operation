@@ -17,16 +17,15 @@ export function muzzleSpeedMps(mm = 100, barrelLength = 45) {
   return 1000 + 8 * (barrelLength - 65)
 }
 
+const reloadBands: [maxCaliberMm: number, seconds: number][] = [
+  [100, 4], [127, 5], [155, 5.5], [203, 6], [254, 7],
+  [305, 8], [356, 9], [410, 10], [460, 11], [508, 12],
+  [560, 13], [610, 14], [800, 16],
+]
+
 export function gunReloadSeconds(mm: number) {
-  if (mm <= 100) return 4
-  if (mm <= 127) return 7.5
-  if (mm <= 155) return 10
-  if (mm <= 203) return 15
-  if (mm <= 356) return 18
-  if (mm <= 410) return 20
-  if (mm <= 460) return 22
-  // At standard 2× speed, super-heavy guns take 12–18 seconds between salvos.
-  return Math.round(12 + mm * .024)
+  for (const [max, seconds] of reloadBands) if (mm <= max) return seconds
+  return 20
 }
 
 export const bores = [

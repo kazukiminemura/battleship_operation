@@ -1,8 +1,9 @@
+import { specialWeaponStats } from '../data/special-weapon-stats'
 import { weaponRange } from '../data/weapon-range'
 import { standardTorpedoReloadSeconds as torpedoReload } from '../data/default-armament'
 import { galleryGuns } from '../data/yamato-aa'
 import { gunReloadSeconds, machineGunSpeed, muzzleSpeedMps } from '../data/gun-sizes'
-import { extendedWeapons, gunFlight, projectileFlight, reloadTicks, traceFor, WAVE_CANNON_ID } from '../data/extended-weapons'
+import { extendedWeapons, gunFlight, projectileFlight, reloadTicks, shotConfig, specifications, traceFor, WAVE_CANNON_ID } from '../data/extended-weapons'
 import { mainGunRange } from '../data/main-gun-range'
 import { addGunMountAliases, ballisticProfile } from './gun-profiles'
 import { triple500 } from '../data/debug-batteries'
@@ -86,8 +87,7 @@ export const WEAPON_AIM_ERRORS: Record<WeaponType, number> = {
 const waveRange = weaponRange(WAVE_CANNON_ID)!
 const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
   [WAVE_CANNON_ID]: {
-    ...projectileFlight(waveRange, waveRange), cooldown: reloadTicks(12), maxHeight: 0,
-    damageMin: 620 * .85, damageMax: 620 * 1.15, hitRadius: 24,
+    ...projectileFlight(waveRange, waveRange), maxHeight: 0, hitRadius: 24,
   },
   'weapon.torpedo.533mm.basic': { cooldown: reloadTicks(torpedoReload.basic533) },
   'weapon.missile.rocket.20cm': { speed: 12, cooldown: reloadTicks(12) },
@@ -226,13 +226,15 @@ export function getWeaponConfig(weaponId: string, type: WeaponType): WeaponConfi
 function resolveConfig(weaponId: string, type: WeaponType): WeaponConfig {
   const override = WEAPON_CONFIG_OVERRIDES[weaponId]
   const config = { ...WEAPON_CONFIGS[type], muzzleMps: undefined, ...override }
-  // Registered entries include their complete flight data, including one-tick beams.
+  // Legacy special weapons keep their flight profile but use research damage and reload.
+  const special = specialWeaponStats.get(weaponId)
+  if (special && !specifications.has(weaponId)) Object.assign(config, shotConfig(special))
   if (override?.maxRange !== undefined) return config
   const range = weaponRange(weaponId)
   if ((type === 'gun' || type === 'secondary') && override?.speed === undefined) {
     const profile = ballisticProfile(weaponId)
     const metres = range ?? (profile ? mainGunRange(profile.caliber, profile.barrelLength, profile.shellType) : config.maxRange)
-    const cooldown = type === 'gun' && profile ? reloadTicks(gunReloadSeconds(profile.caliber)) : config.cooldown
+    const cooldown = type === 'gun' && profile && !special ? reloadTicks(gunReloadSeconds(profile.caliber)) : config.cooldown
     return { ...config, cooldown, ...gunFlight(muzzleSpeedMps(profile?.caliber, profile?.barrelLength), metres) }
   }
   if (range === undefined) return config

@@ -6,7 +6,10 @@ import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { partRatings, systemKeys, systemRatings } from '../../src/game/data/system-ratings'
 import { enemyCanDetectPlayer, observerRange, radarRange, stepDetection, torpedoRange } from '../../src/game/simulation/detection'
-import { stepWeaponCooldowns } from '../../src/game/simulation/weapons'
+import { getVeteranLoadout } from './veteran-loadout'
+import { SeededRandom } from '../../src/game/simulation/random'
+import { TICKS_PER_SECOND } from '../../src/game/simulation/ticker'
+import { fireWeaponAtSlot, stepWeaponCooldowns } from '../../src/game/simulation/weapons'
 import { generateAutoFireCommands } from '../../src/game/simulation/player-auto-commands'
 import type { CombatState, ProjectileEntity, ShipEntity } from '../../src/game/simulation/types'
 
@@ -22,11 +25,33 @@ it('assigns every research model a combat effect, caps each independent stat and
     expect(scores.length, partId).toBeGreaterThan(0)
     expect(scores.every(n => Number.isInteger(n) && n > 0 && n <= 100), partId).toBe(true)
   }
-  expect(systemKeys).toHaveLength(16)
+  expect(systemKeys).toHaveLength(17)
   const { dispersionArea, ...additive } = systemRatings(parts)
   expect(dispersionArea).toBe(66)
-  expect(Object.values(additive)).toEqual(Array(15).fill(100))
+  expect(Object.values(additive)).toEqual(Array(16).fill(100))
   expect(systemRatings([{ partId: 'unknown' }])).toEqual(systemRatings([]))
+})
+
+it.each([[0, 150], [5, 123]] as const)('reloads the 46 cm battery in 2–3 real seconds at 2× with loader γ and reload level %i', (level, ticks) => {
+  const design = equipAuxiliary(hull, base, HLG_PART_BY_ID['part.aux.autoload.gamma']!)
+  const mission = createInitialState('battleship', 1, getVeteranLoadout('battleship'))
+  const progress = initialProgress()
+  progress.levels.reload = level
+  let state = outfitFleet(mission, progress, design, calculateHLGStats(hull, design))
+  const ship = player(state)
+  const target = { x: ship.pos.x - 800 * Math.sin(ship.angle), y: ship.pos.y + 800 * Math.cos(ship.angle), z: 0 }
+  expect(ship.weapons[0]?.id).toBe('weapon.gun.460mm')
+  state = fireWeaponAtSlot(state, ship.id, 0, target, new SeededRandom(42))
+  expect(player(state).weapons[0]?.cooldownTick).toBe(11 * TICKS_PER_SECOND)
+  for (let i = 0; i < ticks; i++) {
+    expect(player(state).weapons[0]!.cooldownTick).toBeGreaterThan(0)
+    state = stepWeaponCooldowns(state)
+  }
+  const ready = player(state).weapons[0]!
+  expect(ready.cooldownTick).toBe(0)
+  const seconds = (ticks + (ready.autoFireDelayTicks ?? 0)) / (2 * TICKS_PER_SECOND)
+  expect(seconds).toBeGreaterThanOrEqual(2)
+  expect(seconds).toBeLessThanOrEqual(3)
 })
 
 it('applies only fitted models once and carries actual design steering, ammunition, barrier and reload into combat', () => {
@@ -39,14 +64,14 @@ it('applies only fitted models once and carries actual design steering, ammuniti
   const original = player(mission).weapons[0]!
   const fitted = outfitFleet(mission, p, design, stats)
   const ship = player(fitted)
-  expect(ship.systems).toMatchObject({ steering: 80, reload: 60, ammunition: 60, barrier: 50 })
+  expect(ship.systems).toMatchObject({ steering: 80, reload: 60, mainGunReload: 90, ammunition: 60, barrier: 50 })
   expect(ship.turnRate * 1000).toBeCloseTo(stats.turnRate)
   expect(ship.barrier).toBe(50)
   const gun = ship.weapons[0]!
   expect(gun.ammo).toBe(original.ammo + Math.round(original.maxAmmo * .3))
   expect(gun.maxAmmo).toBe(gun.ammo)
   gun.cooldownTick = 10
-  expect(player(stepWeaponCooldowns(fitted)).weapons[0]!.cooldownTick).toBe(8.7)
+  expect(player(stepWeaponCooldowns(fitted)).weapons[0]!.cooldownTick).toBe(7.8)
   expect(original.cooldownTick).toBe(0)
   expect(player(outfitFleet(mission, p, base)).systems?.reload).toBe(0)
 })

@@ -1,3 +1,5 @@
+import { specialWeaponStats } from '../data/special-weapon-stats'
+import { ballisticProfile } from '../simulation/gun-profiles'
 import { flagshipSunk } from '../simulation/mission'
 import { SeededRandom } from '../simulation/random'
 import { applyGameLevel, type GameLevel } from './game-level'
@@ -278,7 +280,8 @@ export function outfitFleet(state: CombatState, p: CampaignProgress, design?: HL
   const baseReload = 1 + p.levels.reload / 10 + systems.reload / 200 + (part?.reload ?? 0) + (crew - 1) * .02
   const weapons = player.weapons.map(w => {
     const tech = active.find(item => item.weapon === w.type)
-    const reloadRate = baseReload + (tech?.reload ?? 0)
+    const mainGunBonus = w.type === 'gun' && !specialWeaponStats.has(w.id) && ballisticProfile(w.id) ? systems.mainGunReload / 100 : 0
+    const reloadRate = baseReload + mainGunBonus + (tech?.reload ?? 0)
     const gun = w.type === 'gun' || w.type === 'secondary'
     const warhead = w.type === 'torpedo' || w.type === 'missile'
     const damageRate = 1 + (gun ? p.levels.guns / 10 : 0) + (part?.damage ?? 0) +

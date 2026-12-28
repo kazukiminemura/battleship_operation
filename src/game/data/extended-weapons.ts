@@ -1,3 +1,4 @@
+import { specialWeaponStats } from './special-weapon-stats'
 // Families and size ranges informed by https://w.atwiki.jp/wsc3kai/pages/15.html
 // Ranges use the references in docs/weapon-ranges.md. Prices and progression are game values.
 import { weaponRange } from './weapon-range'
@@ -14,6 +15,7 @@ type Specification = ShopWeapon & {
   family: string
   config: WeaponConfig
   weight: number
+  mountPower?: number
   barrels: number
   profile?: GunProfile
   trace?: 'beam' | 'rail'
@@ -25,17 +27,25 @@ type Options = (
   | { trace?: 'rail'; speed: number }
   | { trace?: never; muzzleMps: number }
 ) & {
-  power: number
-  reload: number
   mass: number
   barrels?: number
   profile?: GunProfile
   usage?: string
-  pricePower?: number
-}
+} & (
+  | { power: number; reload: number; pricePower?: number }
+  | { pricePower: number; ammoPerBarrel: number }
+)
 
 export function reloadTicks(seconds: number) {
   return Math.max(1, Math.round(seconds * TICKS_PER_SECOND))
+}
+
+export function shotConfig({ power, reload }: { power: number; reload: number }) {
+  return {
+    cooldown: reloadTicks(reload),
+    damageMin: Math.max(1, Math.round(power * .85)),
+    damageMax: Math.round(power * 1.15),
+  }
 }
 
 export function projectileFlight(speed: number, maxRange: number) {
@@ -50,22 +60,26 @@ function register(type: WeaponType, family: string, key: string, name: string, o
   const id = 'weapon.' + type + '.' + key
   const range = options.profile ? mainGunRange(options.profile.caliber, options.profile.barrelLength) : weaponRange(id)
   if (range === undefined) throw new Error('Missing weapon range for ' + id)
-  const { power, reload, mass, profile, trace, usage, barrels = 1 } = options
+  const { mass, profile, trace, usage, barrels = 1 } = options
+  const stats = 'power' in options ? options : specialWeaponStats.get(id)
+  if (!stats) throw new Error('Missing special weapon stats for ' + id)
+  const { power, reload } = stats
+  const special = 'ammoPerBarrel' in options
   const flight = options.trace === 'beam' ? projectileFlight(range, range)
     : 'muzzleMps' in options ? gunFlight(options.muzzleMps, range)
     : projectileFlight(options.speed, range)
   const weight = Math.round(mass)
   const cost = Math.round(100 + weight * .42 + (options.pricePower ?? power) * 3 + (trace ? 850 : 0))
-  const cooldown = reloadTicks(reload)
+  const shot = shotConfig(stats)
   entries.push({
     id, name, family, type, cost, barrels, weight, profile, trace,
-    desc: [usage, '威力 ' + power, '射程 ' + range, '装填 ' + +(cooldown / TICKS_PER_SECOND).toFixed(2) + '秒'].filter(Boolean).join(' ／ '),
+    mountPower: special ? options.pricePower : undefined,
+    desc: [usage, '威力 ' + power, '射程 ' + range, '装填 ' + +(shot.cooldown / TICKS_PER_SECOND).toFixed(2) + '秒'].filter(Boolean).join(' ／ '),
     minStage: Math.min(10, Math.ceil(cost / 360)),
     // Keep main-gun magazines tied to caliber, independent of reload tuning.
-    ammo: Math.max(12, Math.ceil(profile ? 13000 / profile.caliber : 130 / reload)) * barrels,
+    ammo: (special ? options.ammoPerBarrel : Math.max(12, Math.ceil(profile ? 13000 / profile.caliber : 130 / reload))) * barrels,
     config: {
-      ...flight, cooldown,
-      damageMin: Math.max(1, Math.round(power * .85)), damageMax: Math.round(power * 1.15),
+      ...flight, ...shot,
       hitRadius: type === 'aa' ? 16 : type === 'torpedo' ? 30 : 24,
       maxHeight: trace || type === 'torpedo' ? 0 : Math.round(range * .14),
     },
@@ -166,17 +180,17 @@ series('gun', '光学兵装', {
   laser: laser.name, 'laser.krypton': 'クリプトンレーザー', 'laser.electron': '電子励起レーザー',
   'laser.gas': 'ガスダイナミックレーザー', 'laser.x': 'X線レーザー', 'laser.triangle': '三角照射レーザー',
   'laser.ring': 'リングレーザー', 'laser.diffuse': '拡散リングレーザー', 'laser.focus': '集束リングレーザー',
-}, {power: 38, reload: 1.6, mass: 950, trace: 'beam'})
+}, {pricePower: 38, ammoPerBarrel: 82, mass: 950, trace: 'beam'})
 series('gun', '粒子兵装', {
   'beam.force': '高出力照射砲', 'beam.plasma': 'プラズマ砲', 'beam.compressed': '圧縮プラズマ砲',
   'beam.antimatter': '反物質ビーム砲', 'beam.charged': '集束荷電粒子砲',
-}, {speed: 145, power: 195, reload: 5, mass: 2400, trace: 'rail'})
+}, {speed: 145, pricePower: 195, ammoPerBarrel: 26, mass: 2400, trace: 'rail'})
 series('gun', '特殊兵装', {
   railgun: railgun.name, 'rail.turret': '砲塔型レールガン', 'rail.orbital': '対宙レールガン',
-}, {speed: 280, power: 198, reload: 3.2, mass: 2050, trace: 'rail'})
-register('gun', '特殊兵装', 'coil.small', '小型レールガン', {speed: 180, power: 85, reload: 2, mass: 420, trace: 'rail'})
+}, {speed: 280, pricePower: 198, ammoPerBarrel: 41, mass: 2050, trace: 'rail'})
+register('gun', '特殊兵装', 'coil.small', '小型レールガン', {speed: 180, pricePower: 85, ammoPerBarrel: 65, mass: 420, trace: 'rail'})
 series('gun', '特殊兵装', {'gravity': '重力砲', 'photon': '光子榴弾砲'},
-  {speed: 98, power: 470, reload: 12, mass: 4100, trace: 'rail'})
+  {speed: 98, pricePower: 470, ammoPerBarrel: 12, mass: 4100, trace: 'rail'})
 series('secondary', '特殊投射兵装', {'arrow': '連射弓砲'},
   {speed: 21, power: 16, reload: .24, mass: 90, usage: '近接攻撃用'})
 register('secondary', '特殊投射兵装', 'flame', '火炎放射砲',
@@ -196,18 +210,18 @@ register('missile', '垂直発射装置 VLS', 'vls.ship.ii', '対艦ミサイル
 series('aa', '防空ミサイル', {'sam.vls.ii': '対空ミサイルVLSⅡ', 'sam.hybrid': '対空・対潜ミサイルVLS'},
   {speed: 65, power: 42, reload: 2, mass: 270, barrels: 2, usage: '防空用として運用'})
 register('aa', '囮発射機', 'chaff.ii', 'チャフロケット発射機Ⅱ', {speed: 60, power: 8, reload: .5, mass: 95, barrels: 4, usage: '飛来弾の迎撃用'})
-register('aa', '光学兵装', 'pulse-laser.ii', '対空パルスレーザーⅡ', {speed: 110, power: 14, reload: .24, mass: 340})
+register('aa', '光学兵装', 'pulse-laser.ii', '対空パルスレーザーⅡ', {speed: 110, pricePower: 14, ammoPerBarrel: 542, mass: 340})
 series('gun', '光学兵装', {'laser.krypton.ii': '増幅クリプトンレーザー', 'laser.ring.ii': '追尾リングレーザー'},
-  {power: 76, reload: 2.4, mass: 1350, trace: 'beam'})
+  {pricePower: 76, ammoPerBarrel: 55, mass: 1350, trace: 'beam'})
 for (const [i, band] of ['α','β','γ','δ','ε'].entries()) {
   register('gun', '光学兵装', 'laser.band' + i, band + 'レーザー', {
-    power: 24 + i * 30, reload: .6 + i * .8, mass: 320 + i * 500, trace: 'beam',
+    pricePower: 24 + i * 30, ammoPerBarrel: [217, 93, 60, 44, 35][i]!, mass: 320 + i * 500, trace: 'beam',
   })
 }
 series('gun', '粒子兵装', {'beam.force.ii': '超高出力照射砲', 'beam.plasma.ii': '強化プラズマ砲', 'beam.particle.ii': '荷電粒子砲Ⅱ', 'beam.particle.guided': '誘導荷電粒子砲'},
-  {speed: 210, power: 245, reload: 6.5, mass: 2900, trace: 'rail'})
+  {speed: 210, pricePower: 245, ammoPerBarrel: 20, mass: 2900, trace: 'rail'})
 series('gun', '粒子兵装', {'beam.plasma.spread': '拡散プラズマ砲', 'beam.particle.spread': '拡散荷電粒子砲'},
-  {speed: 130, power: 70, reload: 4.6, mass: 2200, trace: 'rail', barrels: 3})
+  {speed: 130, pricePower: 70, ammoPerBarrel: 29, mass: 2200, trace: 'rail', barrels: 3})
 series('missile', '特殊投射兵装', {'balloon': '風船爆弾', 'balloon.ii': '大型風船爆弾'},
   {speed: 9, power: 140, reload: 11, mass: 110, usage: '低速の対地・対艦弾'})
 series('secondary', '特殊投射兵装', {'arrow.heavy': '重弩砲'},

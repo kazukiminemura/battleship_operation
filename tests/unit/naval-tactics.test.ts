@@ -42,9 +42,9 @@ describe('mobile gunnery tactics', () => {
   })
 
   it.each([
-    ['weapon.gun.460mm', [0, 22, 44, 66, 88, 110]],
-    ['weapon.gun.406mm.twin', [0, 20, 40, 60, 80, 100]],
-  ] as const)('%s respects reload and ammunition over 120 seconds', (id, fireSeconds) => {
+    ['weapon.gun.460mm', 11, 11],
+    ['weapon.gun.406mm.twin', 10, 12],
+  ] as const)('%s respects reload and ammunition over 120 seconds', (id, interval, salvos) => {
     const loadout = id === 'weapon.gun.406mm.twin'
       ? [{ id, type: 'gun' as const, name: '40.6cm', ammo: 180, barrels: 3, mount: { x: 0, y: -.82 } }]
       : getVeteranLoadout('battleship')
@@ -66,8 +66,8 @@ describe('mobile gunnery tactics', () => {
         firedAt.push(tick)
       }
     }
-    expect(firedAt).toEqual(fireSeconds.map(seconds => seconds * TICKS_PER_SECOND))
-    expect(shells).toBe(3 * fireSeconds.length)
+    expect(firedAt).toEqual(Array.from({ length: salvos }, (_, i) => i * interval * TICKS_PER_SECOND))
+    expect(shells).toBe(3 * salvos)
     expect((state.entities.get(player.id) as ShipEntity).weapons[0]?.ammo).toBe(weapon.ammo - shells)
   })
 })

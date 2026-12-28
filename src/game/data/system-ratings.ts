@@ -7,7 +7,7 @@ export const systemLabels = {
   dispersionArea: '散布界縮小率',
   sonar: '水中索敵', radar: 'レーダー性能', electronic: '電子戦能力',
   aaControl: '対空管制', fireControl: '消火能力', pumping: '排水能力',
-  reload: '装填能力', ammunition: '弾薬搭載能力', stealth: '隠密性能',
+  reload: '装填能力', mainGunReload: '主砲装填能力', ammunition: '弾薬搭載能力', stealth: '隠密性能',
   steering: '操舵性能', acceleration: '加速性能', barrier: '防壁耐久値',
 }
 type SystemKey = keyof typeof systemLabels
@@ -45,6 +45,7 @@ export function systemEffect(key: SystemKey, points = systemLimit(key)): string 
     case 'fireControl': return `消火速度+${points}%`
     case 'pumping': return `排水速度+${points}%`
     case 'reload': return `装填速度+${half}%`
+    case 'mainGunReload': return `通常主砲の装填速度にさらに+${points}%`
     case 'ammunition': return `最大弾数+${half}%（四捨五入）`
     case 'stealth': return `敵艦に発見される距離を${half}%短縮`
     case 'steering': return `旋回速度+${half}%`
@@ -102,7 +103,7 @@ equipmentSeries('part.aux.fire-delay').forEach((model, index) => {
   ratings.set(model.id, { dispersionArea: fireDelayRates[index] })
 })
 register('part.aux.convergence', { concentration: 30, accuracy: 10 }, { concentration: 80, accuracy: 30 })
-register('part.aux.autoload.gamma', { reload: 20 }, { reload: 60 })
+register('part.aux.autoload.gamma', { reload: 20, mainGunReload: 10 }, { reload: 60, mainGunReload: 90 })
 register('part.aux.damage-control', { fireControl: 30 }, { fireControl: 100 })
 register('part.aux.flood-control', { pumping: 30 }, { pumping: 100 })
 register('part.aux.radio-jammer', { electronic: 30 }, { electronic: 100 })
@@ -129,8 +130,9 @@ export function systemRatings(components: readonly { partId: string }[]): System
   for (const { partId } of components) {
     const bonus = partRatings(partId)
     for (const key of systemKeys) {
-      const value = bonus[key] ?? 0
-      total[key] = key === 'dispersionArea' ? Math.max(total[key], value) : Math.min(100, total[key] + value)
+      const value = bonus[key]
+      if (value === undefined) continue
+      total[key] = key === 'dispersionArea' ? Math.max(total[key], value) : Math.min(systemLimit(key), total[key] + value)
     }
   }
   return total
