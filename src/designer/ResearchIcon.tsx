@@ -1,10 +1,5 @@
-import { insignia } from './StationNav'
+import { insignia, menuIcon, symbol } from './StationNav'
 import './ResearchIcon.css'
-
-// Steel silhouettes and a second, family-specific accent share the combat HUD's 32-unit grid.
-function symbol(steel: string, accent: string) {
-  return <><path fill="#ffcf70" d={steel} /><path fill="currentColor" d={accent} /></>
-}
 
 const bridge = symbol(
   'M2 28v-4h3V14h13v10h3v4zM3 7h7V2h3v5h7v5H3z',
@@ -27,7 +22,7 @@ const icons = {
   torpedo: <g transform="rotate(-38 16 16)">{symbol('M6 11h16v10H6l-5 3V8z', 'M24 11q7 0 9 5-2 5-9 5zM-1 14h9v4h-9z')}</g>,
   missile: symbol('M7 18 20 5l7 7-13 13zM5 14H0l6-6h5zm13 13v5l6-6v-5z', 'M22 4l9-3-3 9zM6 21l5 5-10 5z'),
   engine: <>{[0, 90, 180, 270].map(angle =>
-    <path key={angle} transform={`rotate(${angle} 16 16)`} fill="#ffcf70" d="M13 11Q7 1 18 1q10 1 2 6l-3 4z" />)}
+    <path key={angle} transform={`rotate(${angle} 16 16)`} d="M13 11Q7 1 18 1q10 1 2 6l-3 4z" />)}
     <circle cx="16" cy="16" r="4" fill="currentColor" /></>,
   defense: symbol('M3 24a10 10 0 0 1 20 0zM1 26h25v4H1z', 'M11 14 19 1l3 2-7 12zm6 1L27 3l3 3-10 12zM4 2h3v3h3v3H7v3H4V8H1V5h3z'),
   guided: symbol('M1 26h8l6-10 4 5 7-11-3-2-5 7-4-6-8 13H1z', 'M16 5 31 1l-2 15z'),
@@ -50,7 +45,5 @@ const icons = {
 export type IconName = keyof typeof icons
 
 export function ResearchIcon({ name }: { name: IconName }) {
-  return <svg aria-hidden="true" focusable="false" className="sd-research-icon" viewBox="0 0 32 32" fill="#ffcf70" fillRule="evenodd">
-    {icons[name]}
-  </svg>
+  return menuIcon(icons[name], 'sd-research-icon')
 }

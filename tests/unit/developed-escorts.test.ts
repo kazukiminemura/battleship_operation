@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest'
 import { assignPurchasedEscort, eligibleEscorts, initialProgress, outfitFleet } from '../../src/game/campaign/progress'
-import { escortShop } from '../../src/game/data/escort-projects'
 import { createInitialState, makeShipFromTemplate } from '../../src/game/data/masterdata'
 import { systemRatings } from '../../src/game/data/system-ratings'
 import { stepDetection } from '../../src/game/simulation/detection'
@@ -15,7 +14,12 @@ const weapons = {
   'escort-5': ['aa', 'missile'],
 }
 
-it.each(escortShop)('$label costs one purchase per hull and deploys at the selected station', ({ id, price }) => {
+it.each([
+  ['destroyer', 300, 'hull.dd.elite', ['gun', 'torpedo']],
+  ['lightCruiser', 800, 'hull.cruiser.light', ['gun', 'torpedo']],
+  ['cruiser', 1400, 'hull.ca.elite', ['gun', 'secondary', 'aa']],
+  ['battleship', 2400, 'hull.bb.fast', ['gun', 'secondary', 'aa']],
+] as const)('%s costs one purchase per hull and deploys at the selected station', (id, price, template, types) => {
   const start = { ...initialProgress(), credits: price }
   const paid = assignPurchasedEscort(start, id, 7)
   expect(paid.credits).toBe(0)
@@ -26,14 +30,8 @@ it.each(escortShop)('$label costs one purchase per hull and deploys at the selec
   expect(reused).toEqual(paid)
   const state = outfitFleet(createInitialState('destroyer', 1, []), reused)
   const ship = state.entities.get('ship.escort.8') as ShipEntity
-  const loadout = {
-    destroyer: ['hull.dd.elite', 'gun', 'torpedo'],
-    lightCruiser: ['hull.cruiser.light', 'gun', 'torpedo'],
-    cruiser: ['hull.ca.elite', 'gun', 'secondary', 'aa'],
-    battleship: ['hull.bb.fast', 'gun', 'secondary', 'aa'],
-  }[id]
-  expect(ship.templateId).toBe(loadout[0])
-  expect(new Set(ship.weapons.map(w => w.type))).toEqual(new Set(loadout.slice(1)))
+  expect(ship.templateId).toBe(template)
+  expect(new Set(ship.weapons.map(w => w.type))).toEqual(new Set(types))
 })
 
 it('charges only for additional ships and respects the rank limit before payment', () => {

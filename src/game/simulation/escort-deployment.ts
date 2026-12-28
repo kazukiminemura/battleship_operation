@@ -1,5 +1,5 @@
 import { makeShipFromTemplate } from '../data/masterdata'
-import { escortLoadouts, type EscortRole } from '../data/escort-projects'
+import { escortFor, type EscortRole } from '../data/escort-projects'
 import { stations, stationFor } from './escort-formation'
 import { WORLD_SIZE } from './movement'
 import { contactEnvelope, shipContact } from './ship-contact'
@@ -30,7 +30,7 @@ export function deployEscorts(state: CombatState, roles: readonly (EscortRole | 
   for (const [index, station] of stations.entries()) {
     const role = roles[index]
     if (!role || fleet.entities.has(station.id)) continue
-    const { templateId, types } = escortLoadouts[role]
+    const { templateId, types } = escortFor(role)!
     const ship = makeShipFromTemplate({
       id: station.id, templateId, team: 'player',
       angle: leader.angle, ...stationFor(leader, station),

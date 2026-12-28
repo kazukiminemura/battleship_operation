@@ -1,6 +1,13 @@
 import { accelerateBattle } from './battle-clock'
 import { skipOpening, selectHull } from './designer-helpers'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
+
+async function decodedIcon(button: Locator) {
+  return button.locator('img').evaluate(async (image: HTMLImageElement) => {
+    await image.decode()
+    return image.currentSrc
+  })
+}
 
 test('convoy briefing, fleet commands, damage control and smoke work on a saved ship', async ({ page }, info) => {
   await page.addInitScript(() => {
@@ -40,10 +47,9 @@ test('convoy briefing, fleet commands, damage control and smoke work on a saved 
   expect(await skills.boundingBox()).toMatchObject({ x: 12, y: 214, width: 240 })
   const repair = skills.getByRole('button', { name: /応急/ })
   const smoke = skills.getByRole('button', { name: /煙幕/ })
-  const icon = repair.locator('img')
-  await expect(icon).toHaveJSProperty('complete', true)
-  await expect(smoke.locator('img')).not.toHaveJSProperty('naturalWidth', 0)
-  const autoIcon = await icon.getAttribute('src')
+  const autoIcon = await decodedIcon(repair)
+  expect(await decodedIcon(smoke)).not.toBe(autoIcon)
+  const smokeFits = () => smoke.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)
   expect(await repair.boundingBox()).toMatchObject({ x: 12, y: 214, width: 240, height: 36 })
   expect(await smoke.boundingBox()).toMatchObject({ x: 12, y: 256, width: 240, height: 36 })
   await expect(smoke).toContainText('発動')
@@ -57,18 +63,25 @@ test('convoy briefing, fleet commands, damage control and smoke work on a saved 
   await expect(bridge).toContainText('待機')
   await page.keyboard.press('c')
   await expect(bridge).toContainText('消火')
-  await expect(icon).not.toHaveAttribute('src', autoIcon!)
+  const fireIcon = await decodedIcon(repair)
+  expect(fireIcon).not.toBe(autoIcon)
   await page.keyboard.press('x')
   await expect(smoke).toBeDisabled()
   await expect(smoke).toContainText('展開中')
-  expect(await smoke.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true)
+  expect(await smokeFits()).toBe(true)
   await page.screenshot({ path: info.outputPath('convoy.png') })
   await page.setViewportSize({ width: 390, height: 844 })
-  await bridge.getByRole('button', { name: '指令' }).click()
-  await expect(icon).toBeVisible()
-  expect(await smoke.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true)
+  const menu = bridge.getByRole('button', { name: '指令' })
+  await menu.click()
+  await expect(repair.locator('img')).toBeVisible()
+  expect(await smokeFits()).toBe(true)
   await bridge.getByRole('button', { name: /消火/ }).click()
   await expect(bridge).toContainText('排水')
+  await menu.click()
+  const pumpIcon = await decodedIcon(repair)
+  await page.keyboard.press('c')
+  await expect(repair).toContainText('修理')
+  expect(new Set([autoIcon, fireIcon, pumpIcon, await decodedIcon(repair)]).size).toBe(4)
   await page.screenshot({ path: info.outputPath('mobile.png') })
   await page.keyboard.press('p')
   await expect(bridge).toBeHidden()

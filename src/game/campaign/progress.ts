@@ -10,7 +10,7 @@ import { activeRefits } from './equipment'
 import { systemRatings } from '../data/system-ratings'
 import { applyRefits } from './refits'
 import { stations } from '../simulation/escort-formation'
-import { escortShop, type PurchasedEscort } from '../data/escort-projects'
+import { escortFor, escortShop, type PurchasedEscort } from '../data/escort-projects'
 import { deployEscorts, escortProjects, type EscortRole } from '../simulation/escorts'
 import { campaignStages } from '../data/campaign-stages'
 import { phaseFor } from '../data/campaign-phases'
@@ -219,41 +219,41 @@ export function developedEscorts(p: CampaignProgress) {
   return escortProjects.filter(role => p.equipment.includes(role.id))
 }
 
-export function escortReserve(p: CampaignProgress, id: PurchasedEscort) {
-  return (p.escortStock?.[id] ?? 0) - p.escorts.filter(role => role === id).length
+export function escortQuote(p: CampaignProgress, id: PurchasedEscort, index: number) {
+  const reserve = (p.escortStock?.[id] ?? 0) - p.escorts.filter(role => role === id).length
+  const price = reserve > 0 ? 0 : escortShop.find(item => item.id === id)!.price
+  const same = p.escorts[index] === id
+  const full = !p.escorts[index] && escortCount(p) >= rankAt(p.totalScore).escortLimit
+  const short = price > p.credits
+  return { reserve, same, price, short, disabled: !stations[index] || same || full || short }
 }
 
 export function assignPurchasedEscort(p: CampaignProgress, id: PurchasedEscort, index: number) {
-  if (!stations[index] || p.escorts[index] === id) return p
-  if (!p.escorts[index] && escortCount(p) >= rankAt(p.totalScore).escortLimit) return p
+  const { disabled, price } = escortQuote(p, id, index)
+  if (disabled) return p
   const escorts = [...p.escorts]
   while (escorts.length <= index) escorts.push(null)
   escorts[index] = id
-  if (escortReserve(p, id) > 0) return { ...p, escorts }
-  const { price } = escortShop.find(item => item.id === id)!
-  if (p.credits < price) return p
+  if (!price) return { ...p, escorts }
   const escortStock = { ...p.escortStock, [id]: (p.escortStock?.[id] ?? 0) + 1 }
   return { ...p, escorts, escortStock, credits: p.credits - price }
 }
 
 export function eligibleEscorts(p: CampaignProgress, roles: readonly unknown[]): CampaignProgress['escorts'] {
   const limit = rankAt(p.totalScore).escortLimit
-  const developed = developedEscorts(p)
   const remaining = { ...p.escortStock }
   const result: CampaignProgress['escorts'] = []
   let count = 0
   for (let i = 0; i < stations.length && count < limit; i++) {
-    const role = roles[i]
-    const purchased = escortShop.find(item => item.id === role)?.id
-    if (purchased) {
-      const available = remaining[purchased] ?? 0
+    const role = escortFor(roles[i])
+    if (!role) continue
+    if ('price' in role) {
+      const available = remaining[role.id] ?? 0
       if (available <= 0) continue
-      remaining[purchased] = available - 1
-    }
-    const valid = role === 'guard' || role === 'aa' || role === 'torpedo' ? role : purchased ?? developed.find(item => item.id === role)?.id
-    if (!valid) continue
+      remaining[role.id] = available - 1
+    } else if (!('legacy' in role) && !p.equipment.includes(role.id)) continue
     while (result.length < i) result.push(null)
-    result.push(valid)
+    result.push(role.id)
     count++
   }
   return result

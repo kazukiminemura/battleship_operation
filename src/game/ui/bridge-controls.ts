@@ -48,7 +48,7 @@ export function createBridgeControls(send: (action: CommandType) => void) {
     badge.textContent = key
     const icon = document.createElement('img')
     icon.alt = ''
-    icon.src = action === 'repair' ? auto : smokeCloud
+    if (action === 'smoke') icon.src = smokeCloud
     const status = document.createElement('span')
     button.append(badge, icon, name, status)
     return { button, icon, status }
@@ -99,11 +99,11 @@ export function createBridgeControls(send: (action: CommandType) => void) {
       label(smoke.status, player.damageControl?.smoke ? '展開中・再装填' + seconds + '秒' : cooling ? smokeStatus(player) : '発動')
       if (smoke.button.disabled !== cooling) smoke.button.disabled = cooling
       const escort = hasEscortControls(state)
-      if (select.hidden === escort) select.hidden = !escort
+      if (select.hidden === escort) select.hidden = order.hidden = !escort
+      if (!escort) return
       const id = selectedEscort(state)
-      if (escort) label(select, '⇧G　' + (id ? '僚艦' + id.slice(-1) : '全艦'))
-      if (order.hidden === escort) order.hidden = !escort
-      if (escort) label(order, 'G　僚艦 ' + fleetOrderLabel(state))
+      label(select, '⇧G　' + (id ? '僚艦' + id.slice(-1) : '全艦'))
+      label(order, 'G　僚艦 ' + fleetOrderLabel(state))
     },
   }
 }

@@ -9,13 +9,12 @@ import { sortieStage } from '../game/campaign/career'
 import { OperationChart } from '../game/ui/operation-chart'
 import { CareerPanel, DifficultyPicker } from './CareerPanel'
 import type { HLGDesign } from './hlg-system'
-import { escortProjects } from '../game/simulation/escorts'
-import { escortShop } from '../game/data/escort-projects'
+import { escortFor, escortProjects, escortShop } from '../game/data/escort-projects'
 import { ResearchIcon } from './ResearchIcon'
 import { stations } from '../game/simulation/escort-formation'
 import { rankAt } from '../game/campaign/rank'
 import { operationBrief } from '../game/simulation/operations'
-import { approachPayout, assignPurchasedEscort, developedEscorts, eligibleEscorts, escortCount, escortReserve, relics, victoryPoints, type CampaignProgress } from '../game/campaign/progress'
+import { approachPayout, assignPurchasedEscort, developedEscorts, eligibleEscorts, escortCount, escortQuote, relics, victoryPoints, type CampaignProgress } from '../game/campaign/progress'
 import { campaignStages } from '../game/data/campaign-stages'
 import { campaignStory } from '../game/data/campaign-story'
 import { campaignPhases, phaseFor } from '../game/data/campaign-phases'
@@ -36,12 +35,6 @@ interface Props {
   deployButton: ReactNode
 }
 
-const legacyEscorts = [
-  { id: 'guard', label: '護衛艦' },
-  { id: 'aa', label: '防空艦' },
-  { id: 'torpedo', label: '雷撃艦' },
-] as const
-const stationRoles = [...legacyEscorts, ...escortProjects, ...escortShop]
 const formationGrid = [
   7, 9, 8,
   3, '↑ 前方', 4,
@@ -175,6 +168,7 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
   const occupied = selected !== null && !!escorts[selected]
   const atLimit = full && !occupied
   const target = selected ?? stations.findIndex((_, i) => !escorts[i])
+  const current = escortFor(escorts[target])
   function assign(role: CampaignProgress['escorts'][number], moveTo?: number) {
     const next = [...escorts]
     if (moveTo !== undefined) next[moveTo] = escorts[target]!
@@ -202,7 +196,7 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
         {formationGrid.map(position => {
           if (typeof position === 'string') return <span key={position} data-flagship={position === '自艦'}>{position}</span>
           const index = position - 1
-          const role = stationRoles.find(option => option.id === escorts[index])
+          const role = escortFor(escorts[index])
           return <button key={index} type="button" data-station={index} data-filled={!!role}
             disabled={atLimit && !role} aria-pressed={selected === index}
             onClick={() => choose(index)}>
@@ -218,7 +212,7 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
         {occupied && <button type="button" onClick={() => assign(null)}>外す</button>}
         {selected !== null && <button type="button" onClick={() => select(null)}>取消</button>}
       </div>
-      {occupied && legacyEscorts.some(role => role.id === escorts[target]) &&
+      {occupied && current && 'legacy' in current &&
         <p role="status">選択中の艦は交代・解除すると再追加できません。</p>}
       {developed.length > 0 && <div className="sd-escort-grid sd-escort-options" role="group" aria-label="配置する僚艦">
         {developed.map(role => (
@@ -236,11 +230,9 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
       </div>
       <p>1隻ごとの買い切りです。外した艦は予備に戻り、無料で再配置できます。</p>
       <div className="sd-escort-grid sd-paid-escorts" role="group" aria-label="購入・再配置する護衛艦">
-        {escortShop.map(({ id, label, attack, price }) => {
-          const reserve = escortReserve(progress, id)
-          const same = escorts[target] === id
-          const short = !reserve && price > progress.credits
-          return <button key={id} type="button" data-escort={id} disabled={atLimit || same || short}
+        {escortShop.map(({ id, label, attack }) => {
+          const { reserve, same, price, short, disabled } = escortQuote(progress, id, target)
+          return <button key={id} type="button" data-escort={id} disabled={disabled}
             onClick={() => {
               onChange(assignPurchasedEscort(progress, id, target))
               select(null)
@@ -248,7 +240,7 @@ function FleetOrders({ design, progress, onChange }: Pick<Props, 'design' | 'pro
             <b><ResearchIcon name={id} />{label}</b>
             <small>{attack}</small>
             <small>{same ? '配置中' : reserve ? `予備 ${reserve}隻・無料配置`
-              : `購入 ${price.toLocaleString("ja-JP")}${short ? "（不足）" : ""}`}</small>
+              : `購入 ${price.toLocaleString('ja-JP')}${short ? '（不足）' : ''}`}</small>
           </button>
         })}
       </div>
