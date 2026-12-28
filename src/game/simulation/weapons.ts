@@ -2,7 +2,7 @@ import { weaponLocalOffset, weaponMountDimensions, combatModelScale, MODEL_UNITS
 import { isDebugBattery } from '../data/debug-batteries'
 import { WAVE_BEAM_TICKS, WAVE_CANNON_ID, WAVE_CHARGE_TICKS, WAVE_PULSE_TICKS } from '../data/extended-weapons'
 import { MAX_TORPEDO_TUBES } from '../data/default-armament'
-import { bearing, gunPitch, onTarget, turretPivot, type Turret } from './turret-traverse'
+import { bearing, gunPitch, onTarget, turretPivot, visualMuzzles, type Turret } from './turret-traverse'
 import { blockedByGun, blockedByStructure } from './gun-line-of-fire'
 import { mineKind } from './mines'
 import { commandDelayTicks } from './command-delay'
@@ -164,7 +164,7 @@ export function waveBeamRays(ship: ShipEntity, slot: number) {
   return rays
 }
 
-export function waveChargeMuzzles(ship: ShipEntity, slot: number): Vec3[] {
+export function waveChargeMuzzles(ship: ShipEntity, slot: number, visual = false): Vec3[] {
   const weapon = ship.weapons[slot]
   if (!weapon?.waveCharge || ship.destroyed || ship.damageControl?.jam || weapon.ammo <= 0) return []
   const entries = weapon.mounts?.length ? weapon.mounts : [weapon]
@@ -174,7 +174,9 @@ export function waveChargeMuzzles(ship: ShipEntity, slot: number): Vec3[] {
     const turret = ship.traverse?.mounts.find(t => t.slot === slot && t.index === index)
     const aim = mountAim(ship, slot, index, entry, weapon.waveCharge.target, turret, true)
     if (aim.obstruction) continue
-    if (aim.bores?.length) origins.push(...aim.bores.map(bore => bore.origin))
+    const tips = visual && turret && visualMuzzles(ship, turret)
+    if (tips) origins.push(...tips)
+    else if (aim.bores?.length) origins.push(...aim.bores.map(bore => bore.origin))
     else origins.push(aim.muzzle)
   }
   return origins.slice(0, weapon.ammo)
@@ -195,7 +197,7 @@ function launch(state: CombatState, ship: ShipEntity, weaponIdx: number, target:
   const muzzlePositions: Vec3[] = []
   const bores: NonNullable<CombatEvent['bores']> = []
   const emitters: Emitter[] = []
-  const firing = new Set<Turret>()
+  const firing = new Map<Turret, Turret>()
   const mountEntries = weapon.mounts?.length
     ? weapon.mounts
     : [weapon]
@@ -212,10 +214,16 @@ function launch(state: CombatState, ship: ShipEntity, weaponIdx: number, target:
     const turret = ship.traverse?.mounts.find(t => t.slot === weaponIdx && t.index === index)
     if (!instant && turret && !onTarget(ship, turret, target)) continue
     if (ammoRemaining <= 0) break
-    const { muzzle, dx, dy, range, distance, obstruction, bores: tubes } = mountAim(ship, weaponIdx, index, mountEntry, target, turret, true)
+    const { muzzle, dx, dy, range, distance, obstruction, bores: tubes, pitch } = mountAim(ship, weaponIdx, index, mountEntry, target, turret, true)
     if (obstruction || (!instant && distance > cfg.maxRange)) continue
     entities ??= owned ?? new Map(state.entities)
-    if (turret?.barrel) firing.add(turret)
+    if (turret && tubes) {
+      const aimed = { ...turret, yaw: bearing(ship, turret, target), pitch }
+      firing.set(turret, aimed)
+      const tips = visualMuzzles(ship, aimed)
+      // One simulated bore may illuminate several optical channels.
+      if (tips) tubes.forEach((bore, i) => { bore.visualOrigins = tubes.length === 1 ? tips : [tips[i]!] })
+    }
 
     // Keep the aim direction on distant clicks, including beams that snap to targetPos.
     const baseDirX = dx / range
@@ -328,7 +336,7 @@ function launch(state: CombatState, ship: ShipEntity, weaponIdx: number, target:
   const traverse = ship.traverse
   entities.set(actorId, { ...ship, weapons: updatedWeapons,
     ...(traverse && { traverse: { ...traverse,
-      mounts: traverse.mounts.map(t => firing.has(t) ? { ...t, yaw: bearing(ship, t, target), pitch: gunPitch(ship, t, target) } : t),
+      mounts: traverse.mounts.map(t => firing.get(t) ?? t),
       orders: traverse.orders.filter(order => order.slot !== weaponIdx) } }),
   })
 
@@ -436,10 +444,11 @@ function mountAim(ship: ShipEntity, slot: number, index: number, entry: WeaponMo
   const muzzle = { x: pivot.x + dx * extension, y: pivot.y + dy * extension, z: (muzzleGeometry?.heightM ?? 0) * scale }
   // Aim previews need the obstruction check, but never use muzzle geometry.
   const bores: GunBore[] | undefined = firing && turret?.barrel ? [] : undefined
+  let pitch = 0
   if (!obstruction && turret?.barrel && (bores || ship.traverse?.structures?.length)) {
     const geometry = turret.barrel
     const units = combatModelScale(ship.templateId, ship.superweaponScale)
-    const pitch = gunPitch(ship, turret, target)
+    pitch = gunPitch(ship, turret, target)
     const direction = { x: dx / range, y: dy / range, z: Math.tan(pitch) }
     const reach = geometry.length * units * Math.cos(pitch)
     for (const offset of geometry.offsets) {
@@ -458,7 +467,7 @@ function mountAim(ship: ShipEntity, slot: number, index: number, entry: WeaponMo
       } })
     }
   }
-  return { muzzle, dx, dy, range, distance: Math.max(0, range - barrel), obstruction, bores }
+  return { muzzle, dx, dy, range, distance: Math.max(0, range - barrel), obstruction, bores, pitch }
 }
 
 export function slotAim(ship: ShipEntity, slot: number, target: Vec3): { distance: number; obstruction?: Obstruction } {

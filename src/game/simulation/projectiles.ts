@@ -1,4 +1,4 @@
-import { firstLaserContact, hullEntry, waveContacts } from './laser-contact'
+import { firstEnergyContact, hullEntry, waveContacts } from './laser-contact'
 import { addWeaponTotal, recordWeaponHit } from './weapon-metrics'
 import { ballisticProfile } from './gun-profiles'
 import { applyBlast } from './projectile-blast'
@@ -145,10 +145,10 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     }
 
     const trace = traceFor(proj.weaponId)
-    const laser = trace === 'beam' || proj.weaponId?.startsWith('weapon.aa.pulse-laser')
+    const energy = !!trace || proj.weaponId?.startsWith('weapon.aa.pulse-laser')
     // Arcing shells only need a target and weapon rules on the touchdown tick.
     const shell = !trace && !!proj.targetPos && (proj.weaponType === 'gun' || proj.weaponType === 'secondary')
-    if (shell && proj.lifetime > 0 && !laser && !proj.aircraftOnly) {
+    if (shell && proj.lifetime > 0 && !energy && !proj.aircraftOnly) {
       entities.set(id, proj)
       continue
     }
@@ -157,10 +157,11 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     // Gallery AA reports its shots as a single battery.
     const metricId = proj.aircraftOnly ? 'aa' : proj.weaponId ?? proj.weaponType
     const aaFactor = owner?.kind === 'ship' ? 1 + (owner.systems?.aaControl ?? 0) / 200 : 1
-    const contact = laser
-      ? firstLaserContact(prevProj.pos, proj, ownerTeam, entities, state, strategy, config.hitRadius, aaFactor)
+    const energyRadius = trace === 'rail' ? config.hitRadius : proj.weaponId?.startsWith('weapon.gun.laser.') ? 8 : 0
+    const contact = energy
+      ? firstEnergyContact(prevProj.pos, proj, ownerTeam, entities, state, strategy, config.hitRadius, aaFactor, energyRadius)
       : undefined
-    if (laser && !contact) {
+    if (energy && !contact) {
       if (proj.lifetime <= 0) events.push(makeMissEvent(state.tick, proj))
       entities.set(id, { ...proj, destroyed: proj.lifetime <= 0 })
       continue
@@ -237,19 +238,22 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
       continue
     }
     let detonation: CombatEvent | undefined
-    const candidates = trace === 'rail'
-      ? [...ships].sort((a, b) => (a.pos.x - b.pos.x) * proj.vel.x + (a.pos.y - b.pos.y) * proj.vel.y)
-      : ownerTeam === 'enemy' ? allies : ships
+    if (contact) {
+      // The first contact already resolved live target geometry and team eligibility.
+      const target = entities.get(contact.id)
+      if (target?.kind === 'ship') detonation = hitShip(target, proj, config.hitRadius, ownerTeam === 'player', metricId)
+      if (target?.kind === 'building') detonation = hitBuilding(target, proj, ownerTeam === 'player', metricId)
+    }
+    const candidates = detonation ? [] : ownerTeam === 'enemy' ? allies : ships
     const radius = mine ? mineTriggerRadius(mine) : config.hitRadius
-    const touchdown = proj.lifetime <= 0 && !laser && (shell || trace === 'rail' || proj.weaponType === 'missile')
+    const touchdown = proj.lifetime <= 0 && (shell || proj.weaponType === 'missile')
     const from = shell || mine ? proj.pos : prevProj.pos
     const reachX = Math.abs(from.x - proj.pos.x) + radius + 1
     const reachY = Math.abs(from.y - proj.pos.y) + radius + 1
     for (const ship of candidates) {
-      if (contact && contact.id !== ship.id) continue
       // Impacts change HP but never relocate a hull during this phase. Reject
       // distant circles before fetching live HP; keep explicit hull tests intact.
-      if (!contact && !touchdown && !ship.superweaponScale &&
+      if (!touchdown && !ship.superweaponScale &&
         (Math.abs(ship.pos.x - proj.pos.x) > reachX || Math.abs(ship.pos.y - proj.pos.y) > reachY)) continue
       const currentShip = entities.get(ship.id)
       if (!currentShip || currentShip.kind !== 'ship' || currentShip.destroyed) continue
@@ -265,20 +269,17 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
         x: prevProj.pos.x + (proj.pos.x - prevProj.pos.x) * entry,
         y: prevProj.pos.y + (proj.pos.y - prevProj.pos.y) * entry,
         z: 0,
-      } : contact?.point ?? (onHull ? proj.pos :
-        segmentCircleImpact(from, proj.pos, currentShip.pos, radius))
+      } : onHull ? proj.pos :
+        segmentCircleImpact(from, proj.pos, currentShip.pos, radius)
       if (impact) {
         if (mine && firstShoreImpact(impact, currentShip.pos, state.mapObstacles)) continue
         detonation = hitShip(currentShip, { ...proj, pos: impact }, radius, ownerTeam === 'player', metricId)
-        proj = { ...proj, destroyed: true }
-        hit = true
         break
       }
     }
 
-    if (!hit) {
+    if (!detonation) {
       for (const buildingId of buildings) {
-        if (contact && contact.id !== buildingId) continue
         const currentBuilding = entities.get(buildingId)
         if (!currentBuilding || currentBuilding.kind !== 'building' || currentBuilding.destroyed) continue
         if (ownerTeam && currentBuilding.team !== 'neutral' && ownerTeam === currentBuilding.team) continue
@@ -287,29 +288,27 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
         const airbase = currentBuilding.templateId.includes('airfield')
         // Long paved areas take damage at touchdown, not from shells flying over them.
         const port = isPortSite(currentBuilding)
-        if (!laser && (airbase || port) && proj.lifetime > 0) continue
-        if (!laser && port && !onPortSite(currentBuilding, proj.pos.x, proj.pos.y)) continue
+        if ((airbase || port) && proj.lifetime > 0) continue
+        if (port && !onPortSite(currentBuilding, proj.pos.x, proj.pos.y)) continue
         const pavement = airbase ? airfieldAxes(currentBuilding,
           proj.pos.x - currentBuilding.pos.x, proj.pos.y - currentBuilding.pos.y) : undefined
-        if (!laser && pavement && !onAirfieldPavement(...pavement)) continue
-        const impact = contact || pavement || port ? proj.pos :
+        if (pavement && !onAirfieldPavement(...pavement)) continue
+        const impact = pavement || port ? proj.pos :
           segmentCircleImpact(shell ? proj.pos : prevProj.pos, proj.pos, currentBuilding.pos, Math.max(config.hitRadius, currentBuilding.radius))
         if (impact) {
           detonation = hitBuilding(currentBuilding, { ...proj, pos: impact }, ownerTeam === 'player', metricId)
-          proj = { ...proj, destroyed: true }
-          hit = true
           break
         }
       }
     }
 
-    if (!hit && proj.lifetime <= 0) {
+    if (!detonation && proj.lifetime <= 0) {
       detonation = makeMissEvent(state.tick, proj)
       events.push(detonation)
-      proj = { ...proj, destroyed: true }
     }
-    if (detonation && ownerTeam) {
-      metrics = applyBlast(detonation, proj, ownerTeam, entities, state.mapObstacles, events, metrics, state)
+    if (detonation) {
+      proj = { ...proj, destroyed: true }
+      if (ownerTeam) metrics = applyBlast(detonation, proj, ownerTeam, entities, state.mapObstacles, events, metrics, state)
     }
     entities.set(id, proj)
   }

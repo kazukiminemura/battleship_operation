@@ -57,7 +57,7 @@ export class ThreeBattlefieldRenderer {
   private readonly surface = surfaceUniforms()
   private readonly ocean: THREE.Mesh
   private readonly shipVisuals = new Map<string, ShipVisual>()
-  private readonly shipWakeRenderer = new ShipWakeRenderer()
+  readonly shipWakeRenderer = new ShipWakeRenderer()
   private readonly aircraft = new ChaseAircraft()
   private readonly distantFleet = new DistantFleet()
   readonly surfaceTraces = new FleetTraces(true)

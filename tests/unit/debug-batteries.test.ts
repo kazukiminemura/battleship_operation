@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createDebugState, STATIC_DATA } from '../../src/game/data/masterdata'
+import { collectWaveBeams } from '../../src/game/rendering/wave-cannon-art'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { ballisticProfile } from '../../src/game/simulation/gun-profiles'
 import { TEST_SHIP_ID } from '../../src/game/data/debug-batteries'
@@ -60,6 +61,8 @@ describe('debug battleship batteries', () => {
     let charging = combatStep(state, [{ actorId: ship.id, tick: 1, type: 'fire.slot', value: 0, target }], rng, STATIC_DATA)
     const muzzle = waveChargeMuzzles(charging.entities.get(ship.id) as ShipEntity, 0)[0]!
     expect(muzzle.z).toBeGreaterThan(0)
+    const tip = waveChargeMuzzles(charging.entities.get(ship.id) as ShipEntity, 0, true)[0]!
+    expect(tip.y).toBeLessThan(muzzle.y)
     expect(selectedWeapon(charging, 0)?.ammo).toBe(gun.maxAmmo)
     // The hull stays still through ignition, then the beam follows the moving muzzle.
     for (let i = 1; i < WAVE_CHARGE_TICKS; i++) charging = combatStep(charging, [], rng, STATIC_DATA)
@@ -68,6 +71,9 @@ describe('debug battleship batteries', () => {
     expect(event).toMatchObject({ salvoCount: 1, targetPosition: target })
     expect(event?.position).toEqual(event?.bores?.[0]?.origin)
     expect(event!.position).toEqual(muzzle)
+    const [rendered] = collectWaveBeams([fired.entities.get(ship.id) as ShipEntity], fired.tick)
+    expect(rendered!.start).toEqual(event!.bores![0]!.visualOrigins![0])
+    expect(rendered!.start).not.toEqual(muzzle)
     const beam = selectedWeapon(fired, 0)!.waveBeam!
     expect(beam.aimDistance).toBeCloseTo(Math.hypot(target.x - muzzle.x, target.y - muzzle.y))
     const moving = combatStep(fired, [], rng, STATIC_DATA)

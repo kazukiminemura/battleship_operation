@@ -6,6 +6,10 @@ export interface DeckBox {
   /** Optional precise plating, packed as three local XYZ vertices per face. */
   faces?: number[]
 }
+interface BarrelGeometry {
+  height: number; forward: number; length: number; offsets: number[]
+}
+
 export interface Turret {
   slot: number
   index: number
@@ -15,7 +19,9 @@ export interface Turret {
   home: number
   yaw: number
   pitch?: number
-  barrel?: { height: number; forward: number; length: number; offsets: number[] }
+  barrel?: BarrelGeometry
+  /** Display kit, relative to the pitch axis. Never used for clearance or damage. */
+  apertures?: BarrelGeometry & { rise: number }
   boxes: DeckBox[]
   obstacles: DeckBox[]
   radius: number

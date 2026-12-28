@@ -6,7 +6,8 @@ export function updateWeaponTraverse(mounts: readonly THREE.Group[], ship: ShipE
   for (const t of ship.traverse?.mounts ?? []) {
     const mount = mounts[t.visual]
     if (!mount) continue
-    mount.rotation.y = t.yaw
+    // Cloning a side-facing mount can encode its yaw as two extra half-turns.
+    mount.rotation.set(0, t.yaw, 0)
     const axis = gunPitchAxis(mount)
     if (axis) axis.rotation.x = t.pitch ?? 0
   }

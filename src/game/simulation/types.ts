@@ -1,6 +1,6 @@
 import type { ShipDesignLayout } from '../data/ship-design-layout'
 export type Vec3 = { x: number; y: number; z: number }
-export interface GunBore { origin: Vec3; direction: Vec3 }
+export interface GunBore { origin: Vec3; direction: Vec3; visualOrigins?: Vec3[] }
 
 export const MAX_MAIN_GUN_BARRELS = 7
 export const MAX_WEAPON_SLOTS = 8

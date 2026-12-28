@@ -56,7 +56,8 @@ export function projectileWorldPoint(proj: ProjectileEntity, progress: number) {
   if (proj.bore && proj.launchPos) {
     // Begin exactly on the elevated bore, then blend into the simulated
     // spread. Both position corrections vanish at the original impact.
-    const { origin, direction } = proj.bore
+    const { direction } = proj.bore
+    const origin = proj.bore.visualOrigins?.[0] ?? proj.bore.origin
     const speed = Math.hypot(proj.vel.x, proj.vel.y)
     const fade = 1 - p * p
     const curve = proj.initialLifetime * p * (1 - p)

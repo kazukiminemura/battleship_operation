@@ -5,6 +5,15 @@ import { WAVE_CANNON_ID } from '../../src/game/data/extended-weapons'
 import { WEAPON_SHOP } from '../../src/game/data/weapon-shop'
 import { HLG_PART_BY_ID } from '../../src/designer/hlg-parts'
 import { metricArmament, MODEL_UNITS_PER_METRE } from '../../src/game/rendering/metric-armament'
+import { createDebugState } from '../../src/game/data/masterdata'
+import { createShipVisual } from '../../src/game/rendering/combat-ship-visual'
+import { gunPitchAxis } from '../../src/game/rendering/gun-pitch'
+import { setShipWorldPose } from '../../src/game/rendering/ship-projection'
+import { updateWeaponTraverse } from '../../src/game/rendering/ship-turret-traverse'
+import { measureTurrets } from '../../src/game/rendering/turret-geometry'
+import { visualMuzzles } from '../../src/game/simulation/turret-traverse'
+import type { ShipEntity } from '../../src/game/simulation/types'
+import { specialVisual } from '../../src/game/rendering/special-visuals'
 import { energyMount } from '../../src/game/rendering/energy-mount'
 
 it('recognizes the rail and optical families, including research and AA variants', () => {
@@ -85,4 +94,34 @@ it('keeps the 34 × 90 m wave cannon larger than the longest 100 cm gun', () => 
   expect(wave.x).toBeGreaterThan(gun.x)
   expect(wave.z).toBeGreaterThan(gun.z)
   expect(footprint(WAVE_CANNON_ID).w).toBeGreaterThan(footprint('weapon.gun.1000mm.hyper').w)
+})
+
+it('places each flash on the visible barrel face across all 39 kits after yaw and pitch', () => {
+  const ship = createDebugState().entities.get('ship.player') as ShipEntity
+  ship.angle = .83
+  ship.weapons = WEAPON_SHOP.filter(w => specialVisual(w.id)).map(({ id, type }) => ({
+    ...ship.weapons[0]!, id, type, mounts: [{ mount: { x: .12, y: -.5 }, barrels: 1, mountHeight: 4 }],
+  }))
+  const mounts = measureTurrets(ship)
+  expect(mounts).toHaveLength(39)
+  ship.traverse = { mounts, orders: [] }
+  for (const t of mounts) { t.yaw += .17; t.pitch = .12 }
+  const visual = createShipVisual(ship, 1)
+  setShipWorldPose(visual.group, ship)
+  updateWeaponTraverse(visual.weaponMounts, ship)
+  visual.group.updateMatrixWorld(true)
+  for (const turret of mounts) {
+    const id = ship.weapons[turret.slot]!.id
+    const axis = gunPitchAxis(visual.weaponMounts[turret.visual]!)!
+    const tips = visualMuzzles(ship, turret)!
+    expect(tips, id).toHaveLength(axis.children.length)
+    for (const [index, tip] of tips.entries()) {
+      const tube = axis.children[index]!
+      const local = tube.worldToLocal(new Vector3(tip.x, -tip.y, tip.z))
+      const front = new Box3().setFromObject(tube.clone(), true)
+      expect(local.z * tube.scale.z + tube.position.z, id).toBeCloseTo(front.min.z, 5)
+      expect(local.x, id).toBeCloseTo(0, 5)
+      expect(Number.isFinite(local.y), id).toBe(true)
+    }
+  }
 })

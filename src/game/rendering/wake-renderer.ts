@@ -22,6 +22,10 @@ export class ShipWakeRenderer {
   private trails = new Map<string, SternTrailPoint[]>()
   private lastRecordedTick = -1
 
+  trail(id: string): readonly SternTrailPoint[] {
+    return this.trails.get(id) ?? []
+  }
+
   update(ships: readonly ShipEntity[], tick: number, waterline: WaterlinePoint, state: Pick<CombatState, 'opening'> = {}): void {
     if (tick === this.lastRecordedTick) return
     if (tick < this.lastRecordedTick) this.trails.clear()

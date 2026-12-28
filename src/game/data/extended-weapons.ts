@@ -226,6 +226,8 @@ export const extendedWeapons: readonly Specification[] = entries
 export const specifications = new Map(entries.map(w => [w.id, w]))
 
 export const WAVE_CANNON_ID = 'weapon.gun.wave'
+// Half-width of the damaging column in world units, independent of camera zoom.
+export const WAVE_RADIUS = 48
 export const WAVE_CHARGE_TICKS = reloadTicks(1.2)
 export const WAVE_BEAM_TICKS = reloadTicks(1.2)
 export const WAVE_PULSE_TICKS = reloadTicks(.2)

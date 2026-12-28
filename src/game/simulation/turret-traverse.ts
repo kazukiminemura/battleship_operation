@@ -23,6 +23,23 @@ export function turretPivot(ship: ShipEntity, t: Turret) {
   return { x: ship.pos.x + (c * t.x - s * t.z) * scale, y: ship.pos.y + (s * t.x + c * t.z) * scale }
 }
 
+// Transform display apertures independently of the neutral collision barrel.
+export function visualMuzzles(ship: ShipEntity, turret: Turret, yaw = turret.yaw, pitch = turret.pitch ?? 0) {
+  const kit = turret.apertures
+  if (!kit) return
+  const pivot = turretPivot(ship, turret)
+  const scale = combatModelScale(ship.templateId, ship.superweaponScale)
+  const angle = ship.angle - yaw - Math.PI / 2
+  const c = Math.cos(angle), s = Math.sin(angle)
+  const reach = kit.forward + kit.length * Math.cos(pitch) - kit.rise * Math.sin(pitch)
+  const height = kit.height + kit.length * Math.sin(pitch) + kit.rise * Math.cos(pitch)
+  return kit.offsets.map(offset => ({
+    x: pivot.x + scale * (reach * c - offset * s),
+    y: pivot.y + scale * (reach * s + offset * c),
+    z: ship.pos.z + scale * height,
+  }))
+}
+
 // Low-angle fire at short range, rising toward the maximum-range trajectory.
 // The display parabola is derived from this same launch tangent.
 export function gunPitch(ship: ShipEntity, t: Turret, target: Vec3) {

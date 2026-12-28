@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { renderShipFires } from '../../src/game/rendering/ship-overlays'
+import { initialControl, SMOKE_DURATION_TICKS } from '../../src/game/simulation/damage-control'
+import { makeShipFromTemplate } from '../../src/game/data/masterdata'
 import * as THREE from 'three'
 import { projectShipWaterline } from '../../src/game/rendering/ship-waterline'
 import { ShipWakeRenderer } from '../../src/game/rendering/wake-renderer'
@@ -27,7 +30,7 @@ describe('hull attachments and damage smoke', () => {
     const wake = new ShipWakeRenderer()
     const ship = { id: 'ship', speed: 2 } as ShipEntity
     wake.update([ship], 2, () => ({ x: stern[0], y: stern[1] }))
-    const history = (wake as unknown as { trails: Map<string, { x: number; y: number }[]> }).trails.get(ship.id)!
+    const history = wake.trail(ship.id)
     expect(history[0]).toMatchObject({ x: stern[0], y: stern[1] })
   })
 
@@ -38,7 +41,7 @@ describe('hull attachments and damage smoke', () => {
     for (const tick of [1, 1, 3]) wake.update([ship], tick, anchor)
     ship.speed = -1
     wake.update([ship], 4, anchor)
-    const history = (wake as unknown as { trails: Map<string, { x: number }[]> }).trails.get(ship.id)!
+    const history = wake.trail(ship.id)
     expect(history.map(point => point.x)).toEqual([-50, -50, 50])
     ship.speed = 0
     wake.update([ship], 200, anchor)
@@ -50,8 +53,31 @@ describe('hull attachments and damage smoke', () => {
     for (const [tick, x] of [[1, 10], [3, 16], [4, 86], [6, 92]] as const) {
       wake.update([ship], tick, () => ({ x, y: 20 }))
     }
-    const history = (wake as unknown as { trails: Map<string, { gap: boolean }[]> }).trails.get(ship.id)!
+    const history = wake.trail(ship.id)
     expect(history.map(point => point.gap)).toEqual([true, false, true, false])
+  })
+
+  it('leaves smoke along a turn only after deployment and fades the trail at rest', () => {
+    const ship = makeShipFromTemplate({
+      id: 'test', templateId: 'hull.enemy.destroyer.basic', team: 'enemy', x: 0, y: 0, angle: 0,
+    })
+    ship.speed = 2
+    const wake = new ShipWakeRenderer()
+    for (const tick of [0, 10, 20]) wake.update([ship], tick, () => ({ x: tick, y: -100 }))
+    ship.speed = 0
+    ship.angle = Math.PI / 2
+    const project = vi.fn((x: number, y: number): [number, number] => [x, y])
+    const ctx = { globalAlpha: 1, save() {}, restore() {}, fillRect() {},
+      createRadialGradient: () => ({ addColorStop() {} }) } as unknown as CanvasRenderingContext2D
+    const draw = (tick: number) => {
+      project.mockClear()
+      ship.damageControl = { ...initialControl(), smoke: SMOKE_DURATION_TICKS - (tick - 5) }
+      renderShipFires({ ctx, project, iso: { scale: 1, tiltFactor: .5 } }, [ship], tick,
+        { detailedFires: new Set(), shipWakeRenderer: wake })
+      return project.mock.calls.filter(([, y]) => y === -100)
+    }
+    expect(draw(21)).toEqual([[20, -100], [10, -100]])
+    expect(draw(81)).toEqual([])
   })
 
   it('emits smoke on the first damage, thickens with damage, and leaves smoking ruins', () => {

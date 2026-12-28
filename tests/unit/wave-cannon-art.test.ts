@@ -40,7 +40,7 @@ it('draws one beam and separate impacts on two targets, with no duplicate beam f
   impacts.prepare(view, hits, 8, true)
   impacts.draw(ctx, undefined, true)
   expect(rotate).toHaveBeenCalledTimes(1)
-  expect(translate.mock.calls).toEqual([[80, 140], [210, 140], [680, 140]])
+  expect(translate.mock.calls).toEqual([[80, 125], [210, 140], [680, 140]])
   translate.mockClear()
   impacts.prepare(view, hits, 12, true)
   expect(impacts.count).toBe(2)

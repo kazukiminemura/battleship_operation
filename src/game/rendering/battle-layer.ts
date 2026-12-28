@@ -1,4 +1,4 @@
-import type { CombatEvent, ProjectileEntity } from '../simulation/types'
+import type { CombatEvent, ProjectileEntity, Vec3 } from '../simulation/types'
 import type { ChaseCamera } from './chase-camera'
 
 export interface BattleLayer {
@@ -10,6 +10,11 @@ export interface BattleLayer {
   volumetric?: ReadonlySet<CombatEvent>
   iso: { scale: number; tiltFactor: number }
   project: (x: number, y: number) => [number, number]
+}
+
+export function elevatedPoint(project: BattleLayer['project'], point: Vec3, scale: number): [number, number] {
+  const [x, y] = project(point.x, point.y)
+  return [x, y - point.z * scale]
 }
 
 export function surfaceScale(view: BattleLayer, { x, y }: { x: number; y: number }): number {

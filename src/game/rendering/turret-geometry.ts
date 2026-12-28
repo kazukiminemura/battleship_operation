@@ -3,7 +3,43 @@ import { Box3, Group, Mesh, Vector3, type BufferGeometry, type Object3D } from '
 import type { CombatState, ShipEntity } from '../simulation/types'
 import { reach, type DeckBox, type Turret } from '../simulation/turret-clearance'
 import { buildCombatModel, shipDesignKey } from './combat-ship-visual'
+import { energyMount } from './energy-mount'
+import { specialVisual } from './special-visuals'
 import { prepareGunPitch } from './gun-pitch'
+
+const apertureCache = new Map<string, NonNullable<Turret['apertures']>>()
+
+// Read the front face of the visible tube before batching. The clearance kit
+// can have a shorter barrel or fewer optical channels than the display model.
+function measureApertures(id: string, count: number, seat: number) {
+  if (!specialVisual(id)) return
+  const key = id + '/' + count
+  let kit = apertureCache.get(key)
+  if (!kit) {
+    const { model } = energyMount(id, count)!
+    model.userData.weaponType = 'gun'
+    const axis = prepareGunPitch(model)!
+    axis.updateWorldMatrix(true, true)
+    const tube = axis.children[0]!
+    const front = new Box3().setFromObject(tube, true).min.z
+    const point = new Vector3()
+    let low = Infinity, high = -Infinity
+    tube.traverse(node => {
+      if (!(node instanceof Mesh)) return
+      const positions = node.geometry.getAttribute('position')
+      for (let i = 0; i < positions.count; i++) {
+        point.fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld)
+        if (point.z > front + 1e-5) continue
+        low = Math.min(low, point.y)
+        high = Math.max(high, point.y)
+      }
+    })
+    kit = { height: axis.position.y, forward: -axis.position.z, length: axis.position.z - front,
+      rise: (low + high) / 2 - axis.position.y, offsets: axis.children.map(child => child.position.x) }
+    apertureCache.set(key, kit)
+  }
+  return { ...kit, height: seat + kit.height }
+}
 
 function bounds({ min, max }: Box3): DeckBox {
   return { x: (max.x + min.x) / 2, z: (max.z + min.z) / 2,
@@ -141,7 +177,8 @@ export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = [], s
         offsets: [...new Set(axis.children.map(t => t.position.x * node.scale.x))].sort((a, b) => a - b),
       }
     }
-    mounts.push({ slot: entry.slot, index: entry.index, visual: order, x, z, home: yaw, yaw, boxes, barrel, obstacles: [], radius: 0 })
+    const apertures = barrel && measureApertures(node.userData.weaponId, barrel.offsets.length, node.position.y)
+    mounts.push({ ...(apertures && { apertures }), slot: entry.slot, index: entry.index, visual: order, x, z, home: yaw, yaw, boxes, barrel, obstacles: [], radius: 0 })
   }
   if (flagship) {
     const lowest = mounts.reduce((h, m) => Math.min(h, m.barrel?.height ?? Infinity), Infinity)

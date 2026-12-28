@@ -1,7 +1,8 @@
 import { WAVE_BEAM_TICKS } from '../data/extended-weapons'
 import { waveBeamRays, waveChargeMuzzles } from '../simulation/weapons'
 import type { ShipEntity, Vec3, WeaponState } from '../simulation/types'
-import type { BattleLayer } from './battle-layer'
+import { visualMuzzles } from '../simulation/turret-traverse'
+import { elevatedPoint, type BattleLayer } from './battle-layer'
 import { visibleRay } from './chase-energy'
 
 type Pen = CanvasRenderingContext2D
@@ -14,6 +15,7 @@ export function beamPower(age: number) {
 
 export interface WaveRay {
   start: Vec3
+  aimOrigin?: Vec3
   end: Vec3
   age: number
   weapon?: WeaponState
@@ -28,8 +30,10 @@ export function collectWaveBeams(ships: readonly ShipEntity[], tick: number) {
       const weapon = ship.weapons[slot]!
       const active = weapon.waveBeam
       if (!active || tick < active.startedAt || tick >= active.endsAt) continue
-      for (const { start, end } of waveBeamRays(ship, slot)) {
-        rays.push({ start, end, age: tick - active.startedAt, weapon })
+      for (const { start, end, emitter } of waveBeamRays(ship, slot)) {
+        const turret = ship.traverse?.mounts.find(t => t.slot === slot && t.index === emitter.index)
+        const tip = turret && visualMuzzles(ship, turret)?.[emitter.barrel]
+        rays.push({ start: tip ?? start, aimOrigin: start, end, age: tick - active.startedAt, weapon })
       }
     }
   }
@@ -40,9 +44,10 @@ export function waveSight(weapon: WeaponState | undefined, rays: readonly WaveRa
   if (!weapon?.waveBeam) return weapon?.waveCharge?.target
   const ray = rays.find(r => r.weapon === weapon)
   if (!ray) return
-  const dx = ray.end.x - ray.start.x, dy = ray.end.y - ray.start.y
+  const origin = ray.aimOrigin ?? ray.start
+  const dx = ray.end.x - origin.x, dy = ray.end.y - origin.y
   const t = Math.min(1, weapon.waveBeam.aimDistance / Math.max(1, Math.hypot(dx, dy)))
-  return { x: ray.start.x + dx * t, y: ray.start.y + dy * t, z: 0 }
+  return { x: origin.x + dx * t, y: origin.y + dy * t, z: 0 }
 }
 
 function flare(ctx: Pen, radius: number) {
@@ -60,7 +65,7 @@ function flare(ctx: Pen, radius: number) {
 export function drawWaveCharge(view: BattleLayer, pos: Vec3, t: number, reduced: boolean) {
   const { ctx, chase } = view
   if (chase && chase.forwardDistance(pos.x, pos.y) <= 0) return
-  const [x, y] = chase ? chase.project(pos.x, pos.y, pos.z) : view.project(pos.x, pos.y)
+  const [x, y] = chase ? chase.project(pos.x, pos.y, pos.z) : elevatedPoint(view.project, pos, view.iso.scale)
   const radius = Math.min(72, 26 + (chase?.scaleAt(pos.x, pos.y) ?? view.iso.scale) * 70)
   const outer = radius * (1.45 - .95 * t)
   ctx.save()
@@ -157,13 +162,14 @@ export function renderWaveCannons(view: BattleLayer, ships: readonly ShipEntity[
       if (!charging) continue
       const t = (tick - charging.startedAt) / (charging.fireAt - charging.startedAt)
       if (t >= 0 && t < 1) {
-        for (const muzzle of waveChargeMuzzles(ship, slot)) drawWaveCharge(view, muzzle, t, reduced)
+        for (const muzzle of waveChargeMuzzles(ship, slot, true)) drawWaveCharge(view, muzzle, t, reduced)
       }
     }
   }
   const radius = Math.min(22, Math.max(7, ctx.canvas.height * .017))
+  const width = chase ? radius : radius * Math.min(1, .4 + 2.3 * view.iso.scale)
   for (const { start: a, end: b, age } of rays) {
-    const ray = chase ? visibleRay(chase, a, b) : { start: project(a.x, a.y), end: project(b.x, b.y) }
+    const ray = chase ? visibleRay(chase, a, b) : { start: elevatedPoint(project, a, view.iso.scale), end: project(b.x, b.y) }
     if (!ray) continue
     const { start: [x, y], end: [tx, ty] } = ray
     ctx.save()
@@ -171,7 +177,6 @@ export function renderWaveCannons(view: BattleLayer, ships: readonly ShipEntity[
     ctx.translate(x, y)
     ctx.rotate(Math.atan2(ty - y, tx - x))
     const taper = chase ? Math.max(.13, Math.min(1, chase.scaleAt(b.x, b.y) / chase.scaleAt(a.x, a.y))) : 1
-    const width = chase ? radius : radius * Math.min(1, .4 + 2.3 * view.iso.scale)
     beam(ctx, Math.hypot(tx - x, ty - y), width, taper, age, reduced, !chase || chase.forwardDistance(a.x, a.y) > 0)
     ctx.restore()
   }

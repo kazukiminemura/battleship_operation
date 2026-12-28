@@ -95,7 +95,7 @@ export class ChaseStage extends Group {
     if (player && !player.destroyed) {
       const slot = player.weapons.findIndex(w => w.waveCharge)
       const charge = player.weapons[slot]?.waveCharge
-      const muzzle = charge && waveChargeMuzzles(player, slot)[0]
+      const muzzle = charge && waveChargeMuzzles(player, slot, true)[0]
       if (charge && muzzle) {
         power = .48 * ((tick - charge.startedAt) / (charge.fireAt - charge.startedAt)) ** 2
         this.flash.position.set(muzzle.x, -muzzle.y, muzzle.z + 5)
@@ -120,7 +120,7 @@ export class ChaseStage extends Group {
       const trace = visualTrace(id)
       const powered = id.includes('.missile.') || id.includes('.sam.')
       const bore = ev.bores?.[0]
-      const origin = bore?.origin ?? ev.position
+      const origin = bore?.visualOrigins?.[0] ?? bore?.origin ?? ev.position
       if (!origin) continue
       const intensity = trace ? .68 : powered ? .42 : bore ? (ballisticProfile(id)?.caliber ?? 0) / 460 : 0
       const strength = Math.min(1, intensity) * (1 - age / 6) ** 2

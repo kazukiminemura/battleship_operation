@@ -3,6 +3,7 @@ import { addWeaponTotal } from './weapon-metrics'
 import type { CombatEvent, CombatState, Command, Entity, Metrics, ShipEntity } from './types'
 
 const priorities = ['自動', '消火', '排水', '修理'] as const
+export const SMOKE_DURATION_TICKS = 6 * second
 export const SMOKE_COOLDOWN_TICKS = 30 * second
 
 export interface DamageControl {
@@ -70,7 +71,7 @@ function advance(ship: ShipEntity, cycle: boolean, smoke: boolean): DamageContro
     if (d[key]) d[key]--
   }
   if (smoke && !d.cooldown) {
-    d.smoke = 6 * second
+    d.smoke = SMOKE_DURATION_TICKS
     d.cooldown = SMOKE_COOLDOWN_TICKS
   }
   // Automatic crews work every task equally. A focused task gets two extra

@@ -13,6 +13,7 @@ function render(kind: string, moving = false, remaining = 60) {
   }
   const ctx = {
     canvas: { width: 640, height: 480 }, ellipse: vi.fn(), fillText: vi.fn(),
+    scale: vi.fn(), createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
     createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
     arc: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(),
     moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), fill: vi.fn(), beginPath: vi.fn(),
@@ -27,7 +28,10 @@ describe('mine deployment indicators', () => {
   it('shows a wake without a countdown or radius during transit', () => {
     const ctx = render('timer', true)
     expect(ctx.createLinearGradient).toHaveBeenCalled()
-    expect(ctx.ellipse).not.toHaveBeenCalled()
+    // The casing has waterline ripples, but no world-space trigger circle in transit.
+    expect(ctx.ellipse.mock.calls.every(([, , rx]) => rx < 2)).toBe(true)
+    expect(ctx.createRadialGradient).toHaveBeenCalled()
+    expect(ctx.setLineDash).not.toHaveBeenCalled()
     expect(ctx.fillText).not.toHaveBeenCalled()
   })
 
@@ -39,6 +43,10 @@ describe('mine deployment indicators', () => {
       expect(rx).toBeCloseTo(radius * .2 * Math.SQRT2)
       expect(ry).toBeCloseTo(rx * .6)
       expect(ctx.fillText).toHaveBeenCalledTimes(kind === 'timer' ? 1 : 0)
+      if (kind === 'timer' || kind === 'guided') {
+        expect(ctx.setLineDash).toHaveBeenCalledWith(kind === 'timer' ? [5, 3] : [2, 2])
+        expect(ctx.setLineDash).toHaveBeenLastCalledWith([])
+      }
     })
 
   it('counts down from the simulated remaining ticks without displaying zero early', () => {

@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { balanceEnemy } from '../../src/game/campaign/balance'
 import { gradePatrol } from '../../src/game/data/enemy-classes'
 import { HLG_PART_BY_ID } from '../../src/designer/hlg-parts'
-import { traceFor, WAVE_BEAM_TICKS, WAVE_CANNON_ID, WAVE_CHARGE_TICKS, WAVE_PULSE_TICKS } from '../../src/game/data/extended-weapons'
+import { hullEntry } from '../../src/game/simulation/laser-contact'
+import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
+import { stepProjectiles } from '../../src/game/simulation/projectiles'
+import { traceFor, WAVE_RADIUS, WAVE_BEAM_TICKS, WAVE_CANNON_ID, WAVE_CHARGE_TICKS, WAVE_PULSE_TICKS } from '../../src/game/data/extended-weapons'
 import { createInitialState, makeShipFromTemplate, STATIC_DATA } from '../../src/game/data/masterdata'
 import { systemRatings } from '../../src/game/data/system-ratings'
 import { mountedWeapon } from '../../src/game/data/weapon-catalog'
@@ -50,6 +53,41 @@ function range(autoFire = false) {
   }
   return { state, step, finish, rng }
 }
+
+describe('wide energy contacts', () => {
+  it('uses a rounded end cap at the hull corner', () => {
+    const ship = range().state.entities.get('enemy.1800') as ShipEntity
+    const { length, beam } = shipContactDimensions(ship)
+    const end = { ...ship.pos, x: ship.pos.x - length / 2 - 3, y: ship.pos.y + beam / 2 + 4 }
+    const start = { ...end, x: end.x - 20 }
+    expect(hullEntry(ship, start, end, 5)).toBeCloseTo(1)
+    expect(hullEntry(ship, start, end, 4.9)).toBe(Infinity)
+  })
+
+  it('damages a hull grazing the wave but skips a hull just beyond the edge', () => {
+    const { state, step, finish } = range()
+    for (const distance of [1800, 3200]) {
+      const ship = state.entities.get('enemy.' + distance) as ShipEntity
+      ship.pos.y += shipContactDimensions(ship).beam / 2 + WAVE_RADIUS + (distance === 1800 ? -1 : 1)
+    }
+    const fired = finish(step(state, point(1200)))
+    expect(fired.eventLog.filter(e => e.type === 'weapon.hit').map(e => e.targetId)).toEqual(['enemy.1800'])
+  })
+
+  it.each(['beam.plasma', 'beam.force', 'gravity', 'photon', 'railgun', 'laser.band4'])(
+    'stops %s at the first grazed hull even when the farther ship was inserted first', id => {
+      const { state, rng } = range()
+      const near = state.entities.get('enemy.1800') as ShipEntity
+      near.pos.y += shipContactDimensions(near).beam / 2 + 6
+      state.entities.set('shot', {
+        kind: 'projectile', id: 'shot', ownerId: player(state).id, weaponType: 'gun', weaponId: 'weapon.gun.' + id,
+        pos: point(500), vel: { x: 3300, y: 0, z: 0 }, damage: 200, initialLifetime: 2, lifetime: 2,
+        maxHeight: 0, destroyed: false,
+      })
+      const result = stepProjectiles(state, rng.combat)
+      expect(result.eventLog.filter(e => e.type === 'weapon.hit').map(e => e.targetId)).toEqual([near.id])
+    })
+})
 
 describe('wave cannon', () => {
   it('sinks a full-health stage 59 battleship on the opening front even at minimum power', () => {

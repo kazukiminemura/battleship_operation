@@ -1,3 +1,7 @@
+import { SMOKE_DURATION_TICKS } from '../simulation/damage-control'
+import type { ShipWakeRenderer } from './wake-renderer'
+import { shipContactDimensions } from '../simulation/ship-contact'
+import { smokeArt } from './chase-art'
 import { TEST_SHIP } from '../data/debug-batteries'
 import type { ShipEntity } from '../simulation/types'
 import { scaledShipDims } from '../data/ship-dimensions'
@@ -5,31 +9,68 @@ import type { ThreeBattlefieldRenderer } from './three-battlefield-renderer'
 import { type DamageSmokeRenderer, damageSmokeLevel } from './damage-smoke'
 import { type BattleLayer, signedNoise, renderTargetLabel, surfaceScale } from './battle-layer'
 
-export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[], tick: number, detailed?: ReadonlySet<string>): void {
+function drawSmokeScreen(view: BattleLayer, ship: ShipEntity, tick: number, remaining: number, wake: ShipWakeRenderer) {
+  const { ctx, chase } = view
+  const { length, beam } = shipContactDimensions(ship)
+  const dx = Math.cos(ship.angle), dy = Math.sin(ship.angle)
+  const sheet = smokeArt().image
+  const tile = sheet?.complete && sheet.naturalWidth ? sheet.naturalHeight : 0
+  const opacity = ctx.globalAlpha * Math.min(1, remaining / 15)
+  const radius = Math.max(length * .18, beam * 1.55)
+  ctx.save()
+
+  function bank(x: number, y: number, seed: number, age = 0) {
+    const phase = tick * .032 + seed * 2.4 + ship.id.length
+    if (chase && chase.forwardDistance(x, y) <= 0) return
+    const scale = surfaceScale(view, { x, y })
+    const lift = beam * (.28 + .09 * Math.cos(phase) + age * .65)
+    const [cx, cy] = chase ? chase.project(x, y, lift) : view.project(x, y)
+    const top = chase ? cy : cy - lift * scale
+    const r = Math.max(14, scale * radius) * (1 + .1 * Math.sin(phase) + age * .35)
+    ctx.globalAlpha = opacity * (1 - age) ** 2
+    const mist = ctx.createRadialGradient(cx, top, 0, cx, top, r)
+    mist.addColorStop(0, 'rgba(177,196,205,.68)')
+    mist.addColorStop(.5, 'rgba(159,179,191,.38)')
+    mist.addColorStop(1, 'rgba(134,161,174,0)')
+    ctx.fillStyle = mist
+    ctx.fillRect(cx - r, top - r, r * 2, r * 2)
+    if (sheet && tile) {
+      ctx.globalAlpha *= .85
+      ctx.drawImage(sheet, (seed % 4) * tile, 0, tile, tile, cx - r, top - r, 2 * r, 2 * r)
+    }
+  }
+  // Leave older banks in world space so turns and reversing do not swing the entire plume.
+  const trail = wake.trail(ship.id)
+  const elapsed = SMOKE_DURATION_TICKS - remaining
+  let lastBucket = -1
+  for (let i = trail.length - 1; i >= 0; i--) {
+    const point = trail[i]!
+    const age = tick - point.tick
+    if (age > elapsed || age >= 60) break
+    const bucket = Math.floor(point.tick / 6)
+    if (bucket === lastBucket) continue
+    bank(point.x, point.y, bucket, age / 60)
+    lastBucket = bucket
+  }
+  const load = ship.speed / Math.max(.01, ship.maxSpeed)
+  for (let i = 0; i <= 12; i++) {
+    const phase = tick * .032 + i * 2.4 + ship.id.length
+    const along = length * (i / 12 - .5 - load * .04 * (1 + Math.sin(phase)))
+    const across = beam * .18 * Math.sin(phase)
+    bank(ship.pos.x + dx * along - dy * across, ship.pos.y + dy * along + dx * across, i)
+  }
+  ctx.restore()
+}
+
+export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[], tick: number, renderer: Pick<ThreeBattlefieldRenderer, 'detailedFires' | 'shipWakeRenderer'>): void {
   const { ctx } = view
 
   for (const ship of ships) {
     const hpRatio = ship.maxHp > 0 ? ship.hp / ship.maxHp : 1
-    const scale = surfaceScale(view, ship.pos)
-    if (ship.damageControl?.smoke) {
-      const [x, y] = view.project(ship.pos.x, ship.pos.y)
-      const radius = Math.max(16, Math.min(100, scale * 140))
-      ctx.save()
-      ctx.translate(x, y)
-      ctx.scale(1, .55)
-      for (let i = 0; i < 8; i++) {
-        const angle = i * Math.PI / 4 + tick * .012
-        const cx = Math.cos(angle) * radius, cy = Math.sin(angle) * radius
-        const cloud = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius)
-        cloud.addColorStop(0, 'rgba(226,239,240,.48)')
-        cloud.addColorStop(1, 'rgba(192,211,218,0)')
-        ctx.fillStyle = cloud
-        ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2)
-      }
-      ctx.restore()
-    }
-    if (detailed?.has(ship.id) || (hpRatio > 0.64 && !ship.damageControl?.fire)) continue
+    if (ship.damageControl?.smoke) drawSmokeScreen(view, ship, tick, ship.damageControl.smoke, renderer.shipWakeRenderer)
+    if (renderer.detailedFires.has(ship.id) || (hpRatio > 0.64 && !ship.damageControl?.fire)) continue
 
+    const scale = surfaceScale(view, ship.pos)
     const dim = scaledShipDims(ship.templateId, ship.armorBonus, ship.superweaponScale)
     const cosA = Math.cos(ship.angle)
     const sinA = Math.sin(ship.angle)

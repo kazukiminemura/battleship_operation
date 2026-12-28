@@ -52,8 +52,9 @@ export { renderMuzzleBursts } from './muzzle-art'
 export function renderProjectile(view: BattleLayer, proj: ProjectileEntity, state: CombatState): void {
   const trace = traceFor(proj.weaponId)
   if ((trace === 'rail' || proj.weaponId === 'weapon.aa.pulse-laser.ii') && proj.launchPos) {
-    drawEnergyTrace(view.ctx, view.project, view.chase && proj.bore ? proj.bore.origin : proj.launchPos,
-      proj.pos, trace !== 'rail', 1, view.chase, proj.weaponId, state.tick)
+    for (const start of proj.bore?.visualOrigins ?? [proj.bore?.origin ?? proj.launchPos]) {
+      drawEnergyTrace(view.ctx, view.project, start, proj.pos, trace !== 'rail', 1, view.chase, proj.weaponId, state.tick, view.iso.scale)
+    }
     return
   }
   const owner = state.entities.get(proj.ownerId)
