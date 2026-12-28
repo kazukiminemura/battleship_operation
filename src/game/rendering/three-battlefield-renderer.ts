@@ -24,6 +24,7 @@ import { projectBow } from './bow-profile'
 import { projectShipWaterline, shipWaterlinePosition } from './ship-waterline'
 import type { AircraftEntity, BuildingEntity, CombatEvent, CombatState, ProjectileEntity, ShipEntity } from '../simulation/types'
 import { WORLD_SIZE } from '../data/sea-scale'
+import { hudLayout } from './battle-viewport'
 import { ChaseStage, setMoonlight } from './chase-stage'
 import type { ChaseCamera } from './chase-camera'
 import { createShipVisual, rescaleShipVisual, shipDetail, shipDesignKey, type ShipVisual } from './combat-ship-visual'
@@ -242,19 +243,22 @@ export class ThreeBattlefieldRenderer {
     this.detailedFires.clear()
     this.distantFleet.begin()
     const scale = chase ? 1 : iso.scale
+    // Judge detail in logical pixels at high resolutions. Keep native
+    // projection and full detail for the flagship and nearby contacts.
+    const density = Math.min(2, hudLayout({ width: this.width, height: this.height }).scale)
     const fleetBattle = state.stage >= 40 && state.stage <= 60
     // The sea depth hides submerged geometry. Only live ships generate wakes.
     this.oceanMaterial.depthWrite = sinking.size > 0
     for (const ship of sinking.size ? [...ships, ...sinking.keys()] : ships) {
       visibleIds.add(ship.id)
       let visual = this.shipVisuals.get(ship.id)
-      const key = shipDesignKey(ship)
+      const key = shipDesignKey(ship, visual)
       const apparentScale = chase?.scaleAt(ship.pos.x, ship.pos.y) ?? scale
       const isPlayer = ship.id === 'ship.player'
       const allowCompact = chase ? !isPlayer : state.stage >= 90 || (fleetBattle && !isPlayer)
       const detailScale = chase && ship.team === 'enemy' && !ship.superweapon && (fleetBattle || state.stage >= 90)
         ? chaseHullScale(chase, ship, apparentScale) : apparentScale
-      const detail = shipDetail(ship, detailScale, allowCompact, visual?.distant)
+      const detail = shipDetail(ship, detailScale / density, allowCompact, visual?.distant)
       const compact = detail !== 'full'
       const distant = detail === 'distant'
       const batched = compact && ship.team === 'enemy' && !ship.superweapon

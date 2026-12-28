@@ -69,14 +69,16 @@ export function renderGrid(view: BattleLayer, zoomLevel: number): void {
   ctx.strokeStyle = 'rgba(120,210,255,0.11)'
   ctx.lineWidth = 0.45
   const step = zoomLevel < .125 ? 10000 : zoomLevel < 1 ? 2000 : 500
+  ctx.beginPath()
   for (let i = 0; i <= WORLD_SIZE; i += step) {
     const [ax, ay] = view.project(i, 0)
     const [bx, by] = view.project(i, WORLD_SIZE)
-    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke()
+    ctx.moveTo(ax, ay); ctx.lineTo(bx, by)
     const [cx, cy] = view.project(0, i)
     const [dx, dy] = view.project(WORLD_SIZE, i)
-    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(dx, dy); ctx.stroke()
+    ctx.moveTo(cx, cy); ctx.lineTo(dx, dy)
   }
+  ctx.stroke()
 }
 
 // Draw behind markers and aiming aids. Deriving the drops from the combat

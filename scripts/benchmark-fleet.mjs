@@ -7,9 +7,9 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 const name = process.argv[2] || 'latest'
 const presets = ['chase', 'chart', 'wide']
 const cameras = process.argv.length > 3 ? process.argv.slice(3) : presets
-const allowed = [...presets, 'all']
+const allowed = [...presets, 'bridge', 'all']
 if (!/^[a-zA-Z0-9_-]+$/.test(name) || cameras.some(camera => !allowed.includes(camera))) {
-  throw new Error('Usage: node scripts/benchmark-fleet.mjs [run-name] [chase chart wide all]')
+  throw new Error('Usage: node scripts/benchmark-fleet.mjs [run-name] [chase bridge chart wide all]')
 }
 const seconds = Number(process.env.SECONDS_TO_MEASURE ?? 30)
 const width = Number(process.env.WIDTH ?? 1280)
@@ -53,8 +53,8 @@ try {
         document.querySelector('#combat-speed').click()
       }
       if (ticker.options.getSpeed() !== speed) throw new Error('Could not select speed')
-      const chase = camera === 'chase'
-      if (chase) document.querySelector('#camera-toggle').click()
+      if (camera === 'bridge') document.querySelector('#bridge-view').click()
+      if (camera === 'chase') document.querySelector('#camera-toggle').click()
       if (camera === 'wide') {
         renderer.setZoom(.3)
         renderer.followPlayer = () => renderer.setCamera(10000, 10000)
@@ -120,7 +120,7 @@ try {
               const ext = gl.getExtension('WEBGL_debug_renderer_info')
               ticker.stop()
               clearTimeout(watchdog)
-              resolve({ initialShips, frozenTick, outcome: current.missionResult, gpu: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL), camera, chase: renderer.isChaseCamera(), speed: ticker.options.getSpeed(), frames })
+              resolve({ initialShips, frozenTick, outcome: current.missionResult, gpu: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL), camera, chase: renderer.isChaseCamera(), bridge: renderer.isBridgeCamera(), speed: ticker.options.getSpeed(), frames })
             }
           }
           tickMs = 0
@@ -131,7 +131,8 @@ try {
     }, { camera, seconds, frozenTick, speed })
     const { frames, ...metadata } = data
     if (errors.length) throw new Error(errors.join('\n'))
-    if (!frames.length || (camera === 'chase') !== data.chase || frames.at(-1).elapsed < seconds * 1000) {
+    if (!frames.length || ['chase', 'bridge'].includes(camera) !== data.chase ||
+        (camera === 'bridge') !== data.bridge || frames.at(-1).elapsed < seconds * 1000) {
       throw new Error(`Invalid or incomplete ${camera} run after ${frames.at(-1)?.elapsed ?? 0} ms. Battle result ${data.outcome} at tick ${frames.at(-1)?.tick}`)
     }
     if (camera === 'all' && frames.some(f => f.drawn < f.ships)) {

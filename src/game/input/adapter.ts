@@ -8,6 +8,7 @@ const turns = [
 ]
 
 interface InputFeedback {
+  lockedAim?: (slot: number) => Vec3 | undefined
   weaponIndex?: (slot: number) => number
   onWeaponSelected?: (weaponMode: WeaponMode) => void
   onSpeedChanged?: (direction: 'up' | 'down') => void
@@ -43,12 +44,21 @@ export class InputAdapter {
     return this.weaponMode
   }
 
-  getAimPoint(): Vec3 | null {
-    // A stationary pointer can still move over the sea as the camera turns.
-    if (!this.pointer || this.weaponMode < 0) return null
+  aimCursor() {
+    if (!this.pointer || this.weaponMode < 0 || this.suspended) return
     const rect = this.canvas.getBoundingClientRect()
-    const x = this.pointer.x - rect.left, y = this.pointer.y - rect.top
+    return { x: this.pointer.x - rect.left, y: this.pointer.y - rect.top }
+  }
+
+  getAimPoint(firing = false): Vec3 | null {
+    if (this.weaponMode < 0) return null
+    const locked = this.feedback.lockedAim?.(this.weaponMode)
+    if (locked && !firing) return locked
+    const cursor = this.aimCursor()
+    if (!cursor) return null
+    const { x, y } = cursor
     if (this.feedback.canFireAt && !this.feedback.canFireAt(x, y)) return null
+    if (locked) return locked
     const [wx, wy] = this.renderer.s2w(x, y)
     return { x: wx, y: wy, z: 0 }
   }
@@ -193,7 +203,7 @@ export class InputAdapter {
   }
 
   private queueAim(type: 'aim.slot' | 'fire.slot'): boolean {
-    const target = this.getAimPoint()
+    const target = this.getAimPoint(type === 'fire.slot')
     if (!target) return false
     const value = this.weaponIndex(this.weaponMode)
     if (value < 0) return false

@@ -1,12 +1,13 @@
 import { EnergyImpacts } from './energy-impacts'
 import { applyImpactShake } from './impact-shake'
 import { drawOperationBounds } from './operation-bounds'
-import { aimStatus, drawReticle } from './aim-reticle'
+import { aimStatus, drawReticle, drawTargetLock } from './aim-reticle'
 import { renderEnergyImpacts } from './energy-traces'
 import { collectWaveBeams, renderWaveCannons, waveSight } from './wave-cannon-art'
 import { depthChargeRadius } from '../simulation/depth-charge'
 import { drawChargeRadius } from './depth-charge-art'
-import { battleViewport, maxCombatZoom, minCombatZoom } from './battle-viewport'
+import { hudLayout, battleViewport, maxCombatZoom, minCombatZoom } from './battle-viewport'
+import { shipContactDimensions } from '../simulation/ship-contact'
 import { ChaseCamera } from './chase-camera'
 import { chaseArt } from './chase-art'
 import type { CombatEvent, CombatState, MapObstacle, ShipEntity, Vec3, WeaponState, WeaponType } from '../simulation/types'
@@ -46,6 +47,7 @@ export class CanvasRenderer {
   private zoomLevel = 1
   private chase?: ChaseCamera
   private chaseZoom = 1
+  private bridgeZoom = 1
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   private tiltAngle = 0.6  // カメラ틸ト角度 (ラジアン) - 斜め上から見下ろす角度
   // イベントはシミュレーション毎ティック消去されるためレンダラー側で蓄積
@@ -76,12 +78,26 @@ export class CanvasRenderer {
 
   followPlayer(player: ShipEntity, tick: number): void {
     this.setCamera(player.pos.x, player.pos.y)
-    this.chase?.follow(player, tick, this.canvas.width, this.canvas.height, this.chaseZoom, this.reducedMotion.matches)
+    this.chase?.follow(player, tick, this.canvas.width, this.canvas.height, this.getZoom(), this.reducedMotion.matches)
   }
 
-  setChaseCamera(enabled: boolean): void {
-    if (enabled === this.isChaseCamera()) return
-    this.chase = enabled ? new ChaseCamera() : undefined
+  // Test the projected hull segment, so the bow and stern count at high zoom.
+  aimDistance(ship: ShipEntity, cursor: { x: number; y: number }): number {
+    const { x, y } = ship.pos
+    if (this.chase && this.chase.forwardDistance(x, y) <= 0) return Infinity
+    const { length, beam } = shipContactDimensions(ship)
+    const dx = Math.cos(ship.angle) * length * .45, dy = Math.sin(ship.angle) * length * .45
+    const [ax, ay] = this.w2s(x - dx, y - dy)
+    const [bx, by] = this.w2s(x + dx, y + dy)
+    const vx = bx - ax, vy = by - ay
+    const t = Math.max(0, Math.min(1, ((cursor.x - ax) * vx + (cursor.y - ay) * vy) / Math.max(1, vx * vx + vy * vy)))
+    const distance = Math.hypot(cursor.x - ax - vx * t, cursor.y - ay - vy * t)
+    const scale = this.chase?.scaleAt(x, y) ?? this.iso.scale
+    return distance <= 18 * hudLayout(this.canvas).scale + beam * scale * .6 ? distance : Infinity
+  }
+
+  setChaseCamera(enabled: boolean, bridge = false): void {
+    this.chase = enabled ? new ChaseCamera(bridge) : undefined
     if (enabled) chaseArt()
   }
 
@@ -89,10 +105,14 @@ export class CanvasRenderer {
     return !!this.chase
   }
 
+  isBridgeCamera(): boolean {
+    return !!this.chase?.bridge
+  }
+
   resetCamera(): void {
     this.threeRenderer?.resetSortie()
     this.setChaseCamera(false)
-    this.chaseZoom = 1
+    this.bridgeZoom = this.chaseZoom = 1
     this.setZoom(1)
   }
 
@@ -102,7 +122,8 @@ export class CanvasRenderer {
 
   setZoom(level: number): void {
     if (this.chase) {
-      this.chaseZoom = Math.max(.5, Math.min(2, level))
+      if (this.chase.bridge) this.bridgeZoom = Math.max(.5, Math.min(maxCombatZoom, level))
+      else this.chaseZoom = Math.max(.5, Math.min(2, level))
       return
     }
     this.zoomLevel = Math.max(minCombatZoom, Math.min(maxCombatZoom, level))
@@ -110,6 +131,7 @@ export class CanvasRenderer {
   }
 
   getZoom(): number {
+    if (this.chase?.bridge) return this.bridgeZoom
     return this.chase ? this.chaseZoom : this.zoomLevel
   }
 
@@ -188,7 +210,7 @@ export class CanvasRenderer {
     }
   }
 
-  render(state: CombatState, selectedWeapon?: WeaponState, aimPoint?: Vec3 | null, cameraScale = 1): void {
+  render(state: CombatState, selectedWeapon?: WeaponState, aimPoint?: Vec3 | null, cameraScale = 1, tracked?: ShipEntity, progress = 0): void {
     this.recalcIso(cameraScale)
     const { ctx } = this
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
@@ -292,6 +314,9 @@ export class CanvasRenderer {
       ctx.restore()
     }
 
+    if (tracked && player) {
+      drawTargetLock(ctx, this.w2s(tracked.pos.x, tracked.pos.y), player, tracked, progress)
+    }
     const sight = waveSight(selectedWeapon, waves) ?? aimPoint
     if (selectedWeapon && sight && player && !player.destroyed) {
       const target = this.w2s(sight.x, sight.y)
@@ -309,9 +334,9 @@ export class CanvasRenderer {
           ctx.restore()
         } else drawChargeRadius(ctx, this.iso, ...target, radius)
       }
-      drawReticle(ctx, this.w2s(player.pos.x, player.pos.y), target,
+      drawReticle(ctx, chase?.bridge ? [this.canvas.width / 2, this.canvas.height - this.viewport.bottom] : this.w2s(player.pos.x, player.pos.y), target,
         status, this.reducedMotion.matches,
-        this.canvas.height - this.viewport.bottom)
+        this.canvas.height - this.viewport.bottom, !!tracked)
     }
     this.iso.ox = ox
     this.iso.oy = oy

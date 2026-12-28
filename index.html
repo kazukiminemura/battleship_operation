@@ -28,17 +28,19 @@
       width: 64px; color: var(--navy-gold); border-color: #b69a60;
       font-size: 13px; white-space: nowrap;
     }
-    #combat-controls #camera-toggle {
+    #sights { display: flex; gap: 4px; }
+    #combat-controls #sights button {
       width: 66px; font: bold 13px sans-serif; white-space: nowrap;
     }
-    #camera-toggle::before {
-      content: 'V'; margin-right: 6px; padding: 0 4px;
+    #sights button::before {
+      content: attr(aria-keyshortcuts); margin-right: 6px; padding: 0 4px;
       font: bold 12px monospace; background: #c4e7ee; color: #081e30;
     }
     @media (pointer: coarse) {
-      #camera-toggle::before { content: '視点'; color: inherit; background: none; padding: 0; }
+      #sights button::before { display: none; }
+      #sights #camera-toggle::before { display: inline; content: '視点'; color: inherit; background: none; padding: 0; }
     }
-    #combat-controls #camera-toggle[aria-pressed="true"] {
+    #combat-controls #sights button[aria-pressed="true"] {
       background: #0d4045; border-color: #72ffda; color: #72ffda;
     }
     #combat-zoom #zoom-reset { width: 62px; font-size: 13px; }
@@ -47,16 +49,16 @@
       #combat-controls button { min-width: 44px; height: 44px; background: #081e30df; }
       #combat-controls #combat-speed { width: 50px; font-size: 12px; }
       /* Leave the bridge command button between speed and camera. */
-      #combat-controls #camera-toggle { margin-left: 54px; }
+      #combat-controls #sights { margin-left: 54px; }
       #combat-zoom #zoom-reset { width: 54px; }
       #combat-controls #debug-fps { position: absolute; left: 2px; top: 46px; }
     }
-    @media (max-width: 459px) {
+    @media (max-width: 619px) {
       /* Below the chart and its sensor key on a narrow display. */
-      #combat-controls #camera-toggle { position: fixed; right: 6px; top: 207px; }
+      #combat-controls #sights { position: fixed; right: 6px; top: 205px; flex-direction: column; }
     }
-    @media (max-width: 459px) and (max-height: 499px) {
-      #combat-controls #camera-toggle { top: 187px; }
+    @media (max-width: 619px) and (max-height: 499px) {
+      #combat-controls #sights { top: 187px; flex-direction: row; }
     }
     @media (max-width: 389px) {
       #combat-controls { left: 4px; gap: 4px; }
@@ -152,8 +154,12 @@
       <button id="zoom-in" type="button" aria-label="戦場を拡大">＋</button>
     </div>
     <button id="combat-speed" type="button" title="ゲームスピード" hidden></button>
-    <button id="camera-toggle" type="button" title="視点切替（V）" aria-keyshortcuts="V"
-      aria-label="後方視点（オフで俯瞰）" aria-pressed="false" hidden>俯瞰</button>
+    <div id="sights" role="group" aria-label="視点と照準">
+      <button id="camera-toggle" type="button" title="視点切替（V）" aria-keyshortcuts="V"
+        aria-label="後方視点（オフで俯瞰）" aria-pressed="false" hidden>俯瞰</button>
+      <button id="bridge-view" type="button" title="艦橋視点（B）" aria-keyshortcuts="B" aria-pressed="false" hidden>艦橋</button>
+      <button id="target-lock" type="button" disabled title="兵装を選び敵艦に0.6秒照準を合わせてロック（Lで解除）" aria-keyshortcuts="L" aria-pressed="false" hidden>ロック</button>
+    </div>
     <span id="debug-fps" hidden></span>
   </div>
   <div id="designer-root"></div>

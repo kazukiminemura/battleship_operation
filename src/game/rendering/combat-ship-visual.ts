@@ -28,10 +28,23 @@ export interface ShipVisual {
   simpleWake: boolean
   shadow: THREE.Mesh
   team: string
+  design: ShipEntity
   designKey: string
 }
 
-export function shipDesignKey(ship: ShipEntity): string {
+// Combat snapshots replace cooldowns and ammo far more often than mounts.
+export function shipDesignKey(ship: ShipEntity, previous?: ShipVisual): string {
+  if (previous) {
+    const old = previous.design
+    if (old.superweapon === ship.superweapon && old.superweaponScale === ship.superweaponScale &&
+        old.refits === ship.refits && old.armorBonus === ship.armorBonus && old.towerMount === ship.towerMount &&
+        old.designLayout === ship.designLayout && old.weapons.length === ship.weapons.length &&
+        ship.weapons.every((w, i) => {
+          const before = old.weapons[i]!
+          return w.id === before.id && w.instanceId === before.instanceId && w.mount === before.mount &&
+            w.mounts === before.mounts && w.barrels === before.barrels
+        })) return previous.designKey
+  }
   return JSON.stringify([ship.superweapon, ship.superweaponScale, ship.refits, ship.armorBonus, ship.towerMount, ship.designLayout,
     ship.weapons.map(weapon => [weapon.id, weapon.instanceId, weapon.mount, weapon.mounts, weapon.barrels])])
 }
@@ -101,7 +114,7 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
     axis, pitch: axis.getObjectByName('aa-pitch')!, home: axis.rotation.y,
   }))
   const rotor = designerShip.getObjectByName('drill-rotor')
-  return { group, shadow, compact, distant, simpleWake: distant, gallery, rotor, model: designerShip, weaponMounts, templateId: ship.templateId, scale, team: ship.team, designKey }
+  return { group, shadow, compact, distant, simpleWake: distant, gallery, rotor, model: designerShip, weaponMounts, templateId: ship.templateId, scale, team: ship.team, design: ship, designKey }
 }
 
 const compactSpecialists = new Set(specialistClasses.map(entry => entry.templateId))

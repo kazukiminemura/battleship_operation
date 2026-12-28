@@ -1,3 +1,4 @@
+import { TargetLock } from '../../src/game/input/target-lock'
 import { Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import { createInitialState } from '../../src/game/data/masterdata'
@@ -193,4 +194,52 @@ it('keeps ships, aircraft and smoke behind the eye out of the forward view', () 
   const front = { ...plane, pos: { x: eye.x + 1500, y: pos.y, z: 150 } }
   const pose = aircraftPose(front, 1, project, 3, .5, chase)
   expect([pose.x, pose.y]).toEqual(chase.project(front.pos.x, front.pos.y, front.pos.z))
+})
+
+it('tracks only detected enemies and leads the moving contact until detection is lost', () => {
+  const state = createInitialState()
+  const player = state.entities.get('ship.player') as ShipEntity
+  const enemy = [...state.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy') as ShipEntity
+  const lock = new TargetLock()
+  state.detectedByPlayer = new Set([player.id])
+  const hit = () => 0
+  lock.update(state, 0, hit)
+  expect(lock.current(state)).toBeUndefined()
+  state.detectedByPlayer.add(enemy.id)
+  lock.update(state, 100, hit)
+  lock.update(state, 699, hit)
+  expect(lock.current(state)).toBeUndefined()
+  lock.update(state, 700)
+  lock.update(state, 800, hit)
+  expect(lock.current(state)).toBeUndefined()
+  lock.update(state, 1400, hit)
+  enemy.vel = { x: 0, y: 1, z: 0 }
+  expect(lock.current(state)).toBe(enemy)
+  expect(lock.aim(state, 0)!.y).toBeGreaterThan(enemy.pos.y)
+  state.detectedByPlayer.clear()
+  expect(lock.current(state)).toBeUndefined()
+  state.detectedByPlayer.add(enemy.id)
+  expect(lock.current(state)).toBeUndefined()
+  lock.update(state, 1500, hit)
+  lock.update(state, 2100, hit)
+  expect(lock.current(state)).toBe(enemy)
+  enemy.destroyed = true
+  expect(lock.current(state)).toBeUndefined()
+})
+
+it('keeps the bridge lens aligned with the flagship and inverse sea ray at every zoom', () => {
+  const ship = createInitialState().entities.get('ship.player') as ShipEntity
+  const camera = new ChaseCamera(true)
+  const pos = { x: ship.pos.x + 1500 * Math.cos(ship.angle), y: ship.pos.y + 1500 * Math.sin(ship.angle) }
+  for (const zoom of [.5, 1, 4]) {
+    camera.follow(ship, 1, 1280, 720, zoom)
+    const [x, y] = camera.project(pos.x, pos.y)
+    const ndc = new Vector3(pos.x, -pos.y, 0).project(camera.camera)
+    expect(x).toBeCloseTo((1 + ndc.x) * 640)
+    expect(camera.forwardDistance(pos.x, pos.y)).toBeGreaterThan(1000)
+    expect((1 - ndc.y) * 360).toBeCloseTo(y)
+    const [wx, wy] = camera.unproject(x, y)
+    expect(wx).toBeCloseTo(pos.x)
+    expect(wy).toBeCloseTo(pos.y)
+  }
 })

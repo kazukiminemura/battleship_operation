@@ -111,3 +111,52 @@ test.describe('touch controls', () => {
     }
   })
 })
+
+test('bridge optics and target tracking survive view changes', async ({ page }, info) => {
+  const lock = page.locator('#target-lock')
+  await page.keyboard.press('b')
+  await expect(page.locator('#bridge-view')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('1')
+  await page.keyboard.press('Equal')
+  await expect(page.locator('#zoom-reset')).toHaveText('1.10×')
+  await page.screenshot({ path: info.outputPath('bridge.png') })
+  // Put a moving enemy in detection range without waiting for the approach route.
+  await page.evaluate(async () => {
+    const { InputAdapter } = await import('/src/game/input/adapter.ts')
+    const poll = InputAdapter.prototype.pollCommands
+    InputAdapter.prototype.pollCommands = function (tick) {
+      const commands = poll.call(this, tick)
+      if (commands.some(c => c.type === 'fire.slot')) document.body.dataset.fired = 'yes'
+      return commands
+    }
+    const { HUD } = await import('/src/game/ui/hud.ts')
+    const render = HUD.prototype.render
+    HUD.prototype.render = function (state, ...args) {
+      const ship = state.entities.get('ship.player')
+      const enemy = [...state.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy')
+      if (ship?.kind === 'ship' && enemy?.kind === 'ship') {
+        const angle = ship.angle + (document.body.dataset.crossing ? .24 : 0)
+        enemy.pos = { x: ship.pos.x + 1300 * Math.cos(angle), y: ship.pos.y + 1300 * Math.sin(angle), z: 0 }
+        enemy.hp = enemy.maxHp
+        state.detectedByPlayer.add(enemy.id)
+      }
+      render.call(this, state, ...args)
+    }
+  })
+  await page.mouse.move(640, 380)
+  await expect(lock).toHaveText('解除', { timeout: 12000 })
+  await page.mouse.move(820, 480)
+  await page.evaluate(() => { document.body.dataset.crossing = 'true' })
+  await expect(page.locator('body')).not.toHaveAttribute('data-fired', 'yes')
+  for (const view of ['bridge', 'overhead', 'rear']) {
+    if (view !== 'bridge') await page.keyboard.press('v')
+    await expect(lock).toHaveAttribute('aria-pressed', 'true')
+    await page.screenshot({ path: info.outputPath(view + '-lock.png') })
+  }
+  await page.locator('#bridge-view').click()
+  await expect(page.locator('#zoom-reset')).toHaveText('1.10×')
+  await page.mouse.click(820, 480)
+  await expect(page.locator('body')).toHaveAttribute('data-fired', 'yes')
+  await lock.click()
+  await expect(lock).toHaveAttribute('aria-pressed', 'false')
+})

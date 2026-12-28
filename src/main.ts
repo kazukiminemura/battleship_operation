@@ -15,6 +15,7 @@ import { missionBrief } from './game/ui/mission-brief'
 import { CanvasRenderer } from './game/rendering/canvas'
 import { HUD } from './game/ui/hud'
 import { battleViewport, nextCombatZoom } from './game/rendering/battle-viewport'
+import { TargetLock } from './game/input/target-lock'
 import { InputAdapter } from './game/input/adapter'
 import { FixedTicker } from './game/simulation/ticker'
 import { combatStep } from './game/simulation/combat'
@@ -134,9 +135,15 @@ function main(): void {
   const zoomPanel = document.getElementById('combat-zoom')!
   const zoomReset = document.getElementById('zoom-reset')!
   const cameraButton = document.getElementById('camera-toggle')!
+  const bridgeButton = document.getElementById('bridge-view')!
+  const lockButton = document.getElementById('target-lock')!
+  const lock = new TargetLock()
+  let previousChase = false
   const initialZoom = renderer.getZoom()
   const syncCamera = () => {
-    const chase = renderer.isChaseCamera()
+    const inBridge = renderer.isBridgeCamera()
+    bridgeButton.setAttribute('aria-pressed', String(inBridge))
+    const chase = renderer.isChaseCamera() && !inBridge
     cameraButton.textContent = chase ? '後方' : '俯瞰'
     cameraButton.setAttribute('aria-pressed', String(chase))
     zoomReset.textContent = `${renderer.getZoom().toFixed(2)}×`
@@ -145,6 +152,19 @@ function main(): void {
     if (!battleRunning()) return
     renderer.setChaseCamera(!renderer.isChaseCamera())
     syncCamera()
+  })
+  bridgeButton.addEventListener('click', () => {
+    if (!battleRunning()) return
+    if (renderer.isBridgeCamera()) renderer.setChaseCamera(previousChase)
+    else {
+      previousChase = renderer.isChaseCamera()
+      renderer.setChaseCamera(true, true)
+    }
+    syncCamera()
+  })
+  lockButton.addEventListener('click', () => {
+    if (!battleRunning()) return
+    if (lock.current(state)) lock.clear(true)
   })
   const setCombatZoom = (level: number) => {
     renderer.setZoom(level)
@@ -162,7 +182,8 @@ function main(): void {
     onTouchTurn: () => sound.playButton(),
     touchTurnAt: (x, y) => hud.touchTurnAt(x, y),
     canZoomAt: onBattlefield,
-    canFireAt: (x, y) => onBattlefield(x, y) && renderer.canAimAt(x, y),
+    lockedAim: slot => lock.aim(state, slot),
+    canFireAt: (x, y) => onBattlefield(x, y) && (!!lock.current(state) || renderer.canAimAt(x, y)),
     weaponIndex: slot => playerWeaponIndex(state, slot),
     onWeaponSelected: (weaponMode) => {
       if (restoreAutoSlot !== undefined && selectedWeapon(state, restoreAutoSlot)?.autoFire === false) {
@@ -276,6 +297,7 @@ function main(): void {
     rng = createRngStreams(seed)
     musicDirector.reset()
     bossAlert.reset()
+    lock.clear()
     renderer.resetCamera()
     syncCamera()
     screens.toCombat(bgmEnabled, currentStage, debugMode ? undefined : missionBrief(state))
@@ -432,9 +454,9 @@ function main(): void {
 
     if (document.hidden) return
 
-    if (battleRunning() && e.code === 'KeyV' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    if (battleRunning() && ['KeyV', 'KeyB', 'KeyL'].includes(e.code) && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
       e.preventDefault()
-      if (!e.repeat) cameraButton.click()
+      if (!e.repeat) (e.code === 'KeyB' ? bridgeButton : e.code === 'KeyL' ? lockButton : cameraButton).click()
       return
     }
 
@@ -653,12 +675,27 @@ function main(): void {
       const player = state.entities.get('ship.player')
       if (mode === 'combat' && player && isShip(player) && !player.destroyed) renderer.followPlayer(player, state.tick)
       const weapon = mode === 'combat' && !sequence.active ? selectedWeapon(state, input.getWeaponMode()) : undefined
+      if (!weapon) lock.clear()
+      const cursor = battleRunning() && weapon ? input.aimCursor() : undefined
+      const tracked = lock.update(state, performance.now(), cursor && onBattlefield(cursor.x, cursor.y)
+        ? ship => renderer.aimDistance(ship, cursor) : undefined)
+      const target = lock.current(state)
       const aim = weapon && !paused ? input.getAimPoint() : null
-      canvas.style.cursor = aim ? 'none' : ''
+      canvas.style.cursor = aim && !target ? 'none' : ''
       bridge.render(mode === 'combat' && !paused && !sequence.active && state.missionResult === 'none' ? state : undefined)
       const hideControls = !battleRunning()
       if (speedButton.hidden !== hideControls) speedButton.hidden = hideControls
-      if (cameraButton.hidden !== hideControls) cameraButton.hidden = hideControls
+      for (const button of [cameraButton, bridgeButton, lockButton]) {
+        if (button.hidden !== hideControls) button.hidden = hideControls
+      }
+      if (!hideControls) {
+        const label = target ? '解除' : tracked ? '捕捉中' : 'ロック'
+        if (lockButton.textContent !== label) {
+          lockButton.textContent = label
+          lockButton.setAttribute('aria-pressed', String(!!target))
+          lockButton.toggleAttribute('disabled', !target)
+        }
+      }
       if (zoomPanel.hidden !== hideZoom) zoomPanel.hidden = hideZoom
       if (debugMode && mode === 'combat' && !document.hidden) updateFps()
       else if (!fps.hidden) fps.hidden = true
@@ -688,7 +725,7 @@ function main(): void {
       if (!sequence.active && !paused && !document.hidden) input.setSuspended(false)
 
       const frame = sequence.frame(state)
-      renderer.render(frame, weapon, aim, sequence.cameraScale)
+      renderer.render(frame, weapon, aim, sequence.cameraScale, tracked, lock.progress)
       if (!paused) bossAlert.draw(canvas, frame, (x, y) => renderer.w2s(x, y))
       const autoPilotOn = (player && isShip(player) ? player.autoPilot : false) ?? false
 

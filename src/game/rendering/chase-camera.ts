@@ -24,6 +24,11 @@ export class ChaseCamera {
   private top = 0
   private bottom = 0
 
+  private down = down
+  private level = level
+
+  constructor(readonly bridge = false) {}
+
   follow(ship: ShipEntity, tick: number, width: number, height: number, zoom: number, reducedMotion = false) {
     const viewport = battleViewport(width, height)
     this.bottom = height - viewport.bottom
@@ -35,7 +40,20 @@ export class ChaseCamera {
     const span = Math.max(1, this.bottom - this.top)
     this.cx = width / 2
     this.cy = this.top + span / 2
-    this.focal = span * focalRatio
+    const camera = this.camera
+    camera.zoom = this.bridge ? zoom : 1
+    this.focal = span * focalRatio * camera.zoom
+    const { length, beam } = shipContactDimensions(ship)
+    this.length = length
+    // Clip the bridge and nearby rigging, keeping the foredeck in view.
+    camera.near = this.bridge ? length * .12 : .5
+    let x = ship.pos.x, y = ship.pos.y
+    if (this.bridge) {
+      const forward = ship.towerMount ? -ship.towerMount.y * length * .42 : length * .08
+      const right = (ship.towerMount?.x ?? 0) * beam * .3
+      x += forward * Math.cos(ship.angle) - right * Math.sin(ship.angle)
+      y += forward * Math.sin(ship.angle) + right * Math.cos(ship.angle)
+    }
 
     // Damp only the bearing, in game ticks. Never let a sharp turn put the
     // camera ahead of the ship or spin the long way across the angle seam.
@@ -47,15 +65,18 @@ export class ChaseCamera {
     this.heading = ship.angle + MathUtils.clamp(lag, -.26, .26)
     this.cos = Math.cos(this.heading)
     this.sin = Math.sin(this.heading)
-    this.length = shipContactDimensions(ship).length
 
     // Dolly towards the stern, lowering the eye to keep it above the controls.
     const gap = this.length * .58 / zoom ** .7
-    const distance = this.length * .5 + gap
-    const camera = this.camera
-    camera.position.set(ship.pos.x - distance * this.cos, -ship.pos.y + distance * this.sin, gap * .67)
+    const distance = this.bridge ? 0 : length * .5 + gap
+    const eye = this.bridge ? Math.max(8, length * .105) : gap * .67
+    camera.position.set(x - distance * this.cos, -y + distance * this.sin, eye)
+    // Keep the horizon just above centre at any magnification.
+    const depression = this.bridge ? Math.atan(.08 * span / this.focal) : pitch
+    this.down = Math.sin(depression)
+    this.level = Math.cos(depression)
     camera.up.set(0, 0, 1)
-    camera.lookAt(camera.position.x + level * this.cos, camera.position.y - level * this.sin, camera.position.z - down)
+    camera.lookAt(camera.position.x + this.level * this.cos, camera.position.y - this.level * this.sin, camera.position.z - this.down)
     camera.setViewOffset(width, span, 0, -this.top, width, height)
     camera.updateMatrixWorld()
   }
@@ -76,7 +97,7 @@ export class ChaseCamera {
   }
 
   scaleAt(x: number, y: number, z = 0): number {
-    const depth = this.forwardDistance(x, y) * level + (this.camera.position.z - z) * down
+    const depth = this.forwardDistance(x, y) * this.level + (this.camera.position.z - z) * this.down
     return this.focal / Math.max(this.length * .3, Math.abs(depth))
   }
 
@@ -86,11 +107,11 @@ export class ChaseCamera {
   }
 
   get horizon() {
-    return this.cy - this.focal * down / level
+    return this.cy - this.focal * this.down / this.level
   }
 
   seaRowAtDepth(depth: number) {
-    return this.horizon + this.focal * this.camera.position.z / (depth * level)
+    return this.horizon + this.focal * this.camera.position.z / (depth * this.level)
   }
 
   /** Clip before projection so a ring crossing behind the camera never folds
@@ -126,24 +147,24 @@ export class ChaseCamera {
     const along = dx * this.cos + dy * this.sin
     const right = dy * this.cos - dx * this.sin
     const drop = eye.z - z
-    const depth = along * level + drop * down
+    const depth = along * this.level + drop * this.down
     // A point behind the eye still needs a finite, rearward HUD bearing.
     if (depth <= 0) return [this.cx + this.focal * right / Math.max(-along, 1), this.bottom + this.focal]
     const scale = this.focal / depth
-    return [this.cx + right * scale, this.cy + (drop * level - along * down) * scale]
+    return [this.cx + right * scale, this.cy + (drop * this.level - along * this.down) * scale]
   }
 
   canAimAt(x: number, y: number): boolean {
     return x >= 0 && x <= (this.camera.view?.fullWidth ?? 0) && y >= this.top && y <= this.bottom &&
-      down + (y - this.cy) / this.focal * level > this.camera.position.z / this.camera.far
+      this.down + (y - this.cy) / this.focal * this.level > this.camera.position.z / this.camera.far
   }
 
   unproject(x: number, y: number): [number, number] {
     const eye = this.camera.position
     const v = (y - this.cy) / this.focal
     // The chart footprint extends to the far plane for corners above the horizon.
-    const depth = eye.z / Math.max(eye.z / this.camera.far, down + v * level)
-    const along = depth * (level - v * down), right = depth * (x - this.cx) / this.focal
+    const depth = eye.z / Math.max(eye.z / this.camera.far, this.down + v * this.level)
+    const along = depth * (this.level - v * this.down), right = depth * (x - this.cx) / this.focal
     return [eye.x + along * this.cos - right * this.sin, -eye.y + along * this.sin + right * this.cos]
   }
 }

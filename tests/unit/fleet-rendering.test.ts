@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { createDebugState } from '../../src/game/data/masterdata'
-import { createShipVisual, rescaleShipVisual, shipDetail, useTacticalModel } from '../../src/game/rendering/combat-ship-visual'
+import { createShipVisual, rescaleShipVisual, shipDesignKey, shipDetail, useTacticalModel } from '../../src/game/rendering/combat-ship-visual'
 import { shipInViewport } from '../../src/game/rendering/ship-projection'
 import { batchRigidMeshes, disposeInstances } from '../../src/game/rendering/mount-parts'
 import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
@@ -20,6 +20,14 @@ function triangles(model: THREE.Object3D) {
 }
 
 describe('fleet rendering', () => {
+  it('reuses the visual key on firing but invalidates it when a battery changes', () => {
+    const visual = createShipVisual(enemy, 1, 'cached', true)
+    const weapons = enemy.weapons.map(w => ({ ...w, ammo: w.ammo - 1 }))
+    expect(shipDesignKey({ ...enemy, weapons }, visual)).toBe('cached')
+    weapons[0]!.barrels = 7
+    expect(shipDesignKey({ ...enemy, weapons }, visual)).toBe(shipDesignKey({ ...enemy, weapons }))
+  })
+
   it('draws repeated barrels together while retaining their positions after traverse', () => {
     const mount = new THREE.Group()
     mount.scale.setScalar(.45)

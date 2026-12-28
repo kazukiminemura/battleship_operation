@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { hudLayout } from './battle-viewport'
 import { EffectInstances } from './billow-batch'
 import type { CombatState, ProjectileEntity, Vec3 } from '../simulation/types'
 import { specialShot, visualTrace } from './attack-style'
@@ -95,7 +96,10 @@ export class FleetTraces {
       return projectiles
     }
     const { width, height } = view.ctx.canvas
-    this.viewport.value.set(width, height)
+    // Tactical zoom uses logical HUD pixels. A 4K screen alone must not
+    // turn a distant salvo into hundreds of individual canvas draws.
+    const density = view.chase ? 1 : hudLayout(view.ctx.canvas).scale
+    this.viewport.value.set(width / density, height / density)
     let count = 0
     for (const p of projectiles) {
       const id = p.weaponId ?? ''
@@ -114,7 +118,7 @@ export class FleetTraces {
       // Tracers cover tiny, distant salvoes. Retain the player's weapons,
       // guided exhaust and every steel shell large enough for the 3D pass.
       const limit = chase && p.ownerId !== 'ship.player' && !missile ? .38 : this.surface ? .17 : .19
-      if (count >= capacity || scale > limit || (chase && shellBody(state, p, scale))) {
+      if (count >= capacity || scale > limit * density || (chase && shellBody(state, p, scale))) {
         this.detailed.push(p)
         continue
       }
@@ -142,8 +146,8 @@ export class FleetTraces {
       buf[i + 2] = this.surface ? .94 : p.z
     } else {
       const [x, y] = view.project(p.x, p.y)
-      buf[i] = x - this.viewport.value.x / 2
-      buf[i + 1] = this.viewport.value.y / 2 - y + (this.surface ? 0 : p.z * view.iso.scale)
+      buf[i] = x - view.ctx.canvas.width / 2
+      buf[i + 1] = view.ctx.canvas.height / 2 - y + (this.surface ? 0 : p.z * view.iso.scale)
       buf[i + 2] = -38
     }
   }

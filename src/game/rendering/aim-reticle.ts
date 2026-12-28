@@ -61,7 +61,7 @@ const quarter = Math.PI / 2
 const full = Math.PI * 2
 
 export function drawReticle(ctx: CanvasRenderingContext2D, origin: [number, number], target: [number, number],
-  { progress, warning, disabled, flight, wave }: ReturnType<typeof aimStatus>, reducedMotion: boolean, bottom: number) {
+  { progress, warning, disabled, flight, wave }: ReturnType<typeof aimStatus>, reducedMotion: boolean, bottom: number, tracking = false) {
   const { scale } = hudLayout(ctx.canvas)
   const [x, y] = target
   const loading = (progress < 1 || !!wave) && !disabled
@@ -147,9 +147,13 @@ export function drawReticle(ctx: CanvasRenderingContext2D, origin: [number, numb
   ctx.textBaseline = 'middle'
   const width = Math.max(ctx.measureText(label).width, flight ? ctx.measureText(flight).width : 0)
   const half = Math.ceil(width / 2) + 6
-  const offset = Math.max(half - x / scale, Math.min(0, (ctx.canvas.width - x) / scale - half))
+  // Leave the waterline and ship name clear while tracking.
+  const side = x < ctx.canvas.width / 2 ? 1 : -1
+  const beside = tracking && Math.max(x, ctx.canvas.width - x) >= (2 * half + 44) * scale
+  const offset = beside ? side * (half + 40)
+    : Math.max(half - x / scale, Math.min(0, (ctx.canvas.width - x) / scale - half))
   const height = flight ? 33 : 17
-  const labelY = y + (37 + height) * scale > bottom ? -22 - height : 39
+  const labelY = beside ? 9 - height / 2 : y + (37 + height) * scale > bottom ? -22 - height : 39
   ctx.fillStyle = '#041421e6'
   ctx.fillRect(offset - half, labelY - 9, half * 2, height)
   ctx.fillStyle = warning ? '#ffd48c' : loading && !wave ? '#ff938a' : color
@@ -158,5 +162,38 @@ export function drawReticle(ctx: CanvasRenderingContext2D, origin: [number, numb
     ctx.fillStyle = '#d5f1ff'
     ctx.fillText(flight, offset, labelY + 16)
   }
+  ctx.restore()
+}
+
+export function drawTargetLock(ctx: CanvasRenderingContext2D, [x, y]: [number, number],
+  player: ShipEntity, locked: ShipEntity, progress: number) {
+  const { scale } = hudLayout(ctx.canvas)
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(scale, scale)
+  ctx.beginPath()
+  for (let i = 0; i < 4; i++) {
+    ctx.moveTo(25, 15)
+    ctx.lineTo(25, 24)
+    ctx.lineTo(16, 24)
+    ctx.rotate(Math.PI / 2)
+  }
+  if (progress < 1) {
+    ctx.moveTo(0, -30)
+    ctx.arc(0, 0, 30, -quarter, full * progress - quarter)
+  }
+  ctx.strokeStyle = '#031521'
+  ctx.lineWidth = 4
+  ctx.stroke()
+  ctx.strokeStyle = '#ffe381'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  const distance = Math.hypot(locked.pos.x - player.pos.x, locked.pos.y - player.pos.y)
+  ctx.fillStyle = '#031521df'
+  ctx.fillRect(-61, -71, 122, 20)
+  ctx.fillStyle = '#ffe381'
+  ctx.textAlign = 'center'
+  ctx.font = 'bold 12px sans-serif'
+  ctx.fillText(progress < 1 ? '捕捉中' : 'LOCK  ' + Math.round(distance) + ' m', 0, -57)
   ctx.restore()
 }

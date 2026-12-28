@@ -218,3 +218,19 @@ it('depth tests surface trails under hulls and skips torpedoes behind the chase 
   trail.partition(layer(), state, [torpedo], true)
   expect(head.getZ(0)).toBe(-38)
 })
+
+it('batches distant 4K salvos in logical pixels while keeping the projected hit point', () => {
+  const view = layer()
+  view.ctx.canvas.width = 3840
+  view.ctx.canvas.height = 2160
+  view.iso.scale = .38
+  const shot = new FleetTraces(false)
+  expect(shot.partition(view, state, [gun], true)).toEqual([])
+  const head = projectileWorldPoint(gun, .25)
+  const [x, y] = project(head.x, head.y)
+  const points = shot.mesh.geometry.getAttribute('head')
+  expect(points.getX(0)).toBeCloseTo(x - 1920)
+  expect(points.getY(0)).toBeCloseTo(1080 - y + head.z * view.iso.scale)
+  view.iso.scale = .7
+  expect(shot.partition(view, state, [gun], true)).toEqual([gun])
+})
