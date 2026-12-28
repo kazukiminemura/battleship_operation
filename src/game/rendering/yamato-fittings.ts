@@ -1,4 +1,5 @@
 import { yamatoBatteries } from './yamato-aa'
+import { galleryLaunch } from './deck-fittings'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -6,7 +7,6 @@ type Palette = Record<'hull' | 'metal' | 'dark' | 'armor' | 'glass', THREE.Mater
 type Point = [number, number, number]
 type Section = 'bridge' | 'funnel'
 const edge = new THREE.MeshStandardMaterial({ color: 0x939fa0, roughness: 0.68 })
-const canvas = new THREE.MeshStandardMaterial({ color: 0xb3a891, roughness: 0.95 })
 const templates = new WeakMap<Palette, Partial<Record<Section, THREE.Group>>>()
 
 // Longitudinal center, bottom, length, beam and height in Blender kit units.
@@ -26,6 +26,7 @@ export const yamatoDeckhouses = {
 // Local coordinates follow the Blender kit, +X forward. Batch the fixed fittings
 // by finish so the railings, vents and rigging don't cost a draw call per piece.
 function buildFittings(section: Section, m: Palette) {
+  const root = new THREE.Group()
   const batches = new Map<THREE.Material, THREE.BufferGeometry[]>()
   function place(g: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) {
     if (!batches.has(mat)) batches.set(mat, [])
@@ -127,10 +128,9 @@ function buildFittings(section: Section, m: Palette) {
       railing(-.41, .595, .369, s * .402)
       rod([.04, .572, s * .274], [.04, .772, s * .34], .033)
       lookout(.04, .833, s * .34)
-      // Canvas-covered cutters, supported on two cradles and slung from davits.
+      // Motor launches, supported on two cradles and slung from davits.
       const z = s * 0.608
-      place(new THREE.SphereGeometry(1, 16, 8).scale(0.34, 0.088, 0.101), m.armor, 0.195, 0.111, z)
-      place(new THREE.SphereGeometry(1, 16, 8).scale(0.326, 0.044, 0.093), canvas, 0.195, 0.158, z)
+      root.add(galleryLaunch(z))
       for (const x of [-0.009, 0.399]) {
         box(x, 0.036, z, 0.038, 0.071, 0.134)
         rod([x, 0.051, s * 0.479], [x, 0.256, s * 0.482], 0.014)
@@ -139,7 +139,6 @@ function buildFittings(section: Section, m: Palette) {
       }
     }
   }
-  const root = new THREE.Group()
   root.add(yamatoBatteries[section].root.clone())
   root.name = `yamato-${section}-fittings`
   for (const [mat, geometry] of batches) {

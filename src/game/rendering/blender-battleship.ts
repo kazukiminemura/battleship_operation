@@ -1,8 +1,8 @@
 import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js'
 import * as THREE from 'three'
 import { destroyer, cruiser, battleship } from './ship-models'
-import { timberTexture } from './naval-geometry'
-import { broadsideFinish, navalFinishTexture } from './naval-finish'
+import { deckWaterway } from './naval-geometry'
+import { broadsideFinish, navalFinishTexture, weatherDeckFinish } from './naval-finish'
 
 const kits = { destroyer, cruiser, battleship }
 export type FleetKind = keyof typeof kits
@@ -15,8 +15,8 @@ const palette: Record<string, THREE.Material> = {
   edge: new THREE.MeshStandardMaterial({ color: 0x9ba5a6, map: steelFinish, roughness: 0.65, metalness: 0.35 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x20292a, roughness: 0.60, metalness: 0.35 }),
   red: new THREE.MeshStandardMaterial({ color: 0x702d25, roughness: 0.82, metalness: 0.1 }),
-  deck: new THREE.MeshStandardMaterial({ color: 0x606d72, map: steelFinish, bumpMap: steelFinish, bumpScale: .004, roughness: .8 }),
-  timber: new THREE.MeshStandardMaterial({ color: 0xeee4d5, map: timberTexture(), roughness: 0.9 }),
+  deck: weatherDeckFinish(false),
+  timber: weatherDeckFinish(true),
   glass: new THREE.MeshStandardMaterial({ color: 0x244951, roughness: 0.2, metalness: 0.6 }),
 }
 
@@ -24,7 +24,16 @@ type Surface = typeof battleship.parts.hull[number]
 
 // Split only the triangle indices at the windlasses. Both deck materials use
 // the same immutable vertex buffers, including the seam on the rising bow.
-function weatherDeck(data: Surface, length: number) {
+function weatherDeck(data: Surface, kit: typeof battleship) {
+  const length = kit.referenceLength
+  const deck = blenderGeometry(data)
+  const uv = deck.getAttribute('uv')
+  const metres = kit.dimensions.length / length
+  const pos = deck.getAttribute('position')
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) * metres, pos.getZ(i) * metres)
+  const waterway = deckWaterway(deck, metres)
+  if (data.material === 'deck') return [surfaceMesh(deck, 'deck', 'hull'), waterway]
+
   const planks: number[] = [], steel: number[] = []
   const seam = length * .37
   const x = (vertex: number) => data.positions[3 * vertex]!
@@ -33,10 +42,10 @@ function weatherDeck(data: Surface, length: number) {
     const target = Math.min(x(a), x(b), x(c)) >= seam ? steel : planks
     target.push(a, b, c)
   }
-  const timber = blenderGeometry(data, planks)
+  deck.setIndex(planks)
   const bow = new THREE.BufferGeometry().setIndex(steel)
-  for (const [key, attribute] of Object.entries(timber.attributes)) bow.setAttribute(key, attribute)
-  return [surfaceMesh(timber, 'timber', 'hull'), surfaceMesh(bow, 'deck', 'hull')]
+  for (const [key, attribute] of Object.entries(deck.attributes)) bow.setAttribute(key, attribute)
+  return [surfaceMesh(deck, 'timber', 'hull'), surfaceMesh(bow, 'deck', 'hull'), waterway]
 }
 
 function blenderGeometry(data: Surface, indices = data.indices): THREE.BufferGeometry {
@@ -110,8 +119,8 @@ export function blenderShipPart(kind: FleetKind, part: Part, scale = 1): THREE.G
     template.userData.hullKind = kind
     template.userData.assetSource = 'Blender'
     for (const data of kit.parts[part]) {
-      if (part === 'hull' && data.material === 'timber') {
-        template.add(...weatherDeck(data, kit.referenceLength))
+      if (part === 'hull' && (data.material === 'timber' || data.material === 'deck')) {
+        template.add(...weatherDeck(data, kit))
         continue
       }
       const geometry = blenderGeometry(data)

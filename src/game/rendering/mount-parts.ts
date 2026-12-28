@@ -11,6 +11,7 @@ function radialSegments(radius: number) {
 // Batch solid-colour fittings per finish. Moving parts use separate batches.
 export class MountParts {
   private batches = new Map<THREE.Material, THREE.BufferGeometry[]>()
+  private clearance?: Map<THREE.Material, number>
 
   add(material: THREE.Material, geometry: THREE.BufferGeometry, x = 0, y = 0, z = 0) {
     // Give extruded plates an index instead of expanding every indexed primitive.
@@ -46,11 +47,21 @@ export class MountParts {
     this.add(material, new THREE.LatheGeometry(profile, radialSegments(radius)).rotateX(-Math.PI / 2), x, y, z)
   }
 
+  // The index buffer keeps insertion order within each finish. Detail added
+  // after this point shares the draw calls but never limits gun traverse.
+  finishClearance() {
+    this.clearance = new Map()
+    for (const [material, parts] of this.batches) {
+      this.clearance.set(material, parts.reduce((n, g) => n + g.index!.count, 0))
+    }
+  }
+
   build(name: string) {
     const group = new THREE.Group()
     group.name = name
     for (const [material, parts] of this.batches) {
       const mesh = new THREE.Mesh(parts.length === 1 ? parts[0]! : mergeGeometries(parts), material)
+      if (this.clearance) mesh.geometry.userData.clearanceIndexCount = this.clearance.get(material) ?? 0
       mesh.castShadow = mesh.receiveShadow = true
       group.add(mesh)
     }

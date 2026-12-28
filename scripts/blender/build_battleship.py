@@ -172,23 +172,83 @@ if bb:
     bulb.scale=(.48,.135,.16)
     bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
     register(bulb,'Submerged bow bulb','red',smooth=True)
-for side in [-1,1]:
-    x=L*.422
-    u=x/L+.5
-    z=D+sheer(u)-.15
-    # The bow flares rapidly, so follow the skin aft to the anchor crown.
-    y = side * half(u)
-    cy = side * half(u-.009)
-    rod('Hawse collar', (x,y-side*.038,z), (x,y+side*.023,z), .072, 'edge', 16)
-    rod('Hawse throat', (x,y+side*.023,z), (x,y+side*.027,z), .052, 'dark', 16)
-    rod('Anchor shank', (x,y+side*.03,z), (x-.11,cy,z-.16), .022, 'dark', 8)
-    rod('Anchor crown', (x-.20,cy+side*.025,z-.145), (x-.02,cy-side*.025,z-.175), .021, 'dark', 8)
-    for dx in [-1,1]:
-        fx = x-.11+dx*.075
-        fy = cy-side*dx*.023
-        mesh('Anchor fluke', [(fx-.035,fy,z-.186), (fx+.035,fy,z-.186),
-                              (fx,fy+side*.068,z-.164), (fx+dx*.02,fy+side*.045,z-.075)],
-             [(0,1,2),(0,3,1),(1,3,2),(2,3,0)], 'dark')
+
+def ground_tackle(side):
+    # Tangent chain run. Both the pipe and the outboard edge of the
+    # windlass must clear the rails on the narrow destroyer forecastle.
+    pipe = L * .442
+    drum = L * .384
+    deck = D + sheer(.884) + .005
+    feed = half(.942) * .61
+    radius = min(feed * .39, .073)
+    centre = side * (feed - radius)
+    y = side * feed
+    pitch = .030 if dd else .027 if not bb else .026
+    run = pipe - drum
+    count = round(run / pitch)
+    pitch = run / count
+    level = deck + pitch * 1.16
+
+    def bearing(name, x, y, r, low, high, mat):
+        rod(name, (x, y, deck + low), (x, y, deck + high), r, mat, 16)
+
+    # Vertical wildcat with a recessed chain seat and flanged warping head.
+    bearing('Windlass foundation', drum, centre, radius * 1.38, -.004, .012, 'paint')
+    bearing('Cable lifter flange', drum, centre, radius * 1.22, .012, .019, 'edge')
+    bearing('Cable lifter', drum, centre, radius * .90, .019, .052, 'dark')
+    bearing('Cable lifter flange', drum, centre, radius * 1.22, .052, .06, 'edge')
+    bearing('Warping head', drum, centre, radius * .78, .06, .10, 'paint')
+    bearing('Capstan crown', drum, centre, radius, .10, .111, 'edge')
+    bearing('Clutch', drum, centre, radius * .44, .111, .12, 'dark')
+    bearing('Chain pipe lip', pipe, y, .043, -.002, .015, 'edge')
+    bearing('Chain pipe', pipe, y, .034, .015, .017, 'dark')
+    box('Cable rubbing plate', (drum + run * .5, y, deck + .003),
+        (run - .07, .052, .006), 'paint', 0)
+    stop = drum + run * .32
+    box('Chain stopper bed', (stop, y, deck + .01), (.102, .083, .018), 'edge', 0)
+    for sign in [-1, 1]:
+        box('Chain stopper cheek', (stop, y + sign * .027, deck + .036),
+            (.082, .012, .052), 'paint', 0)
+    rod('Stopper pin', (stop, y - .04, deck + .057),
+        (stop, y + .04, deck + .057), .009, 'dark')
+
+    # Alternating links enter the hawse pipe forward and wrap the wildcat aft.
+    turns = round(math.pi * radius * .5 / pitch)
+    for i in range(-turns, count + 1):
+        angle = min(i, 0) * math.pi * .5 / turns
+        x = drum + max(i, 0) * pitch + radius * math.sin(angle)
+        fy = centre + side * radius * math.cos(angle)
+        z = level - (.014 if i == count else 0)
+        bpy.ops.mesh.primitive_torus_add(major_segments=8, minor_segments=4,
+            location=(x, fy, z), major_radius=pitch * .48, minor_radius=pitch * .12)
+        link = bpy.context.object
+        link.scale.x = 1.40
+        link.rotation_euler.z = -side * angle
+        if i % 2:
+            link.rotation_euler.x = math.pi / 2
+        register(link, 'Anchor chain link', 'dark')
+    bearing('Spurling pipe', drum - radius, centre, .029, -.002, .018, 'dark')
+
+    # Stockless anchor. Set the two palms against the flared shell at their
+    # own stations so the forward fluke does not hang clear of the plating.
+    x = L * .425
+    z = deck - .129
+    def skin(dx, dz, lift):
+        width = half(.925 + dx / L) * (1 + (dz - .129) * .13)
+        return x + dx, side * (width + lift), z + dz
+
+    rod('Hawse collar', skin(0, 0, -.032), skin(0, 0, .021), .061, 'edge', 16)
+    rod('Hawse throat', skin(0, 0, .021), skin(0, 0, .026), .045, 'dark', 16)
+    rod('Anchor shank', skin(0, 0, .028), skin(-.072, -.176, .030), .018, 'dark')
+    rod('Anchor crown', skin(-.16, -.149, .03), skin(.016, -.199, .03), .022, 'dark')
+    for sign in [-1, 1]:
+        dx, dz = -.072 + sign * .073, -.174 - sign * .021
+        shape = [(dx - .018, dz - .012), (dx + .018, dz - .012),
+                 (dx + .038, dz + .028), (dx + .023, dz + .113), (dx - .033, dz + .025)]
+        points = [skin(a, b, .019) for a, b in shape] + [skin(dx, dz + .027, .056)]
+        mesh('Anchor fluke', points, [(4, 3, 2, 1, 0)] +
+             [(j, (j + 1) % 5, 5) for j in range(5)], 'dark')
+
 
 for side in [-1,1]:
     rail_height = 1.05 / unit
@@ -235,29 +295,7 @@ for side in [-1,1]:
         for dx in [-.044,.044]:
             rod('Mooring bollard',(x+dx,y,z),(x+dx,y,z+.065),.021,'paint',12)
             rod('Bollard rim',(x+dx,y,z+.06),(x+dx,y,z+.074),.029,'edge',12)
-    chain_y = min(.17, half(.952)*.63)
-    # Chain cable: a low-poly, alternating-link run, never extra weaponry.
-    for i in range(25 if bb else 17):
-        u=.896+i*(.0023 if bb else .0030)
-        x=(u-.5)*L
-        y=side*chain_y
-        z=D+sheer(u)+.019
-        bpy.ops.mesh.primitive_torus_add(major_segments=8,minor_segments=4,location=(x,y,z),major_radius=.018,minor_radius=.004)
-        obj=bpy.context.object
-        obj.scale.x=1.3
-        if i%2:
-            obj.rotation_euler.x=math.pi/2
-        register(obj,'Anchor chain link','dark')
-    x=L*.388
-    z=D+sheer(.888)
-    box('Windlass bed', (x,side*.19,z+.024), (.17,.205,.044), 'paint', .006)
-    for y in [.122,.255]:
-        rod('Cable lifter', (x,side*y,z+.075), (x,side*(y+.022),z+.075), .067, 'edge', 12)
-    pipe_x = L*(.452 if bb else .444)
-    pipe_z = D+sheer(pipe_x/L+.5)
-    rod('Chain pipe lip', (pipe_x,side*chain_y,pipe_z+.004), (pipe_x,side*chain_y,pipe_z+.024), .055, 'edge', 12)
-    rod('Chain pipe', (pipe_x,side*chain_y,pipe_z+.024), (pipe_x,side*chain_y,pipe_z+.026), .043, 'dark', 12)
-    rod('Windlass shaft',(x,side*.11,z+.075),(x,side*.28,z+.075),.04,'paint',12)
+    ground_tackle(side)
     # Stern propeller shafts and rudders are visible when orbiting below deck.
     for station, offset in ([(.45,.21)] if dd else [(.455,.125),(.425,.30)]):
         x, y, z = -L*station, side*W*offset, -draft*.706

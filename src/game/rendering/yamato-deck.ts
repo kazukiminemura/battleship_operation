@@ -37,7 +37,7 @@ export function hasAircraftStations(frame: Frame, weapons: DesignedWeapon[], str
 }
 
 // WebGL draws a one-pixel line. Reduce coverage for subpixel aerials.
-const stays = new THREE.LineBasicMaterial({ color: 0x94a6aa, transparent: true, opacity: .35 })
+const stays = new THREE.LineBasicMaterial({ color: 0x495860, transparent: true, opacity: .55 })
 export function signalRigging(frame: Frame, structures: readonly DesignedStructure[]) {
   const { l, h, w } = frame
   const scale = l / BLENDER_REFERENCE_LENGTH

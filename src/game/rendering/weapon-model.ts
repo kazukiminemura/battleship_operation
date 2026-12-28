@@ -7,6 +7,7 @@ import { historicalProfile } from './historical-ship-profiles'
 import { bowSheer } from './naval-geometry'
 import { BLENDER_REFERENCE_LENGTH, blenderShipPart, type FleetKind } from './blender-battleship'
 import { metricArmament, MODEL_UNITS_PER_METRE } from './metric-armament'
+import { gunPedestal } from './barbette'
 import { barrelCount, barrelPitch } from './barrel-layout'
 import { firingArcForWeapon } from '../simulation/firing-arcs'
 import { isDepthCharge } from '../simulation/depth-charge'
@@ -74,7 +75,7 @@ export function addWeapon(ship: THREE.Group, weapon: DesignedWeapon, { l, w, h, 
   const barbetteHeight = isGunMount(weapon.type) && weapon.mountHeight !== undefined ? normalizedMountHeight(weapon.mountHeight) * (equipment ? MODEL_UNITS_PER_METRE : units) : superfiring ? profile.gunScale * (aftPair ? .31 : .24) : 0
   if (barbetteHeight > 0) {
     const radius = equipment ? equipment.width * .435 : weapon.gunGeometry ? Math.min(weapon.gunGeometry.bodyWidth * units, weapon.gunGeometry.bodyLength * units) * .4 : profile.gunScale * .35
-    const barbette = mesh(barbetteGeometry(radius, barbetteHeight), MATERIALS.hull)
+    const barbette = gunPedestal(radius, barbetteHeight)
     barbette.name = `gun-pedestal-${weapon.instanceId ?? weapon.id}`
     barbette.position.set(-weapon.mount.y * l * MOUNT_LENGTH_SCALE, seatY + barbetteHeight / 2, weapon.mount.x * w * MOUNT_BEAM_SCALE)
     ship.add(barbette)
@@ -97,26 +98,6 @@ export function addWeapon(ship: THREE.Group, weapon: DesignedWeapon, { l, w, h, 
   ship.add(mount)
 }
 
-// Fixed deck flange, armour drum and recessed bearing below the traversing gun.
-// Keep the original envelope even on very shallow, designer-set pedestals.
-const barbettes = new Map<string, THREE.BufferGeometry>()
-function barbetteGeometry(radius: number, height: number) {
-  const key = radius + '/' + height
-  const cached = barbettes.get(key)
-  if (cached) return cached
-  const top = height / 2
-  const lip = Math.min(height * .11, radius * .055)
-  const section = [
-    [1, -top], [1, -top + lip], [.94, -top + 2 * lip],
-    [.94, top - 3 * lip], [.98, top - 2.5 * lip], [.98, top - 1.5 * lip],
-    [.87, top - 1.5 * lip], [.87, top], [0, top],
-  ] as const
-  const geometry = new THREE.LatheGeometry(section.map(([r, y]) => new THREE.Vector2(radius * r, y)), 32)
-  geometry.deleteAttribute('uv')
-  barbettes.set(key, geometry)
-  return geometry
-}
-
 function createWeapon(weapon: DesignedWeapon, modelScale: number): THREE.Group {
   const barrels = barrelsFor(weapon)
   // Custom guns without a bore profile use the same donor mesh on all hulls.
@@ -137,6 +118,7 @@ function mesh(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.M
 
 function selectionRing(radius: number): THREE.Mesh {
   const ring = mesh(new THREE.TorusGeometry(radius, 0.018, 8, 72), MATERIALS.selection)
+  ring.name = 'selection-ring'
   ring.rotation.x = Math.PI / 2
   ring.position.y = 0.025
   ring.castShadow = false

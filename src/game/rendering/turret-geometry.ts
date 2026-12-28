@@ -1,5 +1,5 @@
 import type { GalleryMount } from '../simulation/gallery-defense'
-import { Box3, Group, Mesh, Vector3, type Object3D } from 'three'
+import { Box3, Group, Mesh, Vector3, type BufferGeometry, type Object3D } from 'three'
 import type { CombatState, ShipEntity } from '../simulation/types'
 import { reach, type DeckBox, type Turret } from '../simulation/turret-clearance'
 import { buildShip } from './three-ship-designer-renderer'
@@ -18,10 +18,12 @@ function structureBoxes(root: Object3D): DeckBox[] {
   const a = new Vector3(), b = new Vector3(), c = new Vector3()
   root.traverseVisible(node => {
     if (!(node instanceof Mesh)) return
-    const g = node.geometry
+    const g: BufferGeometry = node.geometry.userData.clearanceGeometry ?? node.geometry
     const pos = g.getAttribute('position')
     const vertex = (v: Vector3, i: number) => v.fromBufferAttribute(pos, g.index ? g.index.getX(i) : i).applyMatrix4(node.matrixWorld)
-    for (let i = 0; i < (g.index?.count ?? pos.count); i += 3) {
+    // Small fittings appended to a rigid batch don't constrain the firing arc.
+    const count = g.userData.clearanceIndexCount ?? g.index?.count ?? pos.count
+    for (let i = 0; i < count; i += 3) {
       vertex(a, i); vertex(b, i + 1); vertex(c, i + 2)
       const key = ['x', 'y', 'z'] as const
       const hash = key.map(axis => `${Math.floor(Math.min(a[axis], b[axis], c[axis]) * 10)}:${Math.ceil(Math.max(a[axis], b[axis], c[axis]) * 10)}`).join('/')

@@ -21,6 +21,48 @@ export function indexedSurface(vertices: number[], indices: number[]) {
   return geometry
 }
 
+const gutterPaint = new THREE.MeshStandardMaterial({ color: 0x727f83, vertexColors: true, roughness: .74, metalness: .18 })
+
+/** Bridge the gap between the inset Blender deck and the top of the shell.
+ * Sample the actual deck stations, since the destroyer has a finer bow. */
+export function deckWaterway(deck: THREE.BufferGeometry, metres: number) {
+  const stations = new Map<number, [number, number]>()
+  const pos = deck.getAttribute('position')
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getZ(i) >= 0) stations.set(pos.getX(i), [pos.getY(i), pos.getZ(i)])
+  }
+  const edge = [...stations].sort(([a], [b]) => a - b)
+  const vertices: number[] = [], indices: number[] = [], colors: number[] = []
+  // Inboard margin, drain channel, raised lip and the return onto the hull.
+  const section = [[.55, .018, .55], [.47, .024, 1.18], [.14, .024, .65],
+    [.06, .105, 1.6], [0, .105, .88], [0, -.18, .52]] as const
+  const stride = section.length
+  for (const side of [-1, 1]) {
+    for (const [x, [y, half]] of edge) {
+      const start = vertices.length / 3
+      // The deck edge in build_battleship.py is at 99.2% of the sheer line.
+      const beam = half / .992
+      for (const [inset, height, shade] of section) {
+        const z = beam - Math.min(inset / metres, beam * .42 * inset / .55)
+        vertices.push(x, y + height / metres, side * z)
+        colors.push(shade, shade, shade)
+      }
+      if (x === edge[0]![0]) continue
+      for (let i = start; i < start + stride - 1; i++) {
+        const k = i - stride
+        if (side > 0) indices.push(k, k + 1, i, i, k + 1, i + 1)
+        else indices.push(k, i, k + 1, i, i + 1, k + 1)
+      }
+    }
+  }
+  const geometry = indexedSurface(vertices, indices)
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  const mesh = new THREE.Mesh(geometry, gutterPaint)
+  mesh.name = 'deck-waterway'
+  mesh.receiveShadow = true
+  return mesh
+}
+
 export function navalHull(length: number, beam: number, height: number): THREE.BufferGeometry {
   const vertices: number[] = []
   const indices: number[] = []
@@ -47,29 +89,4 @@ export function navalHull(length: number, beam: number, height: number): THREE.B
     }
   }
   return indexedSurface(vertices, indices)
-}
-
-/** Small repeatable timber texture, shared by every ship, including headless rendering. */
-export function timberTexture(): THREE.DataTexture {
-  const size = 256
-  const pixels = new Uint8Array(size * size * 4)
-  for (let y = 0; y < size; y++) {
-    const plank = Math.floor(y / 16)
-    for (let x = 0; x < size; x++) {
-      const seam = y % 16 === 0 || (x + (plank % 3) * 79) % 128 === 0
-      const grain = Math.sin(x * 0.14 + Math.sin(y * 2.7) * 3) * 3
-      const shade = seam ? -35 : grain + Math.sin(plank * 17) * 9
-      const n = (y * size + x) * 4
-      pixels[n] = 155 + shade; pixels[n + 1] = 132 + shade; pixels[n + 2] = 96 + shade; pixels[n + 3] = 255
-    }
-  }
-  const texture = new THREE.DataTexture(pixels, size, size)
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
-  texture.repeat.set(1.4, 2)
-  texture.colorSpace = THREE.SRGBColorSpace
-  texture.magFilter = THREE.LinearFilter
-  texture.minFilter = THREE.LinearMipmapLinearFilter
-  texture.generateMipmaps = true
-  texture.needsUpdate = true
-  return texture
 }

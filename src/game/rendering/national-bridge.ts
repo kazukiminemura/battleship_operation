@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { MountParts } from './mount-parts'
-import type { BridgeShape } from '../data/bridge-shape'
+import type { BridgeShape, BridgeTier } from '../data/bridge-shape'
 import type { DesignedStructure } from '../data/ship-design-layout'
 import { MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE } from './weapon-model'
 
@@ -51,7 +51,7 @@ function buildBridge(shape: BridgeShape, m: Palette) {
   }
 
   const roof = shape.tiers[shape.tiers.length - 1]!.top
-  function deck(tier: BridgeShape['tiers'][number], index: number) {
+  function deck(tier: BridgeTier, index: number) {
     const { outline, top, bottom, windows, wingX, wingLength, wingSpan } = tier
     // The plan uses +Z to starboard. Extrusion rotates from +Z into +Y.
     const path = new THREE.Shape(outline.map(([x, z]) => new THREE.Vector2(x, -z)))
@@ -201,9 +201,93 @@ function buildBridge(shape: BridgeShape, m: Palette) {
     aerials(x)
   }
 
+  // A projecting walkway below the windows follows the faceted wheelhouse.
+  // Keep the rail on the bow round so the wing lamps remain unobstructed.
+  function lookoutWalk({ outline, bottom, top }: BridgeTier, below: BridgeTier) {
+    const deck = outline.map(([x, z]) => new THREE.Vector2(x * 1.065, -z * 1.16))
+    const ledge = new THREE.ExtrudeGeometry(new THREE.Shape(deck), { depth: .011, bevelEnabled: false })
+    place(ledge.rotateX(-Math.PI / 2), rim, 0, bottom - .005)
+    const high = bottom + Math.min(.033, (top - bottom) * .34)
+    const start = Math.max(...deck.map(p => p.x)) * .45
+    const post = (p: THREE.Vector2): Point => [p.x, high, -p.y]
+    deck.forEach((p, i) => {
+      const q = deck[(i + 1) % deck.length]!
+      if (p.x < start) return
+      stay([p.x, bottom, -p.y], post(p), .004, rim)
+      if (q.x >= start) stay(post(p), post(q), .004, rim)
+    })
+    // Knee braces meet the narrower deckhouse one level down. Keep the
+    // lower sight lines clear when two glazed stations are stacked.
+    if (below.windows) return
+    const nose = Math.max(...below.outline.map(([x]) => x))
+    const edge = deck.find(p => p.x >= start)!
+    for (const s of [-1, 1]) {
+      stay([nose * .56, bottom - .061, .095 * s], [edge.x, bottom, Math.abs(edge.y) * s], .012, m.metal)
+    }
+  }
+
+  // Fit doors and intake grilles to the longest straight run of each wall.
+  // A short aft bridge may have only one solid wall below the wheelhouse.
+  function bulkhead({ outline, bottom, top }: BridgeTier) {
+    let aft = 0, span = 0, z = 0
+    outline.forEach(([x, a], i) => {
+      const [end, b] = outline[(i + 1) % outline.length]!
+      if (a === b && a > 0 && end - x > span) {
+        aft = x; span = end - x; z = a
+      }
+    })
+    if (!span) return
+    for (const s of [-1, 1]) {
+      if (bottom === 0) {
+        // Centre a small door over a scuttle on the shortest deckhouses.
+        const count = Math.max(1, Math.round(span / .136))
+        const x = aft + span * (count - .5) / count
+        const width = Math.min(span * .30, shape.hull === 'dd' ? .098 : .072)
+        const h = Math.min(top * .78, shape.hull === 'dd' ? .12 : .073)
+        const y = h * .57
+        box(x, y, s * (z + .003), width, h, .008, m.armor)
+        box(x, y, s * (z + .008), width * .84, h * .91, .006, m.metal)
+        box(x + width * .24, y, s * (z + .013), width * .32, .005, .005, m.dark)
+        for (const dy of [-.3, .3]) box(x - width * .44, y + h * dy, s * (z + .012), .012, .007, .006, rim)
+        const port = new THREE.CircleGeometry(width * .17, 8).scale(1, .5, 1)
+        place(port.rotateY(s > 0 ? 0 : Math.PI), m.dark, x, y + h * .23, s * (z + .012))
+      } else {
+        const x = aft + span * .62
+        const y = top - .055
+        const length = Math.min(span * .57, .168)
+        box(x, y, s * (z + .002), length, .043, .007, m.armor)
+        for (const dy of [-.013, 0, .013]) {
+          box(x, y + dy, s * (z + .008), length, .005, .013, rim)
+        }
+      }
+    }
+  }
+
+  function signalYard() {
+    const { mastX: x, yardWidth } = shape
+    // Keep a clear view from aft stations and from enclosed tower masts.
+    if (shape.rear || shape.mast === 'tower') return
+    const y = .69, half = yardWidth * .39
+    box(x, y, 0, .03, .012, half * 2, rim)
+    drum(x, y, 0, .046, .025, m.metal, .06)
+    for (const s of [-1, 1]) {
+      const tip: Point = [x, y, half * s]
+      stay([x, .776, 0], tip, .004, rim)
+      stay([x, .605, 0], [x, y, half * s * .75], .007)
+      stay(tip, [x, shape.tiers[0]!.top, .103 * s], .003, rim)
+    }
+  }
+
   shape.tiers.forEach(deck)
   opticalDirector()
   signalMast()
+
+  parts.finishClearance()
+  shape.tiers.forEach((tier, index) => {
+    if (tier.windows && index > 0) lookoutWalk(tier, shape.tiers[index - 1]!)
+    else if (tier.top - tier.bottom > .095) bulkhead(tier)
+  })
+  signalYard()
 
   const root = parts.build('national-bridge')
   root.userData.hullKind = ({ dd: 'destroyer', ca: 'cruiser', bb: 'battleship' } as const)[shape.hull]

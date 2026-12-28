@@ -10,6 +10,7 @@ import { yamatoStern } from './yamato-stern'
 import * as THREE from 'three'
 import { Water } from 'three/examples/jsm/objects/Water.js'
 import { seaNormals } from './naval-finish'
+import { addDeckFittings } from './deck-fittings'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { buildYukimuraSnowman } from './yukimura-snowman'
 import { addHistoricalSuperstructure } from './historical-superstructure'
@@ -29,6 +30,8 @@ export interface ShipDesignerPreviewConfig {
   structures?: DesignedStructure[]
 }
 
+const sunlight = new THREE.Vector3(11, 10, 4)
+
 export class ThreeShipDesignerRenderer {
   private readonly container: HTMLDivElement
   private readonly renderer: THREE.WebGLRenderer
@@ -37,10 +40,11 @@ export class ThreeShipDesignerRenderer {
   private readonly controls: OrbitControls
   private rotor?: THREE.Object3D
   private readonly shipRoot = new THREE.Group()
+  private readonly sun = new THREE.DirectionalLight(0xffecd0, 3.4)
   private readonly started = performance.now()
-  private readonly ocean = new Water(new THREE.PlaneGeometry(220, 220), {
-    waterNormals: seaNormals(), waterColor: 0x17617a, sunColor: 0x93adbc,
-    sunDirection: new THREE.Vector3(9, 14, 7).normalize(), distortionScale: 1.05, fog: true,
+  private readonly ocean = new Water(new THREE.PlaneGeometry(1200, 1200), {
+    waterNormals: seaNormals(), waterColor: 0x164854, sunColor: 0xa2b5c0,
+    sunDirection: sunlight.clone().normalize(), distortionScale: .7, fog: true,
   })
   private readonly waterUniforms = this.ocean.material.uniforms as {
     time: THREE.IUniform<number>
@@ -71,8 +75,9 @@ export class ThreeShipDesignerRenderer {
     this.container.style.pointerEvents = 'auto'
     document.body.appendChild(this.container)
 
-    this.scene.background = this.createSkyTexture()
-    this.scene.fog = new THREE.FogExp2(0x0c1d26, 0.018)
+    this.scene.background = this.scene.environment = this.createSkyTexture()
+    this.scene.environmentIntensity = .55
+    this.scene.fog = new THREE.Fog(0x9ab2be, 24, 152)
 
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1000)
     this.camera.position.set(12, 7, 12)
@@ -144,6 +149,7 @@ export class ThreeShipDesignerRenderer {
     this.ocean.geometry.dispose()
     this.waterUniforms.normalSampler.value.dispose()
     this.waterUniforms.mirrorSampler.value.renderTarget?.dispose()
+    this.sun.shadow.dispose()
     this.ocean.material.dispose()
     if (this.scene.background instanceof THREE.Texture) this.scene.background.dispose()
     this.renderer.dispose()
@@ -151,30 +157,25 @@ export class ThreeShipDesignerRenderer {
   }
 
   private setupLighting(): void {
-    this.scene.add(new THREE.HemisphereLight(0xd8e8ff, 0x426475, 1.45))
+    this.scene.add(new THREE.HemisphereLight(0xd8e8ff, 0x617e83, 1.15))
 
-    const sun = new THREE.DirectionalLight(0xffefd0, 3.6)
-    sun.position.set(9, 14, 7)
+    const { sun } = this
+    sun.position.copy(sunlight)
     sun.castShadow = true
     sun.shadow.mapSize.set(2048, 2048)
-    sun.shadow.camera.left = -18
-    sun.shadow.camera.right = 18
-    sun.shadow.camera.top = 18
-    sun.shadow.camera.bottom = -18
-    sun.shadow.normalBias = 0.025
-    sun.shadow.bias = -0.0002
+    sun.shadow.bias = -.00006
     this.scene.add(sun)
 
-    const rim = new THREE.DirectionalLight(0x9dcfff, 1.65)
+    const rim = new THREE.DirectionalLight(0xc4e2ff, 1.55)
     rim.position.set(-8, 5, -10)
     this.scene.add(rim)
   }
 
   private setupOcean(): void {
     const ocean = this.ocean
-    this.waterUniforms.size.value = 56
+    this.waterUniforms.size.value = 38
     ocean.rotation.x = -Math.PI / 2
-    ocean.position.y = -.035
+    ocean.position.y = -.009
     ocean.receiveShadow = true
     this.scene.add(ocean)
   }
@@ -193,10 +194,22 @@ export class ThreeShipDesignerRenderer {
       this.framedHull = config.hull.templateId
       const bounds = new THREE.Box3().setFromObject(ship)
       const size = bounds.getSize(new THREE.Vector3())
-      const distance = designerCameraDistance(size.x, this.camera.aspect)
+      // Give even a small destroyer the full shadow map. The depth bias must
+      // stay below the height of the deck fittings to avoid detached shadows.
+      const shadow = this.sun.shadow
+      const extent = Math.max(size.x * .58, size.y * 1.1, size.z * .6)
+      Object.assign(shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent,
+        near: Math.max(.1, sunlight.length() - extent), far: sunlight.length() + extent })
+      shadow.camera.updateProjectionMatrix()
+      shadow.normalBias = extent * .00075
+      const distance = designerCameraDistance(size.x, this.camera.aspect, size.y)
       const centerX = this.rotor ? (bounds.min.x + bounds.max.x) / 2 : 0
       this.controls.target.set(centerX + size.x * .09, size.y * .34, 0)
-      this.camera.position.copy(this.controls.target).add(new THREE.Vector3(.52, .38, 1.12).normalize().multiplyScalar(distance))
+      // In the shallow pane above the plan, a lower broadside view keeps
+      // both masthead and waterline in frame while bringing the ship closer.
+      const wide = THREE.MathUtils.smoothstep(this.camera.aspect, 2, 4.6)
+      const eye = new THREE.Vector3(.52 - wide * .33, .38 - wide * .24, 1.12)
+      this.camera.position.copy(this.controls.target).add(eye.setLength(distance))
       this.controls.minDistance = size.x * .18
       this.controls.maxDistance = size.x * 2.8
       this.controls.cursor.set(0, this.controls.target.y, 0)
@@ -210,25 +223,30 @@ export class ThreeShipDesignerRenderer {
 
   private createSkyTexture(): THREE.CanvasTexture {
     const canvas = document.createElement('canvas')
-    canvas.width = 2
-    canvas.height = 512
+    canvas.width = 512
+    canvas.height = 256
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Cannot create sky texture')
     const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height)
-    gradient.addColorStop(0, '#071018')
-    gradient.addColorStop(0.55, '#163342')
-    gradient.addColorStop(1, '#4a7c86')
+    gradient.addColorStop(0, '#376489')
+    gradient.addColorStop(.4, '#779eb7')
+    gradient.addColorStop(.485, '#cbd5d4')
+    gradient.addColorStop(.5, '#9ab2be')
+    gradient.addColorStop(.53, '#9ab2be')
+    gradient.addColorStop(.62, '#416477')
+    gradient.addColorStop(1, '#193344')
     ctx.fillStyle = gradient
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     const texture = new THREE.CanvasTexture(canvas)
+    texture.mapping = THREE.EquirectangularReflectionMapping
     texture.colorSpace = THREE.SRGBColorSpace
     return texture
   }
 }
 
 /** Hero framing for the designer; geometry and gameplay dimensions stay intact. */
-export function designerCameraDistance(shipLength: number, aspect = 2): number {
-  return shipLength * Math.max(.66, 1.80 / aspect)
+export function designerCameraDistance(shipLength: number, aspect = 2, shipHeight = 0): number {
+  return Math.max(shipLength * .37, shipLength * (1.80 / aspect), shipHeight * 1.62)
 }
 
 export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
@@ -286,6 +304,7 @@ export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
     } else addWeapon(ship, weapon, frame)
   }
 
+  if (config.structures && !config.hull.national && shape !== 'yukimura' && !layout) addDeckFittings(ship, frame)
   if (config.refits?.length) {
     const fittings = buildRefitModel(config)
     if (fittings.children.length) ship.add(fittings)
