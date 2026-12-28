@@ -103,6 +103,7 @@ describe('maneuvering while firing', () => {
     pointer('pointerdown')
     expect(input.pollCommands(1)).toEqual([{ tick: 1, actorId: 'ship.player', type: 'fire.slot', value: 0, target: { x: 100, y: 200, z: 0 } }])
     moveCamera()
+    expect(input.getAimPoint()).toEqual({ x: 1100, y: 200, z: 0 })
     expect(input.pollCommands(2)[0]!.target).toEqual({ x: 1100, y: 200, z: 0 })
     input.selectWeaponMode(2)
     pointer('pointermove', 210, 320)

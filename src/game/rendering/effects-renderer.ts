@@ -15,6 +15,7 @@ import { drawSinking } from './sinking'
 import { drawImpactCrown, impactLayer } from './impact-art'
 import { isLightGun } from './munition-art'
 import type { WorldToScreen } from './ship-projection'
+import type { ChaseCamera } from './chase-camera'
 
 const hitDiameter: Record<WeaponType, number> = { gun: 236, secondary: 145, aa: 62, missile: 290, torpedo: 335 }
 
@@ -98,8 +99,9 @@ function burst(
 }
 
 export function renderShipExplosions(
-  ctx: CanvasRenderingContext2D, iso: { scale: number; tiltFactor?: number }, w2s: WorldToScreen,
+  ctx: CanvasRenderingContext2D, projection: { scale: number; tiltFactor?: number }, w2s: WorldToScreen,
   events: CombatEvent[], tick: number, entities: Map<string, Entity>, obstacles: readonly MapObstacle[] = [],
+  chase?: ChaseCamera,
 ) {
   const destruction = new Map<string, number>()
   for (const ev of events) {
@@ -107,6 +109,7 @@ export function renderShipExplosions(
   }
   for (const ev of events) {
     if (!ev.position) continue
+    const iso = chase?.surfaceAt(ev.position) ?? projection
     const pulse = (ev.type === 'weapon.hit' || ev.type === 'weapon.missed') && ev.launchPosition && traceFor(ev.weaponId) === 'beam'
     const age = tick - ev.tick - (pulse ? pulseTravelTicks : 0)
     if (age < 0) continue

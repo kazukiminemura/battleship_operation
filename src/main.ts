@@ -129,22 +129,36 @@ function main(): void {
   setBattleSpeed(2)
   const zoomPanel = document.getElementById('combat-zoom')!
   const zoomReset = document.getElementById('zoom-reset')!
+  const cameraButton = document.getElementById('camera-toggle')!
   const initialZoom = renderer.getZoom()
+  const syncCamera = () => {
+    const chase = renderer.isChaseCamera()
+    cameraButton.textContent = chase ? '後方' : '俯瞰'
+    cameraButton.setAttribute('aria-pressed', String(chase))
+    zoomReset.textContent = `${renderer.getZoom().toFixed(2)}×`
+  }
+  cameraButton.addEventListener('click', () => {
+    if (!battleRunning()) return
+    renderer.setChaseCamera(!renderer.isChaseCamera())
+    syncCamera()
+  })
   const setCombatZoom = (level: number) => {
     renderer.setZoom(level)
-    zoomReset.textContent = `${renderer.getZoom().toFixed(2)}×`
+    syncCamera()
   }
   const onZoomIn = () => setCombatZoom(nextCombatZoom(renderer.getZoom(), 1))
   const onZoomOut = () => setCombatZoom(nextCombatZoom(renderer.getZoom(), -1))
   document.getElementById('zoom-in')!.addEventListener('click', onZoomIn)
   document.getElementById('zoom-out')!.addEventListener('click', onZoomOut)
   zoomReset.addEventListener('click', () => setCombatZoom(initialZoom))
-  setCombatZoom(initialZoom)
+  syncCamera()
+  const onBattlefield = (x: number, y: number): boolean => battleRunning() && !hud.containsPanel(x, y)
   let restoreAutoSlot: number | undefined
   const input        = new InputAdapter(canvas, renderer, {
     onTouchTurn: () => sound.playButton(),
     touchTurnAt: (x, y) => hud.touchTurnAt(x, y),
-    canFireAt: (x, y): boolean => screens.mode === 'combat' && !paused && !document.hidden && state.missionResult === 'none' && !hud.containsPanel(x, y),
+    canZoomAt: onBattlefield,
+    canFireAt: (x, y) => onBattlefield(x, y) && renderer.canAimAt(x, y),
     weaponIndex: slot => playerWeaponIndex(state, slot),
     onWeaponSelected: (weaponMode) => {
       if (restoreAutoSlot !== undefined && selectedWeapon(state, restoreAutoSlot)?.autoFire === false) {
@@ -257,7 +271,8 @@ function main(): void {
     rng = createRngStreams(seed)
     musicDirector.reset()
     bossAlert.reset()
-    setCombatZoom(initialZoom)
+    renderer.resetCamera()
+    syncCamera()
     screens.toCombat(bgmEnabled, currentStage, debugMode ? undefined : missionBrief(state))
     sequence.start(debugMode)
     input.setSuspended(sequence.active)
@@ -408,12 +423,20 @@ function main(): void {
 
     if (document.hidden) return
 
+    if (battleRunning() && e.code === 'KeyV' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault()
+      if (!e.repeat) cameraButton.click()
+      return
+    }
+
     if (screens.mode === 'combat' && state.stage === 1 && !paused && !sequence.active &&
         e.code === 'KeyH' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) {
       hud.guide.toggle()
       return
     }
     if (screens.mode === 'combat' && !paused && e.code === 'Space' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      // Let a focused battle control receive its native keyboard click.
+      if (!sequence.active && e.target instanceof HTMLButtonElement) return
       e.preventDefault()
       if (e.repeat) return
       if (sequence.active) sequence.step(true)
@@ -522,6 +545,12 @@ function main(): void {
   })
 
   // ── Mouse / click input ───────────────────────────────────────────────────
+  // A pointer click must not redirect the next weapon shortcut to the button.
+  document.addEventListener('click', e => {
+    if (e.detail === 0 || screens.mode !== 'combat' || !(e.target instanceof Element)) return
+    e.target.closest<HTMLButtonElement>('#combat-controls button, .bridge-controls button')?.blur()
+  })
+
   canvas.addEventListener('click', (e) => {
     if (screens.mode === 'start') {
       if (start.checkClick(e)) openDesigner()
@@ -595,6 +624,8 @@ function main(): void {
           reward = { ...settlement.reward, saved: updateCampaign(settlement.progress) }
         }
         input.setSuspended(true)
+        renderer.setChaseCamera(false)
+        syncCamera()
         sequence.finish()
       }
     },
@@ -607,12 +638,16 @@ function main(): void {
       const compact = battleViewport(canvas.width, canvas.height).compact
       audioSettings.element.hidden = compact && mode !== 'start' && !paused
       const hideZoom = mode !== 'combat' || paused || (compact && sequence.active)
+      // Resolve the cursor against the same camera that will draw this frame.
+      const player = state.entities.get('ship.player')
+      if (mode === 'combat' && player && isShip(player) && !player.destroyed) renderer.followPlayer(player, state.tick)
       const weapon = mode === 'combat' && !sequence.active ? selectedWeapon(state, input.getWeaponMode()) : undefined
       const aim = weapon && !paused ? input.getAimPoint() : null
       canvas.style.cursor = aim ? 'none' : ''
       bridge.render(mode === 'combat' && !paused && !sequence.active && state.missionResult === 'none' ? state : undefined)
-      const hideSpeed = !battleRunning()
-      if (speedButton.hidden !== hideSpeed) speedButton.hidden = hideSpeed
+      const hideControls = !battleRunning()
+      if (speedButton.hidden !== hideControls) speedButton.hidden = hideControls
+      if (cameraButton.hidden !== hideControls) cameraButton.hidden = hideControls
       if (zoomPanel.hidden !== hideZoom) zoomPanel.hidden = hideZoom
       if (debugMode && mode === 'combat' && !document.hidden) updateFps()
       else if (!fps.hidden) fps.hidden = true
@@ -641,14 +676,10 @@ function main(): void {
       }
       if (!sequence.active && !paused && !document.hidden) input.setSuspended(false)
 
-      const player = state.entities.get('ship.player')
-      if (player && isShip(player) && !player.destroyed) renderer.setCamera(player.pos.x, player.pos.y)
-
       const frame = sequence.frame(state)
       renderer.render(frame, weapon, aim, sequence.cameraScale)
       if (!paused) bossAlert.draw(canvas, frame, (x, y) => renderer.w2s(x, y))
-      const playerShip = state.entities.get('ship.player')
-      const autoPilotOn = (playerShip && isShip(playerShip) ? playerShip.autoPilot : false) ?? false
+      const autoPilotOn = (player && isShip(player) ? player.autoPilot : false) ?? false
 
       if (paused) {
         hud.render(state, input.getWeaponMode(), WORLD_SIZE, bgmEnabled, '', accessKeysVisible, autoPilotOn)

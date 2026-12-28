@@ -69,6 +69,7 @@ export class ScreenManager {
   toStart(bgmEnabled: boolean): void {
     this._mode = 'start'
     this.d.input.setSuspended(true)
+    this.d.results.detach()
     this.d.start.attach()
     this.d.briefingVoice.stop()
     this.d.sound.setBgmEnabled(bgmEnabled, 'title')

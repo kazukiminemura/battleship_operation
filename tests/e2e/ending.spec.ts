@@ -56,6 +56,25 @@ async function finishPhase(page: Page, stage: number, score = 0) {
   await page.evaluate(() => { document.documentElement.dataset.arrive = 'true' })
 }
 
+test('returning to title releases the results screen and its selection', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await finishPhase(page, 10)
+  await expect(page.locator('dialog[data-campaign-movie]')).toBeVisible({ timeout: 18000 })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('dialog[data-campaign-movie]')).toHaveCount(0)
+  await page.evaluate(async () => {
+    const { ResultsScreen } = await import('/src/game/ui/resultsscreen.ts')
+    const detach = ResultsScreen.prototype.detach
+    ResultsScreen.prototype.detach = function () {
+      detach.call(this)
+      document.documentElement.dataset.resultsDetached = 'true'
+    }
+  })
+  await page.keyboard.press('t')
+  await expect(page.getByRole('group', { name: '敵レベル' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-results-detached', 'true')
+})
+
 test('a promotion plays once after the movie and the port shows its benefits', async ({ page }, info) => {
   await finishPhase(page, 10, 70_000)
   await expect(page.locator('dialog[data-campaign-movie]')).toBeVisible({ timeout: 18000 })

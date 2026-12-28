@@ -188,7 +188,8 @@ export function stepCollisions(state: CombatState): CombatState {
   ships.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   // Position and speed change between passes, hull dimensions and order do not.
   const envelopes = ships.map(ship => contactEnvelope(ship))
-  function recordDestruction(ship: ShipEntity) {
+  function recordDamage(before: ShipEntity, ship: ShipEntity) {
+    if (ship.id === 'ship.player') metrics.playerDamageTaken += before.hp - ship.hp
     if (!ship.destroyed) return
     if (ship.team === 'enemy') metrics.enemiesDestroyed++
     events.push({ tick: state.tick, type: 'entity.destroyed', targetId: ship.id, position: { ...ship.pos } })
@@ -207,7 +208,7 @@ export function stepCollisions(state: CombatState): CombatState {
       const impact = { tick: state.tick, sourceId: attacker.id, targetId: target.id, damage, weaponId: 'drill' }
       events.push({ ...impact, type: 'weapon.hit', position }, { ...impact, type: 'damage.taken' })
       metrics.damageByWeapon = addWeaponTotal(metrics.damageByWeapon, 'drill', damage)
-      recordDestruction(updated)
+      recordDamage(target, updated)
     }
   }
   // Separation pushes hulls 0.1 units apart. Keep the same impact through
@@ -266,10 +267,8 @@ export function stepCollisions(state: CombatState): CombatState {
         { tick: state.tick, type: 'ship.collision', sourceId: a.id, targetId: b.id, damage: damageA, position: { ...updatedA.pos }, hitSection: collisionHitSection(a, nx, ny) },
         { tick: state.tick, type: 'ship.collision', sourceId: b.id, targetId: a.id, damage: damageB, position: { ...updatedB.pos }, hitSection: collisionHitSection(b, -nx, -ny) },
       )
-      if (a.team === 'player') metrics.playerDamageTaken += a.hp - updatedA.hp
-      if (b.team === 'player') metrics.playerDamageTaken += b.hp - updatedB.hp
-      recordDestruction(updatedA)
-      recordDestruction(updatedB)
+      recordDamage(a, updatedA)
+      recordDamage(b, updatedB)
     }
     if (!corrected) break
   }

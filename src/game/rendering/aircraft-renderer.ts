@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { AircraftEntity } from '../simulation/types'
 import type { WorldToScreen } from './ship-projection'
+import type { ChaseCamera } from './chase-camera'
 import parts from './assets/aircraft.json'
 
 type Airframe = keyof typeof parts.frames
@@ -29,18 +30,25 @@ export function aircraftGeometry(kind: Airframe): THREE.BufferGeometry {
   return geometry
 }
 
-export function aircraftPose(plane: AircraftEntity, scale: number, w2s: WorldToScreen, tick: number, tilt: number) {
+export function aircraftPose(plane: AircraftEntity, scale: number, w2s: WorldToScreen, tick: number, tilt: number,
+  chase?: ChaseCamera) {
   const { x, y, z } = plane.pos
-  const [sx, sy] = w2s(x, y)
-  const [fx, fy] = w2s(x + Math.cos(plane.angle), y + Math.sin(plane.angle))
-  // Undo the vertical foreshortening before rotating the local -Z nose.
-  const yaw = Math.atan2(sx - fx, (sy - fy) / tilt)
+  const [sx, sy] = chase ? chase.project(x, y, z) : w2s(x, y)
+  let yaw: number
+  if (chase) {
+    const eye = chase.camera.position
+    yaw = Math.atan2(y + eye.y, x - eye.x) - plane.angle
+  } else {
+    // Undo the vertical foreshortening before rotating the local -Z nose.
+    const [fx, fy] = w2s(x + Math.cos(plane.angle), y + Math.sin(plane.angle))
+    yaw = Math.atan2(sx - fx, (sy - fy) / tilt)
+  }
   const falling = plane.phase === 'crashing'
   const age = tick - (plane.crashTick ?? tick)
   const pitch = falling ? -.72 : plane.phase === 'takeoff' && z > 0 ? .23 : 0
   const roll = falling ? age * .16 : 0
   const spin = (falling ? tick - age : tick) * .73
-  return { spin, x: sx, y: sy - z * scale, yaw, pitch, roll, pixelsPerUnit: Math.max(plane.airframe === 'fighter' ? 1.6 : 1.35, 1 + scale * 8.4) }
+  return { spin, x: sx, y: chase ? sy : sy - z * scale, yaw, pitch, roll, pixelsPerUnit: Math.max(plane.airframe === 'fighter' ? 1.6 : 1.35, 1 + scale * 8.4) }
 }
 
 // Terrain and fog are on the 2D overlay above the sea. Composite a small
@@ -90,9 +98,17 @@ class AircraftView {
 
 let view: AircraftView | undefined
 
-export function renderAircraft(ctx: CanvasRenderingContext2D, plane: AircraftEntity, scale: number, w2s: WorldToScreen, tick: number, tilt = Math.sin(.6)): void {
+export function renderAircraft(ctx: CanvasRenderingContext2D, plane: AircraftEntity, scale: number, w2s: WorldToScreen,
+  tick: number, tilt = Math.sin(.6), chase?: ChaseCamera): void {
   if (plane.phase === 'crashed') return
-  const pose = aircraftPose(plane, scale, w2s, tick, tilt)
+  const { x, y, z } = plane.pos
+  if (chase) {
+    if (chase.forwardDistance(x, y) <= 0) return
+    scale = chase.scaleAt(x, y, z)
+    const eye = chase.camera.position
+    tilt = (eye.z - z) / Math.hypot(x - eye.x, y + eye.y, eye.z - z)
+  }
+  const pose = aircraftPose(plane, scale, w2s, tick, tilt, chase)
   const r = 10 * pose.pixelsPerUnit
   const altitude = plane.pos.z * scale
   if (pose.x < -r - altitude || pose.x > ctx.canvas.width + r ||
@@ -102,7 +118,8 @@ export function renderAircraft(ctx: CanvasRenderingContext2D, plane: AircraftEnt
   ctx.save()
   ctx.globalAlpha = .24
   ctx.filter = 'brightness(0)'
-  ctx.drawImage(image, pose.x - r + altitude * .15, pose.y - r + altitude * 1.08, r * 2, r * 2)
+  const [shadowX, shadowY] = chase ? w2s(x, y) : [pose.x + altitude * .15, pose.y + altitude * 1.08]
+  ctx.drawImage(image, shadowX - r, shadowY - r, r * 2, r * 2)
   ctx.globalAlpha = 1
   ctx.filter = 'none'
   ctx.imageSmoothingQuality = 'high'

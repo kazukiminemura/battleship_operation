@@ -5,10 +5,13 @@ import { TICKS_PER_SECOND } from '../simulation/ticker'
 import { battleOceanMaterial } from './battle-ocean'
 import * as THREE from 'three'
 import { projectBow } from './bow-profile'
-import { projectShipWaterline } from './ship-waterline'
-import type { CombatState, ShipEntity } from '../simulation/types'
+import { projectShipWaterline, shipWaterlinePosition } from './ship-waterline'
+import type { BuildingEntity, CombatState, ShipEntity } from '../simulation/types'
+import { WORLD_SIZE } from '../data/sea-scale'
+import { ChaseStage } from './chase-stage'
+import type { ChaseCamera } from './chase-camera'
 import { createShipVisual, rescaleShipVisual, useTacticalModel, shipDesignKey, type ShipVisual } from './combat-ship-visual'
-import { setShipScreenPose, sinkShipPose, type WorldToScreen } from './ship-projection'
+import { setShipScreenPose, setShipWorldPose, sinkShipPose, type WorldToScreen } from './ship-projection'
 import { spinDrill } from './drill-rotation'
 import { updateWeaponTraverse } from './ship-turret-traverse'
 import type { WeatherMode } from './visible-scene'
@@ -19,10 +22,15 @@ interface ProjectionContext {
   tiltFactor: number
 }
 
+const seaCoordinates: WorldToScreen = (x, y) => [x, y]
+
 export class ThreeBattlefieldRenderer {
   private readonly canvas: HTMLCanvasElement
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
+  private readonly tactical = new THREE.Group()
+  private chaseStage?: ChaseStage
+  private chase?: ChaseCamera
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000)
   private readonly oceanMaterial: THREE.ShaderMaterial
   private readonly ocean: THREE.Mesh
@@ -50,25 +58,19 @@ export class ThreeBattlefieldRenderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 0.9
 
-    // Add lighting for 3D ship rendering
-    const ambientLight = new THREE.AmbientLight(0xb8d7f5, 0.30)
-    this.scene.add(ambientLight)
-
     const directionalLight = new THREE.DirectionalLight(0xfff0d2, 1.35)
     directionalLight.position.set(200, 300, 400)
-    this.scene.add(directionalLight)
-
-    const hemisphereLight = new THREE.HemisphereLight(0xa7cff0, 0x102032, 0.52)
-    this.scene.add(hemisphereLight)
-
     const rimLight = new THREE.DirectionalLight(0x6db7ff, 0.55)
     rimLight.position.set(-260, 90, -220)
-    this.scene.add(rimLight)
 
     this.oceanMaterial = battleOceanMaterial()
     this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1), this.oceanMaterial)
     this.ocean.position.z = -40
-    this.scene.add(this.ocean, this.foam.mesh)
+    this.tactical.add(
+      new THREE.AmbientLight(0xb8d7f5, 0.30), directionalLight,
+      new THREE.HemisphereLight(0xa7cff0, 0x102032, 0.52), rimLight, this.ocean,
+    )
+    this.scene.add(this.tactical, this.foam.mesh)
   }
 
   private resize(width: number, height: number, debugMap: boolean): void {
@@ -97,42 +99,63 @@ export class ThreeBattlefieldRenderer {
     w2s: WorldToScreen,
     s2w: (x: number, y: number) => [number, number],
     sinking: ReadonlyMap<ShipEntity, number>,
+    chase?: ChaseCamera,
+    buildings: readonly BuildingEntity[] = [],
   ): void {
     this.resize(this.canvas.clientWidth || window.innerWidth, this.canvas.clientHeight || window.innerHeight, state.stage >= 90)
+    if (this.chase !== chase) {
+      this.chase = chase
+      this.foamState = undefined
+      this.tactical.visible = !chase
+      if (chase) {
+        if (!this.chaseStage) this.scene.add(this.chaseStage = new ChaseStage())
+        this.scene.fog = this.chaseStage.fog
+        this.foam.mesh.position.set(WORLD_SIZE / 2, -WORLD_SIZE / 2, .65)
+      } else {
+        this.chaseStage?.hide()
+        this.scene.fog = null
+        this.foam.mesh.position.set(0, 0, -39)
+      }
+    }
+    if (chase) this.chaseStage!.update(chase.camera, state, weather, buildings)
     this.oceanMaterial.uniforms.uDebugMap!.value = state.stage >= 90
     this.oceanMaterial.uniforms.uTime!.value = state.tick / TICKS_PER_SECOND
     this.oceanMaterial.uniforms.uWeather!.value = weather === 'storm' ? 1 : 0
     
     const { uOrigin, uScale } = this.oceanMaterial.uniforms
-    const [ox, oy] = w2s(0, 0)
+    const [ox, oy] = chase ? [0, 0] : w2s(0, 0)
     // The same simulation snapshot may be presented several times at 120 Hz.
-    const refreshFoam = state !== this.foamState || this.foam.width !== this.width || this.foam.height !== this.height ||
+    const refreshFoam = state !== this.foamState || (!chase && (this.foam.width !== this.width || this.foam.height !== this.height ||
       uOrigin!.value.x !== ox || uOrigin!.value.y !== oy ||
-      uScale!.value.x !== iso.scale || uScale!.value.y !== iso.scale * iso.tiltFactor
+      uScale!.value.x !== iso.scale || uScale!.value.y !== iso.scale * iso.tiltFactor))
     uOrigin!.value.set(ox, oy)
     uScale!.value.set(iso.scale, iso.scale * iso.tiltFactor)
 
     const visibleIds = new Set<string>()
+    const scale = chase ? 1 : iso.scale
     // The sea depth hides submerged geometry. Only live ships generate wakes.
     this.oceanMaterial.depthWrite = sinking.size > 0
     for (const ship of sinking.size ? [...ships, ...sinking.keys()] : ships) {
       visibleIds.add(ship.id)
       let visual = this.shipVisuals.get(ship.id)
       const key = shipDesignKey(ship)
-      const compact = useTacticalModel(ship, iso.scale, state.stage >= 90)
+      const apparentScale = chase?.scaleAt(ship.pos.x, ship.pos.y) ?? scale
+      const compact = !(chase && ship.id === 'ship.player') &&
+        useTacticalModel(ship, apparentScale, !!chase || state.stage >= 90)
       if (!visual || visual.templateId !== ship.templateId || visual.compact !== compact || visual.team !== ship.team || visual.designKey !== key) {
         if (visual) this.removeShip(visual)
-        visual = createShipVisual(ship, iso.scale, key, compact)
+        visual = createShipVisual(ship, scale, key, compact)
         if (!compact) visual.weaponMounts.forEach(batchRigidMeshes)
         this.shipVisuals.set(ship.id, visual)
         this.scene.add(visual.group)
       }
-      if (visual.scale !== iso.scale) rescaleShipVisual(visual, iso.scale)
-      setShipScreenPose(visual.group, ship, w2s, iso.scale, this.width, this.height)
+      if (visual.scale !== scale) rescaleShipVisual(visual, scale)
+      if (chase) setShipWorldPose(visual.group, ship)
+      else setShipScreenPose(visual.group, ship, w2s, scale, this.width, this.height)
       const progress = sinking.get(ship)
-      visual.shadow.visible = progress === undefined
+      visual.shadow.visible = !chase && progress === undefined
       if (progress !== undefined) {
-        sinkShipPose(visual.group, shipContactDimensions(ship).length * iso.scale, this.ocean.position.z, progress)
+        sinkShipPose(visual.group, shipContactDimensions(ship).length * scale, chase ? 0 : this.ocean.position.z, progress)
       }
       if (!ship.destroyed) spinDrill(visual.rotor, state.tick / TICKS_PER_SECOND)
       updateWeaponTraverse(visual.weaponMounts, ship)
@@ -152,18 +175,22 @@ export class ThreeBattlefieldRenderer {
 
     if (refreshFoam) {
       const waterline = (ship: ShipEntity, longitudinal: number, lateral = 0) => {
+        if (chase) {
+          const point = shipWaterlinePosition(this.shipVisuals.get(ship.id)!.model, longitudinal, lateral)
+          return { x: point.x, y: -point.y }
+        }
         const point = this.shipWaterlinePoint(ship.id, longitudinal, lateral)
         if (!point) return
         const [x, y] = s2w(...point)
         return { x, y }
       }
-      this.foam.width = this.width
-      this.foam.height = this.height
+      this.foam.width = chase ? WORLD_SIZE : this.width
+      this.foam.height = chase ? WORLD_SIZE : this.height
       this.shipWakeRenderer.update(ships, state.tick, waterline, state)
-      this.shipWakeRenderer.render(this.foam, (id, direction) => this.bowProfile(id, direction), w2s, ships, state.tick, waterline)
+      this.shipWakeRenderer.render(this.foam, (id, direction) => this.bowProfile(id, direction), chase ? seaCoordinates : w2s, ships, state.tick, waterline)
       this.foamState = state
     }
-    this.renderer.render(this.scene, this.camera)
+    this.renderer.render(this.scene, chase?.camera ?? this.camera)
   }
 
   private removeShip(visual: ShipVisual) {
@@ -178,6 +205,12 @@ export class ThreeBattlefieldRenderer {
 
   shipWaterlinePoint(id: string, longitudinal: number, lateral = 0): [number, number] | undefined {
     const model = this.shipVisuals.get(id)?.model
-    return model ? projectShipWaterline(model, this.camera, this.width, this.height, longitudinal, lateral) : undefined
+    if (!model) return
+    if (this.chase) {
+      const p = shipWaterlinePosition(model, longitudinal, lateral)
+      if (this.chase.forwardDistance(p.x, -p.y) <= 0) return
+      return this.chase.project(p.x, -p.y, p.z)
+    }
+    return projectShipWaterline(model, this.camera, this.width, this.height, longitudinal, lateral)
   }
 }

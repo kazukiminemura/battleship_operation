@@ -1,7 +1,14 @@
+import type { ChaseCamera } from './chase-camera'
+
 export interface BattleLayer {
   ctx: CanvasRenderingContext2D
+  chase?: ChaseCamera
   iso: { scale: number; tiltFactor: number }
   project: (x: number, y: number) => [number, number]
+}
+
+export function surfaceScale(view: BattleLayer, { x, y }: { x: number; y: number }): number {
+  return view.chase?.scaleAt(x, y) ?? view.iso.scale
 }
 
 export function signedNoise(x: number, y: number, salt: number): number {

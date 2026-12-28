@@ -3,7 +3,7 @@ import muzzleUrl from '../../assets/muzzle/muzzle.png'
 import { isDepthCharge } from '../simulation/depth-charge'
 import { mineKind } from '../simulation/mines'
 import { specialShot, visualTrace } from './attack-style'
-import type { BattleLayer } from './battle-layer'
+import { type BattleLayer, surfaceScale } from './battle-layer'
 import type { CombatEvent } from '../simulation/types'
 import { caliberMm, isMachineGun } from './munition-art'
 import { drawFlightBody } from './flight-art'
@@ -92,11 +92,12 @@ export function renderMuzzleBursts(view: BattleLayer, events: CombatEvent[], tic
       const mm = caliberMm(id) || (id.includes('secondary') ? 100 : 203)
       size = 80 + Math.min(mm, 520) * .18
     }
-    const width = Math.max(rapid ? 8 : 14, Math.min(200, size * iso.scale))
+    const scale = surfaceScale(view, ev.position)
+    const width = Math.max(rapid ? 8 : 14, Math.min(200, size * scale))
     const target = ev.targetPosition && project(ev.targetPosition.x, ev.targetPosition.y)
     for (const pos of ev.muzzlePositions?.length ? ev.muzzlePositions : [ev.position]) {
-      const [x, y] = project(pos.x, pos.y)
-      const height = sea ? 0 : pos.z * iso.scale
+      const [x, y] = view.chase ? view.chase.project(pos.x, pos.y, sea ? 0 : pos.z) : project(pos.x, pos.y)
+      const height = sea || view.chase ? 0 : pos.z * iso.scale
       const angle = target ? Math.atan2(target[1] - y, target[0] - x) : 0
       ctx.save()
       ctx.translate(x, y - height)

@@ -3,16 +3,17 @@ import type { ShipEntity } from '../simulation/types'
 import { scaledShipDims } from '../data/ship-dimensions'
 import type { ThreeBattlefieldRenderer } from './three-battlefield-renderer'
 import { type DamageSmokeRenderer, damageSmokeLevel } from './damage-smoke'
-import { type BattleLayer, signedNoise, renderTargetLabel } from './battle-layer'
+import { type BattleLayer, signedNoise, renderTargetLabel, surfaceScale } from './battle-layer'
 
 export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[], tick: number): void {
   const { ctx } = view
 
   for (const ship of ships) {
     const hpRatio = ship.maxHp > 0 ? ship.hp / ship.maxHp : 1
+    const scale = surfaceScale(view, ship.pos)
     if (ship.damageControl?.smoke) {
       const [x, y] = view.project(ship.pos.x, ship.pos.y)
-      const radius = Math.max(16, Math.min(100, view.iso.scale * 140))
+      const radius = Math.max(16, Math.min(100, scale * 140))
       ctx.save()
       ctx.translate(x, y)
       ctx.scale(1, .55)
@@ -43,8 +44,8 @@ export function renderShipFires(view: BattleLayer, ships: readonly ShipEntity[],
       const [sx, sy] = view.project(wx, wy)
       const phase = tick * 0.18 + i * 1.91 + ship.id.length
       const pulse = 0.76 + Math.sin(phase) * 0.24
-      const baseR = Math.max(2.5, dim.w * view.iso.scale * (0.18 + damage * 0.22))
-      const lift = dim.h * view.iso.scale * (0.62 + damage * 0.85)
+      const baseR = Math.max(2.5, dim.w * scale * (0.18 + damage * 0.22))
+      const lift = dim.h * scale * (0.62 + damage * 0.85)
 
       ctx.save()
       ctx.globalCompositeOperation = 'screen'
@@ -67,15 +68,16 @@ export function renderShipSmoke(
   view: BattleLayer, ships: readonly ShipEntity[], tick: number,
   threeRenderer: Pick<ThreeBattlefieldRenderer, 'shipWaterlinePoint'>, damageSmoke: DamageSmokeRenderer,
 ) {
-  const { ctx, iso } = view
+  const { ctx } = view
   for (const ship of ships) {
     const severity = damageSmokeLevel(ship.hp, ship.maxHp)
     if (!severity) continue
     const anchor = threeRenderer.shipWaterlinePoint(ship.id, 0.06)
     if (!anchor) continue
     const dim = scaledShipDims(ship.templateId, ship.armorBonus)
-    damageSmoke.render(ctx, anchor[0], anchor[1] - dim.h * iso.scale * .8,
-      Math.max(5, dim.w * iso.scale * .8), severity, tick, ship.id.length)
+    const scale = surfaceScale(view, ship.pos)
+    damageSmoke.render(ctx, anchor[0], anchor[1] - dim.h * scale * .8,
+      Math.max(5, dim.w * scale * .8), severity, tick, ship.id.length)
   }
 }
 
@@ -85,14 +87,16 @@ export function renderShipStatusOverlays(
 ): void {
   const { ctx } = view
   for (const ship of ships) {
+    if (view.chase && ship.id === 'ship.player') continue
     const dim = scaledShipDims(ship.templateId, ship.armorBonus)
     const [cx, cy] = view.project(ship.pos.x, ship.pos.y)
-    const hPx = dim.h * view.iso.scale * 0.9
-    const barW = Math.max(12, dim.l * view.iso.scale * 0.65)
+    const scale = surfaceScale(view, ship.pos)
+    const hPx = dim.h * scale * (view.chase ? 3.2 : .9)
+    const barW = Math.min(view.chase ? 72 : Infinity, Math.max(12, dim.l * scale * 0.65))
     const transport = ship.templateId === 'hull.enemy.transport'
     const barY = transport
       ? Math.min(threeRenderer.shipWaterlinePoint(ship.id, -.5)?.[1] ?? cy,
-        threeRenderer.shipWaterlinePoint(ship.id, .5)?.[1] ?? cy) - dim.w * view.iso.scale * 2 - 9
+        threeRenderer.shipWaterlinePoint(ship.id, .5)?.[1] ?? cy) - dim.w * scale * 2 - 9
       : cy - hPx - 12
     const hpRatio = Math.max(0, Math.min(1, ship.hp / ship.maxHp))
     const accent = ship.team === 'player' ? '94,234,212' : '250,204,21'
@@ -102,7 +106,7 @@ export function renderShipStatusOverlays(
     ctx.save()
     // Preserve the physical hull size for aiming. Use a heading arrow for
     // friendly ships and a diamond for detected enemies below readable size.
-    if (dim.l * view.iso.scale < 12) {
+    if (dim.l * scale < 12) {
       ctx.save()
       ctx.translate(cx, cy)
       ctx.beginPath()

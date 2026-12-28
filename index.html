@@ -28,13 +28,35 @@
       width: 64px; color: #ffdc87; border-color: #b69a60;
       font-size: 13px; white-space: nowrap;
     }
+    #combat-controls #camera-toggle {
+      width: 66px; font: bold 13px sans-serif; white-space: nowrap;
+    }
+    #camera-toggle::before {
+      content: 'V'; margin-right: 6px; padding: 0 4px;
+      font: bold 12px monospace; background: #c4e7ee; color: #081e30;
+    }
+    @media (pointer: coarse) {
+      #camera-toggle::before { content: '視点'; color: inherit; background: none; padding: 0; }
+    }
+    #combat-controls #camera-toggle[aria-pressed="true"] {
+      background: #0d4045; border-color: #72ffda; color: #72ffda;
+    }
     #combat-zoom #zoom-reset { width: 62px; font-size: 13px; }
     @media (max-width: 999px), (max-height: 499px) {
       #combat-controls { left: 6px; top: 57px; bottom: auto; touch-action: manipulation; }
       #combat-controls button { min-width: 44px; height: 44px; background: #081e30df; }
       #combat-controls #combat-speed { width: 50px; font-size: 12px; }
+      /* Leave the bridge command button between speed and camera. */
+      #combat-controls #camera-toggle { margin-left: 54px; }
       #combat-zoom #zoom-reset { width: 54px; }
       #combat-controls #debug-fps { position: absolute; left: 2px; top: 46px; }
+    }
+    @media (max-width: 459px) {
+      /* Below the chart and its sensor key on a narrow display. */
+      #combat-controls #camera-toggle { position: fixed; right: 6px; top: 207px; }
+    }
+    @media (max-width: 459px) and (max-height: 499px) {
+      #combat-controls #camera-toggle { top: 187px; }
     }
     @media (max-width: 389px) {
       #combat-controls { left: 4px; gap: 4px; }
@@ -114,6 +136,8 @@
       <button id="zoom-in" type="button" aria-label="戦場を拡大">＋</button>
     </div>
     <button id="combat-speed" type="button" title="ゲームスピード" hidden></button>
+    <button id="camera-toggle" type="button" title="視点切替（V）" aria-keyshortcuts="V"
+      aria-label="後方視点（オフで俯瞰）" aria-pressed="false" hidden>俯瞰</button>
     <span id="debug-fps" hidden></span>
   </div>
   <div id="designer-root"></div>

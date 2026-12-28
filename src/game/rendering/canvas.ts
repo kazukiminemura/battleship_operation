@@ -4,6 +4,7 @@ import { renderEnergyImpacts } from './energy-traces'
 import { depthChargeRadius } from '../simulation/depth-charge'
 import { drawChargeRadius } from './depth-charge-art'
 import { battleViewport, maxCombatZoom, minCombatZoom } from './battle-viewport'
+import { ChaseCamera } from './chase-camera'
 import type { CombatEvent, CombatState, MapObstacle, ShipEntity, Vec3, WeaponState, WeaponType } from '../simulation/types'
 import { getWeaponConfig } from '../simulation/weapon-strategies'
 import { renderShipExplosions } from './effects-renderer'
@@ -37,6 +38,8 @@ export class CanvasRenderer {
   private camY = 5000
   private viewport = battleViewport(0, 0)
   private zoomLevel = 1
+  private chase?: ChaseCamera
+  private chaseZoom = 1
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   private tiltAngle = 0.6  // カメラ틸ト角度 (ラジアン) - 斜め上から見下ろす角度
   // イベントはシミュレーション毎ティック消去されるためレンダラー側で蓄積
@@ -63,13 +66,41 @@ export class CanvasRenderer {
     this.camY = y
   }
 
+  followPlayer(player: ShipEntity, tick: number): void {
+    this.setCamera(player.pos.x, player.pos.y)
+    this.chase?.follow(player, tick, this.canvas.width, this.canvas.height, this.chaseZoom, this.reducedMotion.matches)
+  }
+
+  setChaseCamera(enabled: boolean): void {
+    if (enabled === this.isChaseCamera()) return
+    this.chase = enabled ? new ChaseCamera() : undefined
+  }
+
+  isChaseCamera(): boolean {
+    return !!this.chase
+  }
+
+  resetCamera(): void {
+    this.setChaseCamera(false)
+    this.chaseZoom = 1
+    this.setZoom(1)
+  }
+
+  canAimAt(x: number, y: number): boolean {
+    return this.chase?.canAimAt(x, y) ?? true
+  }
+
   setZoom(level: number): void {
+    if (this.chase) {
+      this.chaseZoom = Math.max(.5, Math.min(2, level))
+      return
+    }
     this.zoomLevel = Math.max(minCombatZoom, Math.min(maxCombatZoom, level))
     this.recalcIso()
   }
 
   getZoom(): number {
-    return this.zoomLevel
+    return this.chase ? this.chaseZoom : this.zoomLevel
   }
 
   setTilt(angle: number): void {
@@ -99,6 +130,7 @@ export class CanvasRenderer {
 
   // World → screen (camera-relative isometric with tilt for 3D perspective)
   w2s(wx: number, wy: number): [number, number] {
+    if (this.chase) return this.chase.project(wx, wy)
     const { scale, ox, oy } = this.iso
     const rx = wx - this.camX
     const ry = wy - this.camY
@@ -112,6 +144,7 @@ export class CanvasRenderer {
 
   // Screen → world (inverse isometric with tilt)
   s2w(sx: number, sy: number): [number, number] {
+    if (this.chase) return this.chase.unproject(sx, sy)
     const { scale, ox, oy } = this.iso
     const tiltFactor = Math.sin(this.tiltAngle)
     const dx = sx - ox
@@ -137,12 +170,15 @@ export class CanvasRenderer {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
     this.recordEffects(state)
 
-    const view: BattleLayer = { ctx, iso: this.iso, project: this.project }
+    const chase = this.chase
+    const view: BattleLayer = { ctx, iso: this.iso, project: this.project, chase }
     const { player, weather, ships, sinking, projectiles, buildings, aircraft, visibleEffects } = visibleScene(view, this.effectLog, state)
     this.threeRenderer ??= new ThreeBattlefieldRenderer(this.canvas)
-    this.threeRenderer.render(state, ships, weather, this.iso, this.project, this.unproject, sinking)
-    if (state.stage >= 90) renderGrid(view, this.zoomLevel)
-    this.renderIslands(state.mapObstacles, state.tick)
+    this.threeRenderer.render(state, ships, weather, this.iso, this.project, this.unproject, sinking, chase, buildings)
+    if (!chase) {
+      if (state.stage >= 90) renderGrid(view, this.zoomLevel)
+      this.renderIslands(state.mapObstacles, state.tick)
+    }
     if (state.weather === 'night') {
       ctx.save()
       ctx.fillStyle = 'rgba(3,15,58,.52)'
@@ -162,11 +198,11 @@ export class CanvasRenderer {
     renderShipFires(view, ships, state.tick)
     renderShipSmoke(view, ships, state.tick, this.threeRenderer, this.damageSmoke)
     sites.renderSmoke(buildings, state.tick)
-    renderShipExplosions(this.ctx, this.iso, this.project, visibleEffects, state.tick, state.entities, state.mapObstacles)
+    renderShipExplosions(this.ctx, this.iso, this.project, visibleEffects, state.tick, state.entities, state.mapObstacles, chase)
     for (const p of projectiles) renderProjectile(view, p, state)
     renderShipStatusOverlays(view, ships, this.viewport.compact, this.zoomLevel, this.threeRenderer)
     // Avoid full-screen canvas copies and blend passes on the debug fleet map.
-    if (state.stage < 90) renderTacticalAtmosphere(view, this.viewport, this.camX, this.camY, weather)
+    if (!chase && state.stage < 90) renderTacticalAtmosphere(view, this.viewport, this.camX, this.camY, weather)
 
     this.fogRenderer.render(state, {
       ctx: this.ctx,
@@ -175,11 +211,12 @@ export class CanvasRenderer {
       isoScale: this.iso.scale,
       tiltFactor: this.iso.tiltFactor,
       w2s: this.project,
+      chase: !!chase,
     })
 
-    drawOperationBounds(ctx, state, this.project, 'battle')
-    this.aircraftEffects.render(ctx, aircraft, this.iso.scale, this.project, state.tick)
-    for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.project, state.tick, this.iso.tiltFactor)
+    drawOperationBounds(ctx, state, this.project, 'battle', undefined, chase)
+    this.aircraftEffects.render(ctx, aircraft, this.iso.scale, this.project, state.tick, chase)
+    for (const plane of aircraft) renderAircraft(ctx, plane, this.iso.scale, this.project, state.tick, this.iso.tiltFactor, chase)
 
     this.renderAwards(visibleEffects, state)
     const target = state.bonus?.target
@@ -207,7 +244,18 @@ export class CanvasRenderer {
       const target = this.w2s(aimPoint.x, aimPoint.y)
       const status = aimStatus(player, selectedWeapon, aimPoint, state.mapObstacles)
       const radius = depthChargeRadius(selectedWeapon.id)
-      if (radius && !status.warning) drawChargeRadius(ctx, this.iso, ...target, radius)
+      if (radius && !status.warning) {
+        if (chase) {
+          ctx.save()
+          ctx.beginPath()
+          for (const p of chase.ring(aimPoint, radius)) ctx.lineTo(...p)
+          ctx.closePath()
+          ctx.strokeStyle = '#8efbff'
+          ctx.setLineDash([5, 4])
+          ctx.stroke()
+          ctx.restore()
+        } else drawChargeRadius(ctx, this.iso, ...target, radius)
+      }
       drawReticle(ctx, this.w2s(player.pos.x, player.pos.y), target,
         status, this.reducedMotion.matches,
         this.canvas.height - this.viewport.bottom)
@@ -254,7 +302,9 @@ export class CanvasRenderer {
     const STEPS = 72
 
     ctx.beginPath()
-    for (let i = 0; i <= STEPS; i++) {
+    if (this.chase) {
+      for (const p of this.chase.ring(player.pos, R)) ctx.lineTo(...p)
+    } else for (let i = 0; i <= STEPS; i++) {
       const a = (i / STEPS) * Math.PI * 2
       const [sx, sy] = this.w2s(player.pos.x + Math.cos(a) * R, player.pos.y + Math.sin(a) * R)
       if (i === 0) ctx.moveTo(sx, sy)
@@ -278,7 +328,7 @@ export class CanvasRenderer {
     }
 
     ctx.fillStyle = fills[weaponType]
-    ctx.fill()
+    if (!this.chase) ctx.fill()
     ctx.strokeStyle = strokes[weaponType]
     ctx.lineWidth = 1.2
     ctx.setLineDash([5, 4])

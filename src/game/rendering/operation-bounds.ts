@@ -5,6 +5,7 @@ import { FLAGSHIP_ID } from '../simulation/mission'
 import { operationRadius, operationTarget, requiresOperation } from '../simulation/operations'
 import type { CombatState, Vec3 } from '../simulation/types'
 import { battleViewport } from './battle-viewport'
+import type { ChaseCamera } from './chase-camera'
 
 type Surface = 'battle' | 'briefing' | 'map' | 'radar'
 type Project = (x: number, y: number) => [number, number]
@@ -78,11 +79,12 @@ export function projectedRadii(project: Project, pos: Vec3, radius: number) {
   return [Math.hypot(ax - x, bx - x), Math.hypot(ay - y, by - y)] as const
 }
 
-export function drawOperationBounds(ctx: CanvasRenderingContext2D, state: CombatState, project: Project, surface: Surface, radarShips?: ReadonlySet<string>) {
+export function drawOperationBounds(ctx: CanvasRenderingContext2D, state: CombatState, project: Project,
+  surface: Surface, radarShips?: ReadonlySet<string>, chase?: ChaseCamera) {
   const battle = surface === 'battle'
   if (surface !== 'briefing' && state.entryPath?.length && state.missionResult === 'none') {
     const ship = state.entities.get('ship.player')
-    if (ship?.kind === 'ship') drawRoute(ctx, project, ship.pos, state.entryPath, battle)
+    if (ship?.kind === 'ship') drawRoute(ctx, project, ship.pos, state.entryPath, battle, false, chase)
     if (surface !== 'map') return
   }
   const small = surface === 'map' || surface === 'radar'
@@ -90,7 +92,7 @@ export function drawOperationBounds(ctx: CanvasRenderingContext2D, state: Combat
   if (!marks.length) return
   const player = state.entities.get('ship.player')
   if (state.extraction && player?.kind === 'ship') {
-    drawRoute(ctx, project, player.pos, [state.extraction.target], battle, true)
+    drawRoute(ctx, project, player.pos, [state.extraction.target], battle, true, chase)
   }
   // Reserve space for unique objectives first. Every ship still gets its brackets.
   if (battle) marks.sort((a, b) => Number(fleetLabel(a)) - Number(fleetLabel(b)))
@@ -104,12 +106,16 @@ export function drawOperationBounds(ctx: CanvasRenderingContext2D, state: Combat
     const [x, y] = project(pos.x, pos.y)
     const color = bonus ? '#ffda68' : '#72f7e6'
     const size = battle ? (bonus ? 27 : 20) : small ? (bonus ? 9 : 6) : 11
-    const [rx, ry] = radius ? projectedRadii(project, pos, radius) : [size, battle ? size * .72 : size]
-    if (battle && (x + rx + 70 < 0 || x - rx - 70 > ctx.canvas.width ||
+    const ring = radius && chase ? chase.ring(pos, radius) : undefined
+    const [rx, ry] = radius && !ring ? projectedRadii(project, pos, radius) : [size, battle ? size * .72 : size]
+    if (battle && !ring && (x + rx + 70 < 0 || x - rx - 70 > ctx.canvas.width ||
       y + ry + 24 < 0 || y - ry - 24 > ctx.canvas.height)) continue
     ctx.beginPath()
     if (radius) {
-      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+      if (ring) {
+        for (const point of ring) ctx.lineTo(...point)
+        ctx.closePath()
+      } else ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
       ctx.fillStyle = bonus ? 'rgba(244,185,37,.12)' : 'rgba(32,233,210,.11)'
       ctx.fill()
     } else {
@@ -154,14 +160,21 @@ export function drawOperationBounds(ctx: CanvasRenderingContext2D, state: Combat
 // Route distances are measured in world space. Use the same projection as
 // the hull so the bearing also follows rotation and zoom on the battlefield.
 function drawRoute(ctx: CanvasRenderingContext2D, project: Project, from: Vec3,
-  points: readonly { x: number; y: number }[], battle: boolean, leaving = false) {
+  points: readonly { x: number; y: number }[], battle: boolean, leaving = false, chase?: ChaseCamera) {
   ctx.save()
   const accent = leaving ? '#72f7e6' : '#98e1ff'
   const [sx, sy] = project(from.x, from.y)
   ctx.lineJoin = 'round'
   ctx.setLineDash(battle ? [10, 7] : [4, 3])
   ctx.beginPath()
-  ctx.moveTo(sx, sy)
+  if (chase && points[0]) {
+    // Leave the after deck, bridge and mast clear of the navigation line.
+    const [x, y] = project(points[0].x, points[0].y)
+    const dx = x - sx, dy = y - sy
+    const clearance = (ctx.canvas.height - chase.horizon) * .35
+    const t = Math.min(1, clearance / Math.hypot(dx * 1.9, dy))
+    ctx.moveTo(sx + t * dx, sy + t * dy)
+  } else ctx.moveTo(sx, sy)
   for (const point of points) ctx.lineTo(...project(point.x, point.y))
   ctx.strokeStyle = '#03243b'
   ctx.lineWidth = battle ? 4 : 3
@@ -194,7 +207,7 @@ function drawRoute(ctx: CanvasRenderingContext2D, project: Project, from: Vec3,
       ctx.lineWidth = 3
       const view = battleViewport(ctx.canvas.width, ctx.canvas.height)
       const nearControls = x > ctx.canvas.width - 165 && y < view.top + 95
-      const baseline = nearControls || y < view.top + 35 ? y + 26 : y - 17
+      const baseline = nearControls || y < view.top + 35 || (chase && view.stacked) ? y + 26 : y - 17
       ctx.strokeText(text, x, baseline)
       ctx.fillText(text, x, baseline)
       ctx.restore()

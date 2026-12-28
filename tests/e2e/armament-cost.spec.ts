@@ -32,6 +32,16 @@ async function saveExtraGun(page: Page, funds: number) {
   expect(await credits(page)).toBe(funds)
 }
 
+test('bare hull shows the three-tube price for manual torpedo placement', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await enterDesigner(page)
+  await page.getByRole('button', { name: '一括操作' }).click()
+  await page.getByRole('button', { name: '全装備を外す' }).click()
+  await openPartShortcuts(page)
+  await expect(page.getByRole('button', { name: '魚雷を配置', exact: true })).toContainText('単価 400')
+})
+
 test('a saved extra gun cannot deploy with zero credits', async ({ page }) => {
   await saveExtraGun(page, 0)
   await page.getByRole('button', { name: '出撃', exact: true }).click()

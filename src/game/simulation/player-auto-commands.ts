@@ -27,8 +27,8 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     w.cooldownTick <= 0 && ((salvo && w.type !== 'aa') || !w.autoFireDelayTicks)
   if (!player.weapons.some((w, slot) => enabled(w, slot) && ready(w))) return cmds
 
-  const { enemies, surfaceTargets, projectileTargets, aircraftTargets, leader } = fireTargets(state)
-  if (surfaceTargets.length === 0 && projectileTargets.length === 0 && aircraftTargets.length === 0) return cmds
+  const { enemies, surfaceTargets, projectileTargets, airTargets, leader } = fireTargets(state)
+  if (!surfaceTargets.length && !airTargets.length) return cmds
 
   // Rally on the same visible ship, even if another escort is closer to a different target.
   const focus = (state.escortOrders?.[player.id] ?? state.fleetOrder) === 'focus' && leader?.kind === 'ship'
@@ -56,21 +56,19 @@ export function generateShipFireCommands(state: CombatState, player: ShipEntity,
     if (manualSlots.has(weaponSlot) || !enabled(weapon, weaponSlot)) continue
 
     const countermeasure = weapon.id.startsWith('weapon.aa.chaff') || weapon.id === 'weapon.aa.decoy'
-    if (countermeasure && !projectileTargets.length) continue
     const charge = isDepthCharge(weapon.id)
-    const candidates = weapon.type === 'torpedo' && !charge
-      ? enemies
-      : weapon.type === 'aa' && projectileTargets.length > 0
-        ? projectileTargets
-        : weapon.type === 'aa' && aircraftTargets.length > 0
-          ? aircraftTargets
-          : surfaceTargets
+    const candidates = countermeasure ? projectileTargets
+      : weapon.type === 'torpedo' && !charge ? enemies
+      : weapon.type === 'aa' && airTargets.length ? airTargets
+      : surfaceTargets
     if (candidates.length === 0) continue
 
     const options: typeof plans[number]['options'] = []
     const { maxRange, speed } = getWeaponConfig(weapon.id, weapon.type)
     let inRange = false
     for (const target of candidates) {
+      // Reserve this battery for incoming rounds only if it can engage one.
+      if (target.kind === 'aircraft' && options[0]?.target.kind === 'projectile') break
       if (target.kind === 'building' && charge) continue
       const dx = target.pos.x - player.pos.x
       const dy = target.pos.y - player.pos.y
@@ -143,8 +141,9 @@ function fireTargets(state: CombatState) {
       else buildings.push(entity)
     }
   }
-  // Keep ships before buildings to preserve tie-breaking in fire control.
-  return { enemies, surfaceTargets: [...enemies, ...buildings], projectileTargets, aircraftTargets, leader }
+  // Keep projectiles first for interception and ships first for surface tie-breaking.
+  const airTargets = projectileTargets.length ? [...projectileTargets, ...aircraftTargets] : aircraftTargets
+  return { enemies, surfaceTargets: [...enemies, ...buildings], projectileTargets, airTargets, leader }
 }
 
 function isIncomingThreat(

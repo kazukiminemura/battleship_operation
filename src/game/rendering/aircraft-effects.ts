@@ -1,6 +1,7 @@
 import { drawBlast } from './blast-art'
 import type { AircraftEntity, Vec3 } from '../simulation/types'
 import type { WorldToScreen } from './ship-projection'
+import type { ChaseCamera } from './chase-camera'
 import { damageSmokeLevel } from './damage-smoke'
 
 interface SmokePuff { pos: Vec3; tick: number; severity: number }
@@ -11,7 +12,8 @@ export class AircraftEffectsRenderer {
   private readonly trails = new Map<string, SmokePuff[]>()
   private lastTick = -1
 
-  render(ctx: CanvasRenderingContext2D, planes: readonly AircraftEntity[], scale: number, w2s: WorldToScreen, tick: number): void {
+  render(ctx: CanvasRenderingContext2D, planes: readonly AircraftEntity[], baseScale: number, w2s: WorldToScreen, tick: number,
+    chase?: ChaseCamera): void {
     if (tick < this.lastTick) this.trails.clear()
     if (tick !== this.lastTick) {
       this.lastTick = tick
@@ -31,9 +33,12 @@ export class AircraftEffectsRenderer {
     ctx.globalCompositeOperation = 'source-over'
     for (const puffs of this.trails.values()) for (const puff of puffs) {
       const age = tick - puff.tick
-      const [x, y] = w2s(puff.pos.x + age * .5, puff.pos.y)
+      const wx = puff.pos.x + age * .5, wy = puff.pos.y, z = puff.pos.z + age * .7
+      if (chase && chase.forwardDistance(wx, wy) <= 0) continue
+      const scale = chase?.scaleAt(wx, wy, z) ?? baseScale
+      const [x, y] = chase ? chase.project(wx, wy, z) : w2s(wx, wy)
       const radius = Math.max(2, scale * (5 + age * .65) * (.6 + puff.severity * .4))
-      const cy = y - (puff.pos.z + age * .7) * scale
+      const cy = chase ? y : y - z * scale
       const smoke = ctx.createRadialGradient(x, cy, 0, x, cy, radius)
       smoke.addColorStop(0, 'rgba(18,20,19,.85)')
       smoke.addColorStop(.5, 'rgba(39,41,38,.6)')
@@ -44,15 +49,19 @@ export class AircraftEffectsRenderer {
     }
     ctx.globalAlpha = 1
     for (const plane of planes) {
-      const [x, y] = w2s(plane.pos.x, plane.pos.y)
+      if (plane.phase !== 'crashing' && plane.phase !== 'crashed') continue
+      const { pos } = plane
+      if (chase && chase.forwardDistance(pos.x, pos.y) <= 0) continue
+      const scale = chase?.scaleAt(pos.x, pos.y, pos.z) ?? baseScale
+      const [x, y] = chase ? chase.project(pos.x, pos.y, pos.z) : w2s(pos.x, pos.y)
       if (plane.phase === 'crashing') {
         const radius = scale * (9 + 3 * Math.sin(tick * 2))
-        const cy = y - plane.pos.z * scale
+        const cy = chase ? y : y - pos.z * scale
         const fire = ctx.createRadialGradient(x, cy, 0, x, cy, radius)
         fire.addColorStop(0, '#fff2b0'); fire.addColorStop(.35, '#ff9429'); fire.addColorStop(1, 'rgba(231,53,10,0)')
         ctx.fillStyle = fire
         ctx.beginPath(); ctx.arc(x, cy, radius, 0, Math.PI * 2); ctx.fill()
-      } else if (plane.phase === 'crashed') {
+      } else {
         renderAircraftImpact(ctx, plane, x, y, scale, tick)
       }
     }

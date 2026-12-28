@@ -9,7 +9,7 @@ import { batteryColor, buildingSite, drawBattery, drawFacility, facilities } fro
 import { drawBlast } from './blast-art'
 import type { BuildingEntity, Vec3 } from '../simulation/types'
 import { type DamageSmokeRenderer, damageSmokeLevel } from './damage-smoke'
-import { type BattleLayer, renderTargetLabel } from './battle-layer'
+import { type BattleLayer, renderTargetLabel, surfaceScale } from './battle-layer'
 
 export class BuildingRenderer {
   constructor(
@@ -19,6 +19,21 @@ export class BuildingRenderer {
 
   renderBuilding(building: BuildingEntity, tick: number, target?: Vec3): void {
     const { ctx, iso } = this.view
+    if (this.view.chase) {
+      if (building.destroyed) return
+      const [x, y] = this.view.chase.project(building.pos.x, building.pos.y, 75)
+      const battery = batterySpec(building.templateId)
+      if (isSeabedBase(building.templateId)) renderTargetLabel(ctx, '海底基地・爆雷有効', x, y, '#97faff')
+      if (battery) renderTargetLabel(ctx, battery.name, x, y, batteryColor[battery.kind])
+      const ratio = building.hp / Math.max(1, building.maxHp)
+      ctx.save()
+      ctx.fillStyle = '#0c151f'
+      ctx.fillRect(x - 16, y - 2, 32, 5)
+      ctx.fillStyle = ratio > .5 ? '#ffd673' : '#ef4444'
+      ctx.fillRect(x - 15, y - 1, 30 * ratio, 3)
+      ctx.restore()
+      return
+    }
     const [cx, cy] = this.view.project(building.pos.x, building.pos.y)
     if (isSeabedBase(building.templateId)) {
       const top = drawSeabedBase(ctx, building, cx, cy, iso.scale, iso.tiltFactor)
@@ -65,20 +80,21 @@ export class BuildingRenderer {
   }
 
   renderSmoke(buildings: readonly BuildingEntity[], tick: number) {
-    const { ctx, iso } = this.view
+    const { ctx } = this.view
     for (const building of buildings) {
       if (isSeabedBase(building.templateId)) continue
+      const baseScale = surfaceScale(this.view, building.pos)
       const [x, y] = this.view.project(building.pos.x, building.pos.y)
       if (isPortSite(building)) {
         const tank = building.templateId === fuelTank
-        this.damageSmoke.render(ctx, x, y, Math.max(4, iso.scale * (tank ? 72 : 34)),
+        this.damageSmoke.render(ctx, x, y, Math.max(4, baseScale * (tank ? 72 : 34)),
           damageSmokeLevel(building.hp, building.maxHp, building.destroyed), tick, building.pos.x)
         continue
       }
       const site = buildingSite(building.templateId)
       if (site === 'airfield' && (building.destroyed || building.runwayHits?.length)) continue
       const model = facilities[site === 'airfield' ? 'hangar' : site]
-      const scale = iso.scale * (batterySpec(building.templateId)?.scale ?? 1)
+      const scale = baseScale * (batterySpec(building.templateId)?.scale ?? 1)
       this.damageSmoke.render(ctx, x, y - (building.destroyed ? 0 : model.roof * scale),
         Math.max(6, model.length * scale * .4), damageSmokeLevel(building.hp, building.maxHp, building.destroyed), tick, building.id.length)
     }

@@ -6,15 +6,22 @@ import type { WeatherMode } from './visible-scene'
 export function renderSeaBoundary(view: BattleLayer): void {
   const { ctx } = view
   const { canvas } = ctx
+  ctx.save()
+  if (view.chase) {
+    // Show the border as a nearby navigation warning, not a stripe across
+    // the distant horizon. This clip also keeps the sky clear outside the chart.
+    const y = view.chase.seaRowAtDepth(6000)
+    ctx.beginPath()
+    ctx.rect(0, y, canvas.width, canvas.height - y)
+    ctx.clip()
+  }
   const area = new Path2D()
-  area.moveTo(...view.project(0, 0))
-  area.lineTo(...view.project(WORLD_SIZE, 0))
-  area.lineTo(...view.project(WORLD_SIZE, WORLD_SIZE))
-  area.lineTo(...view.project(0, WORLD_SIZE))
+  const corners = [{ x: 0, y: 0 }, { x: WORLD_SIZE, y: 0 }, { x: WORLD_SIZE, y: WORLD_SIZE }, { x: 0, y: WORLD_SIZE }]
+  const points = view.chase?.seaPolygon(corners) ?? corners.map(p => view.project(p.x, p.y))
+  for (const point of points) area.lineTo(...point)
   area.closePath()
   const outside = new Path2D(area)
   outside.rect(0, 0, canvas.width, canvas.height)
-  ctx.save()
   ctx.fillStyle = 'rgba(4, 11, 24, .68)'
   ctx.fill(outside, 'evenodd')
   ctx.strokeStyle = '#241908'

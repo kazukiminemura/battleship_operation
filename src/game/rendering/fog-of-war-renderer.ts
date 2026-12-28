@@ -6,6 +6,7 @@ import { drawSensorRings, sensorRanges } from './sensor-ranges'
 
 /** Minimal projection context required by the fog renderer. */
 interface FogRenderContext {
+  chase?: boolean
   ctx: CanvasRenderingContext2D
   canvasWidth: number
   canvasHeight: number
@@ -20,7 +21,9 @@ interface FogRenderContext {
  */
 export class FogOfWarRenderer {
   render(state: CombatState, cx: FogRenderContext): void {
-    this.renderDetectionFog(state, cx)
+    // The tactical sensor ellipses are map symbols. Both modes share the
+    // same visibility filter in visibleScene and the same contact history.
+    if (!cx.chase) this.renderDetectionFog(state, cx)
     this.renderEnemyGhosts(state, cx)
   }
 

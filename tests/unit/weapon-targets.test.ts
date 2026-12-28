@@ -3,6 +3,8 @@ import { createDebugState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { systemRatings } from '../../src/game/data/system-ratings'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { combatStep } from '../../src/game/simulation/combat'
+import { sortie } from '../../src/game/simulation/aircraft-launch'
+import { stepDetection } from '../../src/game/simulation/detection'
 import { generateAutoFireCommands, generateShipFireCommands } from '../../src/game/simulation/player-auto-commands'
 import { createRngStreams } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
@@ -29,6 +31,23 @@ function encounter(distances: number[], thirdWeapon?: string) {
   state.radarLocks = new Map(enemies.map(e => [e.id, state.tick]))
   return { state, ship, enemies }
 }
+
+it('keeps nearby aircraft under fire when a detected missile is beyond the gun range', () => {
+  const { state, ship, enemies } = encounter([5000])
+  const aa = { ...ship.weapons[0]!, type: 'aa' as const }
+  ship.weapons = ['weapon.aa.20mm.dd', 'weapon.aa.sam.cl', 'weapon.aa.chaff'].map(id => ({ ...aa, id }))
+  const plane = sortie('plane', enemies[0]!.id, 0, ship.pos.x + 500, ship.pos.y, 0, 'bomber')
+  state.entities.set(plane.id, plane)
+  const pos = { ...ship.pos, x: ship.pos.x + 1080 }
+  state.entities.set('incoming', {
+    kind: 'projectile', id: 'incoming', ownerId: enemies[0]!.id, weaponType: 'missile',
+    pos, vel: { x: -10, y: 0, z: 0 }, damage: 60, maxHeight: 0, lifetime: 120, initialLifetime: 120, destroyed: false,
+  })
+  const targets = () => generateAutoFireCommands(stepDetection(state)).map(c => c.target)
+  expect(targets()).toEqual([plane.pos, pos])
+  pos.x = ship.pos.x + 700
+  expect(targets()).toEqual([pos, pos, pos])
+})
 
 it('concentrates flagship and escort fire on a locked boss before focus and distribution', () => {
   const { state, ship, enemies } = encounter([500, 900])

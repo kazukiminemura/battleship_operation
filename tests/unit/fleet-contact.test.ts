@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { masteryReward } from '../../src/game/campaign/mastery'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { stepCollisions, stepMovementAndCollisions } from '../../src/game/simulation/movement'
 import { shipContact, shipContactDimensions } from '../../src/game/simulation/ship-contact'
@@ -32,6 +33,19 @@ describe('fleet hull contact', () => {
     const returning = { ...b, hp: away.hp }
     next = stepMovementAndCollisions({ ...next, entities: new Map(next.entities).set(b.id, returning) })
     expect(vessel(a.id).hp).toBeCloseTo(a.maxHp * .98)
+  })
+
+  it.each(['enemy', 'z-enemy'])('keeps no-damage recon credit when only an escort collides with %s', id => {
+    const flagship = ship('ship.player', { pos: { x: 3000, y: 3000, z: 0 } })
+    const escort = ship('ship.escort.1', { vel: { x: 0, y: 2, z: 0 } })
+    const enemy = ship(id, { team: 'enemy', pos: { ...escort.pos, y: escort.pos.y + 2 } })
+    const next = stepCollisions({ ...state([flagship, escort, enemy]), stage: 6 })
+    expect((next.entities.get(escort.id) as ShipEntity).hp).toBeLessThan(escort.hp)
+    expect(next.entities.get(flagship.id)).toMatchObject({ hp: flagship.hp })
+    expect(masteryReward({
+      ...next, missionResult: 'completed', operation: { kind: 'recon', ticks: 90, outcome: 'completed' },
+    })).toBe(400)
+    expect(next.metrics.playerDamageTaken).toBe(0)
   })
 
   it('counts separate enemy hulls independently and applies armor after the cap', () => {

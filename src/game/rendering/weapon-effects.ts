@@ -7,7 +7,7 @@ import type { CombatEvent, CombatState, MapObstacle, ProjectileEntity, WeaponTyp
 import { isOnLand } from '../simulation/movement'
 import { renderProjectile as renderProjectileEntity } from './projectile-renderer'
 import { SHIP_SHAPES } from '../data/ship-dimensions'
-import type { BattleLayer } from './battle-layer'
+import { type BattleLayer, surfaceScale } from './battle-layer'
 
 export function renderWaterSplashes(view: BattleLayer, events: CombatEvent[], tick: number, obstacles: readonly MapObstacle[]): void {
   const { ctx } = view
@@ -22,7 +22,7 @@ export function renderWaterSplashes(view: BattleLayer, events: CombatEvent[], ti
     const t   = age / duration
     const pos = ev.position
     const wtype = weaponTypeFromId(ev.weaponId)
-    const s   = view.iso.scale
+    const s   = surfaceScale(view, pos)
     const [cx, cy] = view.project(pos.x, pos.y)
 
     const maxR = wtype === 'torpedo' ? 190 : wtype === 'missile' ? 150 : wtype === 'gun' ? 85 : wtype === 'secondary' ? 65 : 42
@@ -62,7 +62,8 @@ export function renderProjectile(view: BattleLayer, proj: ProjectileEntity, stat
     return
   }
   const shape = owner?.kind === 'ship' ? SHIP_SHAPES[owner.templateId] : undefined
-  renderProjectileEntity(view.ctx, view.iso, view.project, proj, shape, !!owner && 'team' in owner && owner.team === 'enemy')
+  const projection = view.chase ? { ...view.chase.surfaceAt(proj.pos), chase: view.chase } : view.iso
+  renderProjectileEntity(view.ctx, projection, view.project, proj, shape, !!owner && 'team' in owner && owner.team === 'enemy')
 }
 
 function weaponTypeFromId(weaponId: string | undefined): WeaponType {

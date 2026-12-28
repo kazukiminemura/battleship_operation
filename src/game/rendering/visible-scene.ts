@@ -1,15 +1,20 @@
 import { shipInViewport } from './ship-projection'
+import { shipContactDimensions } from '../simulation/ship-contact'
 import type { AircraftEntity, BuildingEntity, CombatEvent, CombatState, Entity, ShipEntity, ProjectileEntity, Vec3 } from '../simulation/types'
 import { fleetObservers } from '../simulation/detection'
 import { isSubmerged } from '../simulation/anti-submarine'
 import { sinkingTicks } from './sinking'
-import type { BattleLayer } from './battle-layer'
+import { type BattleLayer, surfaceScale } from './battle-layer'
 
 export type WeatherMode = 'clear' | 'storm'
 
 export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[], state: CombatState) {
   const { width, height } = view.ctx.canvas
   const player = state.entities.get('ship.player') as ShipEntity | undefined
+  const inFront = (ship: ShipEntity) => !view.chase ||
+    view.chase.forwardDistance(ship.pos.x, ship.pos.y) > -shipContactDimensions(ship).length * .55
+  const inView = (ship: ShipEntity) => inFront(ship) && shipInViewport(ship, view.project(ship.pos.x, ship.pos.y),
+    surfaceScale(view, ship.pos), width, height)
   const observers = fleetObservers(state)
   const canSeePosition = (pos: Vec3 | undefined): boolean => (
     !pos || !player || player.destroyed || observers.some(o => distanceSq(pos, o.pos) <= o.range ** 2)
@@ -31,7 +36,7 @@ export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[
     if (ship?.kind !== 'ship' || !ship.destroyed || isSubmerged(ship, {
       tick: ev.tick, engagementTick: state.engagementTick, entryPath: state.entryPath,
     })) continue
-    if (shipInViewport(ship, view.project(ship.pos.x, ship.pos.y), view.iso.scale, width, height)) {
+    if (inView(ship)) {
       sinking.set(ship, age / sinkingTicks)
     }
   }
@@ -45,8 +50,7 @@ export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[
     if (e.kind === 'ship' && !e.destroyed) {
       // Boss weather applies outside the camera and before detection.
       if (e.templateId === 'hull.enemy.boss.dreadnought') weather = 'storm'
-      if (e.team === 'player' || (state.detectedByPlayer.has(e.id) &&
-        shipInViewport(e, view.project(e.pos.x, e.pos.y), view.iso.scale, width, height))) {
+      if (e.team === 'player' ? inFront(e) : state.detectedByPlayer.has(e.id) && inView(e)) {
         ships.push(e)
       }
     } else if (e.kind === 'projectile' && !e.destroyed && canSeePosition(e.pos)) {

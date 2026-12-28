@@ -5,6 +5,22 @@ import type { ShipEntity } from '../simulation/types'
 
 export type WorldToScreen = (x: number, y: number) => [number, number]
 
+/** A true waterline transform for a perspective view. Ship space is
+ * (forward, starboard, up), while the world scene has north along +Y. */
+export function setShipWorldPose(group: THREE.Group, ship: Pick<ShipEntity, 'pos' | 'angle' | 'damageControl'>) {
+  const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
+  group.matrixAutoUpdate = false
+  group.position.set(ship.pos.x, -ship.pos.y, 0)
+  group.matrix.set(
+    c, -s, 0, group.position.x,
+    -s, -c, 0, group.position.y,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  )
+  if ((ship.damageControl?.flood ?? 0) > 0) group.matrix.multiply(new THREE.Matrix4().makeRotationX(0.16))
+  group.matrixWorldNeedsUpdate = true
+}
+
 /** Local +X is the bow. Canvas Y points down; Three.js Y points up.
  * Derive both ground axes from the supplied world projection so hulls, movement
  * and waterline attachments share one coordinate conversion.

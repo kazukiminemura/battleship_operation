@@ -1,4 +1,5 @@
 import { roundRect } from './canvas-utils'
+import type { ChaseCamera } from './chase-camera'
 import { specialShot, visualTrace } from './attack-style'
 import { drawProjectedTrace } from './energy-traces'
 import { isAnchoredMine, mineKind } from '../simulation/mines'
@@ -9,7 +10,7 @@ import type { ProjectileEntity } from '../simulation/types'
 import { worldUnitsPerMetre, type ShipShapeClass } from '../data/ship-dimensions'
 import { caliberMm, drawMunition, drawExhaust, drawBubbleWake, isLightGun, munitionDimensions } from './munition-art'
 
-export interface ProjectionContext { scale: number, tiltFactor?: number }
+export interface ProjectionContext { scale: number, tiltFactor?: number, chase?: ChaseCamera }
 export type WorldToScreen = (wx: number, wy: number) => [number, number]
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
@@ -46,9 +47,15 @@ export function projectileVisualPoint(iso: ProjectionContext, w2s: WorldToScreen
   const p = clamp01(progress)
   const elapsed = proj.initialLifetime - proj.lifetime
   const dt = p * proj.initialLifetime - elapsed
-  const [sx, sy] = w2s(proj.pos.x + proj.vel.x * dt, proj.pos.y + proj.vel.y * dt)
-  const heightPx = (proj.weaponType === 'torpedo' && isDepthCharge(proj.weaponId)
-    ? chargeHeight(proj, p) : Math.max(0, altitude(proj, p))) * iso.scale
+  const x = proj.pos.x + proj.vel.x * dt, y = proj.pos.y + proj.vel.y * dt
+  const [sx, sy] = w2s(x, y)
+  const height = proj.weaponType === 'torpedo' && isDepthCharge(proj.weaponId)
+    ? chargeHeight(proj, p) : Math.max(0, altitude(proj, p))
+  if (iso.chase) {
+    const [hx, hy] = iso.chase.project(x, y, height)
+    return { sx, sy, hx, hy, heightPx: sy - hy }
+  }
+  const heightPx = height * iso.scale
   return { sx, sy, hx: sx, hy: sy - heightPx, heightPx }
 }
 

@@ -8,6 +8,7 @@ interface InputFeedback {
   onSpeedChanged?: (direction: 'up' | 'down') => void
   onZoomIn?: () => void
   onZoomOut?: () => void
+  canZoomAt?: (x: number, y: number) => boolean
   canFireAt?: (x: number, y: number) => boolean
   onTouchTurn?: () => void
   touchTurnAt?: (x: number, y: number) => 'left' | 'right' | undefined
@@ -17,7 +18,6 @@ export class InputAdapter {
   private commands: Command[] = []
   private keys = new Set<string>()
   private weaponMode: WeaponMode = -1
-  private aimPoint: Vec3 | null = null
   private canvas: HTMLCanvasElement
   private renderer: CanvasRenderer
   private feedback: InputFeedback
@@ -39,7 +39,13 @@ export class InputAdapter {
   }
 
   getAimPoint(): Vec3 | null {
-    return this.aimPoint ? { ...this.aimPoint } : null
+    // A stationary pointer can still move over the sea as the camera turns.
+    if (!this.pointer || this.weaponMode < 0) return null
+    const rect = this.canvas.getBoundingClientRect()
+    const x = this.pointer.x - rect.left, y = this.pointer.y - rect.top
+    if (this.feedback.canFireAt && !this.feedback.canFireAt(x, y)) return null
+    const [wx, wy] = this.renderer.s2w(x, y)
+    return { x: wx, y: wy, z: 0 }
   }
 
   setSuspended(suspended: boolean): void {
@@ -54,7 +60,6 @@ export class InputAdapter {
     this.fireTouch = null
     this.helmTouch = null
     this.pointer = null
-    this.aimPoint = null
   }
 
   private turnAt(e: PointerEvent) {
@@ -78,22 +83,19 @@ export class InputAdapter {
 
     this.fireHeld = false
     if (e.type === 'pointercancel') this.commands = this.commands.filter(command => command.type !== 'fire.slot')
-    if (e.pointerType === 'touch' || e.type !== 'pointerup') {
-      this.pointer = null
-      this.aimPoint = null
-    }
+    if (e.pointerType === 'touch' || e.type !== 'pointerup') this.pointer = null
   }
 
   private bindEvents(): void {
     this.canvas.addEventListener('wheel', (e) => {
       if (this.suspended || !e.deltaY || e.altKey) return
       const rect = this.canvas.getBoundingClientRect()
-      if (this.feedback.canFireAt && !this.feedback.canFireAt(e.clientX - rect.left, e.clientY - rect.top)) return
+      const canZoom = this.feedback.canZoomAt ?? this.feedback.canFireAt
+      if (canZoom && !canZoom(e.clientX - rect.left, e.clientY - rect.top)) return
       const zoom = e.deltaY < 0 ? this.feedback.onZoomIn : this.feedback.onZoomOut
       if (!zoom) return
       e.preventDefault()
       zoom()
-      this.updateAim()
     }, { passive: false })
 
     window.addEventListener('keydown', (e) => {
@@ -104,10 +106,7 @@ export class InputAdapter {
       const zoom = zoomIn ? this.feedback.onZoomIn : zoomOut ? this.feedback.onZoomOut : undefined
       if (zoom) {
         e.preventDefault()
-        if (!e.repeat) {
-          zoom()
-          this.updateAim()
-        }
+        if (!e.repeat) zoom()
         return
       }
       if (e.ctrlKey || e.metaKey) return
@@ -154,7 +153,6 @@ export class InputAdapter {
         if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) this.fireHeld = false
       }
       this.pointer = { x: e.clientX, y: e.clientY }
-      this.updateAim()
     })
 
     this.canvas.addEventListener('pointerleave', e => this.releasePointer(e))
@@ -172,12 +170,10 @@ export class InputAdapter {
         if (this.fireHeld) return
       } else if (e.isPrimary === false || this.fireTouch !== null) return
       this.pointer = { x: e.clientX, y: e.clientY }
-      this.updateAim()
-      if (!this.aimPoint) return
+      // Preserve a brief tap between simulation ticks.
+      if (!this.queueAim('fire.slot')) return
       if (e.pointerType === 'touch') this.fireTouch = e.pointerId
       this.fireHeld = true
-      // Preserve a brief tap between simulation ticks.
-      this.queueAim('fire.slot')
     })
     window.addEventListener('pointerup', e => this.releasePointer(e))
     window.addEventListener('pointercancel', e => this.releasePointer(e))
@@ -185,27 +181,21 @@ export class InputAdapter {
       // Pointer gestures are handled above; keep assistive/synthetic clicks.
       if (this.suspended || e.detail !== 0) return
       this.pointer = { x: e.clientX, y: e.clientY }
-      this.updateAim()
       this.queueAim('fire.slot')
     })
-  }
-
-  private updateAim(): void {
-    if (!this.pointer || this.weaponMode < 0) return
-    const rect = this.canvas.getBoundingClientRect()
-    const x = this.pointer.x - rect.left, y = this.pointer.y - rect.top
-    if (this.feedback.canFireAt && !this.feedback.canFireAt(x, y)) { this.aimPoint = null; return }
-    const [wx, wy] = this.renderer.s2w(x, y)
-    this.aimPoint = { x: wx, y: wy, z: 0 }
   }
 
   private weaponIndex(slot: number): number {
     return this.feedback.weaponIndex?.(slot) ?? slot
   }
 
-  private queueAim(type: 'aim.slot' | 'fire.slot'): void {
+  private queueAim(type: 'aim.slot' | 'fire.slot'): boolean {
+    const target = this.getAimPoint()
+    if (!target) return false
     const value = this.weaponIndex(this.weaponMode)
-    if (this.aimPoint && value >= 0) this.commands.push({ tick: 0, actorId: 'ship.player', type, value, target: { ...this.aimPoint } })
+    if (value < 0) return false
+    this.commands.push({ tick: 0, actorId: 'ship.player', type, value, target })
+    return true
   }
 
   selectWeaponMode(weaponMode: WeaponMode): void {
@@ -215,7 +205,6 @@ export class InputAdapter {
     this.commands = this.commands.filter(command => command.type !== 'fire.slot')
     this.weaponMode = weaponMode
     this.feedback.onWeaponSelected?.(weaponMode)
-    this.updateAim()
   }
 
   clearWeaponSelection(): void {
@@ -223,7 +212,6 @@ export class InputAdapter {
     this.weaponMode = -1
     this.fireHeld = false
     this.fireTouch = null
-    this.aimPoint = null
     this.commands = this.commands.filter(command => command.type !== 'fire.slot')
     this.feedback.onWeaponSelected?.(-1)
   }
@@ -247,9 +235,7 @@ export class InputAdapter {
 
   pollCommands(tick: number): Command[] {
     if (this.suspended) return []
-    // Reproject a stationary pointer as the camera follows the moving ship.
-    this.updateAim()
-    if (this.aimPoint && !this.commands.some(c => c.type === 'fire.slot')) {
+    if (!this.commands.some(c => c.type === 'fire.slot')) {
       this.queueAim(this.fireHeld ? 'fire.slot' : 'aim.slot')
     }
     const cmds: Command[] = []

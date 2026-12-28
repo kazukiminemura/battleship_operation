@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { armamentPrice } from './armament-cost'
+import { availableSlot, weaponSlotItems } from './weapon-slots'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { isSharedDeckPart } from './design-area'
 import { footprintLabel, PartSymbol } from './PartDrawing'
 import type { calcStats } from './data'
-import { calculateHLGStats, hlgGridSpec, modelRestriction, placementRotation, HLG_PART_BY_ID, type HLGCell, type HLGDesign, type HLGPartDefinition, type HLGRotation } from './hlg-system'
+import { calculateHLGStats, hlgGridSpec, modelRestriction, placementRotation, slotBarrels, HLG_PART_BY_ID, type HLGCell, type HLGDesign, type HLGPartDefinition, type HLGRotation } from './hlg-system'
 import { makePlacementComponents } from './design-placement'
 import { returnNuclearFunnels } from './funnel-stock'
 import { VitalPartBadge } from './VitalPartGuide'
@@ -105,15 +106,17 @@ export function PartShortcuts({ hull, design, machinery, areaParts, selectedId, 
   const choices = useMemo(() => {
     const structures = areaParts.filter(part => machinery || isSharedDeckPart(part.category)).map(part => ({
       part, label: part.name, hint: part.engineType || isSharedDeckPart(part.category) ? `${footprintLabel(part)}マス　${part.weight}t` : part.weight + ' t',
-      role: null, result: undefined, added: undefined, price: '',
+      role: null, result: undefined, added: undefined, price: undefined,
     }))
     if (machinery) return structures
+    const slots = weaponSlotItems(design)
     const weapons = options.map(([role, label, hint]) => {
       const result = stats.canDeploy ? quickOutfit(hull, design, role, true, areaParts) : undefined
       const added = result && 'added' in result ? result.added : undefined
       // A bare hull can still accept parts even when automatic outfitting is unavailable.
       const part = HLG_PART_BY_ID[added?.partId ?? starterPartId(role)]!
-      const price = '単価 ' + armamentPrice(part, added?.barrels ?? 1).toLocaleString('ja-JP')
+      const barrels = added?.barrels ?? slotBarrels(design, part, availableSlot(slots, part) ?? undefined)
+      const price = '単価 ' + armamentPrice(part, barrels).toLocaleString('ja-JP')
       return { part, label, hint, role, result, added, price }
     })
     return [...weapons, ...structures]
@@ -122,22 +125,22 @@ export function PartShortcuts({ hull, design, machinery, areaParts, selectedId, 
     <section className="sd-quick" aria-label="部品の追加">
       <h3>部品を選ぶ <small>自動で1基</small></h3>
       <div className="sd-quick-choices">
-        {choices.map(({ part, label, hint, role, result, added, price }) => (
+        {choices.map(({ part, label, hint, role, result, added, price: description = hint }) => (
           <div key={role ?? part.partId} className="sd-quick-row">
             <button type="button" className="sd-block" aria-pressed={selectedId === part.partId}
-              aria-label={label + 'を配置'} aria-description={price || hint} title={part.name + ' ／ ' + hint}
+              aria-label={label + 'を配置'} aria-description={description} title={part.name + ' ／ ' + hint}
               onPointerDown={event => onPick(part, event, added?.mountHeight, added?.weaponSlot)}
               onClick={() => onPick(part, undefined, added?.mountHeight, added?.weaponSlot)}>
               <PartSymbol part={part} />
               <b>{label}</b><small>{previewPart === part && cell
                 ? <SpeedPreview hull={hull} design={design} part={part} cell={cell} current={stats.speed} />
-                : <><VitalPartBadge part={part} />{price || hint}</>}</small>
+                : <><VitalPartBadge part={part} />{description}</>}</small>
             </button>
             <button type="button" className="sd-one" disabled={!!role && !result}
               onPointerEnter={() => part.engineType && setPreviewPart(part)} onPointerLeave={() => setPreviewPart(null)}
               onFocus={() => part.engineType && setPreviewPart(part)} onBlur={() => setPreviewPart(null)}
               data-placement-action="" onClick={() => role ? result && onAdd(role, result) : onAddPart(part)}
-              aria-label={label + 'を1基追加'} aria-description={price || hint} title={label + 'を自動で1基追加'}>＋</button>
+              aria-label={label + 'を1基追加'} aria-description={description} title={label + 'を自動で1基追加'}>＋</button>
           </div>
         ))}
       </div>
