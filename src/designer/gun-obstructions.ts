@@ -3,7 +3,9 @@ import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import { firingArcForWeapon, isDirectionWithinFiringArc } from '../game/simulation/firing-arcs'
 import { gunBlocksShot } from '../game/simulation/gun-line-of-fire'
 import { cellToMount, gunClearance } from './gun-clearance'
-import { HLG_PART_BY_ID, hlgGridSpec, type HLGDesign } from './hlg-system'
+import { HLG_PART_BY_ID } from './hlg-parts'
+import { hlgGridSpec } from './hlg-grid'
+import type { HLGDesign } from './hlg-types'
 
 /** Check the bore and secondary longitudinal coverage at the design orientation, before any combat traverse. */
 export function gunObstructions(hull: HullCatalogEntry, design: HLGDesign) {

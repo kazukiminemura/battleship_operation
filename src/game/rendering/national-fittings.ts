@@ -84,6 +84,13 @@ export function hasFlightDeck(hull: HullCatalogEntry) {
   return runwayEnd(hull) !== undefined
 }
 
+// Prototype breakwaters and boats require a continuous surface deck.
+export function supportsDeckFittings(hull: HullCatalogEntry) {
+  if (!hull.national) return true
+  return !hasFlightDeck(hull) && hull.national.family !== '潜水艦' &&
+    !hull.name.includes('双胴') && !hull.name.includes('アヒル') && !bowDrill(hull)
+}
+
 export function enemyDeckLayout(hull: HullCatalogEntry) {
   const family = enemyFittings[hull.templateId]?.family
   if (family === '潜水艦' || family === '潜水空母') return 'submarine'

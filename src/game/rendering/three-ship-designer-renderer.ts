@@ -19,7 +19,7 @@ import type { DesignedStructure, DesignedWeapon } from '../data/ship-design-layo
 import type { HullCatalogEntry } from '../data/hull-catalog'
 import { addWeapon, shipFrame, MATERIALS, MOUNT_LENGTH_SCALE, MOUNT_BEAM_SCALE } from './weapon-model'
 import { spinDrill } from './drill-rotation'
-import { enemyDeckLayout, finishedHull, flightDeckHeight, hasFlightDeck } from './national-fittings'
+import { enemyDeckLayout, finishedHull, flightDeckHeight, hasFlightDeck, supportsDeckFittings } from './national-fittings'
 
 export interface ShipDesignerPreviewConfig {
   hull: HullCatalogEntry
@@ -304,7 +304,7 @@ export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
     } else addWeapon(ship, weapon, frame)
   }
 
-  if (config.structures && !config.hull.national && shape !== 'yukimura' && !layout) addDeckFittings(ship, frame)
+  if (config.structures && shape !== 'yukimura' && !layout && supportsDeckFittings(config.hull)) addDeckFittings(ship, frame)
   if (config.refits?.length) {
     const fittings = buildRefitModel(config)
     if (fittings.children.length) ship.add(fittings)

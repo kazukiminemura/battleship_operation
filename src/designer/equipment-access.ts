@@ -1,5 +1,4 @@
 import { hullById } from '../game/data/hull-catalog'
-import { prototypeBatteries } from '../game/data/default-armament'
 import { defaultHLGDesign, type HLGDesign } from './hlg-system'
 import { weaponModels } from '../game/data/weapon-branches'
 import { gunConditions } from '../game/data/gun-research'
@@ -52,7 +51,7 @@ export function neededResearch(partId: string, ship: PlayerShipType, p: Campaign
 // Count mounts as well as tubes so a player cannot split one turret into two.
 export function designResearchLocks(design: HLGDesign, progress: CampaignProgress, standard?: HLGDesign) {
   const hull = hullById.get(design.hullTemplateId)
-  const allowance = hull && prototypeBatteries[hull.templateId]
+  const allowance = hull
     ? (standard?.hullTemplateId === hull.templateId ? standard : defaultHLGDesign(hull)).components : []
   return [...new Set(design.components.map(c => c.partId))].flatMap(id => {
     const requirement = neededResearch(id, design.shipClass, progress)

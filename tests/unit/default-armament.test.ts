@@ -18,12 +18,11 @@ import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 import { designLayoutFromHLG, normalizeHLGDesign, defaultHLGDesign, validateHLGDesign, calculateHLGStats, hlgDesignToLoadout, previewWeaponsFromHLG, HLG_PART_BY_ID, findNearestValidCell, hlgGridSpec } from '../../src/designer/hlg-system'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
-const expected = { destroyer: 10, cruiser: 11, battleship: 12 }
 const prototypes: Record<string, { count: number; bridge: string }> = {
   [LIGHT_CRUISER_ID]: { count: 14, bridge: 'part.bridge.ca' },
   'hull.cruiser.player': { count: 17, bridge: 'part.bridge.ca' },
   'hull.battleship.basic': { count: 19, bridge: 'part.bridge.bb' },
-  [YUKIMURA_ID]: { count: 19, bridge: 'part.bridge.bb' },
+  [PROTOTYPE_HULLS.destroyer]: { count: 10, bridge: 'part.bridge.dd' },
 }
 const barrels = { destroyer: 1, cruiser: 2, battleship: 3 }
 describe('complete standard armament', () => {
@@ -110,23 +109,21 @@ describe('complete standard armament', () => {
 
   it('fits all selectable hulls without overlap or lost weapon mounts', () => {
     for (const hull of HULL_CATALOG) {
+      const reference = hull.templateId === LIGHT_CRUISER_ID ? LIGHT_CRUISER_ID : PROTOTYPE_HULLS[hull.shipType]
       const design = defaultHLGDesign(hull)
       expect(design.components.map(c => c.partId)).toEqual(expect.arrayContaining([
-        prototypes[hull.templateId]?.bridge ?? 'part.bridge.dd', 'part.boiler.light', 'part.turbine.light',
+        prototypes[reference]!.bridge, 'part.boiler.light', 'part.turbine.light',
       ]))
       expect(validateHLGDesign(hull, design), hull.templateId).toEqual([])
-      expect(previewWeaponsFromHLG(hull, design), hull.templateId).toHaveLength(prototypes[hull.templateId]?.count ?? expected[hull.shipType])
+      expect(previewWeaponsFromHLG(hull, design), hull.templateId).toHaveLength(prototypes[reference]!.count)
       const stats = calculateHLGStats(hull, design)
       expect(stats.canDeploy, hull.templateId).toBe(true)
       expect(stats.totalWeight, hull.templateId).toBeLessThanOrEqual(stats.maxWeight)
       const actual = hlgDesignToLoadout(hull, design)
-      const standard = getDefaultLoadout(hull.shipType, hull.templateId)
+      const standard = getDefaultLoadout(hull.shipType, reference)
       const tubes = previewWeaponsFromHLG(hull, design).filter(w => w.id === 'weapon.torpedo.533mm.basic')
-      if (prototypes[hull.templateId]) expect(tubes).toHaveLength(0)
-      else expect(tubes.length).toBeGreaterThan(0)
-      // Legacy 533 mm racks use 0/180 for the opposed cruiser broadsides.
-      if (hull.shipType === 'cruiser' && tubes.length) expect(tubes.map(w => w.rotation)).toEqual([0, 180])
-      else expect(tubes.every(w => w.rotation === 90 || w.rotation === 270)).toBe(true)
+      expect(tubes).toHaveLength(hull.shipType === 'destroyer' ? 2 : 0)
+      expect(tubes.every(w => w.rotation === 90 || w.rotation === 270)).toBe(true)
       expect(actual.flatMap(w => w.mounts?.map(m => m.mountHeight))).toEqual(standard.flatMap(w => w.mounts?.map(m => m.mountHeight)))
       expect(actual.map(w => [w.id, w.mounts?.length, w.mounts?.map(m => m.barrels)])).toEqual(standard.map(w => [w.id, w.mounts?.length, w.mounts?.map(m => m.barrels)]))
     }

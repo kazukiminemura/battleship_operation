@@ -1,5 +1,5 @@
 import { TEST_SHIP_ID, TEST_SHIP } from '../data/debug-batteries'
-import { PROTOTYPE_HULLS } from '../data/default-armament'
+import { PROTOTYPE_HULLS, prototypeForHull, YUKIMURA_ID } from '../data/default-armament'
 import { gunMountGeometry, DESIGN_CELL_METERS } from '../data/gun-mount-geometry'
 import { HAYATE_HULL, HAYATE_ID } from '../data/hayate'
 import * as THREE from 'three'
@@ -72,8 +72,12 @@ function hullEntryForShip(ship: ShipEntity): HullCatalogEntry {
 }
 
 function bridgeMountForHull(hull: HullCatalogEntry) {
-  if (hull.templateId === PROTOTYPE_HULLS.battleship) return { x: 0, y: -.08 }
-  if (hull.templateId === PROTOTYPE_HULLS.cruiser) return { x: 0, y: -.16, compactFunnels: true }
+  // Only a stock player design without a saved tower needs the prototype's
+  // clearance around its gun mounts. AI and special ships retain their own kit.
+  const prototype = hullById.has(hull.templateId) && hull.templateId !== YUKIMURA_ID
+    ? prototypeForHull(hull.shipType, hull.templateId) : undefined
+  if (prototype === PROTOTYPE_HULLS.battleship) return { x: 0, y: -.08 }
+  if (prototype === PROTOTYPE_HULLS.cruiser) return { x: 0, y: -.16, compactFunnels: true }
   if (hull.shipType === 'destroyer') return { x: 0, y: -0.20 }
   if (hull.shipType === 'cruiser') return { x: 0, y: -.102 }
   return { x: 0, y: hull.templateId === 'hull.enemy.boss.dreadnought' ? -.103 : -.04 }

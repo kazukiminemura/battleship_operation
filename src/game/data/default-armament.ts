@@ -1,3 +1,4 @@
+import nationalHulls from './national-hulls.json'
 import type { PlayerShipType } from './masterdata'
 
 export interface StandardMount { x: number; y: number; barrels: number; mountHeight: number; rotation?: 0 | 90 | 180 | 270 }
@@ -68,6 +69,14 @@ function tubes(y: number): StandardMount[] {
 
 export const LIGHT_CRUISER_ID = 'hull.cruiser.light'
 export const YUKIMURA_ID = 'hull.bb.yukimura'
+
+// Light and heavy cruisers share the same combat class but have different factory equipment.
+const lightCruisers = new Set([LIGHT_CRUISER_ID, ...nationalHulls
+  .filter(row => row.family === '軽巡洋艦').map(row => 'hull.national.' + row.id)])
+
+export function prototypeForHull(shipType: PlayerShipType, templateId: string): string {
+  return lightCruisers.has(templateId) ? LIGHT_CRUISER_ID : PROTOTYPE_HULLS[shipType]
+}
 
 // Factory weapons belong to their hulls. They are not global starter unlocks.
 export const prototypeBatteries: Partial<Record<string, { id: string; positions: StandardMount[] }[]>> = {

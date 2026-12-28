@@ -1,4 +1,4 @@
-import { prototypeBatteries } from '../game/data/default-armament'
+import { prototypeBatteries, prototypeForHull } from '../game/data/default-armament'
 import { starterLoadout } from '../game/data/weapon-catalog'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { HLG_PARTS, HLG_PART_BY_ID, isTorpedoRack, mountCount, type HLGDesign, type HLGPartDefinition } from './hlg-system'
@@ -42,7 +42,8 @@ function inventory(design: HLGDesign, includeLegacy = false) {
   }
   // Previously supplied guns and tubes remain in the hull's inventory after
   // refitting the factory preset, including those in old saved blueprints.
-  if (includeLegacy && prototypeBatteries[design.hullTemplateId]) {
+  // Destroyers already carry the starter weapons. Don't grant a second set.
+  if (includeLegacy && prototypeBatteries[prototypeForHull(design.shipClass, design.hullTemplateId)]) {
     for (const weapon of starterLoadout(design.shipClass)) {
       const part = HLG_PART_BY_ID['part.weapon.' + weapon.id]!
       for (const mount of weapon.mounts ?? []) addMount(part, mount.barrels)

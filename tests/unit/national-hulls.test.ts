@@ -1,10 +1,12 @@
 import { expect, it, vi } from 'vitest'
+import { gunObstructions } from '../../src/designer/gun-obstructions'
 import { calculateHLGStats, defaultHLGDesign, designLayoutFromHLG, hlgDesignToLoadout } from '../../src/designer/hlg-system'
 import { availableHulls, developNationalHull, restoreNationalHulls } from '../../src/game/campaign/hull-research'
 import { developShip } from '../../src/game/campaign/ship-research'
 import { initialProgress, MAX_LEVEL, researchCost } from '../../src/game/campaign/progress'
 import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
-import { ALL_HULLS, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
+import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS } from '../../src/game/data/default-armament'
+import { ALL_HULLS, NATIONAL_HULLS, hullById } from '../../src/game/data/hull-catalog'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { SHIP_SHAPES } from '../../src/game/data/ship-dimensions'
 import { combatShipPreviewConfig } from '../../src/game/rendering/combat-ship-config'
@@ -66,9 +68,17 @@ it('charges each national hull at its displayed price within the final research 
 })
 
 it('launches all national designs with their own hull, armament and performance', () => {
+  const kit = (design: ReturnType<typeof defaultHLGDesign>) =>
+    design.components.map(c => [c.partId, c.barrels, c.mountHeight, c.weaponSlot, c.auxSlot])
+  const kits = new Map([...Object.values(PROTOTYPE_HULLS), LIGHT_CRUISER_ID].map(id =>
+    [id, kit(defaultHLGDesign(hullById.get(id)!))]))
   const failures: string[] = []
   for (const hull of NATIONAL_HULLS) {
     const design = defaultHLGDesign(hull)
+    const reference = hull.national.family === '軽巡洋艦' ? LIGHT_CRUISER_ID : PROTOTYPE_HULLS[hull.shipType]
+    expect(kit(design), hull.templateId).toEqual(kits.get(reference))
+    const blocked = [...gunObstructions(hull, design).values()]
+    expect(blocked.filter(entry => !entry.gun.secondary), hull.templateId).toEqual([])
     const stats = calculateHLGStats(hull, design)
     const layout = designLayoutFromHLG(hull, design)
     const loadout = hlgDesignToLoadout(hull, design)

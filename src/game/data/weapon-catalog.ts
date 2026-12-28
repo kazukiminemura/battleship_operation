@@ -1,7 +1,7 @@
 import type { PlayerShipType, WeaponTemplate } from './masterdata'
 import { specifications } from './extended-weapons'
 import { WEAPON_SHOP } from './weapon-shop'
-import { DEFAULT_ARMAMENT, destroyerPrototype, PROTOTYPE_HULLS, prototypeBatteries, type StarterBattery, type StandardMount } from './default-armament'
+import { DEFAULT_ARMAMENT, destroyerPrototype, PROTOTYPE_HULLS, prototypeForHull, prototypeBatteries, type StarterBattery, type StandardMount } from './default-armament'
 import { weaponBearing } from './gun-mount-geometry'
 import { firingArcForWeapon } from '../simulation/firing-arcs'
 
@@ -31,8 +31,9 @@ export const starterWeapons = {
 export const PLAYER_AMMO_MULTIPLIER = 3
 
 export function getDefaultLoadout(shipType: PlayerShipType, templateId = PROTOTYPE_HULLS[shipType]): WeaponTemplate[] {
-  if (templateId === PROTOTYPE_HULLS.destroyer) return destroyerPrototype.map(mountStarterBattery)
-  const batteries = prototypeBatteries[templateId]
+  const prototype = prototypeForHull(shipType, templateId)
+  if (prototype === PROTOTYPE_HULLS.destroyer) return destroyerPrototype.map(mountStarterBattery)
+  const batteries = prototypeBatteries[prototype]
   if (batteries) return batteries.map(({ id, positions }, index) => {
     const weapon = specifications.get(id)
     if (!weapon) throw new Error('Unknown prototype weapon: ' + id)

@@ -1,5 +1,7 @@
+import { defaultHLGDesign } from '../../designer/hlg-layout'
+import { designLayoutFromHLG, hlgDesignToLoadout, towerMountFromHLG } from '../../designer/hlg-loadout'
 import { systemRatings } from './system-ratings'
-import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, YUKIMURA_ID } from './default-armament'
+import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, prototypeForHull, YUKIMURA_ID } from './default-armament'
 import { coastalBatteries } from './coastal-battery'
 import { enemyClasses, gradePatrol } from './enemy-classes'
 import { enemyFormation, type Opening } from './enemy-formation'
@@ -18,7 +20,7 @@ import { MAX_WEAPON_SLOTS, type BuildingEntity, type ShipEntity, type CombatStat
 import { naturalCoastline } from './coastlines'
 import { hullById, NATIONAL_HULLS } from './hull-catalog'
 import shipTemplates from './ships.json'
-import { getDefaultLoadout, mountedWeapon } from './weapon-catalog'
+import { getDefaultLoadout, mountedWeapon, starterLoadout } from './weapon-catalog'
 import { specifications } from './extended-weapons'
 import type { ShipDesignLayout } from './ship-design-layout'
 import { KNOTS_PER_UNIT, WORLD_SIZE } from '../simulation/movement'
@@ -108,7 +110,7 @@ const DEBUG_MAP_OBSTACLES: MapObstacle[] = [
 ]
 
 function testShipWeapons(): WeaponTemplate[] {
-  const weapons = getDefaultLoadout('battleship', TEST_SHIP_ID).map((weapon, slot) => ({ ...weapon, ...debugBatteries[slot] }))
+  const weapons = starterLoadout('battleship').map((weapon, slot) => ({ ...weapon, ...debugBatteries[slot] }))
   // Keep the first five keys and clear the funnel and its AA gallery.
   const rapid = specifications.get('weapon.secondary.research.laser')!
   const mounts = [{ x: 0, y: .38, barrels: 1, mountHeight: 6 }]
@@ -259,6 +261,14 @@ export function createInitialState(
   const entities = new Map<string, Entity>()
   const playerShip = makePlayerShip(playerType, stage.deployment, customTemplateId)
   const armoredShip = armorBonus > 0 ? applyArmorBonus(playerShip, armorBonus) : playerShip
+  // Direct sorties also need the fitted positions, especially around flight decks.
+  const hull = customTemplateId && !customLoadout ? hullById.get(customTemplateId) : undefined
+  if (hull && hull.templateId !== prototypeForHull(hull.shipType, hull.templateId)) {
+    const design = defaultHLGDesign(hull)
+    customLoadout = hlgDesignToLoadout(hull, design)
+    designLayout = designLayoutFromHLG(hull, design)
+    towerMount = towerMountFromHLG(hull, design)
+  }
   const finalPlayer = customLoadout
     ? {
       ...armoredShip, weapons: customLoadout.map(makeWeaponState), towerMount,

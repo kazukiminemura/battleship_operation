@@ -340,18 +340,18 @@ export function preparePlacement(
   }
 }
 
-export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, preferred: HLGCell, rotation?: HLGRotation, weaponSlot = nextAvailableWeaponSlot(design.components), mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot), factoryGallery = false): HLGCell | null {
+export function findNearestValidCell(hull: HullCatalogEntry, design: HLGDesign, part: HLGPartDefinition, preferred: HLGCell, rotation?: HLGRotation, weaponSlot = nextAvailableWeaponSlot(design.components), mountHeight = 0, barrels = slotBarrels(design, part, weaponSlot), factoryGallery = false, searchRadius = 24): HLGCell | null {
   const spec = hlgGridSpec(hull)
   if (part.category === 'aux') return null
   const clamped = { c: clamp(preferred.c, 0, spec.cols - 1), r: clamp(preferred.r, 0, spec.rows - 1) }
   const candidates: HLGCell[] = []
   // Saved machinery can be farther than the normal search radius from midships.
   const machinery = isMachinery(part.category) || part.category === 'bridge'
-  const radius = machinery ? spec.rows : 24
+  const radius = machinery ? spec.rows : searchRadius
   for (let r = Math.max(0, clamped.r - radius); r <= Math.min(spec.rows - 1, clamped.r + radius); r++) {
     if (machinery && !hlgCellZones(hull, { c: spec.centerC, r }).some(zone =>
       (zone === 'mid' || zone === 'aft') && part.allowedZones.includes(zone))) continue
-    for (let c = Math.max(0, clamped.c - 24); c <= Math.min(spec.cols - 1, clamped.c + 24); c++) {
+    for (let c = Math.max(0, clamped.c - searchRadius); c <= Math.min(spec.cols - 1, clamped.c + searchRadius); c++) {
       candidates.push({ c, r })
     }
   }

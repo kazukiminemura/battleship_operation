@@ -172,13 +172,9 @@ describe('freeform ship design system', () => {
 
   it.each(HULL_CATALOG)('fits the specified upperworks and light propulsion on $templateId', hull => {
     const design = defaultHLGDesign(hull)
-    const battleshipOutfit = ['hull.battleship.basic', 'hull.bb.yukimura'].includes(hull.templateId)
-    const upperworks = hull.templateId === 'hull.cruiser.player'
-      ? ['part.bridge.ca', 'part.funnel.large']
-      : hull.templateId === 'hull.cruiser.light' ? ['part.bridge.ca', 'part.funnel.small.6']
-      : battleshipOutfit
-        ? ['part.bridge.bb', 'part.funnel.large']
-        : ['part.bridge.dd', hull.shipType === 'destroyer' ? 'part.funnel.small' : 'part.funnel.large']
+    const upperworks = hull.shipType === 'destroyer' ? ['part.bridge.dd', 'part.funnel.small']
+      : hull.shipType === 'battleship' ? ['part.bridge.bb', 'part.funnel.large']
+      : ['part.bridge.ca', hull.templateId === 'hull.cruiser.light' ? 'part.funnel.small.6' : 'part.funnel.large']
     expect(design.components.filter(c => c.category !== 'weapon').map(c => c.partId).sort()).toEqual([
       'part.aux.acoustic', 'part.aux.radar', 'part.boiler.light', ...upperworks, 'part.turbine.light',
     ])

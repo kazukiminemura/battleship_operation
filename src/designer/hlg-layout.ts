@@ -1,7 +1,8 @@
+import { clearFactoryLanes } from './factory-lanes'
 import { allowsSmallFunnel } from '../game/data/exhaust'
 import { funnelShape } from '../game/data/funnel-shape'
 import { factorySection } from '../game/data/yamato-aa'
-import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, YUKIMURA_ID } from '../game/data/default-armament'
+import { LIGHT_CRUISER_ID, PROTOTYPE_HULLS, prototypeForHull } from '../game/data/default-armament'
 import { isMachinery, isSharedDeckPart } from './design-area'
 import { starterSensors } from '../game/data/equipment-series'
 import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
@@ -27,7 +28,7 @@ function mountCell(spec: HLGGridSpec, y: number, x = 0): HLGCell {
 
 export function defaultHLGDesign(hull: HullCatalogEntry, preset: 'factory' | 'starter' = 'factory'): HLGDesign {
   const spec = hlgGridSpec(hull)
-  const parts = defaultPartsForHull(hull, preset === 'factory' ? hull.templateId : undefined)
+  const parts = defaultPartsForHull(hull, preset === 'factory' ? prototypeForHull(hull.shipType, hull.templateId) : undefined)
   const design = blankDesign(hull)
   const { components } = design
   for (const item of parts) {
@@ -46,6 +47,9 @@ export function defaultHLGDesign(hull: HullCatalogEntry, preset: 'factory' | 'st
   starterSensors.forEach((id, auxSlot) => {
     components.push({ ...makeComponent(HLG_PART_BY_ID[id]!, { c: 0, r: 0 }, 0), auxSlot })
   })
+  // Factory IDs must also be reproducible when a mission starts without a saved design.
+  components.forEach((part, i) => { part.instanceId = 'factory.' + i })
+  if (preset === 'factory' && hull.national) clearFactoryLanes(hull, design)
   return design
 }
 
@@ -203,6 +207,8 @@ function addStandardWeapons(hull: HullCatalogEntry, spec: HLGGridSpec, design: H
       const preferred = mountCell(spec, mount.y, mount.x)
       const facing = entry.rotation
       const cell = findNearestValidCell(hull, design, part, preferred, facing, slot, entry.mountHeight, entry.barrels)
+        // Flight decks can displace an entire battery beyond the local placement radius.
+        ?? findNearestValidCell(hull, design, part, preferred, facing, slot, entry.mountHeight, entry.barrels, false, Math.max(spec.cols, spec.rows))
       if (!cell) throw new Error(`Standard armament does not fit ${hull.templateId}: ${part.name}`)
       components.push({ ...makeComponent(part, cell, facing ?? placementRotation(spec, part, cell), slot), barrels: entry.barrels, mountHeight: entry.mountHeight })
     }
@@ -257,7 +263,7 @@ function defaultPartsForHull(hull: HullCatalogEntry, templateId?: string): Array
     { partId: 'part.funnel.large', y: .055 },
     ...lightMachinery(.055, .23),
   ]
-  if (templateId === PROTOTYPE_HULLS.battleship || templateId === YUKIMURA_ID) return [
+  if (templateId === PROTOTYPE_HULLS.battleship) return [
     { partId: 'part.bridge.bb', y: -.08 },
     { partId: 'part.funnel.large', y: .19 },
     ...lightMachinery(.115, .23),

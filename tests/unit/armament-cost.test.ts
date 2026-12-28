@@ -3,7 +3,7 @@ import { armamentQuote, armamentPrice, armamentStock, buyArmaments, tradeArmamen
 import { defaultHLGDesign, HLG_PARTS, makeComponent } from '../../src/designer/hlg-system'
 import { initialProgress } from '../../src/game/campaign/progress'
 import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
-import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { HULL_CATALOG, hullById } from '../../src/game/data/hull-catalog'
 import { starterGun, starterGunPart } from '../../src/game/data/weapon-catalog'
 
 const hull = HULL_CATALOG.find(h => h.shipType === 'destroyer')
@@ -129,10 +129,18 @@ it('charges for all weapon and auxiliary models but excludes machinery and bridg
   expect(loadProgress().armaments).toEqual(stock)
 })
 
-it.each(['hull.cruiser.player', 'hull.battleship.basic'])('retains the previously issued outfit on %s', id => {
-  const prototype = HULL_CATALOG.find(h => h.templateId === id)!
-  const factory = defaultHLGDesign(prototype)
-  const old = defaultHLGDesign(prototype, 'starter')
+it.each([
+  'hull.cruiser.player', 'hull.battleship.basic', 'hull.ca.elite', 'hull.bb.fast',
+  'hull.national.jp.ca.1', 'hull.national.jp.ca.7', 'hull.national.jp.bb.1',
+])('retains the previously issued outfit on %s', id => {
+  const hull = hullById.get(id)!
+  const factory = defaultHLGDesign(hull)
+  const old = defaultHLGDesign(hull, 'starter')
   expect(armamentQuote(old, factory, undefined).total).toBe(0)
   expect(armamentQuote(factory, factory, undefined).total).toBe(0)
+  for (const outfit of [factory, old]) {
+    const main = outfit.components.find(c => c.partId.startsWith('part.weapon.weapon.gun.'))!
+    const duplicate = { ...outfit, components: [...outfit.components, { ...main, instanceId: 'extra' }] }
+    expect(armamentQuote(duplicate, factory, undefined).total).toBeGreaterThan(0)
+  }
 })

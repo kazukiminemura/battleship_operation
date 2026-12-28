@@ -2,16 +2,26 @@ import { test, expect } from '@playwright/test'
 import { skipOpening, openPort, returnToPort, enterDesigner, openDesigner, purchaseAndDeploy, openHullPicker, selectHull, openPartShortcuts } from './designer-helpers'
 
 for (const [shipClass, hull, main, count] of [
+  ['battleship', 'hull.national.jp.bbv.1', '46cm 45口径砲', 3],
+  ['cruiser', 'hull.national.jp.ca.1', '15.5cm 60口径砲', 4],
   ['cruiser', 'hull.cruiser.light', '15.5cm 60口径砲', 4],
   ['cruiser', 'hull.cruiser.player', '20.3cm 50口径砲', 5],
   ['battleship', 'hull.battleship.basic', '46cm 45口径砲', 3],
 ] as const) {
-  test(`factory ${hull} deploys without equipment research or purchases`, async ({ page }) => {
-    await openDesigner(page, shipClass)
+  test(`factory ${hull} deploys without equipment research or purchases`, async ({ page }, info) => {
+    const national = hull.startsWith('hull.national.')
+    if (national) await page.addInitScript(progress =>
+      localStorage.setItem('battleship-campaign-v1', JSON.stringify(progress)), { shipClass, nationalHulls: [hull] })
+    await openDesigner(page, national ? undefined : shipClass)
     await selectHull(page, hull)
     await page.getByRole('button', { name: '手動設計' }).click()
     await expect(page.locator(`button.sd-hlg-component--weapon[aria-label^="${main}"]`)).toHaveCount(count)
     await expect(page.locator('.sd-design-status')).toContainText('装備費 0')
+    if (national) {
+      await page.getByRole('button', { name: '3Dドック' }).click()
+      await expect(page.locator('.sd-root--design canvas').first()).toBeVisible()
+      await page.screenshot({ path: info.outputPath('factory-dock.png') })
+    }
     await page.locator('.sd-btn-deploy').click()
     await skipOpening(page)
     await expect(page.locator('.sd-root--design')).toHaveCount(0)

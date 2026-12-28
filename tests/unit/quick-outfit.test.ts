@@ -80,7 +80,7 @@ describe('quick outfit', () => {
 
   it('does not replace another weapon when there is no free group', () => {
     const hull = HULL_CATALOG.find(h => h.templateId === 'hull.bb.fast')!
-    const design = defaultHLGDesign(hull)
+    const design = defaultHLGDesign(hull, 'starter')
     // Fill all eight groups with separate mounts before requesting a new weapon type.
     design.components = design.components.filter(c => HLG_PART_BY_ID[c.partId]?.type !== 'torpedo')
     design.components.filter(c => c.weaponSlot != null).forEach((c, i) => { c.weaponSlot = Math.min(i, 7) })
