@@ -17,7 +17,7 @@
   padding: 0;
   border: 1px solid #517988;
   border-radius: 8px;
-  background: #0a1b29;
+  background: var(--navy-base);
   color: #e3f2f9;
   font: 15px/1.45 sans-serif;
   box-shadow: 0 18px 60px #0009;
@@ -32,7 +32,7 @@
   gap: 8px;
   padding: 14px 18px;
   border-bottom: 1px solid #365568;
-  background: #122e42;
+  background: var(--navy-panel);
 }
 .sd-hull-tree h2 { margin: 0 0 3px; font-size: 18px; }
 .sd-hull-tree header span { color: #f4dda0; font-size: 13px; }
@@ -46,7 +46,7 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  background: #152f42;
+  background: var(--navy-button);
   cursor: pointer;
 }
 .sd-hull-tree button { display: block; width: 100%; }
@@ -60,7 +60,7 @@
 .sd-hull-tree details button::before { content: ''; position: absolute; left: 10px; top: 50%; width: 15px; border-top: 1px solid #56748b; }
 .sd-hull-tree button:disabled { margin-top: 4px; background: #101f2b; color: #9aafbf; cursor: default; }
 .sd-hull-tree :is(button:enabled, summary):hover { background: #204b60; }
-.sd-hull-tree button[aria-pressed="true"] { color: #ffe39a; background: #393424; border-color: #bd9957; }
+.sd-hull-tree button[aria-pressed="true"] { color: var(--navy-cyan); background: var(--navy-active); border-color: var(--navy-cyan); box-shadow: var(--navy-indicator); }
 .sd-hull-tree button[aria-pressed="true"] small { color: inherit; }
 .sd-hull-tree :focus-visible { outline: 2px solid #70e1ff; outline-offset: -2px; }
 @media (max-width: 1000px), (pointer: coarse) {

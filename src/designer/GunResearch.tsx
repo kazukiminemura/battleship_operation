@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useResearchScroll } from './research-navigation'
+import { useLayoutEffect } from 'react'
 import { MAX_MAIN_GUN_BARRELS } from '../game/simulation/types'
 import { barrelLabel } from './WeaponRefit'
 import { hasLevel } from '../game/campaign/equipment'
@@ -31,7 +32,9 @@ const boreParts = bores.map(sizes => standardGuns.find(g => g.mm === sizes.at(-1
 const lengthParts = standardGuns.filter(g => g.mm === 127 && g.step > 0).map(g => g.part)
 
 export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherShips, destination, barrels, onBarrels }: Props) {
-  const view = useRef<HTMLDivElement>(null)
+  const view = useResearchScroll('guns')
+  const boresView = useResearchScroll('bores')
+  const lengths = useResearchScroll('lengths')
   const owned = (id: string) => hasLevel(progress.equipment, id)
   const levels = nodes.flatMap(node => node.rewards.flatMap(r => r.levels))
   useLayoutEffect(() => {
@@ -53,7 +56,7 @@ export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherS
     const steps = node.rewards.map(r => r.levels[0]!)
     const done = steps.filter(l => owned(l.id)).length
     const locked = !done && !!steps[0]!.requires && !owned(steps[0]!.requires)
-    return <section key={node.id} className="sd-lab-stage" data-project={node.id} data-locked={locked}
+    return <section ref={barrel ? lengths : undefined} key={node.id} className="sd-lab-stage" data-project={node.id} data-locked={locked}
       data-current={node.rewards.some(r => r.id === selected)} aria-label={node.name}>
       <h3><ResearchIcon name={projectIcons.artillery[index]!} />{node.name}<small>{done}/{steps.length}</small></h3>
       <div className="sd-gun-steps">
@@ -70,8 +73,12 @@ export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherS
           const action = state === 'done' ? '✓ 開発済' : state === 'locked' ? '先に' + parent!.mark :
             state === 'short' ? 'あと ' + (level.cost - progress.credits).toLocaleString('ja-JP') + ' 必要' :
             (otherShips(level.id) ? '他艦種用に開発 ' : '開発 ') + cost
-          return <div className="sd-direct-project" key={id}>
-            <WeaponPreview part={part} />
+          return <div className="sd-direct-project" key={id} tabIndex={-1}
+            data-candidate={state === 'ready' || state === 'short'}>
+            <button type="button" data-develop={level.id} disabled={state !== 'ready'}
+              aria-label={level.mark + '　' + action} onClick={() => onBuy(level.id)}>
+              {state === 'ready' && <span className="sd-develop-target">{level.mark}　</span>}{action}
+            </button>
             <button type="button" data-reward={id} data-state={state}
               aria-pressed={selected === id} onClick={() => onSelect(level.id)}>
               <b>{level.mark}</b>
@@ -80,10 +87,7 @@ export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherS
               <ComparisonStats part={part} peers={peers} spreadBarrels={barrels} />
               {(link || fork) && <span className="sd-lab-link">→ {[fork, link].filter(Boolean).join('・')}</span>}
             </button>
-            <button type="button" data-develop={level.id} disabled={state !== 'ready'}
-              aria-label={level.mark + '　' + action} onClick={() => onBuy(level.id)}>
-              {state === 'ready' && <span className="sd-develop-target">{level.mark}　</span>}{action}
-            </button>
+            <WeaponPreview part={part} />
           </div>
         })}
       </div>
@@ -91,19 +95,22 @@ export function GunResearch({ nodes, selected, progress, onSelect, onBuy, otherS
   }
 
   return <>
-    <p className="sd-gun-guide">カードで詳細を確認、金額付きのボタンで直接開発。各列の2段目から次の口径群へ分岐します。</p>
-    <p className="sd-gun-guide">★は同じ段で最も優れた値。長砲身化は列内で比較します。</p>
-    <p className="sd-gun-guide">
+    <div className="sd-gun-guide">
       <label>散布界を比較する連装数 <select value={barrels ?? ''}
         onChange={event => onBarrels(Number(event.target.value) || undefined)}>
         <option value="">標準</option>
         {Array.from({ length: MAX_MAIN_GUN_BARRELS }, (_, i) =>
           <option key={i} value={i + 1}>{barrelLabel(i + 1)}</option>)}
       </select></label>
-     　連装数は重量・単価にも反映。散布界は補正なしで1km先に撃ったときの左右の幅。小さいほど弾がまとまります。
-    </p>
+      <details>
+        <summary>主砲の開発ガイド</summary>
+        <p>カードで詳細を確認し、金額ボタンで開発。各列の2段目から次の口径群へ分岐します。</p>
+        <p>★は同じ段で最も優れた値。長砲身化は列内で比較します。</p>
+        <p>連装数は重量・単価にも反映。散布界は補正なしで1km先に撃ったときの左右の幅。小さいほど弾がまとまります。</p>
+      </details>
+    </div>
     <div className="sd-gun-scroll" ref={view} role="region" aria-label="主砲の性能比較" tabIndex={0}>
-      <div className="sd-gun-columns"><div className="sd-gun-bores">{families.map(column)}</div>{column(3, 0)}</div>
+      <div className="sd-gun-columns"><div ref={boresView} className="sd-gun-bores">{families.map(column)}</div>{column(3, 0)}</div>
     </div>
   </>
 }

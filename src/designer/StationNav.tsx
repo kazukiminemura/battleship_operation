@@ -21,10 +21,11 @@ interface Props {
 }
 
 export function StationNav({ current, onSelect }: Props) {
+  const icon = (path: string) => <svg viewBox="0 0 32 32" aria-hidden="true"><path d={path} /></svg>
   return <nav className="sd-stations" aria-label="施設移動">
-    <button type="button" onClick={() => onSelect('port')}>母港へ</button>
-    {stations.map(([id, title]) => current === id
-      ? <h2 key={id} id="sd-station-title" aria-current="page" tabIndex={-1}>{title}</h2>
-      : <button key={id} type="button" onClick={() => onSelect(id)}>{title}</button>)}
+    <button type="button" onClick={() => onSelect('port')}>{icon('M27 16H5m10-10L5 16l10 10')}母港へ</button>
+    {stations.map(([id, title, path]) => current === id
+      ? <h2 key={id} id="sd-station-title" aria-current="page" tabIndex={-1}>{icon(path)}{title}</h2>
+      : <button key={id} type="button" onClick={() => onSelect(id)}>{icon(path)}{title}</button>)}
   </nav>
 }

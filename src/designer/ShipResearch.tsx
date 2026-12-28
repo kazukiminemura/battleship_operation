@@ -1,3 +1,4 @@
+import { researchChoice } from './research-navigation'
 import { useState } from 'react'
 import { NationalResearch } from './NationalResearch'
 import { ResearchIcon } from './ResearchIcon'
@@ -24,8 +25,10 @@ function ShipPurchase({ type, progress, onChange }: Props & { type: ShipProject 
   </button>
 }
 
+const useFamily = researchChoice<string>()
+
 export function ShipResearch({ progress, onChange }: Props) {
-  const [family, setFamily] = useState<string>(shipProjects[currentShipProject(progress)].name)
+  const [family, setFamily] = useFamily(shipProjects[currentShipProject(progress)].name)
   const [query, setQuery] = useState('')
   const selected = family ? shipProjectForFamily(family) : undefined
   const owned = new Set(progress.nationalHulls)

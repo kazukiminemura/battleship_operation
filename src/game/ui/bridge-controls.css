@@ -10,10 +10,11 @@
 .bridge-controls button {
   min-width: 116px;
   height: 30px;
-  background: #10313b;
-  border: 1px solid #527d83;
-  border-radius: 4px;
-  color: #c4f5eb;
+  background: var(--navy-panel);
+  border: 1px solid var(--navy-line);
+  border-radius: 6px;
+  color: var(--navy-text);
+  box-shadow: 0 2px 5px #0004;
   font: bold 13px sans-serif;
   cursor: pointer;
   touch-action: manipulation;
@@ -25,20 +26,18 @@
   align-items: center;
   gap: 8px;
   padding: 0 7px;
-  border-radius: 0;
-  background: rgba(2,18,29,.9);
-  border-color: #72ffda;
-  color: #fff;
+  background: var(--navy-base);
   font-size: 15px;
 }
 .bridge-skills kbd {
-  background: #72ffda;
-  color: #081822;
+  background: var(--navy-cyan);
+  color: var(--navy-base);
+  border-radius: 3px;
   width: 22px;
   font: bold 16px/21px monospace;
 }
-.bridge-skills span { color: #72ffda; margin-left: auto; }
-.bridge-skills button:disabled kbd { background: #bbcad1; }
+.bridge-skills span { color: var(--navy-cyan); margin-left: auto; font-variant-numeric: tabular-nums; }
+.bridge-skills button:disabled kbd { background: var(--navy-muted); }
 .bridge-skills button:disabled span { color: inherit; }
 @media (min-width: 1000px) and (min-height: 500px) {
   .bridge-skills button { flex: 1; }
@@ -52,8 +51,8 @@
     box-sizing: border-box;
   }
 }
-.bridge-controls button:disabled { background: #202f37; color: #bbcad1; cursor: default; }
-.bridge-controls button:focus-visible { outline: 2px solid #ffdc87; }
+.bridge-controls button:disabled { color: var(--navy-muted); cursor: default; }
+.bridge-controls button:focus-visible { outline: 2px solid var(--navy-gold); outline-offset: 1px; }
 @media (max-width: 999px), (max-height: 499px) {
   .bridge-controls { top: 57px; bottom: auto; left: 218px; right: auto; margin: 0; }
   .bridge-controls button { height: 44px; }
@@ -68,7 +67,8 @@
     flex-direction: column;
     padding: 4px;
     border-radius: 6px;
-    background: #051824;
+    background: var(--navy-base);
+    box-shadow: 0 4px 12px #0006;
   }
   .bridge-controls > button[aria-expanded=false] + div { display: none; }
 }
@@ -76,7 +76,11 @@
   .bridge-controls { left: 182px; }
   .bridge-controls > button { min-width: 44px; }
 }
-.bridge-controls button:hover:enabled { background: #26535a; }
+.bridge-controls button:hover:enabled,
+.bridge-controls button[aria-expanded=true] {
+  background: #163e49;
+  border-color: var(--navy-cyan);
+}
 .smoke-reload {
   position: absolute;
   inset: auto 3px 1px;
@@ -84,11 +88,13 @@
   height: 4px;
   appearance: none;
   border: 0;
-  background: #405463;
+  background: var(--navy-line);
+  border-radius: 2px;
+  overflow: hidden;
 }
-.smoke-reload::-webkit-progress-bar { background: #405463; }
-.smoke-reload::-webkit-progress-value { background: #72ffda; }
-.smoke-reload::-moz-progress-bar { background: #72ffda; }
+.smoke-reload::-webkit-progress-bar { background: var(--navy-line); }
+.smoke-reload::-webkit-progress-value { background: var(--navy-cyan); }
+.smoke-reload::-moz-progress-bar { background: var(--navy-cyan); }
 .smoke-summary { display: none; }
 @media (max-width: 999px), (max-height: 499px) {
   .bridge-skills button:has(.smoke-reload) { min-width: 148px; padding: 0 3px 5px; }
@@ -99,7 +105,7 @@
     inset: auto 0 0;
     pointer-events: none;
     text-align: center;
-    color: #e0fff8;
+    color: var(--navy-text);
     font: bold 10px/24px sans-serif;
   }
 }

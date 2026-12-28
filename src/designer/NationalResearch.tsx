@@ -1,5 +1,6 @@
 import { comparisonRows, countries } from './national-comparison'
-import { useMemo, useState } from 'react'
+import { researchChoice, useResearchScroll } from './research-navigation'
+import { useMemo, type ReactNode } from 'react'
 import { ResearchPreview, WeaponPreviews } from './WeaponPreview'
 import { defaultHLGDesign, designLayoutFromHLG, towerMountFromHLG } from './hlg-system'
 import { buildShip } from '../game/rendering/three-ship-designer-renderer'
@@ -83,9 +84,19 @@ interface Props {
   onChange: (next: CampaignProgress) => void
 }
 
+const useFilter = researchChoice<string>()
+
+function HullList({ name, position, children }: { name: string; position: string; children: ReactNode }) {
+  const list = useResearchScroll(position)
+  return <div ref={list} className="sd-country-scroll" role="region" aria-label={name + 'の各国船体'} tabIndex={0}>
+    {children}
+  </div>
+}
+
 export function NationalResearch({ progress, onChange, family, onFamily, query, onQuery, types }: Props) {
-  const [country, setCountry] = useState('')
-  const [order, setOrder] = useState('')
+  const [country, setCountry] = useFilter('', 'country')
+  const [order, setOrder] = useFilter('', 'order')
+  const filters = ['ships', country, family, order].join(':')
   const owned = new Set(progress.nationalHulls)
   const search = normalize(query)
   const results = NATIONAL_HULLS.filter(h => {
@@ -133,8 +144,7 @@ export function NationalResearch({ progress, onChange, family, onFamily, query, 
         </div>
         {rows.length > 0 && <>
           <div className="sd-hull-origin">{prototype.name}から分岐</div>
-          <div className="sd-country-scroll" key={country + family + query + order} role="region"
-            aria-label={name + 'の各国船体'} tabIndex={0}>
+          <HullList key={filters + ':' + query} name={name} position={query ? '' : filters + ':' + type}>
             <div className="sd-country-grid" data-single={!!country}>
               {columns.map(c => <h4 key={c}>{c}</h4>)}
               {rows.map(({ key, byCountry, models }, index) => columns.map(c => {
@@ -150,7 +160,7 @@ export function NationalResearch({ progress, onChange, family, onFamily, query, 
                   onBuy={() => onChange(developNationalHull(progress, templateId))} />
               }))}
             </div>
-          </div>
+          </HullList>
         </>}
       </section>
     })}

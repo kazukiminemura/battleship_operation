@@ -4,7 +4,7 @@ import { FleetResearch } from './FleetResearch'
 import { ShipResearch } from './ShipResearch'
 import { EquipmentTree } from './EquipmentTree'
 import type { PlayerShipType } from '../game/data/masterdata'
-import { useState } from 'react'
+import { researchChoice, useResearchScroll } from './research-navigation'
 import {
   invest, investSpecialty, MAX_LEVEL, researchCost, researchTracks,
   specialties, specialtyCost, specialtyLevel, type CampaignProgress, type Research,
@@ -54,9 +54,13 @@ function TechNode({ icon, name, effect, cost, credits, done, requires, onBuy, re
   </button>
 }
 
+const useMode = researchChoice<'equipment' | 'ships' | 'base' | 'fleet' | 'relics'>()
+const useTrack = researchChoice<Research>()
+
 export default function ResearchTree({ design, progress, onChange, shipType }: Props) {
-  const [mode, setMode] = useState<'equipment' | 'ships' | 'base' | 'fleet' | 'relics'>('equipment')
-  const [id, setId] = useState<Research>('guns')
+  const viewport = useResearchScroll('research', 'dialog')
+  const [mode, setMode] = useMode('equipment')
+  const [id, setId] = useTrack('guns')
   const track = researchTracks.find(t => t.id === id)!
   const level = progress.levels[id]
   const branches = specialties.filter(s => s.track === id)
@@ -80,7 +84,7 @@ export default function ResearchTree({ design, progress, onChange, shipType }: P
     onBuy={() => onChange(investSpecialty(progress, item.id))} />
 
   return <section className="sd-tech" aria-label="研究分野">
-    <div className="sd-tech-mode">
+    <div ref={viewport} className="sd-tech-mode">
       <button type="button" aria-pressed={mode === 'equipment'} onClick={() => setMode('equipment')}><ResearchIcon name="equipment" />設計部品</button>
       <button type="button" aria-pressed={mode === 'ships'} onClick={() => setMode('ships')}><ResearchIcon name="ships" />艦種開発</button>
       <button type="button" aria-pressed={mode === 'base'} onClick={() => setMode('base')}><ResearchIcon name="base" />基礎研究</button>

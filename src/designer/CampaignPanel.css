@@ -12,11 +12,11 @@
   overscroll-behavior: contain;
   scroll-padding-top: 84px;
   background:
-    linear-gradient(#48738912 1px, transparent 1px) center / 40px 40px,
-    linear-gradient(90deg, #48738912 1px, transparent 1px) center / 40px 40px,
-    radial-gradient(ellipse at 50% 0, #15394a, #071624 80%);
-  color: #e2ebe6;
-  font: 15px/1.45 'Segoe UI', sans-serif;
+    linear-gradient(#4873890c 1px, transparent 1px) center / 40px 40px,
+    linear-gradient(90deg, #4873890c 1px, transparent 1px) center / 40px 40px,
+    radial-gradient(ellipse at 50% 0, #123046, var(--navy-base) 80%);
+  color: var(--navy-text);
+  font: 15px/1.45 var(--navy-font);
   font-variant-numeric: tabular-nums;
   color-scheme: dark;
 }
@@ -30,24 +30,17 @@
   align-items: center;
   gap: 8px;
   padding: 4px 8px;
-  background: #0b202e;
-  border-bottom: 1px solid #9e895c;
 }
-.sd-campaign-summary { text-align: right; color: #b8d4dc; }
+.sd-campaign-summary { text-align: right; color: var(--navy-muted); }
 .sd-campaign header .sd-btn-deploy {
   min-width: 72px;
-  background: #a66218;
-  color: white;
-  font-weight: bold;
 }
-.sd-campaign header .sd-btn-deploy[data-ready=false] { background: #553526; }
-.sd-campaign header .sd-btn-deploy:hover { border-color: #ffe4a1; }
 @media (max-width: 760px) {
   .sd-campaign header { grid-template-columns: 1fr auto; gap: 4px; }
   .sd-campaign header .sd-stations { grid-column: 1 / -1; }
   .sd-campaign-summary { text-align: left; }
 }
-.sd-campaign strong, .sd-operation h3 { color: #ffe4a1; }
+.sd-campaign strong, .sd-operation h3 { color: var(--navy-gold); }
 .sd-campaign h3, .sd-campaign label { font-size: 16px; font-weight: bold; }
 .sd-campaign-body {
   display: grid;
@@ -59,10 +52,10 @@
 .sd-campaign-body > section {
   min-width: 0;
   padding: clamp(12px, 2vw, 22px);
-  background: #0e2432;
-  border: 1px solid #365464;
-  border-top: 2px solid #54968f;
-  border-radius: 4px;
+  background: var(--navy-panel);
+  border: 1px solid var(--navy-line);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px #0002;
 }
 @media (min-width: 840px) {
   .sd-campaign-sea, .sd-campaign-fleet { grid-template-columns: 1.15fr 1fr; }
@@ -70,15 +63,18 @@
   .sd-campaign-fleet > section:last-child { grid-column: 1 / -1; }
 }
 .sd-route-preview { display: block; width: 100%; margin-top: 14px; }
-.sd-operation { margin-block: 14px; padding: 14px; border-left: 3px solid #5dd7c1; background: #0c1b24; }
+.sd-operation { margin-block: 14px; padding: 14px; border-left: 3px solid var(--navy-cyan); background: var(--navy-base); }
 .sd-campaign-label {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+  padding-left: 10px;
+  border-left: 3px solid var(--navy-cyan);
 }
-.sd-campaign-label { margin-bottom: 8px; flex-wrap: wrap; }
-.sd-campaign-label span, .sd-campaign p { font-size: 14px; color: #b8cfd7; }
+.sd-campaign-label span, .sd-campaign p { font-size: 14px; color: var(--navy-muted); }
 .sd-campaign p { margin-top: 8px; line-height: 1.6; }
 .sd-campaign p[role='alert'] { color: #ffb39c; padding: 8px 18px; }
 .sd-campaign .sd-operation p { margin-top: 8px; color: #deebed; line-height: 1.7; }
@@ -86,14 +82,14 @@
 .sd-campaign select, .sd-campaign button {
   padding: 7px 10px;
   min-height: 44px;
-  border: 1px solid #62808b;
-  border-radius: 3px;
+  border: 1px solid var(--navy-line);
+  border-radius: 6px;
   color: inherit;
   font: inherit;
-  background: #233f4a;
+  background: var(--navy-button);
   cursor: pointer;
 }
-.sd-campaign select { width: 100%; background: #0a1921; }
+.sd-campaign select { width: 100%; background: var(--navy-base); }
 .sd-escort-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -113,7 +109,7 @@
   color: #a6c8d5;
   font-weight: 700;
 }
-.sd-formation [data-flagship=true] { color: #ffe4a1; background: #403a29; border: 1px solid #c6ad68; }
+.sd-formation [data-flagship=true] { color: var(--navy-gold); background: #403a29; border: 1px solid #c6ad68; }
 .sd-formation [data-filled=false] { border-style: dashed; background: #0a1c28; color: #acc6d3; }
 .sd-formation [data-filled=true] {
   color: #9df5d1;
@@ -121,17 +117,22 @@
   border-color: #50947b;
 }
 .sd-formation button[aria-pressed=true] {
-  outline: 2px solid #ffe4a1;
+  outline: 2px solid var(--navy-gold);
   outline-offset: 1px;
 }
-.sd-formation-action { display: flex; gap: 6px; min-height: 44px; align-items: center; color: #b8d4dc; font-size: 14px; }
+.sd-formation-action { display: flex; gap: 6px; min-height: 44px; align-items: center; color: var(--navy-muted); font-size: 14px; }
 .sd-formation-action span { flex: 1; }
 .sd-formation-action button { padding-inline: 10px; }
 .sd-root .sd-campaign button:disabled { opacity: 1; background: #15252c; border-color: #3d5560; color: #a4b6bc; }
-.sd-campaign button[aria-pressed='true'], .sd-campaign-body button:enabled:hover {
-  color: #ffe4a1;
-  border-color: #c6ad68;
-  background: #544b32;
+.sd-campaign-body button:enabled:hover {
+  border-color: var(--navy-cyan);
+  background: var(--navy-hover);
+}
+.sd-root .sd-campaign-body button[aria-pressed='true'] {
+  color: var(--navy-cyan);
+  border-color: #33747e;
+  background: var(--navy-active);
+  box-shadow: var(--navy-indicator);
 }
 @media (max-width: 420px) {
   .sd-escort-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -147,7 +148,7 @@
 }
 .sd-archive summary { cursor: pointer; padding: 9px 0; color: #9df5d1; }
 .sd-archive .sd-log { border-top: 1px solid #445b65; padding-top: 10px; margin-top: 10px; }
-.sd-archive input { width: 100%; padding: 8px; margin-bottom: 5px; font: inherit; color: inherit; background: #0a1921; border: 1px solid #62808b; }
+.sd-archive input { width: 100%; padding: 8px; margin-bottom: 5px; font: inherit; color: inherit; background: var(--navy-base); border: 1px solid var(--navy-line); }
 .sd-codex { max-height: 34dvh; overflow: auto; }
 .sd-archive .sd-codex p { padding: 5px 0; border-bottom: 1px solid #445b65; }
 .sd-codex:empty::after { display: block; padding-top: 10px; content: '該当する兵装はありません'; }

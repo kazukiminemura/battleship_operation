@@ -7,7 +7,8 @@ import { ComparisonStats } from './ComparisonStats'
 import { WeaponPreview } from './WeaponPreview'
 import { partRatings, radarDetectionRange, sonarDetectionRange } from '../game/data/system-ratings'
 import { gunSpreadMeters, systemRows } from './research-stats'
-import { useRef, useState } from 'react'
+import { focusResearchCard, researchChoice, useResearchScroll } from './research-navigation'
+import { useState } from 'react'
 import { developEquipment, equipmentPrerequisites, frontBridge, hasLevel, rearBridge } from '../game/campaign/equipment'
 import type { CampaignProgress } from '../game/campaign/progress'
 import { equipmentClassName } from '../game/campaign/ship-research'
@@ -105,24 +106,26 @@ function prerequisiteName(id: string) {
   return HLG_PART_BY_ID[id]!.name
 }
 
+const useGroup = researchChoice<ReturnType<typeof weaponGroups>[number]>()
+const useSize = researchChoice<'small' | 'large'>()
+
 export function BranchResearch({ family, progress, shipType, onChange, onPrerequisite }: Props) {
   const groups: ReturnType<typeof weaponGroups> = branches[family]
   const ranked = isWeaponFamily(family)
   const engine = family === 'engine' || family === 'funnel'
   const title = family === 'funnel' ? '煙突' : family === 'systems' ? '補助兵装' : equipmentTrees.find(tree => tree.id === family)!.name
-  const root = isWeaponFamily(family) ? weaponFamilies[family].root : null
-  const [selected, setSelected] = useState(groups[0]!)
-  const [size, setSize] = useState<'small' | 'large'>('small')
+  const root = ranked ? weaponFamilies[family].root : null
+  const [selected, setSelected] = useGroup(groups[0]!, family)
+  const [size, setSize] = useSize('small', family)
   const funnels = selected === branches.funnel[0]
   const columns = funnels ? selected.columns.filter(column =>
     funnelShape(column.models[0]!.parts[0]!.partId)?.size === size) : selected.columns
   const [message, setMessage] = useState('')
-  const comparison = useRef<HTMLDivElement>(null)
+  const comparison = useResearchScroll([family, selected.name, size].join(':'))
   function reveal(id: string) {
     requestAnimationFrame(() => {
       const row = comparison.current?.querySelector<HTMLElement>('[data-model="' + id + '"]')
-      row?.focus({ preventScroll: true })
-      row?.scrollIntoView({ block: 'center', inline: 'center' })
+      if (row) focusResearchCard(row)
     })
   }
   const owned = (level: typeof levels[number]) => hasLevel(progress.equipment, level.id)
@@ -182,7 +185,7 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
     <div ref={comparison} className="sd-country-scroll" data-systems={systems} key={selected.name + size} role="region" aria-label={title + 'の性能比較'} tabIndex={0}>
       <div className="sd-country-grid" data-columns={columns.length}>
         {columns.map(column => <h4 key={column.key}>{column.name}
-          {systems && <AuxiliaryPurpose column={column} />}
+          {systems && <details><summary>効果・解放条件</summary><AuxiliaryPurpose column={column} /></details>}
         </h4>)}
         {marks.map((mark, rowIndex) => {
           const row = columns.map(column => systems ? column.models[rowIndex] : column.models.find(l => l.mark === mark))
@@ -197,8 +200,8 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
             const missing = pending[0]
             const short = level.cost - progress.credits
             const compatible = part.allowedShipClasses.includes(shipType)
-            const parent = groups.find(g => g.levels.some(l => l.id === missing))
-            return <div key={level.id} tabIndex={-1} data-model={level.id} className="sd-national-row" data-owned={done}
+            const parent = missing && groups.find(g => g.levels.some(l => l.id === missing))
+            return <div key={level.id} tabIndex={-1} data-model={level.id} data-candidate={!done && !missing} className="sd-national-row" data-owned={done}
               data-connected={systems ? rowIndex > 0 : mark !== '1' && mark !== '標準' && mark !== 'Ⅰ'}>
               <strong>{ranked && <span className="sd-model-mark">{mark}</span>}{displayName}
                 {funnels && <span className="sd-bridge-shape" aria-hidden="true">
@@ -206,12 +209,6 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
                   <PartPlanDrawing part={part} symbol />
                 </span>}
               </strong>
-              <WeaponPreview part={part} />
-              <ComparisonStats part={part} peers={parts} />
-              <div className="sd-aux-classes">
-                {systems && <div>{level.cost === 0 ? '初期装備　' : ''}入手難易度 {auxiliaryDifficulty(selected.columns[index]!.key, level.mark)}</div>}
-                {funnels && size === 'small' ? '駆逐艦・軽巡洋艦' : part.allowedShipClasses.length === 3 ? '全艦種' :
-                part.allowedShipClasses.map(equipmentClassName).join('・')}{!compatible && '（他艦種用）'}</div>
               <button type="button" data-develop={level.id} disabled={done || !!missing || short > 0}
                 aria-label={(ranked ? mark + ' ' : '') + displayName + (done ? ' 開発済' : 'を開発　' + level.cost)}
                 onClick={() => {
@@ -220,6 +217,12 @@ export function BranchResearch({ family, progress, shipType, onChange, onPrerequ
                   onChange(next)
                   setMessage(part.name + 'を開発しました。')
                 }}>{done ? '✓ 開発済' : '開発 ' + level.cost.toLocaleString('ja-JP')}</button>
+              <WeaponPreview part={part} />
+              <ComparisonStats part={part} peers={parts} />
+              <div className="sd-aux-classes">
+                {systems && <div>{level.cost === 0 ? '初期装備　' : ''}入手難易度 {auxiliaryDifficulty(selected.columns[index]!.key, level.mark)}</div>}
+                {funnels && size === 'small' ? '駆逐艦・軽巡洋艦' : part.allowedShipClasses.length === 3 ? '全艦種' :
+                part.allowedShipClasses.map(equipmentClassName).join('・')}{!compatible && '（他艦種用）'}</div>
               {missing ? parent !== selected ?
                 <button type="button" className="sd-aux-prior" onClick={() => {
                   if (!parent) return onPrerequisite(missing)

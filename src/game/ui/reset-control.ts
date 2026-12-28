@@ -1,5 +1,3 @@
-import './reset-control.css'
-
 export function createResetControl(onConfirm: () => void) {
   const button = document.querySelector<HTMLButtonElement>('#game-reset')!
   const dialog = document.querySelector<HTMLDialogElement>('#game-reset-dialog')!

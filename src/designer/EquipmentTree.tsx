@@ -9,6 +9,7 @@ import { firstGun, gunConditions } from '../game/data/gun-research'
 import { BridgeResearch } from './BridgeResearch'
 import { developEquipment, equipmentPrerequisites, hasLevel, frontBridge, rearBridge } from '../game/campaign/equipment'
 import { ResearchIcon } from './ResearchIcon'
+import { researchChoice } from './research-navigation'
 import { useState } from 'react'
 import { equipmentClassName } from '../game/campaign/ship-research'
 import type { CampaignProgress } from '../game/campaign/progress'
@@ -61,10 +62,14 @@ const guns = equipmentTrees[0]!.nodes.flatMap(node => node.parts)
 const byId = new Map(choices.map(choice => [choice.level.id, choice]))
 const label = ({ reward, level }: Choice) => reward.name + (reward.levels.length > 1 ? ' ' + level.mark : '')
 
+const useSelection = researchChoice<Choice | undefined>()
+const useBridgeType = researchChoice<PlayerShipType>()
+const recent = new Map<string, Choice>()
+
 export function EquipmentTree({ design, progress, shipType, onChange }: Props) {
-  const [bridgeType, setBridgeType] = useState(shipType)
+  const [bridgeType, setBridgeType] = useBridgeType(shipType, shipType)
   const [barrels, setBarrels] = useState<number>()
-  const [selection, setSelection] = useState<Choice>()
+  const [selection, setSelection] = useSelection(undefined)
   const [lastPurchase, setLastPurchase] = useState('')
   const ids = progress.equipment
   const owned = (level: Level) => hasLevel(ids, level.id)
@@ -116,6 +121,7 @@ export function EquipmentTree({ design, progress, shipType, onChange }: Props) {
   const next = (r: Reward) => r.levels.find(l => !owned(l)) ?? r.levels.at(-1)!
 
   function select(c: Choice) {
+    recent.set(familyOf(c), c)
     setSelection(c)
     setLastPurchase('')
   }
@@ -123,7 +129,7 @@ export function EquipmentTree({ design, progress, shipType, onChange }: Props) {
   function buy(id: string) {
     const updated = developEquipment(progress, id)
     if (updated === progress) return
-    setSelection(byId.get(id)!)
+    select(byId.get(id)!)
     setLastPurchase(id)
     onChange(updated)
   }
@@ -134,7 +140,7 @@ export function EquipmentTree({ design, progress, shipType, onChange }: Props) {
         const { id, name, group } = tab
         const done = group.filter(c => owned(c.level)).length
         return <button type="button" key={id} aria-pressed={family === id}
-          data-family={id} onClick={() => select(first(tab))}>
+          data-family={id} onClick={() => select(recent.get(id) ?? first(tab))}>
           <ResearchIcon name={familyIcons[id]} />
           <b>{name}</b>
           <small>{!done && !group.some(c => open(c.level)) ? '未解放' : done + ' / ' + group.length}</small>

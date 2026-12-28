@@ -1,9 +1,10 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react'
 import { bridgeShape } from '../game/data/bridge-shape'
 import { HLG_PART_BY_ID, type HLGDesign, type HLGPartDefinition } from './hlg-system'
 import { refitLine } from './refit-series'
 import { refitName } from './WeaponRefit'
 import { weaponSlotItems } from './weapon-slots'
+import { focusResearchCard } from './research-navigation'
 
 type Installed = { part: HLGPartDefinition; barrels?: number }
 const InstalledContext = createContext<Map<string, Installed>>(new Map())
@@ -22,6 +23,16 @@ export function useInstalled(part: HLGPartDefinition) {
 export function EquipmentComparison({ design, family, children }: {
   design: HLGDesign; family: string; children: ReactNode
 }) {
+  const last = useRef<HTMLElement | null>(null)
+  function jump(button: HTMLButtonElement) {
+    const tree = button.closest('.sd-tech')!
+    const candidates = Array.from(tree.querySelectorAll<HTMLElement>('[data-candidate="true"]'))
+    const index = last.current ? candidates.indexOf(last.current) : -1
+    const card = candidates[index + 1] ?? candidates[0]
+    if (!card) return
+    last.current = card
+    focusResearchCard(card)
+  }
   const [slot, setSlot] = useState<number>()
   const installed = new Map<string, Installed>()
   const weapons = family !== 'systems' && family !== 'aux'
@@ -41,6 +52,7 @@ export function EquipmentComparison({ design, family, children }: {
   }
   return <InstalledContext.Provider value={installed}>
     <div className="sd-research-compare">
+      <button type="button" onClick={event => jump(event.currentTarget)}>次の開発候補へ</button>
       {weapons && <label>比較する装備 <select value={selected?.slot ?? ''}
         onChange={event => setSlot(Number(event.target.value))}>
         {!selected && <option disabled value="">同系統の装備なし</option>}

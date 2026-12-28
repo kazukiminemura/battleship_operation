@@ -15,7 +15,7 @@
     :root { --menu-scale: clamp(1, min(100vw / 1600px, 100dvh / 900px), 3); }
   }
 
-  #designer-root, #game-reset, #game-reset-dialog,
+  #designer-root, .title-actions, #game-reset-dialog, #exercise-dialog,
   #combat-controls, .bridge-controls, [data-testid="audio-settings"] {
     zoom: var(--menu-scale);
   }

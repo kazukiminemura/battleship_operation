@@ -7,11 +7,6 @@
   flex: none;
 }
 .sd-tech .sd-tech-mode button { padding-inline: 2px; }
-.sd-root .sd-tech .sd-tech-mode button[aria-pressed="true"] {
-  border-color: #8bd5cb;
-  background: #184946;
-  color: #cbfff4;
-}
 .sd-tech .sd-tech-types button, .sd-tech .sd-tech-mode button { font-size: 13px; }
 .sd-tech .sd-project-types button, .sd-tech .sd-projects button {
   display: grid;

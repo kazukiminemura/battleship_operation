@@ -31,7 +31,7 @@ function OfficerRank({ rank }: { rank: ReturnType<typeof rankAt> }) {
       dialog.current?.querySelector('tr[aria-current=true]')?.scrollIntoView({ block: 'center' })
     }}>
       <img className="rank-patch" src={rankPatchUrl(rank.index)} alt="" width="48" height="48" />
-      <strong>{rank.name}</strong> 累計 {rank.total.toLocaleString('ja-JP')} 点　指揮 +{rank.commandBonus}
+      <span><strong>{rank.name}</strong> 累計 {rank.total.toLocaleString('ja-JP')} 点　指揮 +{rank.commandBonus}</span>
       <progress max="1" value={rank.fraction} aria-label="昇進までの進捗" />
       <small>{rank.next ? `${rank.next}まであと ${rank.remaining.toLocaleString('ja-JP')} 点` : '最高階級'}　勝利手当 +{rank.rate}%</small>
     </button>
@@ -60,7 +60,13 @@ export function HomePort({ progress, ship, flagship, guide, recommended, speed, 
   const difficultyLabel = { normal: '', night: '周回夜戦', elite: '精鋭', solo: '単艦挑戦' }[difficulty]
   return <main className="home-port">
     <header>
-      <h1>母港 <small>HOME PORT</small></h1>
+      <h1>
+        <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="16" cy="6" r="3" />
+          <path d="M16 9v20 M9 13h14 M3 18q2 9 13 11 11-2 13-11 M3 23v-5l5 2 M29 23v-5l-5 2" />
+        </svg>
+        母港 <small>HOME PORT</small>
+      </h1>
       <OfficerRank rank={rank} />
       <span>資金 <b>{progress.credits.toLocaleString('ja-JP')}</b></span>
       {saves}

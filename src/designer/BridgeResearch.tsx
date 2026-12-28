@@ -4,6 +4,7 @@ import { WeaponPreview } from './WeaponPreview'
 import { BridgeElevation } from './naval-part-drawings'
 import { PartPlanDrawing } from './PartDrawing'
 import { systemEffect } from '../game/data/system-ratings'
+import { useResearchScroll } from './research-navigation'
 import { useState } from 'react'
 import { developEquipment, frontBridge, hasLevel } from '../game/campaign/equipment'
 import type { CampaignProgress } from '../game/campaign/progress'
@@ -26,6 +27,7 @@ const nations = ['jp', 'us', 'uk', 'de']
 const marks = [...'1234567αβγδ']
 
 export function BridgeResearch({ reward, type, progress, onChange }: Props) {
+  const comparison = useResearchScroll(reward.id + type)
   const [message, setMessage] = useState('')
   const ids = progress.equipment
   const levels = reward.levels.filter(l => l.parts[0]!.allowedShipClasses.includes(type))
@@ -42,7 +44,7 @@ export function BridgeResearch({ reward, type, progress, onChange }: Props) {
       <span>★ 同じ行で最軽量　搭載後の合計は「手動設計 → 性能」で確認</span>
       <span role="status">{message}</span>
     </div>
-    <div className="sd-country-scroll" role="region" aria-label="艦橋性能比較" tabIndex={0}>
+    <div ref={comparison} className="sd-country-scroll" role="region" aria-label="艦橋性能比較" tabIndex={0}>
       <div className="sd-country-grid">
         {countries.map((country, i) => <h4 key={country}>{country}　{columns[i]!.filter(l => hasLevel(ids, l.id)).length}/{columns[i]!.length}</h4>)}
         {marks.map(mark => {
@@ -56,7 +58,7 @@ export function BridgeResearch({ reward, type, progress, onChange }: Props) {
             const prerequisite = !owned && level.requires && !hasLevel(ids, level.requires)
               ? HLG_PART_BY_ID[level.requires]!.name : null
             const shortage = level.cost - progress.credits
-            return <div key={level.id} className="sd-national-row" data-owned={owned}
+            return <div key={level.id} tabIndex={-1} data-candidate={!owned && !prerequisite} className="sd-national-row" data-owned={owned}
               data-connected={mark !== '1'}>
               <strong>{reward.name}{bridgeMark(mark)}
                 <span className="sd-bridge-shape" aria-hidden="true">
@@ -64,8 +66,6 @@ export function BridgeResearch({ reward, type, progress, onChange }: Props) {
                   <PartPlanDrawing part={part} symbol />
                 </span>
               </strong>
-              <WeaponPreview part={part} />
-              <ComparisonStats part={part} peers={parts} />
               <button type="button" data-develop={level.id} disabled={owned || !!prerequisite || shortage > 0}
                 aria-label={part.name + (owned ? ' 開発済' : 'を開発　' + level.cost)}
                 onClick={() => {
@@ -74,6 +74,8 @@ export function BridgeResearch({ reward, type, progress, onChange }: Props) {
                   onChange(updated)
                   setMessage(part.name + 'を開発しました。')
                 }}>{owned ? '✓ 開発済' : '開発 ' + level.cost}</button>
+              <WeaponPreview part={part} />
+              <ComparisonStats part={part} peers={parts} />
               {!owned && (prerequisite || shortage > 0) && <small>{prerequisite
                 ? '先に' + prerequisite : '資金があと ' + shortage + ' 必要'}</small>}
             </div>

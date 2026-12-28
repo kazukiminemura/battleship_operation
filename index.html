@@ -9,7 +9,7 @@
     html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
     #game-canvas, #three-battlefield-canvas, #model-loading, #designer-root { position: fixed; inset: 0; }
     #model-loading { display: grid; place-items: center; color: #dcefff; background: #081e30; }
-    #designer-root { display: none; z-index: 100; background: #060d08; }
+    #designer-root { display: none; z-index: 100; background: var(--navy-base, #06131f); }
     #game-canvas { z-index: 1; touch-action: none; }
     #three-battlefield-canvas { width: 100vw; height: 100vh; pointer-events: none; }
     #combat-controls {
@@ -18,14 +18,14 @@
     }
     #combat-zoom:not([hidden]) { display: flex; gap: 4px; }
     #combat-controls button {
-      color: #e1f7fc; background: #233335; border: 1px solid #527077;
-      border-radius: 4px; min-width: 34px; height: 28px; cursor: pointer;
+      color: var(--navy-text); background: var(--navy-panel); border: 1px solid var(--navy-line);
+      border-radius: 6px; min-width: 34px; height: 28px; cursor: pointer;
       font: bold 15px monospace;
     }
-    #combat-controls button:hover { background: #365356; }
-    #combat-controls button:focus-visible { outline: 2px solid #ffdc87; }
+    #combat-controls button:hover { background: var(--navy-hover); }
+    #combat-controls button:focus-visible { outline: 2px solid var(--navy-gold); }
     #combat-controls #combat-speed {
-      width: 64px; color: #ffdc87; border-color: #b69a60;
+      width: 64px; color: var(--navy-gold); border-color: #b69a60;
       font-size: 13px; white-space: nowrap;
     }
     #combat-controls #camera-toggle {
@@ -119,9 +119,11 @@
     </section>
     <button type="button" autofocus>クレジットへ</button>
   </dialog>
-  <button id="game-reset" type="button" hidden>ゲームデータ初期化</button>
-  <button id="fleet-exercise" type="button" hidden>艦隊演習</button>
-  <dialog id="exercise-dialog" aria-labelledby="exercise-title">
+  <div class="title-actions">
+    <button id="game-reset" type="button" hidden>ゲームデータ初期化</button>
+    <button id="fleet-exercise" type="button" hidden>艦隊演習</button>
+  </div>
+  <dialog class="title-dialog" id="exercise-dialog" aria-labelledby="exercise-title">
     <form method="dialog">
       <h2 id="exercise-title">艦隊演習</h2>
       <p>自艦1隻と敵艦隊で模擬戦を行います。戦績や資金には影響しません。</p>
@@ -133,7 +135,7 @@
       </footer>
     </form>
   </dialog>
-  <dialog id="game-reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-details">
+  <dialog class="title-dialog" id="game-reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-details">
     <h2 id="reset-title">ゲームデータを初期化しますか？</h2>
     <p id="reset-details">このブラウザに保存した進行状況・戦績・資金・研究・艦隊編成・艦船設計（全4枠）・音設定を削除します。<br><strong>削除したデータは元に戻せません。</strong></p>
     <p role="alert" hidden>初期化を完了できませんでした。ブラウザの保存設定を確認してください。</p>

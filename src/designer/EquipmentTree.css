@@ -167,7 +167,7 @@
 .sd-direct-project {
   position: relative;
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-rows: auto 1fr auto;
   min-width: 0;
   gap: 3px;
 }
@@ -185,8 +185,8 @@
   border-color: #f6c56b;
 }
 .sd-root .sd-tech .sd-direct-project button[data-develop]:enabled:hover { background: #986528; }
-.sd-direct-project [data-state="done"] + button:disabled { color: #97f0d4; background: #103734; }
-.sd-develop-target { display: none; }
+.sd-direct-project button:disabled:has(+ [data-state="done"]) { color: #97f0d4; background: #103734; }
+
 .sd-gun-steps { display: grid; gap: 16px; }
 .sd-tech .sd-lab-stage button[data-reward] {
   position: relative;
@@ -228,10 +228,51 @@
   box-shadow: inset 4px 0 #ffce73;
 }
 @media (max-width: 1000px) {
-  .sd-gun-guide:last-of-type::after { content: ' 横にスクロールして比較できます。'; }
+  .sd-gun-guide::after { content: ' 横にスクロールして比較できます。'; }
 }
 @media (max-width: 760px) {
   .sd-develop-target { display: block; }
   .sd-lab-info .sd-gun-guide, .sd-lab-guide { font-size: 12px; }
   .sd-tech .sd-lab-action button { flex: 1; }
+}
+.sd-tech [data-candidate]:focus {
+  outline: 2px solid #ffd373;
+  outline-offset: -2px;
+}
+.sd-tech:not(:has([data-candidate="true"])) .sd-research-compare > button { display: none; }
+.sd-tech .sd-research-compare > button {
+  background: #124559;
+  border-color: #60c7d0;
+  color: #affff1;
+  min-height: 40px;
+}
+.sd-gun-guide {
+  display: flex;
+  align-items: center;
+  gap: 4px 18px;
+  flex-wrap: wrap;
+}
+.sd-gun-guide details[open] { flex-basis: 100%; }
+.sd-lab-info .sd-gun-guide summary {
+  min-height: 36px;
+  line-height: 36px;
+  cursor: pointer;
+  color: #9af2e2;
+}
+@media (min-width: 1001px) {
+  .sd-root .sd-campaign-body.sd-campaign-tech {
+    margin-block: 6px;
+    width: min(1320px, 100% - 16px);
+  }
+  .sd-campaign-tech > .sd-tech { padding: 8px 12px; }
+  .sd-tech .sd-research-compare label, .sd-tech .sd-gun-guide label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .sd-root .sd-tech .sd-research-compare select, .sd-root .sd-tech .sd-gun-guide select {
+    width: auto;
+    min-height: 36px;
+  }
 }

@@ -50,7 +50,6 @@ export function drawSubtitle({ ctx, canvas }: HudFrame, text: string): void {
   ctx.fill()
   ctx.strokeStyle = '#2563a8'
   ctx.lineWidth = 1.5
-  roundRect(ctx, bx, by, boxW, boxH, 6)
   ctx.stroke()
   ctx.globalAlpha = 1.0
 
@@ -73,18 +72,18 @@ export function drawTopBar(
   const coverH = barH + 8
   const pad = 12
 
-  drawSteelPanel(ctx, 0, 0, canvas.width, coverH)
+  drawCommandPanel(ctx, 0, 0, canvas.width, coverH)
 
   // HP
   ctx.font = 'bold 12px monospace'
-  ctx.fillStyle = '#94a3b8'
+  ctx.fillStyle = '#adc6d7'
   ctx.fillText('艦体耐久 / HULL', pad, 16)
   const hpRatio = player.hp / player.maxHp
   ctx.fillStyle = '#1e293b'
   ctx.fillRect(pad, 20, 140, 10)
   ctx.fillStyle = hpRatio > 0.5 ? '#22c55e' : hpRatio > 0.25 ? '#eab308' : '#ef4444'
   ctx.fillRect(pad, 20, 140 * hpRatio, 10)
-  ctx.fillStyle = '#94a3b8'
+  ctx.fillStyle = '#adc6d7'
   ctx.font = '11px monospace'
   ctx.fillText(`${Math.ceil(player.hp)} / ${player.maxHp}`, pad, 42)
 
@@ -92,7 +91,7 @@ export function drawTopBar(
   ctx.fillStyle = '#38bdf8'
   const operation = state.stage >= 90 ? '' : '　' + phaseFor(state.stage).name
   ctx.fillText(`STAGE ${state.stage}/${state.maxStage}${operation}`, pad, 55, 140)
-  ctx.fillStyle = '#94a3b8'
+  ctx.fillStyle = '#adc6d7'
   ctx.fillText(state.stageName, pad, 68, 140)
 
   if (state.stage >= 90) {
@@ -125,24 +124,29 @@ export function drawTopBar(
     const ready = !fault && weapon && weapon.ammo > 0 && weapon.cooldownTick <= 0 && player.hp > 0
 
     // slot bg
-    ctx.fillStyle = isSelected ? '#42463b' : '#20282a'
-    ctx.strokeStyle = isSelected ? '#d0b46f' : '#626d6b'
+    ctx.fillStyle = isSelected ? '#113e48' : '#102638'
+    ctx.strokeStyle = isSelected ? '#64e6d6' : '#355369'
     ctx.lineWidth = 1.5
     roundRect(ctx, x, slotY, slotW, slotH, 5)
     ctx.fill(); ctx.stroke()
 
+    if (isSelected) {
+      ctx.fillStyle = '#64e6d6'
+      ctx.fillRect(x + 5, slotY + slotH - 3, slotW - 10, 3)
+    }
+
     // label
     ctx.font = 'bold 12px monospace'
-    ctx.fillStyle = ready ? '#ffda42' : weapon ? '#94a3b8' : '#475569'
+    ctx.fillStyle = ready ? '#ffcb71' : weapon ? '#adc6d7' : '#7f99ae'
     ctx.fillText(`[${i + 1}] ${weaponLabel(weapon)}`, x + 6, slotY + 17)
 
     ctx.font = isDebugBattery(weapon?.id) ? 'bold 12px sans-serif' : '10px monospace'
-    ctx.fillStyle = ready ? '#ffda42' : weapon ? '#cbd5e1' : '#475569'
+    ctx.fillStyle = ready ? '#ffcb71' : weapon ? '#cbd5e1' : '#7f99ae'
     ctx.fillText(fitText(ctx, weapon?.name ?? '未装備', slotW - 12), x + 6, slotY + 31)
 
     // ammo
     ctx.font = '11px monospace'
-    ctx.fillStyle = !weapon ? '#475569' : weapon.ammo === 0 ? '#ef4444' : '#e2e8f0'
+    ctx.fillStyle = !weapon ? '#7f99ae' : weapon.ammo === 0 ? '#ef4444' : '#e2e8f0'
     const config = weapon && getWeaponConfig(weapon.id, weapon.type)
     let ammo = weapon ? `残弾 ${weapon.ammo}` : '---'
     if (weapon?.type === 'gun' && config) ammo += '  ' + (config.maxRange / 1000).toFixed(1) + 'km'
@@ -169,20 +173,19 @@ export function drawTopBar(
     const btnY = slotY + 57
     const btnW = slotW - 12
     const btnH = 16
-    ctx.fillStyle = !weapon ? '#111827' : isAuto ? '#064e2d' : '#172033'
-    ctx.strokeStyle = !weapon ? '#334155' : isAuto ? '#22c55e' : '#475569'
+    ctx.fillStyle = !weapon ? '#111827' : isAuto ? '#113e48' : '#172033'
+    ctx.strokeStyle = !weapon ? '#334155' : isAuto ? '#64e6d6' : '#7f99ae'
     ctx.lineWidth = 1
     roundRect(ctx, btnX, btnY, btnW, btnH, 3)
     ctx.fill(); ctx.stroke()
 
     ctx.font = 'bold 10px monospace'
-    ctx.fillStyle = !weapon ? '#475569' : isAuto ? '#4ade80' : '#64748b'
+    ctx.fillStyle = !weapon ? '#7f99ae' : isAuto ? '#91f6e6' : '#64748b'
     ctx.textAlign = 'center'
     ctx.fillText(!weapon ? 'EMPTY' : isAuto ? '● AUTO' : '○ MAN', btnX + btnW / 2, btnY + 11)
     ctx.textAlign = 'left'
 
-    ctx.font = 'bold 10px monospace'
-    ctx.fillStyle = !weapon ? '#63706b' : fault || weapon.ammo === 0 ? '#f87171' : cdRatio > 0 ? '#e9bd69' : '#b9d78d'
+    ctx.fillStyle = !weapon ? '#8fa4b8' : fault || weapon.ammo === 0 ? '#f87171' : cdRatio > 0 ? '#e9bd69' : '#b9d78d'
     const status = !weapon ? '—' : weapon.ammo <= 0 ? '弾薬なし' : fault ? fault : cdRatio > 0 ? '装填中'
       : mine ? '敷設準備完了' : firesImmediately(player.id, weapon.type) ? '射撃準備完了' : '装填済み'
     ctx.fillText(status, x + 6, slotY + 91, slotW - 12)
@@ -195,7 +198,7 @@ export function drawTopBar(
       const hint = { contact: '触発 20秒', field: '3方向 20秒', timer: '着点から4秒', guided: '感応 半径75' }
       ctx.fillText(hint[mine], x + 6, slotY + 112, slotW - 12)
     } else if (weapon && !player.gallery?.length) {
-      ctx.fillStyle = isSelected ? '#d0b46f' : '#7c8985'
+      ctx.fillStyle = isSelected ? '#64e6d6' : '#adc6d7'
       ctx.fillRect(x + 10, slotY + 108, 20, 7)
       ctx.fillRect(x + 24, slotY + 105, Math.min(30, slotW - 34), 3)
     }
@@ -211,71 +214,39 @@ export function drawTopBar(
     }
   }
 
-  // ALL AUTO button (to the right of weapon slots)
   const allBtnX = slotsStartX + MAX_WEAPON_SLOTS * slotW + (MAX_WEAPON_SLOTS - 1) * slotGap + sideGap
   if (player.gallery?.length) {
     drawGalleryStatus(ctx, player.gallery, state.tick, slotsStartX, 103, allBtnX - sideGap - slotsStartX, 25)
   }
+
+  ctx.lineWidth = 1.5
+  ctx.font = 'bold 11px monospace'
+  ctx.textAlign = 'center'
+  const drawToggle = (id: string, y: number, enabled: boolean, label: string) => {
+    const region = { id, x: allBtnX, y, w: allBtnW, h: 24 }
+    const warning = id === 'toggle-all' && !enabled
+    ctx.fillStyle = enabled ? '#113e48' : warning ? '#3b1118' : '#172033'
+    ctx.strokeStyle = enabled ? '#64e6d6' : warning ? '#ef4444' : '#7f99ae'
+    roundRect(ctx, region.x, region.y, region.w, region.h, 4)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = enabled ? '#91f6e6' : warning ? '#f87171' : '#adc6d7'
+    ctx.fillText(label, allBtnX + allBtnW / 2, y + 16)
+    if (showAccessKeys) {
+      const key = accessKeyForClickRegion(id)
+      if (key) drawAccessKeyHint(ctx, key, allBtnX + 4, y + 2)
+    }
+    clickRegions.push(region)
+  }
   const allBtnY = slotY + 20
-  const allBtnH = 24
   const allAuto = player.weapons.length > 0 && player.weapons.every(w => w.autoFire)
-
-  ctx.fillStyle = allAuto ? '#064e2d' : '#3b1118'
-  ctx.strokeStyle = allAuto ? '#22c55e' : '#ef4444'
-  ctx.lineWidth = 1.5
-  roundRect(ctx, allBtnX, allBtnY, allBtnW, allBtnH, 4)
-  ctx.fill(); ctx.stroke()
-
-  ctx.font = 'bold 11px monospace'
-  ctx.fillStyle = allAuto ? '#4ade80' : '#f87171'
-  ctx.textAlign = 'center'
-  ctx.fillText(allAuto ? 'ALL AUTO' : player.weapons.some(w => w.autoFire) ? '混在 → 自動' : 'ALL MAN', allBtnX + allBtnW / 2, allBtnY + 16)
+  const autoLabel = allAuto ? 'ALL AUTO' : player.weapons.some(w => w.autoFire) ? '混在 → 自動' : 'ALL MAN'
+  drawToggle('toggle-all', allBtnY, allAuto, autoLabel)
+  drawToggle('toggle-bgm', allBtnY + 32, bgmEnabled, bgmEnabled ? 'BGM ON' : 'BGM OFF')
+  drawToggle('toggle-autopilot', allBtnY + 64, autoPilot, autoPilot ? '● AUTO NAV' : '○ MAN NAV')
   ctx.textAlign = 'left'
-  const allRegion = { id: 'toggle-all', x: allBtnX, y: allBtnY, w: allBtnW, h: allBtnH }
-  if (showAccessKeys) {
-    const key = accessKeyForClickRegion(allRegion.id)
-    if (key) drawAccessKeyHint(ctx, key, allBtnX + 4, allBtnY + 2)
-  }
-  clickRegions.push(allRegion)
 
-  const bgmBtnY = allBtnY + 32
-  ctx.fillStyle = bgmEnabled ? '#12356b' : '#172033'
-  ctx.strokeStyle = bgmEnabled ? '#60a5fa' : '#475569'
-  ctx.lineWidth = 1.5
-  roundRect(ctx, allBtnX, bgmBtnY, allBtnW, allBtnH, 4)
-  ctx.fill(); ctx.stroke()
-
-  ctx.font = 'bold 11px monospace'
-  ctx.fillStyle = bgmEnabled ? '#93c5fd' : '#94a3b8'
-  ctx.textAlign = 'center'
-  ctx.fillText(bgmEnabled ? 'BGM ON' : 'BGM OFF', allBtnX + allBtnW / 2, bgmBtnY + 16)
-  ctx.textAlign = 'left'
-  const bgmRegion = { id: 'toggle-bgm', x: allBtnX, y: bgmBtnY, w: allBtnW, h: allBtnH }
-  if (showAccessKeys) {
-    const key = accessKeyForClickRegion(bgmRegion.id)
-    if (key) drawAccessKeyHint(ctx, key, allBtnX + 4, bgmBtnY + 2)
-  }
-  clickRegions.push(bgmRegion)
-
-  const navBtnY = bgmBtnY + 32
-  ctx.fillStyle = autoPilot ? '#12235a' : '#172033'
-  ctx.strokeStyle = autoPilot ? '#818cf8' : '#475569'
-  ctx.lineWidth = 1.5
-  roundRect(ctx, allBtnX, navBtnY, allBtnW, allBtnH, 4)
-  ctx.fill(); ctx.stroke()
-  ctx.font = 'bold 11px monospace'
-  ctx.fillStyle = autoPilot ? '#a5b4fc' : '#94a3b8'
-  ctx.textAlign = 'center'
-  ctx.fillText(autoPilot ? '● AUTO NAV' : '○ MAN NAV', allBtnX + allBtnW / 2, navBtnY + 16)
-  ctx.textAlign = 'left'
-  const navRegion = { id: 'toggle-autopilot', x: allBtnX, y: navBtnY, w: allBtnW, h: allBtnH }
-  if (showAccessKeys) {
-    const key = accessKeyForClickRegion(navRegion.id)
-    if (key) drawAccessKeyHint(ctx, key, allBtnX + 4, navBtnY + 2)
-  }
-  clickRegions.push(navRegion)
-
-  ctx.fillStyle = '#69736d'
+  ctx.fillStyle = '#355369'
   ctx.fillRect(0, barH, canvas.width, coverH - barH)
   ctx.strokeStyle = '#0f3d64'
   ctx.lineWidth = 2
@@ -299,7 +270,7 @@ function drawHullSectionStatus(ctx: CanvasRenderingContext2D, player: ShipEntity
     const sy = y + row * rowH
     const ratio = sections[section]
 
-    ctx.fillStyle = '#94a3b8'
+    ctx.fillStyle = '#adc6d7'
     ctx.fillText(HULL_SECTION_LABELS[section], sx, sy + 7)
 
     const barX = sx + 27
@@ -326,7 +297,7 @@ function drawSpeedIndicator(ctx: CanvasRenderingContext2D, player: ShipEntity, x
     full:    '#f87171',
     cruise:  '#fbbf24',
     slow:    '#86efac',
-    stop:    '#94a3b8',
+    stop:    '#adc6d7',
     reverse: '#a78bfa',
   }
   ctx.font = 'bold 12px monospace'
@@ -335,7 +306,7 @@ function drawSpeedIndicator(ctx: CanvasRenderingContext2D, player: ShipEntity, x
 
   const barW = 140
   ctx.font = '11px monospace'
-  ctx.fillStyle = '#94a3b8'
+  ctx.fillStyle = '#adc6d7'
   ctx.fillText(`${knots.toFixed(1)} kt → ${targetKnots.toFixed(0)} kt`, x, y + 13, barW)
 
   const barH = 4
@@ -357,25 +328,12 @@ function drawSpeedIndicator(ctx: CanvasRenderingContext2D, player: ShipEntity, x
   ctx.fillRect(x + stopIdx * segW - 1, y + 16, 2, barH + 2)
 }
 
-function drawSteelPanel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
-  const steel = ctx.createLinearGradient(0, y, 0, y + h)
-  steel.addColorStop(0, '#59615c')
-  steel.addColorStop(0.06, '#313a37')
-  steel.addColorStop(0.94, '#1b2322')
-  steel.addColorStop(1, '#0b100f')
-  ctx.fillStyle = steel
+function drawCommandPanel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  ctx.fillStyle = '#06131f'
   ctx.fillRect(x, y, w, h)
-  ctx.strokeStyle = '#778078'
+  ctx.strokeStyle = '#355369'
   ctx.lineWidth = 1
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
-  for (const bx of [x + 5, x + w - 6]) {
-    for (const by of [y + 5, y + h - 6]) {
-      ctx.fillStyle = '#98a095'
-      ctx.fillRect(bx, by, 3, 3)
-      ctx.fillStyle = '#111714'
-      ctx.fillRect(bx, by + 1, 3, 1)
-    }
-  }
 }
 
 export function drawBottomBar({ ctx, canvas, state, weaponMode }: HudFrame, clickRegions: ClickRegion[]): void {
@@ -383,18 +341,11 @@ export function drawBottomBar({ ctx, canvas, state, weaponMode }: HudFrame, clic
   const barH = layout.height
   const y = canvas.height - barH
 
-  drawSteelPanel(ctx, 0, y, canvas.width, barH)
-  ctx.strokeStyle = '#172033'
-  ctx.lineWidth = 1.5
-  ctx.beginPath()
-  ctx.moveTo(0, y + 0.5)
-  ctx.lineTo(canvas.width, y + 0.5)
-  ctx.stroke()
-
+  drawCommandPanel(ctx, 0, y, canvas.width, barH)
   ctx.textBaseline = 'middle'
   for (const button of layout.buttons) {
     const region = { ...button, y: y + button.y }
-    ctx.fillStyle = '#29312f'
+    ctx.fillStyle = '#183449'
     roundRect(ctx, region.x, region.y, region.w, region.h, 4)
     ctx.fill()
     ctx.strokeStyle = '#334155'

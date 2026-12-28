@@ -1,11 +1,10 @@
 /* ── Design System Variables ─────────────────────────────────────────────── */
 :root {
-  --sd-bg:       #060d08;
-  --sd-border:   #1e4226;
-  --sd-text:     #8fc8a0;
-  --sd-dim:      #3a5840;
-  --sd-accent:   #16a34a;
-  --sd-header-h: 34px;
+  --sd-bg: var(--navy-base);
+  --sd-border: var(--navy-line);
+  --sd-text: var(--navy-text);
+  --sd-dim: var(--navy-muted);
+  --sd-accent: var(--navy-cyan);
   --sd-panel-left-w: 190px;
   --sd-panel-right-w: 230px;
   --sd-browser-center-offset: calc((var(--sd-panel-right-w) - var(--sd-panel-left-w)) / 2);
@@ -19,8 +18,11 @@
   height: 100%;
   background: var(--sd-bg);
   color: var(--sd-text);
-  font-family: 'Segoe UI', sans-serif;
+  font-family: var(--navy-font);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  accent-color: var(--navy-cyan);
+  scrollbar-color: #507389 var(--navy-base);
   overflow: hidden;
 }
 
@@ -29,15 +31,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: var(--sd-header-h);
-  padding: 0 8px;
-  background: #080f08;
-  border-bottom: 1px solid var(--sd-border);
+  flex-wrap: wrap;
   flex-shrink: 0;
 }
 
 .sd-header-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   align-items: center;
 }
@@ -45,19 +45,10 @@
 /* ── Buttons ─────────────────────────────────────────────────────────────── */
 .sd-btn {
   padding: 4px 8px;
-  background: #0d2010;
-  border: 1px solid var(--sd-border);
-  border-radius: 4px;
-  color: var(--sd-text);
   font-size: 11px;
   cursor: pointer;
   text-decoration: none;
-  transition: background 0.15s, border-color 0.15s;
   white-space: nowrap;
-}
-.sd-btn:hover {
-  background: #142a18;
-  border-color: var(--sd-accent);
 }
 /* ── Body (3 columns) ────────────────────────────────────────────────────── */
 .sd-body {
@@ -1039,19 +1030,6 @@
 .sd-toast--visible {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
-}
-
-/* ── Deploy button ───────────────────────────────────────────────────────── */
-.sd-btn-deploy {
-  background: #0a2e14;
-  border-color: #16a34a;
-  color: #4ade80;
-  font-weight: bold;
-}
-.sd-btn-deploy:hover {
-  background: #0f3d1c;
-  border-color: #22c55e;
-  color: #86efac;
 }
 
 /* ── Animation ───────────────────────────────────────────────────────────── */

@@ -15,14 +15,13 @@
   flex: 1 1 150px;
   min-width: 0;
   padding: 10px;
-  background: #061822;
+  background: var(--navy-base);
   color: white;
   font: inherit;
-  border: 1px solid #668894;
-  border-radius: 3px;
+  border: 1px solid var(--navy-line);
+  border-radius: 6px;
 }
 .sd-stock-tools input::placeholder { color: #a4becd; }
-.sd-stock-tools button[aria-pressed=true] { background: #543e21; border-color: #dfb665; color: #ffe2aa; }
 .sd-stock [role=status] { color: #addce8; }
 .sd-stock-confirm { flex-wrap: wrap; justify-content: flex-end; background: #392b25; padding: 10px; }
 .sd-stock-confirm span { flex: 1 1 290px; }

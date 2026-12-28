@@ -48,8 +48,9 @@ test('combat has no continuous engine tone, pauses with music, and stays silent 
   // Vite may add ?t=... after an edit. Importing the bare path would patch a different prototype.
   const moduleRequest = (path: string) => page.waitForRequest(request =>
     request.resourceType() === 'script' && new URL(request.url()).pathname === path)
-  const [sound] = await Promise.all([
+  const [sound, music] = await Promise.all([
     moduleRequest('/src/game/audio/sounds.ts'),
+    moduleRequest('/src/game/audio/music-tracks.ts'),
     page.goto('/?debug=map'),
   ])
   const continuousTones = () => page.evaluate(() => Reflect.get(window, 'continuousTones'))
@@ -63,9 +64,18 @@ test('combat has no continuous engine tone, pauses with music, and stays silent 
   }, { soundModule: sound.url() })
   await page.locator('canvas#game-canvas').click({ position: { x: 600, y: 350 } })
   await expect.poll(() => page.evaluate(() => (window as any).__testSound?.paused)).toBe(false)
-  await expect.poll(() => page.evaluate(() => (window as any).__testMedia.some((audio: HTMLAudioElement) =>
-    audio.src.includes('black-signal.mp3') && audio.loop && !audio.paused && audio.currentTime > 0 && audio.volume > 0,
-  ))).toBe(true)
+  // The debug fleet may already be fighting by the time the click unlocks audio.
+  // Check the discovery cue and allow only that cue or stage 99's battle track.
+  const bossTracks = await page.evaluate(async url => {
+    const { BGM_TRACKS, bossTrackIndex } = await import(/* @vite-ignore */ url)
+    return [BGM_TRACKS.boss.urls[0], BGM_TRACKS.bossBattle.urls[bossTrackIndex(99)]]
+      .map(track => new URL(track, location.href).href)
+  }, music.url())
+  await expect.poll(() => page.evaluate(tracks => {
+    const media: HTMLAudioElement[] = (window as any).__testMedia
+    return media.some(audio => audio.src === tracks[0]) && media.some(audio =>
+      tracks.includes(audio.src) && audio.loop && !audio.paused && audio.currentTime > 0 && audio.volume > 0)
+  }, bossTracks)).toBe(true)
   await page.keyboard.press('ArrowUp')
   expect(await continuousTones()).toBe(0)
   await page.keyboard.press('KeyP')

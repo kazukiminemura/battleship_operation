@@ -74,7 +74,14 @@
 }
 .sd-system-unlock { color: #a3efe1; }
 .sd-national-stats .sd-rating b { color: #ffdc94; }
-.sd-country-scroll[data-systems="true"] { scroll-padding-top: 160px; }
+.sd-country-scroll[data-systems="true"] { scroll-padding-top: 90px; }
+.sd-country-scroll h4 summary {
+  padding: 6px 0;
+  font-size: 12px;
+  color: #9af2e2;
+  cursor: pointer;
+}
+.sd-country-scroll h4 details[open] { max-height: 140px; overflow-y: auto; }
 @media (max-width: 700px) {
   .sd-system-guide::after { content: '横にスクロールして比較できます。'; }
 }

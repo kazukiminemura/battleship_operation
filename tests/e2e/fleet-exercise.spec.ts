@@ -21,3 +21,28 @@ test('title exercise accepts up to 300 ships and returns without campaign reward
   await expect(enter).toBeVisible()
   expect(await save()).toEqual(before)
 })
+
+test('title actions stay separated and clickable at 4K and after resizing', async ({ page }, info) => {
+  await page.setViewportSize({ width: 3840, height: 2160 })
+  await page.goto('/')
+  const reset = page.locator('#game-reset')
+  const exercise = page.locator('#fleet-exercise')
+  for (const [width, height] of [[3840, 2160], [2560, 1440], [1280, 720], [375, 812]] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(reset).toBeInViewport({ ratio: 1 })
+    await expect(exercise).toBeInViewport({ ratio: 1 })
+    const a = (await reset.boundingBox())!
+    const b = (await exercise.boundingBox())!
+    expect(b.y - a.y - a.height).toBeGreaterThanOrEqual(7)
+    expect(b.height).toBeCloseTo(a.height, 0)
+    if (width === 3840) {
+      expect(a.height).toBeGreaterThanOrEqual(88)
+      await page.locator('.title-actions').screenshot({ path: info.outputPath('title-4k.png') })
+      for (const action of [reset, exercise]) {
+        await action.click()
+        await expect(page.getByRole('dialog')).toBeVisible()
+        await page.keyboard.press('Escape')
+      }
+    }
+  }
+})

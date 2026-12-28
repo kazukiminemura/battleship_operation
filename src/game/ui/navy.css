@@ -1,0 +1,54 @@
+:root {
+  --navy-base: #06131f;
+  --navy-panel: #102638;
+  --navy-line: #355369;
+  --navy-text: #edf6fc;
+  --navy-muted: #adc6d7;
+  --navy-cyan: #64e6d6;
+  --navy-gold: #ffcb71;
+  --navy-button: #183449;
+  --navy-hover: #22465d;
+  --navy-active: #113e48;
+  --navy-indicator: inset 0 -3px var(--navy-cyan);
+  --navy-font: "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
+}
+.audio-settings {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 110;
+  color: var(--navy-text);
+  background: #102638f5;
+  border: 1px solid var(--navy-line);
+  border-radius: 6px;
+  padding: 9px 12px;
+  font: 14px var(--navy-font);
+  max-width: calc(100vw - 24px);
+}
+.audio-settings summary { cursor: pointer; }
+.audio-settings > div {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  width: 220px;
+  max-width: 100%;
+}
+.audio-settings input[type=range] {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  accent-color: var(--navy-cyan);
+}
+.audio-settings[open] {
+  border-color: var(--navy-cyan);
+  box-shadow: 0 12px 32px #0007;
+}
+:where(button, input, select, summary, a):focus-visible {
+  outline: 2px solid var(--navy-gold);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, select, summary) {
+    transition: background-color .14s, border-color .14s, color .14s;
+  }
+}

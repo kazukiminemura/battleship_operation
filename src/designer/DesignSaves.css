@@ -5,21 +5,22 @@
   overflow: auto;
   margin: auto;
   padding: clamp(14px, 3vw, 24px);
-  border: 1px solid #8fa8ab;
-  border-top: 3px solid #dfb665;
-  background: #0a202d;
-  color: #d5e4eb;
-  font: 14px/1.5 "Segoe UI", sans-serif;
+  border: 1px solid var(--navy-line);
+  border-top: 3px solid var(--navy-cyan);
+  border-radius: 8px;
+  background: var(--navy-panel);
+  color: var(--navy-text);
+  font: 14px/1.5 var(--navy-font);
   white-space: normal;
   text-align: left;
   box-shadow: 0 12px 44px #0009;
 }
 .sd-saves::backdrop { background: #010b16bf; }
-.sd-saves h2 { color: #ffde9e; font-size: 19px; }
+.sd-saves h2 { color: var(--navy-text); font-size: 19px; }
 .sd-saves p { margin-top: 12px; }
 .sd-saves strong { color: white; }
 .sd-saves [role="alert"] { color: #ffbe9c; }
-.sd-saves .sd-saves-target { background: #102f42; padding: 10px; border-left: 3px solid #e0b369; }
+.sd-saves .sd-saves-target { background: var(--navy-base); padding: 10px; border-left: 3px solid var(--navy-cyan); }
 .sd-saves-list, .sd-saves-actions { display: grid; gap: 8px; margin-top: 16px; }
 .sd-saves-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sd-saves-actions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); }
@@ -27,9 +28,9 @@
   min-height: 44px;
   padding: 8px;
   color: #e1eef2;
-  background: #1b3a49;
-  border: 1px solid #668894;
-  border-radius: 3px;
+  background: var(--navy-button);
+  border: 1px solid var(--navy-line);
+  border-radius: 6px;
   cursor: pointer;
   font: inherit;
 }
@@ -37,12 +38,17 @@
 .sd-saves button:disabled { color: #97acb4; background: #182b34; cursor: default; }
 .sd-saves button:focus-visible { outline: 2px solid #9ce1ff; outline-offset: 2px; }
 .sd-saves-list b { display: block; font-size: 16px; }
-.sd-saves-list button[aria-pressed="true"], .sd-saves .save {
-  border-color: #ffce71;
-  color: #ffe6ae;
-  background: #504123;
+.sd-saves button[aria-pressed="true"] {
+  border-color: var(--navy-cyan);
+  color: var(--navy-cyan);
+  background: var(--navy-active);
+  box-shadow: var(--navy-indicator);
 }
-.sd-saves-list button[aria-pressed="true"] { box-shadow: inset 3px 0 #ffce71; }
+.sd-saves .save:enabled {
+  background: var(--navy-gold);
+  color: var(--navy-base);
+  font-weight: bold;
+}
 .sd-saves .overwrite { background: #783924; border-color: #eb946d; color: #fff5ef; }
 .sd-saves button:enabled:hover { border-color: #d7f6ff; }
 @media (max-width: 420px) {

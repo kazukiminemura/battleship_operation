@@ -16,6 +16,7 @@ import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 import { roundRect } from '../rendering/canvas-utils'
 
 const SORTIE_KEY = 'SPACE'
+const SORTIE_COLORS = { fill: '#ffcb71', border: '#ffde9c', text: '#06131f' }
 
 type BtnId = 'sortie' | 'chart' | 'weapon' | 'design' | 'port'
 
@@ -226,15 +227,12 @@ export class StageIntroScreen extends MissionScreen<BtnId> {
     ctx.font = `bold ${Math.round(btnH * .34)}px sans-serif`
     ctx.fillText('母港に戻る [Esc]', leftX + portW / 2, btnY + btnH * .62, portW * .9)
 
-    ctx.fillStyle = hovSortie ? (isBoss ? '#b91c1c' : '#0284c7') : (isBoss ? '#450a0a' : '#0f2944')
+    ctx.fillStyle = isBoss ? (hovSortie ? '#b91c1c' : '#450a0a') : (hovSortie ? '#ffdf9e' : SORTIE_COLORS.fill)
+    ctx.strokeStyle = isBoss ? (hovSortie ? '#ef4444' : '#7f1d1d') : SORTIE_COLORS.border
     roundRect(ctx, btnX, btnY, btnW, btnH, 10)
     ctx.fill()
-    ctx.strokeStyle = hovSortie ? (isBoss ? '#ef4444' : '#38bdf8') : (isBoss ? '#7f1d1d' : '#1e3a5f')
-    ctx.lineWidth = 2
-    roundRect(ctx, btnX, btnY, btnW, btnH, 10)
     ctx.stroke()
-    ctx.fillStyle = hovSortie ? '#ffffff' : (isBoss ? '#fca5a5' : '#7dd3fc')
-    ctx.textAlign = 'center'
+    ctx.fillStyle = isBoss ? (hovSortie ? '#ffffff' : '#fca5a5') : SORTIE_COLORS.text
     ctx.font = `bold ${Math.round(btnH * 0.50)}px sans-serif`
     ctx.fillText('出撃', cx, btnY + btnH * 0.67)
     ctx.fillStyle = '#9cb3c6'
@@ -272,13 +270,13 @@ export class StageIntroScreen extends MissionScreen<BtnId> {
     }
     const button = (id: BtnId, label: string, x: number, y: number, width: number) => {
       const primary = id === 'sortie'
-      ctx.fillStyle = primary ? '#026fa6' : '#0d304d'
-      ctx.strokeStyle = primary ? '#69d8ff' : '#346080'
+      ctx.fillStyle = primary ? SORTIE_COLORS.fill : '#183449'
+      ctx.strokeStyle = primary ? SORTIE_COLORS.border : '#355369'
       roundRect(ctx, x, y, width, 48, 8)
       ctx.fill()
       ctx.stroke()
       ctx.textAlign = 'center'
-      ctx.fillStyle = primary ? '#fff' : '#afe4ff'
+      ctx.fillStyle = primary ? SORTIE_COLORS.text : '#edf6fc'
       ctx.font = 'bold 17px sans-serif'
       ctx.fillText(label, x + width / 2, y + 30, width - 12)
       ctx.textAlign = 'left'

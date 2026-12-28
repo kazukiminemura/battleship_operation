@@ -28,7 +28,7 @@
 .sd-inspector { grid-area: inspector; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #15232b; border-left: 2px solid #627377; overflow: hidden; }
 .sd-inspector-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; flex: 0 0 auto; padding: 5px; background: #0d1b23; }
 .sd-inspector-tabs button { padding: 7px 2px; border: 1px solid #526c73; border-radius: 3px; background: #203842; color: #cbd7cd; font-size: 11px; cursor: pointer; }
-.sd-inspector-tabs button[aria-pressed='true'] { color: #ffe5a0; background: #544b32; border-color: #c6ad68; }
+.sd-inspector-tabs button[aria-pressed='true'] { color: var(--navy-cyan); background: var(--navy-active); border-color: #33747e; }
 .sd-inspector-content { flex: 1 1 0; min-height: 0; overflow: auto; padding: 8px; scrollbar-width: thin; scrollbar-color: #59757b #10232c; }
 .sd-parts-pane { display: flex; flex-direction: column; gap: 6px; }
 .sd-part-search { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px; }
@@ -80,9 +80,9 @@
   font-size: 11px;
 }
 .sd-mounted .sd-loadout-slot-index { color: inherit; font-size: inherit; }
-.sd-mounted .sd-loadout-slot-cell--filled { background: #1d3949; color: #eff9ff; border-color: #537b8c; }
+.sd-mounted .sd-loadout-slot-cell--filled { background: var(--navy-button); color: var(--navy-text); border-color: var(--navy-line); }
 .sd-mounted .sd-loadout-slot-cell--filled .sd-loadout-slot-index { color: #ffda88; }
-.sd-mounted .sd-loadout-slot-cell--selected { background: #504123; border-color: #ffda88; }
+.sd-mounted .sd-loadout-slot-cell--selected { background: var(--navy-active); border-color: var(--navy-cyan); }
 .sd-mounted button:is(:hover, :focus-visible) { outline: 2px solid #8ce5ff; outline-offset: -2px; }
 .sd-mounted .sd-mounted-aux { padding-top: 0; }
 .sd-mounted-aux .sd-loadout-slots-title, .sd-mounted-aux .sd-loadout-slot-cell--filled .sd-loadout-slot-index { color: #83ead8; }
@@ -109,8 +109,8 @@
   padding: 14px;
   border: 1px solid #658899;
   border-radius: 6px;
-  background: #10232d;
-  color: #eaf5ff;
+  background: var(--navy-panel);
+  color: var(--navy-text);
   font-size: 14px;
 }
 .sd-refit[open] { display: flex; flex-direction: column; gap: 10px; }
@@ -345,7 +345,7 @@
 @media (max-width: 999px), (max-height: 499px) {
   .sd-root .sd-header { min-height: 48px; padding: 4px 6px; }
   .sd-root .sd-header .sd-btn { font-size: 12px; padding: 0 7px; min-height: 38px; display: grid; place-items: center; }
-  .sd-root .sd-btn-deploy { min-width: 54px; font-weight: bold; }
+  .sd-root .sd-btn-deploy { min-width: 54px; }
   .sd-root--design .sd-workshop-nav button, .sd-root--design .sd-drawing-toolbar button,
   .sd-inspector-tabs button, .sd-selection-toolbar button, .sd-selection-toolbar select {
     min-height: 34px; min-width: 32px; font-size: 12px;

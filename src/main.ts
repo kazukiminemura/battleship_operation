@@ -1,3 +1,4 @@
+import './game/ui/navy.css'
 import { bindButtonFeedback } from './game/audio/button-feedback'
 import { sortieStage } from './game/campaign/career'
 import { createBridgeControls } from './game/ui/bridge-controls'

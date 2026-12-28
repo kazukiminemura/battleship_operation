@@ -1,4 +1,4 @@
-import nationalHulls from './national-hulls.json'
+import nationalHulls from './national-hulls.json' with { type: 'json' }
 import type { PlayerShipType } from './masterdata'
 
 export interface StandardMount { x: number; y: number; barrels: number; mountHeight: number; rotation?: 0 | 90 | 180 | 270 }

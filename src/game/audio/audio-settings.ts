@@ -27,13 +27,11 @@ export function createAudioSettings(callbacks: AudioSettingsCallbacks): {
 
   const element = document.createElement('details')
   element.dataset.testid = 'audio-settings'
-  element.style.cssText = 'position:fixed;top:12px;right:12px;z-index:110;color:#edf6ff;background:#102232ed;border:1px solid #63839a;border-radius:8px;padding:9px 12px;font:14px sans-serif;max-width:calc(100vw - 24px);box-sizing:border-box'
+  element.className = 'audio-settings'
   const summary = document.createElement('summary')
   summary.textContent = '音設定'
-  summary.style.cursor = 'pointer'
   element.append(summary)
   const panel = document.createElement('div')
-  panel.style.cssText = 'display:grid;gap:12px;margin-top:14px;width:220px;max-width:100%'
   element.append(panel)
   const notify = (): void => {
     callbacks.onMusicVolume(settings.muted ? 0 : settings.music)
@@ -54,7 +52,6 @@ export function createAudioSettings(callbacks: AudioSettingsCallbacks): {
     input.step = '1'
     input.value = String(Math.round(settings[key] * 100))
     input.setAttribute('aria-label', `${title}の音量`)
-    input.style.cssText = 'display:block;width:100%;margin:6px 0 0;accent-color:#7ec9ff'
     const updateCaption = (): void => { caption.textContent = `${title}　${input.value}%` }
     updateCaption()
     input.addEventListener('input', () => {
