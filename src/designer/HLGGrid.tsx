@@ -363,7 +363,7 @@ export function HLGGrid({
   })
 
   // Keep the extra pointer targets below the original buttons and at the saved
-  // positions. A preview must never intercept a click at its own destination.
+  // positions. Drop the extra stroke during moves so adjacent cells remain reachable.
   const weaponHits = useMemo(() => {
     if (layer !== 'deck' || machinery || selectedPart) return []
     return design.components.flatMap(component => {
@@ -528,7 +528,7 @@ export function HLGGrid({
             aria-hidden="true" onClick={event => event.stopPropagation()}>
             {weaponHits.map(({ component, box, index, body }) => (
               <rect key={`${component.instanceId}:${index}`} x={spec.rows - box.y - box.l} y={box.x}
-                width={box.l} height={box.w} strokeWidth={body ? 2 : 6}
+                width={box.l} height={box.w} strokeWidth={mounted ? 0 : body ? 2 : 6}
                 vectorEffect="non-scaling-stroke" {...dragHandlers(component)} />
             ))}
           </svg>

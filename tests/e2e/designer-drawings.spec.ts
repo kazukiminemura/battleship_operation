@@ -179,7 +179,7 @@ test('off-centre structures and auxiliary equipment without grid placement', asy
   expect(await status.innerText()).toBe(original)
 })
 
-test('higher power batteries occupy more deck space', async ({ page }, testInfo) => {
+test('higher power batteries occupy more deck space from pulse laser to gravity gun to wave cannon', async ({ page }, testInfo) => {
   await openDesigner(page, 'battleship')
   await selectHull(page, 'hull.battleship.basic')
   await page.getByRole('button', { name: '設計図管理', exact: true }).click()
@@ -188,7 +188,8 @@ test('higher power batteries occupy more deck space', async ({ page }, testInfo)
     const key = 'battleship-freeform-designer-v1'
     const saved: SavedDesignerState = JSON.parse(localStorage.getItem(key)!)
     const guns = saved.design.components.filter(p => p.partId.includes('.gun.'))
-    saved.design.components = ['coil.small', 'rail.ultimate', 'gravity'].map((id, i) => {
+    // The railguns and gravity gun now share the same 80 cm footprint.
+    saved.design.components = ['laser', 'gravity', 'wave'].map((id, i) => {
       const gun = guns[i]
       if (!gun) throw new Error('Missing gun ' + i)
       return {

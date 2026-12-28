@@ -126,3 +126,35 @@ test('night route uses its own chart, reports kills and retains the crew on retu
   await page.locator('[data-panel="fleet"]').click()
   await expect(page.getByRole('dialog', { name: '艦隊編成', exact: true })).toContainText('出撃 1 ／ 勝利 1')
 })
+
+test('smoke covers bow, centre and stern of a large ship until expiry', async ({ page }) => {
+  await page.goto('/')
+  const coverage = await page.evaluate(async () => {
+    const { renderShipFires } = await import('/src/game/rendering/ship-overlays.ts')
+    const { ShipWakeRenderer } = await import('/src/game/rendering/wake-renderer.ts')
+    const { shipContactDimensions } = await import('/src/game/simulation/ship-contact.ts')
+    const { makeShipFromTemplate } = await import('/src/game/data/masterdata.ts')
+    const { initialControl, SMOKE_DURATION_TICKS } = await import('/src/game/simulation/damage-control.ts')
+    const ship = makeShipFromTemplate({
+      id: 'flagship', templateId: 'hull.enemy.battleship', team: 'enemy', x: 0, y: 0, angle: 0,
+    })
+    ship.speed = 0
+    // Sample the transparent overlay independently of the sea texture and HUD.
+    const canvas = document.createElement('canvas')
+    canvas.width = 1000
+    canvas.height = 400
+    const ctx = canvas.getContext('2d')!
+    const scale = 600 / shipContactDimensions(ship).length
+    const project = (x: number, y: number): [number, number] => [500 + x * scale, 200 + y * scale * .5]
+    const renderer = { detailedFires: new Set<string>(), shipWakeRenderer: new ShipWakeRenderer() }
+    const draw = (smoke: number) => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ship.damageControl = { ...initialControl(), smoke }
+      renderShipFires({ ctx, project, iso: { scale, tiltFactor: .5 } }, [ship], SMOKE_DURATION_TICKS - smoke, renderer)
+      return [230, 500, 770].map(x => ctx.getImageData(x, 200, 1, 1).data[3]!)
+    }
+    return { deployed: draw(SMOKE_DURATION_TICKS), expired: draw(0) }
+  })
+  expect(Math.min(...coverage.deployed)).toBeGreaterThan(128)
+  expect(coverage.expired).toEqual([0, 0, 0])
+})
