@@ -79,7 +79,7 @@ function buildHull(plan: CoastalPlan, gun?: number) {
 }
 
 // Cache only fixed geometry. Mounts retain separate yaw and elevation axes for each ship.
-export function coastalVessel({ hull, weapons }: ShipDesignerPreviewConfig) {
+export function coastalVessel({ hull, weapons }: ShipDesignerPreviewConfig, clearance = false) {
   const id = hull.templateId
   if (!isCoastalVessel(id)) return
   const battery = weapons.find(weapon => weapon.type === 'gun')
@@ -97,9 +97,9 @@ export function coastalVessel({ hull, weapons }: ShipDesignerPreviewConfig) {
   ship.add(shell.clone(), fittings.clone(), cabin.clone(), bridge.clone())
   ship.userData = { waterlineLength: l, waterlineBeam: plan.w * unit, shellScale: [1, 1, 1], shellEnds: ends, funnelOutlets }
   for (const weapon of weapons) {
-    const gun = weapon.type === 'gun' && metricArmament(weapon.id, weapon.barrels ?? 1)?.model
+    const gun = weapon.type === 'gun' && metricArmament(weapon.id, weapon.barrels ?? 1, clearance)?.model
     if (!gun) {
-      addWeapon(ship, weapon, shipFrame(hull))
+      addWeapon(ship, weapon, shipFrame(hull), undefined, clearance)
       continue
     }
     const x = -weapon.mount.y * MOUNT_LENGTH_SCALE

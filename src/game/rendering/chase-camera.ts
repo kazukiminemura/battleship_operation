@@ -60,6 +60,16 @@ export class ChaseCamera {
     camera.updateMatrixWorld()
   }
 
+  // Offset the same lens for the WebGL scene, overlays and inverse pointer rays.
+  // Always start from the viewport centre, including when a paused tick redraws.
+  setImpactOffset(x: number, y: number): void {
+    const view = this.camera.view
+    if (!view || (view.offsetX === -x && view.offsetY === -this.top - y)) return
+    this.cx = view.fullWidth / 2 + x
+    this.cy = this.top + view.fullHeight / 2 + y
+    this.camera.setViewOffset(view.fullWidth, view.fullHeight, -x, -this.top - y, view.width, view.height)
+  }
+
   forwardDistance(x: number, y: number): number {
     const eye = this.camera.position
     return (x - eye.x) * this.cos + (y + eye.y) * this.sin
@@ -124,7 +134,7 @@ export class ChaseCamera {
   }
 
   canAimAt(x: number, y: number): boolean {
-    return x >= 0 && x <= this.cx * 2 && y >= this.top && y <= this.bottom &&
+    return x >= 0 && x <= (this.camera.view?.fullWidth ?? 0) && y >= this.top && y <= this.bottom &&
       down + (y - this.cy) / this.focal * level > this.camera.position.z / this.camera.far
   }
 

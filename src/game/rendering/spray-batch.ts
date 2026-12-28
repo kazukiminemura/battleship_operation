@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { EffectInstances } from './billow-batch'
 import type { Vec3 } from '../simulation/types'
 
-export const shower = { water: 0, fan: 1, muzzle: 2, steel: 3 } as const
+export const shower = { water: 0, fan: 1, muzzle: 2, steel: 3, rail: 4 } as const
 const particles = 72
 const budget = 56
 
@@ -52,7 +52,8 @@ export class SprayBatch {
         const float tau = 6.2831853;
         void main() {
           float kind = flight.x, progress = flight.y, seed = flight.z;
-          bool hot = kind > 1.5;
+          bool rail = kind > 3.5;
+          bool hot = kind > 1.5 && !rail;
           bool jet = hot && kind < 2.5;
           bool front = jet && position.z < .5;
           float u = drift.x, v = drift.y, w = drift.z;
@@ -78,8 +79,8 @@ export class SprayBatch {
               paint = vec4(1.,.72 + .23 * w,.32 + .4 * w,.61);
             }
           } else {
-            float peak = (kind < .5 ? 2.46 : hot ? .95 : 1.26) * (.14 + .86 * u * u);
-            float range = (kind < .5 ? 1.56 : 2.12) * (.32 + .68 * v);
+            float peak = (rail ? 4.1 : kind < .5 ? 2.46 : hot ? .95 : 1.26) * (.14 + .86 * u * u);
+            float range = (rail ? 2.6 - 1.75 * u : kind < .5 ? 1.56 : 2.12) * (.32 + .68 * v);
             offset = ray * range * t * (1.38 - .38 * t);
             offset.z += 4. * peak * t * (1. - t);
             velocity = ray * range * (1.38 - .76 * t);

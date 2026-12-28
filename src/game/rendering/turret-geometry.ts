@@ -74,7 +74,7 @@ function mountBoxes(root: Object3D): DeckBox[] {
 
 export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = [], structures: DeckBox[] = []): Turret[] {
   // Research fittings are cosmetic and must not obstruct existing firing arcs.
-  const model = buildCombatModel({ ...ship, refits: undefined })
+  const model = buildCombatModel({ ...ship, refits: undefined }, true)
   model.scale.setScalar(1)
   model.updateMatrixWorld(true)
   // Read the assembled pivots once, including arbitrary designer rotations.

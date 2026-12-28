@@ -1,8 +1,8 @@
-import { traceFor } from '../data/extended-weapons'
+import { traceFor, WAVE_CANNON_ID } from '../data/extended-weapons'
 import { drawEnergyTrace } from './energy-traces'
 import { drawReflectedPulse } from './chase-energy'
 import { drawWaterImpact } from './water-impact'
-import { splashProfile } from './splash-profile'
+import { railColumnLimit, splashProfile } from './splash-profile'
 import { batteryColor } from './facility-art'
 import type { CombatEvent, CombatState, MapObstacle, ProjectileEntity } from '../simulation/types'
 import { isOnLand } from '../simulation/movement'
@@ -10,10 +10,17 @@ import { renderProjectile as renderProjectileEntity } from './projectile-rendere
 import { SHIP_SHAPES } from '../data/ship-dimensions'
 import type { BattleLayer } from './battle-layer'
 
+const waveTargets = new Set<string>()
+
 export function renderWaterSplashes(view: BattleLayer, events: CombatEvent[], tick: number, obstacles: readonly MapObstacle[]): void {
   const { ctx, chase } = view
+  waveTargets.clear()
+  let railColumns = 0
   for (const ev of events) {
-    if (ev.type !== 'weapon.missed' || !ev.position || ev.position.z > 0) continue
+    const wave = ev.weaponId === WAVE_CANNON_ID
+    if (!ev.position || (ev.type !== 'weapon.missed' && !(wave && ev.type === 'weapon.hit'))) continue
+    if (!wave && ev.position.z > 0) continue
+    if (wave && (waveTargets.size >= 8 || waveTargets.has(ev.targetId ?? ''))) continue
     const spec = splashProfile(ev, tick, !!chase)
     if (!spec) continue
     const { age, progress, beam, kind, radius: worldRadius } = spec
@@ -25,12 +32,17 @@ export function renderWaterSplashes(view: BattleLayer, events: CombatEvent[], ti
 
     const projected = worldRadius * s
     // Keep a point-blank salvo from obscuring the entire chase view.
-    const radius = chase ? Math.min(projected, ctx.canvas.height * .15) : projected
-    const margin = radius * 3
+    const radius = chase || wave || kind === 'rail' ? Math.min(projected, ctx.canvas.height * .15) : projected
+    const margin = radius * (kind === 'rail' ? 5 : 3)
     if (cx < -margin || cx > ctx.canvas.width + margin || cy < -margin || cy > ctx.canvas.height + margin) continue
     if (isOnLand(pos.x, pos.y, obstacles)) continue
+    // A sustained beam hits the same hull several times. Let the first
+    // visible front travel outwards instead of restarting on every pulse.
+    if (wave) waveTargets.add(ev.targetId ?? '')
+    if (kind === 'rail' && railColumns++ >= railColumnLimit) continue
     drawWaterImpact(ctx, cx, cy, radius, progress, Math.floor(pos.x + pos.y * 11 + ev.tick), kind,
-      chase && surface ? { chase, pos, radius: radius / s, tilt: surface.tiltFactor, night: view.night, volumetric: view.volumetric?.has(ev) } : undefined)
+      chase && surface ? { chase, pos, radius: radius / s, tilt: surface.tiltFactor, night: view.night, volumetric: view.volumetric?.has(ev) } : undefined,
+      view.iso.tiltFactor)
     if (beam && surface) drawReflectedPulse(ctx, cx, cy, radius, surface.tiltFactor, age)
   }
 }
@@ -41,7 +53,7 @@ export function renderProjectile(view: BattleLayer, proj: ProjectileEntity, stat
   const trace = traceFor(proj.weaponId)
   if ((trace === 'rail' || proj.weaponId === 'weapon.aa.pulse-laser.ii') && proj.launchPos) {
     drawEnergyTrace(view.ctx, view.project, view.chase && proj.bore ? proj.bore.origin : proj.launchPos,
-      proj.pos, trace !== 'rail', 1, view.chase)
+      proj.pos, trace !== 'rail', 1, view.chase, proj.weaponId, state.tick)
     return
   }
   const owner = state.entities.get(proj.ownerId)

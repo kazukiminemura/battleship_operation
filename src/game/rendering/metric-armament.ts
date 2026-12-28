@@ -178,8 +178,8 @@ function secondaryHousing(key: GunKit, width: number, height: number, depth: num
 }
 
 /** Use the hull's metre scale for both the dock and battle, independent of grid compression. */
-export function metricArmament(id: string, count: number) {
-  const energy = energyMount(id, count)
+export function metricArmament(id: string, count: number, clearance = false) {
+  const energy = energyMount(id, count, clearance)
   if (energy) return energy
   if (id.startsWith('weapon.torpedo.')) return torpedoMount(id, count)
   const aa = aaMount(id, count)

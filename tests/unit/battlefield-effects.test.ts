@@ -1,3 +1,4 @@
+import { EnergyImpacts } from '../../src/game/rendering/energy-impacts'
 import { renderWaterSplashes } from '../../src/game/rendering/weapon-effects'
 import { renderShipStatusOverlays } from '../../src/game/rendering/ship-overlays'
 import type { BattleLayer } from '../../src/game/rendering/battle-layer'
@@ -70,7 +71,16 @@ describe('battlefield effects', () => {
   it('keeps facility debris off ship hits and delays laser dust until the pulse arrives', () => {
     const beam = { ...hit, launchPosition: { x: 0, y: 0, z: 0 }, weaponId: 'weapon.gun.laser' }
     expect(render([beam], 21)).toHaveLength(0)
-    expect(render([beam], 24)).toHaveLength(1)
+    // Laser heat replaces the generic explosion. Dust still waits for arrival.
+    expect(render([beam], 24)).toHaveLength(0)
+    const ctx = new Proxy({ canvas: { width: 800, height: 600 }, createRadialGradient: () => ({ addColorStop() {} }) },
+      { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D
+    const view: BattleLayer = { ctx, iso: { scale: .25, tiltFactor: .5 }, project: (x, y) => [x, y] }
+    const impacts = new EnergyImpacts()
+    impacts.prepare(view, [beam], 21, false)
+    expect(impacts.count).toBe(0)
+    impacts.prepare(view, [beam], 24, false)
+    impacts.draw(ctx)
     expect(drawGroundDebris).toHaveBeenCalledTimes(1)
     render([{ ...hit, targetId: 'ship.player' }], 24)
     expect(drawGroundDebris).not.toHaveBeenCalled()
@@ -108,6 +118,25 @@ describe('battlefield effects', () => {
     expect(calls).toHaveLength(2)
     expect(calls[0]).toEqual(calls[1])
     expect(calls[0]?.[4]).toBe(.25)
+  })
+
+  it('projects one travelling wave trough per hull and a taller rail splash only on water', () => {
+    const view: BattleLayer = {
+      ctx: { canvas: { width: 800, height: 600 } } as CanvasRenderingContext2D,
+      iso: { scale: .4, tiltFactor: .6 }, project: (x, y) => [x, y],
+    }
+    const wave = { ...hit, weaponId: 'weapon.gun.wave', position: { x: 300, y: 260, z: 8 } }
+    const rail: CombatEvent = { ...hit, type: 'weapon.missed', weaponId: 'weapon.gun.railgun' }
+    const draw = vi.mocked(drawWaterImpact)
+    draw.mockClear()
+    renderWaterSplashes(view, [wave, { ...wave, tick: 26 }, rail], 30, [])
+    expect(draw.mock.calls.map(c => c[6])).toEqual(['wave', 'rail'])
+    expect(draw.mock.calls[0]?.[4]).toBe(.25)
+    expect(draw.mock.calls[0]?.[8]).toBe(.6)
+    expect(draw.mock.calls[1]?.[3]).toBeGreaterThan(85 * view.iso.scale)
+    draw.mockClear()
+    renderWaterSplashes(view, [wave, rail], 30, [{ id: 'island', x: 300, y: 260, rx: 50, ry: 50 }])
+    expect(draw).not.toHaveBeenCalled()
   })
 
   it('plays a distinct hit, then expires it without altering the facility', () => {

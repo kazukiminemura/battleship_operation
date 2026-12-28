@@ -1,3 +1,4 @@
+import { specialVisual } from './special-visuals'
 import { traceFor } from '../data/extended-weapons'
 
 // Visual families only. These legacy weapons still follow their simulated flight paths.
@@ -25,4 +26,10 @@ for (const kind of special) {
 
 export function specialShot(id = '') {
   return specialIds.get(id)
+}
+
+export function impactFamily(id?: string) {
+  if (id === 'weapon.gun.research.flash') return 'rail'
+  if (id === 'weapon.secondary.research.laser') return 'laser'
+  return specialVisual(id)?.impact
 }

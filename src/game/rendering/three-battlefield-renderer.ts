@@ -5,6 +5,7 @@ import { FleetTraces } from './fleet-traces'
 import { DistantFleet } from './distant-fleet'
 import { ShellBatch } from './shell-batch'
 import { BattleParticles } from './battle-particles'
+import { ImpactSparks } from './impact-sparks'
 import { BillowBatch } from './billow-batch'
 import { buildingFires } from './building-fires'
 import { deckFires } from './ship-fires'
@@ -62,6 +63,7 @@ export class ThreeBattlefieldRenderer {
   readonly surfaceTraces = new FleetTraces(true)
   readonly airborneTraces = new FleetTraces(false)
   readonly shells = new ShellBatch()
+  readonly impactSparks = new ImpactSparks()
   readonly funnels = new FunnelSmokeRenderer()
   private readonly particles = new BattleParticles()
   readonly volumetric = this.particles.volumetric
@@ -107,7 +109,11 @@ export class ThreeBattlefieldRenderer {
       new THREE.HemisphereLight(0xa7cff0, 0x102032, 0.52), rimLight,
     )
     this.tactical.add(this.daylight, this.moon, this.nightSky, this.ocean)
-    this.scene.add(this.surfaceTraces.mesh, this.airborneTraces.mesh, this.aircraft, this.distantFleet, this.tactical, this.foam.mesh, this.billows.mesh, this.particles.spray.mesh, this.shells.mesh)
+    this.scene.add(this.surfaceTraces.mesh, this.airborneTraces.mesh, this.aircraft, this.distantFleet, this.tactical, this.foam.mesh, this.billows.mesh, this.particles.spray.mesh, this.shells.mesh, this.impactSparks.mesh)
+  }
+
+  get impactBackground() {
+    return this.canvas
   }
 
   resetSortie() {
@@ -293,7 +299,7 @@ export class ThreeBattlefieldRenderer {
           if (!scars) this.marked.set(visual, scars = new HullScars(visual.model))
           scars.sync(marks)
         }
-        if (deckFires(this.billows, visual.model, ship, marks, seconds, !!chase)) this.detailedFires.add(ship.id)
+        if (deckFires(this.billows, visual.model, ship, marks, seconds, !!chase, shipContactDimensions(ship).length * apparentScale)) this.detailedFires.add(ship.id)
       }
       if (!distant) {
         if (!ship.destroyed) spinDrill(visual.rotor, state.tick / TICKS_PER_SECOND)
@@ -357,13 +363,14 @@ export class ThreeBattlefieldRenderer {
     if (chase) this.funnels.render({ chase, night, width: this.width, height: this.height, batch: this.billows },
       ships, state.tick, this, reducedMotion)
     this.billows.commit()
+    this.impactSparks.commit()
     const eye = chase?.camera ?? this.camera
     const lighting = (chase ? 'chase' : 'chart') + (night ? '-night' : '-day')
     if (!this.warmed.has(lighting)) {
       this.warmed.add(lighting)
       const samples = new THREE.Group()
       samples.add(...breakupSamples(), scarSample(), this.billows.mesh.clone(), this.particles.spray.mesh.clone(), this.shells.mesh.clone())
-      samples.add(this.surfaceTraces.mesh.clone(), this.airborneTraces.mesh.clone())
+      samples.add(this.surfaceTraces.mesh.clone(), this.airborneTraces.mesh.clone(), this.impactSparks.mesh.clone())
       this.renderer.compile(samples, eye, this.scene)
     }
     this.renderer.render(this.scene, eye)

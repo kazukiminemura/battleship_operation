@@ -1,3 +1,5 @@
+import { EnergyImpacts } from './energy-impacts'
+import { applyImpactShake } from './impact-shake'
 import { drawOperationBounds } from './operation-bounds'
 import { aimStatus, drawReticle } from './aim-reticle'
 import { renderEnergyImpacts } from './energy-traces'
@@ -51,6 +53,7 @@ export class CanvasRenderer {
   private lastEffectTick = -1
   private fogRenderer = new FogOfWarRenderer()
   private terrainRenderer = new IslandTerrainRenderer()
+  private readonly impacts = new EnergyImpacts()
   private readonly damage = new HullDamageLog()
   private damageSmoke = new DamageSmokeRenderer()
   private threeRenderer?: ThreeBattlefieldRenderer
@@ -179,6 +182,7 @@ export class CanvasRenderer {
     for (const event of state.eventLog) {
       if (event.type === 'weapon.fired' || event.type === 'weapon.hit' || event.type === 'weapon.missed' ||
           event.type === 'entity.destroyed' || event.type === 'tank.exploded' || event.type === 'rush.kill') {
+        this.impacts.recordBurn(event, state)
         this.effectLog.push(event)
       }
     }
@@ -195,6 +199,9 @@ export class CanvasRenderer {
     const { player, roughSea, ships, sinking, projectiles, torpedoes, buildings, aircraft, visibleEffects,
       tubeLaunches, muzzleBursts } = visibleScene(view, this.effectLog, state)
     this.threeRenderer ??= new ThreeBattlefieldRenderer(this.canvas, this.damage)
+    const { ox, oy } = this.iso
+    applyImpactShake(visibleEffects, state.tick, this.camX, this.camY, this.iso, chase, this.reducedMotion.matches)
+    this.impacts.prepare(view, visibleEffects, state.tick, this.reducedMotion.matches, this.threeRenderer.impactSparks, state)
     // The sea shader consumes this pass synchronously before the canvas
     // is reused for airborne effects and HUD. No pixel readback or hull masks.
     const busy = torpedoes.length + projectiles.length >= 72
@@ -234,7 +241,7 @@ export class CanvasRenderer {
     renderWaterSplashes(view, visibleEffects, state.tick, state.mapObstacles)
     const sites = new BuildingRenderer(view, this.damageSmoke)
     for (const b of buildings) sites.renderBuilding(b, state.tick, player?.pos)
-    renderEnergyImpacts(ctx, this.project, visibleEffects, state.tick, chase)
+    renderEnergyImpacts(ctx, this.project, visibleEffects, state.tick, chase, this.reducedMotion.matches)
     renderMuzzleBursts(view, muzzleBursts, state.tick)
     renderShipFires(view, ships, state.tick, this.threeRenderer.detailedFires)
     if (!chase) this.threeRenderer.funnels.render(view, ships, state.tick, this.threeRenderer, this.reducedMotion.matches)
@@ -242,7 +249,8 @@ export class CanvasRenderer {
     sites.renderSmoke(buildings, state.tick)
     renderShipExplosions(this.ctx, this.iso, this.project, visibleEffects, state.tick, state.entities, state.mapObstacles,
       chase, view.night, this.reducedMotion.matches)
-    renderWaveCannons(view, ships, visibleEffects, state.tick, this.reducedMotion.matches, waves)
+    renderWaveCannons(view, ships, state.tick, this.reducedMotion.matches, waves)
+    this.impacts.draw(ctx, this.threeRenderer.impactBackground, this.reducedMotion.matches)
     for (const p of closeShots) renderProjectile(view, p, state)
     renderShipStatusOverlays(view, ships, this.viewport.compact, this.zoomLevel, this.threeRenderer)
     // Avoid full-screen canvas copies and blend passes on the debug fleet map.
@@ -305,6 +313,9 @@ export class CanvasRenderer {
         status, this.reducedMotion.matches,
         this.canvas.height - this.viewport.bottom)
     }
+    this.iso.ox = ox
+    this.iso.oy = oy
+    chase?.setImpactOffset(0, 0)
   }
 
   private renderAwards(events: CombatEvent[], state: CombatState): void {

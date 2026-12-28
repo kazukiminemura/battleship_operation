@@ -1,7 +1,7 @@
 import { Color, DirectionalLight, Fog, Group, HemisphereLight, PointLight, Vector3, type PerspectiveCamera } from 'three'
 import { shipContactDimensions } from '../simulation/ship-contact'
 import { waveChargeMuzzles } from '../simulation/weapons'
-import { WAVE_CANNON_ID } from '../data/extended-weapons'
+import { specialVisual } from './special-visuals'
 import { marineEnvironment } from './naval-lighting'
 import type { BuildingEntity, CombatEvent, CombatState, ShipEntity } from '../simulation/types'
 import { ballisticProfile } from '../simulation/gun-profiles'
@@ -9,7 +9,7 @@ import { TICKS_PER_SECOND } from '../simulation/ticker'
 import { ChaseOcean } from './chase-ocean'
 import type { SurfaceUniforms } from './battle-ocean'
 import { ChaseTerrain } from './chase-terrain'
-import { specialShot, visualTrace } from './attack-style'
+import { impactFamily, specialShot, visualTrace } from './attack-style'
 import { beamPower, type WaveRay } from './wave-cannon-art'
 
 const stormSun = new Color(0xd5e2ec)
@@ -99,14 +99,14 @@ export class ChaseStage extends Group {
       if (charge && muzzle) {
         power = .48 * ((tick - charge.startedAt) / (charge.fireAt - charge.startedAt)) ** 2
         this.flash.position.set(muzzle.x, -muzzle.y, muzzle.z + 5)
-        this.flash.color.setHex(0xcaff78)
+        this.flash.color.setHex(0xf08aff)
         this.sea.flashTint.copyLinearToSRGB(this.flash.color)
       }
       if (beam?.weapon && player.weapons.includes(beam.weapon)) {
         const { x, y, z } = beam.start
         power = .66 * beamPower(beam.age)
         this.flash.position.set(x, -y, z + 5)
-        this.flash.color.setHex(0xcaff78)
+        this.flash.color.setHex(0xf08aff)
         this.sea.flashTint.copyLinearToSRGB(this.flash.color)
       }
     }
@@ -126,7 +126,11 @@ export class ChaseStage extends Group {
       const strength = Math.min(1, intensity) * (1 - age / 6) ** 2
       if (strength <= power) continue
       power = strength
-      this.flash.color.setHex(id === WAVE_CANNON_ID ? 0xcaff78 : trace === 'beam' ? 0xff3923 : trace === 'rail' ? 0x49cbff : 0xff9a42)
+      const family = impactFamily(id)
+      const profile = specialVisual(id)
+      if (profile) this.flash.color.set(profile.color)
+      else this.flash.color.setHex(family === 'laser' ? 0xffdb80 :
+        family === 'rail' ? 0xd9ff42 : trace === 'beam' ? 0xff3923 : trace === 'rail' ? 0x49cbff : 0xff9a42)
       if (trace) this.sea.flashTint.copyLinearToSRGB(this.flash.color)
       else this.sea.flashTint.setRGB(1, .48, .13)
       this.flash.position.set(origin.x + 18 * (bore?.direction.x ?? 0),

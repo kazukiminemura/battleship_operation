@@ -3,8 +3,9 @@ import type { ChaseCamera } from './chase-camera'
 import { drawChaseShell } from './chase-shell'
 import { drawOrdnance, ordnanceKind } from './chase-ordnance'
 import { ballisticProfile } from '../simulation/gun-profiles'
+import { drawChannel } from './energy-channel'
+import { specialVisual } from './special-visuals'
 import { specialShot, visualTrace } from './attack-style'
-import { drawProjectedTrace } from './energy-traces'
 import { isAnchoredMine, mineKind } from '../simulation/mines'
 import { drawMine } from './mine-art'
 import { isDepthCharge } from '../simulation/depth-charge'
@@ -132,8 +133,7 @@ export function renderProjectile(ctx: CanvasRenderingContext2D, iso: ProjectionC
   if (trace) {
     // Preserve height and the actual head position of older travelling energy rounds.
     const tail = projectileVisualPoint(iso, w2s, proj, (age - 6) / life)
-    drawProjectedTrace(ctx, tail.hx, tail.hy, hx, hy, trace === 'beam', 1, iso.chase)
-    return
+    return drawChannel(ctx, tail.hx, tail.hy, hx, hy, trace === 'beam', 1, age, 1, false, specialVisual(id))
   }
   if (isDepthCharge(id)) {
     ctx.save()

@@ -52,16 +52,16 @@ export function deckRise(y: number, h: number) {
   return bowSheer(.5 - y * MOUNT_LENGTH_SCALE, h)
 }
 
-export function weaponMount(weapon: DesignedWeapon, units = MODEL_UNITS_PER_METRE) {
-  const equipment = isDepthCharge(weapon.id) ? depthChargeMount(weapon.id) : metricArmament(weapon.id, barrelsFor(weapon))
+export function weaponMount(weapon: DesignedWeapon, units = MODEL_UNITS_PER_METRE, clearance = false) {
+  const equipment = isDepthCharge(weapon.id) ? depthChargeMount(weapon.id) : metricArmament(weapon.id, barrelsFor(weapon), clearance)
   return { mount: equipment?.model ?? createWeapon(weapon, units), equipment }
 }
 
 export function addWeapon(ship: THREE.Group, weapon: DesignedWeapon, { l, w, h, profile }: ReturnType<typeof shipFrame>,
-  seatY = h * .44 + deckRise(weapon.mount.y, h)) {
+  seatY = h * .44 + deckRise(weapon.mount.y, h), clearance = false) {
   // Grid compression positions mounts only. Rotating a weapon must not stretch it.
   const units = weapon.designDimensions ? MODEL_UNITS_PER_METRE : l / 242
-  const { mount, equipment } = weaponMount(weapon, units)
+  const { mount, equipment } = weaponMount(weapon, units, clearance)
   // Generic meshes are .78 and .46 units long. Start near an 8 m tube
   // or a 3.75 m missile rack, then apply the designer's size tier.
   const launcherScale = weapon.launcherScale ?? 1

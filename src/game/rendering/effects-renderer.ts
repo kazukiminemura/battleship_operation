@@ -1,7 +1,6 @@
-import { traceFor, WAVE_CANNON_ID } from '../data/extended-weapons'
+import { impactFamily } from './attack-style'
 import { isDepthCharge, isSeabedBase } from '../simulation/depth-charge'
 import { drawChargeRadius } from './depth-charge-art'
-import { pulseTravelTicks } from './energy-traces'
 import { fuelTank, isPortSite } from '../data/port'
 import { airfield, airfieldPoint } from '../data/airfield'
 import { destructionScars } from './runway-damage'
@@ -111,9 +110,8 @@ export function renderShipExplosions(
   for (const ev of events) {
     if (!ev.position || ev.type === 'weapon.fired') continue
     const iso = chase?.surfaceAt(ev.position) ?? projection
-    const pulse = (ev.type === 'weapon.hit' || ev.type === 'weapon.missed') && ev.launchPosition &&
-      ev.weaponId !== WAVE_CANNON_ID && traceFor(ev.weaponId) === 'beam'
-    const age = tick - ev.tick - (pulse ? pulseTravelTicks : 0)
+    if ((ev.type === 'weapon.hit' || ev.type === 'weapon.missed') && impactFamily(ev.weaponId)) continue
+    const age = tick - ev.tick
     if (age < 0) continue
     if (ev.type === 'tank.exploded' && ev.blastRadius) {
       const [x, y] = w2s(ev.position.x, ev.position.y)

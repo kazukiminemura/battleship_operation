@@ -8,6 +8,7 @@ import { ChaseAircraft } from '../../src/game/rendering/chase-aircraft'
 import { ChaseCamera } from '../../src/game/rendering/chase-camera'
 import { projectileWorldPoint } from '../../src/game/rendering/projectile-renderer'
 import { ShellBatch } from '../../src/game/rendering/shell-batch'
+import { shower } from '../../src/game/rendering/spray-batch'
 import { sortie } from '../../src/game/simulation/aircraft-launch'
 import type { BuildingEntity, CombatEvent, ProjectileEntity, ShipEntity } from '../../src/game/simulation/types'
 
@@ -73,6 +74,27 @@ it('uses one depth-tested spray pass for visible salvos, leaving occluded, old o
   expect(particles.volumetric.size).toBe(0)
   particles.update(batch, events, state, 1280, 720)
   expect(particles.spray.mesh.visible).toBe(false)
+})
+
+it('reserves bounded instanced rail columns before ordinary spray and leaves wave fronts on the surface', () => {
+  const particles = new BattleParticles()
+  const batch = new BillowBatch()
+  const miss: CombatEvent = { type: 'weapon.missed', weaponId, position, tick: 0 }
+  const wave: CombatEvent = { ...miss, weaponId: 'weapon.gun.wave' }
+  const rails = Array.from({ length: 20 }, () => ({ ...miss, weaponId: 'weapon.gun.rail.ultimate' }))
+  const ordinary = Array.from({ length: 50 }, () => ({ ...miss }))
+  batch.begin(.2, false)
+  particles.update(batch, [wave, ...rails, ...ordinary], state, 1280, 720, chase)
+  const spray = particles.spray.mesh.geometry
+  expect(spray.instanceCount).toBe(28)
+  expect(spray.getAttribute('flight').getX(0)).toBe(shower.rail)
+  expect(spray.getAttribute('flight').getX(12)).toBe(shower.water)
+  expect(particles.volumetric.has(wave)).toBe(false)
+  const buffer = spray.getAttribute('flight')
+  batch.begin(.2, false)
+  particles.update(batch, [wave], state, 1280, 720, chase)
+  expect(spray.instanceCount).toBe(0)
+  expect(spray.getAttribute('flight')).toBe(buffer)
 })
 
 it('only throws up water and beam steam over the sea, without stopping the beam on land', () => {

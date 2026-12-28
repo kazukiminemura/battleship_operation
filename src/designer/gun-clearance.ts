@@ -111,7 +111,7 @@ export function previewWeapon(component: HLGComponentInstance, part: HLGPartDefi
 function measure(weapon: DesignedWeapon, hull: HullCatalogEntry, spec: HLGGridSpec): GunClearance {
   const frame = shipFrame(hull)
   const root = new Group()
-  addWeapon(root, { ...weapon, mount: { x: 0, y: 0 } }, frame)
+  addWeapon(root, { ...weapon, mount: { x: 0, y: 0 } }, frame, undefined, true)
   root.updateMatrixWorld(true)
   const body = new Box3()
   const tubes = new Map<string, Box3>()

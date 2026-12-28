@@ -1,9 +1,11 @@
+import { EnergyImpacts } from '../game/rendering/energy-impacts'
 import { loadSpriteSheet } from '../game/rendering/canvas-utils'
 import type { Attack } from '../game/data/attack-catalog'
 import targetUrl from '../assets/impact/target.png'
-import { specialShot, visualTrace } from '../game/rendering/attack-style'
+import { specialVisual } from '../game/rendering/special-visuals'
+import { impactFamily, specialShot, visualTrace } from '../game/rendering/attack-style'
 import { flashTicks, launchKind } from '../game/rendering/muzzle-art'
-import { traceFor, WAVE_BEAM_TICKS, WAVE_CANNON_ID, WAVE_PULSE_TICKS } from '../game/data/extended-weapons'
+import { traceFor, WAVE_BEAM_TICKS, WAVE_CANNON_ID } from '../game/data/extended-weapons'
 import { createInitialState } from '../game/data/masterdata'
 import { galleryGuns } from '../game/data/yamato-aa'
 import { depthChargeRadius } from '../game/simulation/depth-charge'
@@ -44,10 +46,16 @@ const specialNames = {
   balloon: '風船爆弾', chaff: 'チャフ', decoy: '囮魚雷',
 }
 
+const impacts = new EnergyImpacts('gallery')
+
 export function effectName({ id, type }: Attack) {
-  if (id === WAVE_CANNON_ID) return '波動チャージ・照射'
+  const profile = specialVisual(id)
+  if (profile) return profile.label
   const special = specialShot(id)
   if (special) return specialNames[special]
+  const family = impactFamily(id)
+  if (family === 'laser') return '白金色レーザー'
+  if (family === 'rail') return '黄緑色の放電'
   if (visualTrace(id) === 'beam') return '赤色光線'
   if (visualTrace(id) === 'rail') return '青色光弾'
   if (mineKind(id)) return '機雷敷設'
@@ -109,7 +117,7 @@ export function paintAttack(ctx: CanvasRenderingContext2D, attack: Attack, phase
       if (wave) {
         // Keep the impact outside this frame. The next columns show it up close.
         view.project = wx => [width * (.16 + 1.18 * wx / end.x), height / 2]
-        renderWaveCannons(view, [], [], 0, false, [{ start, end, age: tick(WAVE_BEAM_TICKS, 4) }])
+        renderWaveCannons(view, [], 0, false, [{ start, end, age: tick(WAVE_BEAM_TICKS, 4) }])
       } else renderEnergyImpacts(ctx, wx => [wx / end.x * (width - 36) + 18, height / 2], [event], tick(4, 1))
       return
     }
@@ -156,6 +164,8 @@ export function paintAttack(ctx: CanvasRenderingContext2D, attack: Attack, phase
   renderShipExplosions(ctx, view.iso, view.project, [event], age + (beam ? pulseTravelTicks : 0), state.entities, land ? [island] : [])
   if (wave) {
     const exit = { ...end, x: end.x + width / scale }
-    renderWaveCannons(view, [], [event], age % WAVE_PULSE_TICKS, false, [{ start, end: exit, age }])
+    renderWaveCannons(view, [], age, false, [{ start, end: exit, age }])
   }
+  impacts.prepare(view, [event], age + (beam ? pulseTravelTicks : 0), false)
+  impacts.draw(ctx)
 }

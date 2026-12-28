@@ -27,7 +27,7 @@ export function hasAircraftStations(frame: Frame, weapons: DesignedWeapon[], str
     if (reach === undefined) {
       const root = new THREE.Group()
       if ('partId' in w) addDesignedStructures(root, [w], frame.profile, frame.l, frame.w, frame.h, MATERIALS)
-      else addWeapon(root, { ...w, selected: false }, frame)
+      else addWeapon(root, { ...w, selected: false }, frame, undefined, true)
       root.updateMatrixWorld(true)
       reach = new THREE.Box3().setFromObject(root, true).min.x + w.mount.y * MOUNT_LENGTH_SCALE * frame.l
       sternReach.set(key, reach)

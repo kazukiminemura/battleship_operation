@@ -104,3 +104,25 @@ test('replays the sinking and switches back to an individual salvo', async ({ pa
   await expect(preview).toHaveAttribute('aria-pressed', 'false')
   await expect.poll(sample).toBe(still)
 })
+
+test('all 39 research weapons have distinct launch, flight and hit frames', async ({ page }) => {
+  await page.goto('/effects.html')
+  const counts = await page.evaluate(async () => {
+    const { weaponFamilies } = await import('/src/game/data/weapon-branches.ts')
+    const { attackCatalog } = await import('/src/game/data/attack-catalog.ts')
+    const { paintAttack, phases, targetReady } = await import('/src/harness/attack-preview.ts')
+    const { blastReady } = await import('/src/game/rendering/blast-art.ts')
+    await Promise.all([targetReady, blastReady])
+    const canvas = document.createElement('canvas')
+    canvas.width = 220
+    canvas.height = 106
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+    const weapons = weaponFamilies.special.groups.flatMap(group => group.columns.flatMap(column =>
+      column.ids.map(part => attackCatalog.find(a => 'part.weapon.' + a.id === part)!)))
+    return phases.slice(0, 3).map(phase => new Set(weapons.map(weapon => {
+      paintAttack(ctx, weapon, phase)
+      return canvas.toDataURL()
+    })).size)
+  })
+  expect(counts).toEqual([39, 39, 39])
+})

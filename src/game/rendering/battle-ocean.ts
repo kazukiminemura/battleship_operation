@@ -18,7 +18,7 @@ export const surfaceEffects = `
       float t = clamp(dot(p, d) / max(dot(d, d), 1.), 0., 1.);
       float gap = length(p - t * d + 9. * slope);
       float glints = smoothstep(-.1, .4, slope.x + slope.y);
-      water += vec3(.5, 1., .24) * uBeamPower * (1. - smoothstep(0., 92., gap)) * (.23 + .88 * glints);
+      water += vec3(.86, .25, 1.) * uBeamPower * (1. - smoothstep(0., 92., gap)) * (.23 + .88 * glints);
     }
     if (uWreck.z > 0.) {
       // Project the flash and pressure front in ship lengths. Wave slopes

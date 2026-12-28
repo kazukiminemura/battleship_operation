@@ -1,3 +1,4 @@
+import { EnergyImpacts } from '../../src/game/rendering/energy-impacts'
 import { expect, it, vi } from 'vitest'
 import { createDebugState } from '../../src/game/data/masterdata'
 import { WAVE_BEAM_TICKS, WAVE_CANNON_ID } from '../../src/game/data/extended-weapons'
@@ -24,8 +25,8 @@ it('draws one beam and separate impacts on two targets, with no duplicate beam f
   const translate = vi.fn(), rotate = vi.fn()
   const gradient = () => ({ addColorStop() {} })
   const ctx = {
-    canvas: { width: 960, height: 540 }, translate, rotate, save() {}, restore() {}, beginPath() {},
-    closePath() {}, lineTo() {}, moveTo() {}, arc() {}, fillRect() {}, fill() {},
+    canvas: { width: 960, height: 540 }, translate, rotate, scale() {}, save() {}, restore() {}, beginPath() {},
+    ellipse() {}, stroke() {}, closePath() {}, lineTo() {}, moveTo() {}, arc() {}, fillRect() {}, fill() {},
     createLinearGradient: gradient, createRadialGradient: gradient,
   } as unknown as CanvasRenderingContext2D
   const project = (x: number, y: number): [number, number] => [x, y]
@@ -34,10 +35,16 @@ it('draws one beam and separate impacts on two targets, with no duplicate beam f
   const hits: CombatEvent[] = [210, 680].map(x => ({
     tick: 6, weaponId: WAVE_CANNON_ID, type: 'weapon.hit', launchPosition: start, position: { x, y: 140, z: 0 },
   }))
-  renderWaveCannons(view, [], hits, 8, true, [{ start, end, age: 8 }])
+  const impacts = new EnergyImpacts()
+  renderWaveCannons(view, [], 8, true, [{ start, end, age: 8 }])
+  impacts.prepare(view, hits, 8, true)
+  impacts.draw(ctx, undefined, true)
   expect(rotate).toHaveBeenCalledTimes(1)
-  expect(translate.mock.calls).toEqual([[80, 140], [680, 140], [210, 140]])
+  expect(translate.mock.calls).toEqual([[80, 140], [210, 140], [680, 140]])
   translate.mockClear()
-  renderWaveCannons(view, [], hits, 12, true, [])
+  impacts.prepare(view, hits, 12, true)
+  expect(impacts.count).toBe(2)
+  impacts.prepare(view, hits, 67, true)
+  impacts.draw(ctx, undefined, true)
   expect(translate).not.toHaveBeenCalled()
 })

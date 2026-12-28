@@ -48,7 +48,10 @@ export class WeaponStudio {
     const bounds = new THREE.Box3().setFromObject(facing, true)
     facing.remove(model)
     const extent = Math.max(bounds.max.x / aspect, -bounds.min.x / aspect, bounds.max.y, -bounds.min.y)
-    camera.zoom = .86 / extent
+    // Leave headroom on early research cards so upgrades remain visible despite auto-framing.
+    const size = model.userData.researchSize
+    const fill = size && !interactive ? Math.min(1, size / 1.4) : 1
+    camera.zoom = .86 * fill / extent
     camera.updateProjectionMatrix()
 
     const draw = () => {

@@ -8,8 +8,10 @@ import { maxSmokeTicks } from './chase-gunfire'
 import { caliberMm, isLightGun } from './munition-art'
 import { launchKind } from './muzzle-art'
 import { shower, SprayBatch } from './spray-batch'
-import { splashProfile } from './splash-profile'
+import { railColumnLimit, splashProfile } from './splash-profile'
 import { beamPower, type WaveRay } from './wave-cannon-art'
+import { impactFamily } from './attack-style'
+import { WAVE_CANNON_ID } from '../data/extended-weapons'
 
 function muzzleCloud(batch: BillowBatch, pos: Vec3, d: Vec3, size: number, age: number, t: number, seed: number) {
   const growth = Math.sqrt(t)
@@ -28,7 +30,7 @@ function muzzleCloud(batch: BillowBatch, pos: Vec3, d: Vec3, size: number, age: 
   }
 }
 
-function sprayCloud(batch: BillowBatch, pos: Vec3, radius: number, t: number, seed: number, fan: boolean) {
+function sprayCloud(batch: BillowBatch, pos: Vec3, radius: number, t: number, seed: number, kind: 'fan' | 'column' | 'rail') {
   // Heavy water falls back first. Suspended mist shears off downwind and
   // stays above the returning wave for the last quarter of its lifetime.
   const growth = Math.sqrt(t)
@@ -37,8 +39,8 @@ function sprayCloud(batch: BillowBatch, pos: Vec3, radius: number, t: number, se
   for (let i = 0; i < 12; i++) {
     const angle = seed + 2.4 * i
     const top = i < 5
-    const reach = radius * (top ? .36 : fan ? 1.8 : 1.32) * growth
-    const h = top ? (fan ? .85 : 1.65) * lift + t * .7 : .12 + .31 * lift
+    const reach = radius * (top ? .36 : kind === 'fan' ? 1.8 : 1.32) * growth
+    const h = top ? (kind === 'fan' ? .85 : kind === 'rail' ? 3.22 : 1.65) * lift + t * .7 : .12 + .31 * lift
     const x = pos.x + reach * Math.cos(angle) + radius * t * (top ? .83 : .27)
     const y = pos.y + reach * Math.sin(angle)
     const z = radius * h * (.73 + .21 * Math.cos(angle * 4))
@@ -111,18 +113,27 @@ export class BattleParticles {
     if (chase) {
       wreckCloud(batch, events, state, chase, height)
       if (ray) beamSteam(batch, chase, ray, state.mapObstacles)
-      this.emit(batch, events, state, width, height, chase)
+      this.emit(batch, events, state, width, height, chase, true)
+      this.emit(batch, events, state, width, height, chase, false)
     }
     this.spray.commit()
   }
 
   private emit(batch: BillowBatch, events: readonly CombatEvent[], state: CombatState,
-    width: number, height: number, chase: ChaseCamera) {
-    // Newest visible discharges get priority. The 2D atlas remains available
-    // for every distant impact and for salvos that exceed the particle budget.
-    for (let i = events.length - 1; i >= 0 && this.volumetric.size < 28 && batch.remaining >= 55; i--) {
+    width: number, height: number, chase: ChaseCamera, railPass: boolean) {
+    // Prioritize rail columns, then newest visible discharges. Distant shots use the atlas.
+    const limit = railPass ? railColumnLimit : 28
+    for (let n = 0; n < events.length && this.volumetric.size < limit && batch.remaining >= 55; n++) {
+      // Use the same order as the canvas plume to keep older rail columns intact.
+      const i = railPass ? n : events.length - n - 1
       const event = events[i]!, age = state.tick - event.tick
-      if (age >= maxSmokeTicks) break
+      if (age >= maxSmokeTicks) {
+        if (railPass) continue
+        break
+      }
+      if (event.weaponId === WAVE_CANNON_ID) continue // Beam steam and the surface trough are drawn separately.
+      const rail = event.type === 'weapon.missed' && impactFamily(event.weaponId) === 'rail'
+      if (rail !== railPass) continue
       const pos = event.position
       if (age < 0 || !pos || (event.type !== 'weapon.fired' && event.type !== 'weapon.hit' &&
           event.type !== 'weapon.missed') || chase.forwardDistance(pos.x, pos.y) <= 0) continue
@@ -152,14 +163,13 @@ export class BattleParticles {
       } else if (event.type === 'weapon.missed') {
         if (pos.z > 0) continue
         const spec = splashProfile(event, state.tick, true)
-        if (!spec || spec.progress <= 0 || spec.kind === 'spray' || spec.radius * scale < 13 ||
+        if (!spec || spec.progress <= 0 || spec.kind === 'spray' || spec.kind === 'wave' || spec.radius * scale < 13 ||
             isOnLand(pos.x, pos.y, state.mapObstacles)) continue
         const radius = Math.min(spec.radius, height * .15 / scale)
-        const fan = spec.kind === 'fan'
-        sprayCloud(batch, pos, radius, spec.progress, seed, fan)
-        this.spray.add(fan ? shower.fan : shower.water, pos, radius, spec.progress / .81, seed, scale)
+        sprayCloud(batch, pos, radius, spec.progress, seed, spec.kind)
+        this.spray.add(rail ? shower.rail : spec.kind === 'fan' ? shower.fan : shower.water, pos, radius, spec.progress / .81, seed, scale)
       } else {
-        if (isLightGun(id) || age >= 29 || !event.targetId) continue
+        if (isLightGun(id) || age >= 29 || !event.targetId || impactFamily(id)) continue
         const target = state.entities.get(event.targetId)
         if (target?.kind !== 'ship' && target?.kind !== 'building') continue
         const r = Math.min(124 / scale, event.blastRadius ?? 104)

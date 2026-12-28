@@ -129,6 +129,14 @@ it('renders moving fires within one bounded buffer, reset every frame', () => {
   expect(deckFires(batch, model, ship, damage.marks(ship), 1, true)).toBe(true)
   batch.commit()
   const origin = batch.mesh.geometry.getAttribute('originRadius')
+  const geometry = batch.mesh.geometry
+  const kind = geometry.getAttribute('plume')
+  const nearCount = geometry.instanceCount
+  const indices = Array.from({ length: nearCount }, (_, i) => i)
+  expect(indices.some(i => kind.getX(i) === puff.deckFlame)).toBe(true)
+  const embers = indices.filter(i => kind.getX(i) === puff.ember)
+  expect(embers.length).toBeGreaterThan(0)
+  expect(embers.every(i => origin.getW(i) < .05)).toBe(true)
   const initial = origin.getX(0)
   batch.begin(1, false)
   model.position.x += 200
@@ -137,6 +145,10 @@ it('renders moving fires within one bounded buffer, reset every frame', () => {
   for (let i = 0; i < 5000; i++) batch.add(puff.fire, i, 0, 0, 1, 0, .9)
   batch.commit()
   expect(batch.mesh.geometry.instanceCount).toBe(origin.count)
+  batch.begin(1, false)
+  deckFires(batch, model, ship, damage.marks(ship), 1, true, 110)
+  batch.commit()
+  expect(geometry.instanceCount).toBeLessThan(nearCount)
   batch.begin(0, true)
   ship.destroyed = true
   expect(deckFires(batch, model, ship, undefined, 0, true)).toBe(false)

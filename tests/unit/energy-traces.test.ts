@@ -31,3 +31,17 @@ it('moves the optical pulse to the actual impact point and fades without replayi
   for (let tick = 19; tick <= 28; tick++) renderEnergyImpacts(ctx, project, [event], tick)
   expect(vi.mocked(ctx.translate).mock.calls.map(([x]) => x)).toEqual([200, 400, 600, 800, 800, 800, 800])
 })
+
+it('connects the focused laser to its muzzle and limits electrical arcs to the rail wake', () => {
+  const ctx = context()
+  const event: CombatEvent = { type: 'weapon.hit', tick: 1, launchPosition: start, position: end }
+  renderEnergyImpacts(ctx, project, [{ ...event, weaponId: 'weapon.gun.laser.focus' }], 4)
+  expect(ctx.translate).toHaveBeenCalledWith(-800, 0)
+  expect(ctx.fillRect).toHaveBeenCalledWith(-800, -2, 800, 4)
+  const rail = context()
+  renderEnergyImpacts(rail, project, [{ ...event, weaponId: 'weapon.gun.railgun' }], 1)
+  expect(rail.translate).toHaveBeenCalledWith(800, 0)
+  const xs = vi.mocked(rail.lineTo).mock.calls.map(([x]) => x)
+  expect(Math.min(...xs)).toBe(-156)
+  expect(Math.max(...xs)).toBeLessThanOrEqual(0)
+})

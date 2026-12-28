@@ -45,7 +45,7 @@ export class EffectInstances extends THREE.InstancedInterleavedBuffer {
 }
 
 const capacity = 2048
-export const puff = { soot: 0, fire: 1, powder: 2, steam: 3 } as const
+export const puff = { soot: 0, fire: 1, powder: 2, steam: 3, ember: 4, glow: 5, deckFlame: 6 } as const
 
 // World-space particles use the same depth buffer as the hull and sea.
 // The budget is per frame, not per ship. A salvo adds no new draw calls.
@@ -77,6 +77,11 @@ export class BillowBatch {
           coord = position.xy;
           params = plume;
           eye.xy += coord * originRadius.w * vec2(1., plume.w);
+          // Anchor the bottom edge to the rolling deck while the tips rise.
+          if (plume.x > 5.5) {
+            eye.y += originRadius.w * plume.w * .92;
+            eye.z += originRadius.w * .55;
+          }
           gl_Position = projectionMatrix * eye;
         }
       `,
@@ -87,6 +92,34 @@ export class BillowBatch {
         uniform sampler2D smokeNoise;
         void main() {
           vec2 uv = coord;
+          if (params.x > 5.5) {
+            float h = uv.y * .5 + .5;
+            float seed = params.y;
+            // Advect folded sheets through a slower rising curl field.
+            vec2 p = vec2(uv.x * .35 + seed, h * .52 - time * .47);
+            float curl = texture2D(smokeNoise, p).r - .46;
+            float bend = h * (.24 * sin(time * 5. + seed * 3. - h * 5.) + 1.8 * curl);
+            float x = uv.x - bend;
+            vec2 q = vec2(x, h - time * 1.17);
+            float folds = texture2D(smokeNoise, q * vec2(.76,.49) + seed + curl * .4).r;
+            float wisps = texture2D(smokeNoise, q * vec2(2.2,1.4) + folds * .4 + seed).r;
+            float fuel = .82 - h - abs(x) * 1.16 + (folds - .46) * 1.41 + (wisps - .46) * .5;
+            float rim = 1. - smoothstep(.01,.15,abs(fuel - .12));
+            float heat = clamp(.89 - h * .87 + .65 * fuel + rim * .22 - folds * .47, 0., 1.);
+            vec3 fire = mix(vec3(.87,.18,.018),vec3(1.,.58,.055),smoothstep(.05,.63,heat));
+            fire = mix(fire,vec3(1.,.98,.71),smoothstep(.57,.98,heat));
+            float alpha = smoothstep(-.08,.17,fuel) * (1. - smoothstep(.57,.99,h));
+            alpha *= smoothstep(.01,.14,h + .11 * (wisps - .46)) * (1. - smoothstep(.74,1.,abs(uv.x)));
+            gl_FragColor = vec4(fire, params.z * alpha * (.54 + .44 * max(rim,heat)));
+            return;
+          }
+          if (params.x > 3.5) {
+            float falloff = max(0., 1. - length(uv));
+            bool spark = params.x < 4.5;
+            vec3 tint = spark ? vec3(1.,.67,.19) : vec3(1.,.28,.035);
+            gl_FragColor = vec4(tint, params.z * (spark ? smoothstep(0.,.56,falloff) : falloff * falloff));
+            return;
+          }
           bool flame = params.x > .5 && params.x < 1.5;
           float seed = params.y;
           vec2 flow = vec2(seed, seed * .37 - time * (flame ? .83 : .117));
@@ -99,12 +132,12 @@ export class BillowBatch {
           if (flame) {
             uv.x += (density - .45) * (.55 + uv.y * .43);
             uv.x *= 1.22 + uv.y * .57;
-            float heat = .97 - length(uv + vec2(0., .19)) + (density - .46) * 1.67;
-            rgb = mix(vec3(.93,.155,.025), vec3(1.,.69,.09), smoothstep(.10,.76,heat));
-            rgb = mix(rgb, vec3(1.,.99,.76), smoothstep(.66,1.13,heat));
+            float heat = 1.03 - length(uv + vec2(0., .19)) + (density - .46) * 2.12 + (detail - .5) * .47;
+            rgb = mix(vec3(.66,.082,.014), vec3(1.,.54,.054), smoothstep(.10,.76,heat));
+            rgb = mix(rgb, vec3(1.,.99,.76), smoothstep(.54,1.07,heat));
             opacity *= smoothstep(.02,.42,heat) * (1. - smoothstep(.64,1.,length(coord)));
           } else {
-            float edge = 1. - length(uv) + (density - .5) * .81;
+            float edge = 1. - length(uv) + (density - .5) * .81 + (params.x < .5 ? (detail - .5) * .56 : 0.);
             float shade = clamp(.025 + density + (detail - .5) * .27 + uv.y * .19 - uv.x * .09, 0., 1.);
             vec3 ash = mix(vec3(.047,.048,.059), vec3(.35,.34,.33), shade);
             vec3 powder = mix(vec3(.22,.21,.20), vec3(.87,.84,.78), shade);

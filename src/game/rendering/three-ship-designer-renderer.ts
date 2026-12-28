@@ -236,9 +236,9 @@ export function designerCameraDistance(shipLength: number, aspect = 2, shipHeigh
   return Math.max(shipLength * .37, shipLength * (1.80 / aspect), shipHeight * 1.62)
 }
 
-export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
+export function buildShip(config: ShipDesignerPreviewConfig, clearance = false): THREE.Group {
   if (config.hull.templateId === HAYATE_ID) return buildHayate()
-  const vessel = coastalVessel(config)
+  const vessel = coastalVessel(config, clearance)
   if (vessel) return vessel
   const frame = shipFrame(config.hull, config.armorBonus)
   const layout = enemyDeckLayout(config.hull)
@@ -287,8 +287,8 @@ export function buildShip(config: ShipDesignerPreviewConfig): THREE.Group {
       tube.userData = { weaponId: weapon.id, weaponType: weapon.type, baseRotationY: 0, canTraverse: false }
       ship.add(tube)
     } else if (layout === 'carrier' || (layout === 'hybrid' && weapon.mount.y > .24)) {
-      addWeapon(ship, weapon, frame, h * .44 * flightDeckHeight(layout))
-    } else addWeapon(ship, weapon, frame)
+      addWeapon(ship, weapon, frame, h * .44 * flightDeckHeight(layout), clearance)
+    } else addWeapon(ship, weapon, frame, undefined, clearance)
   }
 
   if (config.structures && shape !== 'yukimura' && !layout && supportsDeckFittings(config.hull)) addDeckFittings(ship, frame)

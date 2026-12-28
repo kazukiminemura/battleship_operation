@@ -1,4 +1,4 @@
-"""Bake an original animated turbulent combustion volume in Blender Cycles."""
+"""Bake a short Mantaflow fire and smoke pulse into a transparent Cycles atlas."""
 
 from pathlib import Path
 import math
@@ -9,124 +9,124 @@ ROOT = Path(__file__).resolve().parents[2]
 SIZE = 144
 COLS, ROWS = 6, 4
 FRAMES = COLS * ROWS
+# Evaluating frame one with a previous cache seeds the next blast with old smoke.
+for frame in range(1, FRAMES + 1):
+    (ROOT / f".vite/blast-cache/data/fluid_data_{frame:04}.vdb").unlink(missing_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.engine = "CYCLES"
 scene.cycles.samples = 32
 scene.cycles.use_denoising = False
 scene.cycles.max_bounces = 0
-scene.cycles.volume_step_rate = 0.5
-scene.cycles.volume_max_steps = 128
+scene.cycles.volume_step_rate = 0.7
 scene.render.resolution_percentage = 100
 scene.render.resolution_x = scene.render.resolution_y = SIZE
 scene.render.film_transparent = True
-scene.render.image_settings.file_format = "PNG"
 scene.render.image_settings.color_mode = "RGBA"
-scene.view_settings.view_transform = "Standard"
-scene.render.fps = 15
+scene.view_settings.view_transform = "AgX"
+scene.view_settings.look = "AgX - Very High Contrast"
+scene.render.fps = 24
 scene.frame_end = FRAMES
-bpy.ops.object.camera_add(location=(0, 0, 4))
+bpy.ops.object.camera_add(location=(0, -10, 0), rotation=(math.pi / 2, 0, 0))
 cam = scene.camera = bpy.context.object
 cam.data.type = "ORTHO"
-cam.data.ortho_scale = 2.2
-bpy.ops.mesh.primitive_cube_add()
-obj = bpy.context.object
-obj.name = "Expanding blast domain"
-mat = bpy.data.materials.new("Combustion and cooling smoke")
-obj.data.materials.append(mat)
-mat.use_nodes = True
-tree = mat.node_tree
-tree.nodes.clear()
+cam.data.ortho_scale = 5
 
+# A rough shell injects a short radial impulse. Keep it out of the render.
+bpy.ops.mesh.primitive_ico_sphere_add(
+    subdivisions=3, radius=0.69, location=(0, 0, -0.32)
+)
+source = bpy.context.object
+source.hide_render = True
+source.display_type = "WIRE"
+for v in source.data.vertices:
+    x, y, z = v.co
+    v.co *= (
+        1
+        + 0.23 * math.cos(x * 10 + y * 4) * math.sin(z * 12 - y * 7)
+        + 0.12 * math.sin(y * 19 + z * 7)
+    )
+flow = source.modifiers.new("Ignition", "FLUID")
+flow.fluid_type = "FLOW"
+bpy.context.view_layer.update()
+f = flow.flow_settings
+f.flow_type = "BOTH"
+f.flow_behavior = "INFLOW"
+f.volume_density = 1
+for frame, scale in [(1, 0.72), (2, 1.12), (4, 1.6)]:
+    source.scale = (scale,) * 3
+    source.keyframe_insert("scale", frame=frame)
+f.fuel_amount = 1.1
+f.density = 0.75
+for frame, enabled in [(1, True), (5, False)]:
+    f.use_inflow = enabled
+    f.keyframe_insert("use_inflow", frame=frame)
 
-def node(kind, x, y):
-    n = tree.nodes.new("ShaderNode" + kind)
-    n.location = (x, y)
-    return n
+bpy.ops.mesh.primitive_cube_add(size=5)
+domain = bpy.context.object
+mod = domain.modifiers.new("Fire and soot", "FLUID")
+mod.fluid_type = "DOMAIN"
+bpy.context.view_layer.update()
+gas = mod.domain_settings
+gas.resolution_max = 80
+gas.cache_type = "MODULAR"
+gas.cache_frame_end = FRAMES
+gas.cache_directory = "//../../.vite/blast-cache"
+gas.vorticity = 0.62
+gas.flame_vorticity = 0.95
+gas.burning_rate = 1.05
+gas.time_scale = 0.48
+gas.beta = 1.2
 
-
-def feed(n, key, value):
-    if isinstance(value, bpy.types.NodeSocket):
-        tree.links.new(value, n.inputs[key])
-    else:
-        n.inputs[key].default_value = value
-
-
-def op(fn, a, b, x, y):
-    n = node("Math", x, y)
-    n.operation = fn
-    feed(n, 0, a)
-    feed(n, 1, b)
-    return n.outputs[0]
-
-
-def anim(label, x, y, func):
-    n = node("Value", x, y)
-    n.label = label
-    for i in range(FRAMES):
-        n.outputs[0].default_value = func(i / (FRAMES - 1))
-        n.outputs[0].keyframe_insert("default_value", frame=i + 1)
-    return n.outputs[0]
-
-
-pos = node("NewGeometry", -1900, 30).outputs["Position"]
-length = node("VectorMath", -1690, 440)
-length.operation = "LENGTH"
-feed(length, 0, pos)
-radius = anim("Expansion", -1700, 650, lambda t: 0.18 + 0.44 * (1 - math.exp(-9 * t)))
-distance = op("SUBTRACT", radius, length.outputs[1], -1470, 540)
-phase = anim("Plume rise", -1700, -490, lambda t: t * 1.35)
-noise = node("TexNoise", -1400, -160)
-noise.noise_dimensions = "4D"
-for key, val in [
-    ("Vector", pos),
-    ("W", phase),
-    ("Scale", 2.3),
-    ("Detail", 4.5),
-    ("Roughness", 0.66),
-    ("Distortion", 0.38),
-]:
-    feed(noise, key, val)
-swirl = op("SUBTRACT", noise.outputs[0], 0.5, -1150, 0)
-billow = op("MULTIPLY", swirl, 1.58, -920, 0)
-depth = op("ADD", distance, billow, -700, 420)
-density = op("MAXIMUM", depth, 0, -470, 420)
-density = op("MULTIPLY", density, 45, -250, 420)
-cooling = anim("Fuel exhaustion", -700, -190, lambda t: 0.7 - 1.18 * t)
-heat = op("ADD", cooling, distance, -430, -110)
-heat = op("SUBTRACT", heat, billow, -205, -100)
-ramp = node("ValToRGB", 20, -145)
-feed(ramp, 0, heat)
-colors = ramp.color_ramp
-colors.elements[0].color = (0.011, 0.012, 0.014, 1)
-colors.elements[1].color = (9, 6, 2.8, 1)
-for x, c in [
-    (0.16, (0.07, 0.058, 0.053)),
-    (0.31, (0.16, 0.059, 0.014)),
-    (0.42, (0.9, 0.098, 0.003)),
-    (0.54, (2.4, 0.43, 0.025)),
-    (0.72, (5, 1.45, 0.23)),
-]:
-    colors.elements.new(x).color = (*c, 1)
-volume = node("VolumePrincipled", 450, 400)
-feed(volume, "Density", density)
-feed(volume, "Color", (0.05, 0.05, 0.05, 1))
-# Approximate sky fill on the upper face. Keep the ember core incandescent.
-vertical = node("SeparateXYZ", -1190, -630)
-feed(vertical, 0, pos)
-sky = op("MULTIPLY", vertical.outputs[1], 2.6, -920, -650)
-sky = op("ADD", sky, 1.22, -620, -650)
-shade = op("MULTIPLY", swirl, 4.5, -390, -630)
-sky = op("ADD", sky, shade, -140, -630)
-sky = op("MAXIMUM", sky, 0.34, 75, -630)
-strength = op("MULTIPLY", density, sky, 190, 670)
-feed(volume, "Emission Strength", strength)
-feed(volume, "Emission Color", ramp.outputs[0])
-output = node("OutputMaterial", 820, 250)
-feed(output, "Volume", volume.outputs[0])
-scene.frame_set(6)
+# Fire illuminates the core, angled skylight reveals the rolling smoke.
+bpy.ops.object.light_add(type="SUN", rotation=(0.7, -0.65, -0.3))
+bpy.context.object.data.energy = 5
+scene.world = bpy.data.worlds.new("Sky")
+scene.world.color = (0.38, 0.42, 0.5)
+mat = bpy.data.materials.new("Incandescent gas")
+domain.data.materials.append(mat)
+nodes = mat.node_tree.nodes
+nodes.clear()
+link = mat.node_tree.links.new
+volume = nodes.new("ShaderNodeVolumePrincipled")
+volume.inputs["Density"].default_value = 8
+volume.inputs["Color"].default_value = (0.37, 0.34, 0.31, 1)
+flame = nodes.new("ShaderNodeAttribute")
+flame.attribute_name = "flame"
+flame.location = (-1000, 0)
+noise = nodes.new("ShaderNodeTexNoise")
+noise.location = (-1000, -290)
+noise.inputs["Scale"].default_value = 7
+noise.inputs["Detail"].default_value = 4
+mix = nodes.new("ShaderNodeMath")
+mix.operation = "MULTIPLY"
+mix.location = (-680, 0)
+link(flame.outputs["Fac"], mix.inputs[0])
+link(noise.outputs["Fac"], mix.inputs[1])
+ramp = nodes.new("ShaderNodeValToRGB")
+ramp.location = (-380, 0)
+colors = ramp.color_ramp.elements
+colors[0].color = (0, 0, 0, 1)
+colors[1].color = (1, 0.65, 0.14, 1)
+colors.new(0.26).color = (0.002, 0.00005, 0, 1)
+colors.new(0.48).color = (0.24, 0.041, 0.0002, 1)
+link(mix.outputs[0], ramp.inputs[0])
+link(ramp.outputs[0], volume.inputs["Emission Color"])
+for frame, strength in [(1, 38), (6, 18), (14, 4), (20, 0)]:
+    emission = volume.inputs["Emission Strength"]
+    emission.default_value = strength
+    emission.keyframe_insert("default_value", frame=frame)
+output = nodes.new("ShaderNodeOutputMaterial")
+output.location = (360, 0)
+link(volume.outputs[0], output.inputs["Volume"])
+scene.frame_set(1)
+bpy.context.view_layer.objects.active = domain
+domain.select_set(True)
 bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / "assets/blender/blast.blend"))
+if "FINISHED" not in bpy.ops.fluid.bake_data():
+    raise RuntimeError("Fire simulation failed")
+
 out = ROOT / "src/assets/blast"
 work = ROOT / ".vite/realism"
 work.mkdir(exist_ok=True, parents=True)
@@ -139,6 +139,9 @@ for i in range(FRAMES):
     bpy.ops.render.render(write_still=True)
     image = bpy.data.images.load(str(frame))
     tile = np.array(image.pixels[:], dtype=np.float32).reshape((SIZE, SIZE, 4))
+    alpha = tile[:, :, 3]
+    if not alpha.any() or max(alpha[[0, -1]].max(), alpha[:, [0, -1]].max()) > 0.05:
+        raise ValueError(f"Empty or clipped explosion frame {i + 1}")
     row = (ROWS - 1 - i // COLS) * SIZE
     col = i % COLS * SIZE
     atlas[row : row + SIZE, col : col + SIZE] = tile

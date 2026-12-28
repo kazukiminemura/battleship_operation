@@ -11,9 +11,49 @@ import { WORLD_SIZE } from '../../src/game/data/sea-scale'
 import { clippedSeaBoundary } from '../../src/game/rendering/battle-environment'
 import { battleViewport } from '../../src/game/rendering/battle-viewport'
 import { ChaseCamera } from '../../src/game/rendering/chase-camera'
+import { applyImpactShake } from '../../src/game/rendering/impact-shake'
 import { createShipVisual } from '../../src/game/rendering/combat-ship-visual'
 import { setShipWorldPose } from '../../src/game/rendering/ship-projection'
 import { projectShipWaterline } from '../../src/game/rendering/ship-waterline'
+
+it('limits rail and wave shock to the strongest nearby impact and honours reduced motion', () => {
+  const offset = (weaponId: string, distance = 0, age = 0, count = 1, reduced = false) => {
+    const iso = { ox: 0, oy: 0 }
+    const event = { type: 'weapon.missed' as const, tick: 0, weaponId, position: { x: distance, y: 0, z: 0 } }
+    applyImpactShake(Array(count).fill(event), age, 0, 0, iso, undefined, reduced)
+    return Math.hypot(iso.ox, iso.oy)
+  }
+  const wave = 'weapon.gun.wave', rail = 'weapon.gun.rail.ultimate'
+  expect(offset(wave)).toBeGreaterThan(offset(rail))
+  expect(offset(rail)).toBeGreaterThan(0)
+  expect(offset(rail, 0, 12)).toBe(0)
+  expect(offset(wave, 4200)).toBeCloseTo(offset(wave) / 2)
+  expect(offset(wave, 0, 0, 300)).toBe(offset(wave))
+  expect(offset(wave, 0, 0, 1, true)).toBe(0)
+  expect(offset(wave, 0, 24)).toBe(0)
+  expect(offset('weapon.gun.laser')).toBe(0)
+  expect(offset('weapon.gun.gravity')).toBe(0)
+})
+
+it('keeps shaken WebGL and overlay projections aligned without accumulating offsets', () => {
+  const ship = createInitialState().entities.get('ship.player') as ShipEntity
+  const chase = new ChaseCamera()
+  chase.follow(ship, 0, 1280, 720, 1)
+  const { x, y } = ship.pos
+  const base = chase.project(x, y)
+  const hit = { type: 'weapon.hit' as const, tick: 0, weaponId: 'weapon.gun.railgun', position: ship.pos }
+  for (let draw = 0; draw < 2; draw++) {
+    applyImpactShake([hit], 1, x, y, { ox: 0, oy: 0 }, chase, false)
+    const [sx, sy] = chase.project(x, y)
+    const ndc = new Vector3(x, -y, 0).project(chase.camera)
+    expect(sx).not.toBe(base[0])
+    expect(sx).toBeCloseTo(640 * (1 + ndc.x))
+    expect(sy).toBeCloseTo(360 * (1 - ndc.y))
+    expect(chase.unproject(sx, sy)[0]).toBeCloseTo(x)
+  }
+  chase.setImpactOffset(0, 0)
+  expect(chase.project(x, y)).toEqual(base)
+})
 
 it('clips the long dashed perimeter without changing the visible side of a sea border', () => {
   const ship = createInitialState('battleship', 1).entities.get('ship.player') as ShipEntity

@@ -43,8 +43,8 @@ const shadowGeometry = ellipseShapeGeometry(1, 1, 20)
 const shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .30, depthWrite: false })
 
 // Local ship coordinates are shared by the interactive archive and combat.
-export function buildCombatModel(ship: ShipEntity) {
-  const model = buildShip(combatShipPreviewConfig(ship))
+export function buildCombatModel(ship: ShipEntity, clearance = false) {
+  const model = buildShip(combatShipPreviewConfig(ship), clearance)
   if (ship.superweapon) fitSuperstructure(model, ship.superweapon)
   return model
 }

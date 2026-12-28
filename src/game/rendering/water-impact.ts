@@ -84,8 +84,39 @@ export function drawSurfaceFoam(
 
 const proportions = {
   column: { width: 2.65, height: 2.94 },
+  rail: { width: 2.08, height: 4.95 },
   fan: { width: 4, height: 2.35 },
   spray: { width: 1.8, height: 2.22 },
+}
+
+// The beam scoops out a trough, pushing white water to its lip. The rim
+// continues outwards as the displaced sea collapses back into the centre.
+function drawWaveTrough(ctx: CanvasRenderingContext2D, radius: number, t: number, tilt: number, seed: number) {
+  const r = radius * (.23 + 2.38 * Math.sqrt(t))
+  ctx.save()
+  ctx.scale(1, tilt)
+  ctx.globalAlpha *= (1 - t) ** 1.2
+  if (radius > 10) {
+    const sea = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
+    sea.addColorStop(0, '#06305500')
+    sea.addColorStop(.69, '#0219347a')
+    sea.addColorStop(.87, '#042039a8')
+    sea.addColorStop(.95, '#52d6f844')
+    sea.addColorStop(1, '#bdfbff00')
+    ctx.fillStyle = sea
+    ctx.fillRect(-r, -r, r * 2, r * 2)
+  }
+  if (typeof OffscreenCanvas !== 'undefined') {
+    breaker ??= foamTexture(true)
+    ctx.rotate(seed + t * .12)
+    const edge = r * 64 / 46
+    ctx.drawImage(breaker, -edge, -edge, 2 * edge, 2 * edge)
+  }
+  ctx.restore()
+  if (radius > 10) {
+    drawRipple(ctx, radius * 1.42, t, seed, tilt)
+    drawRipple(ctx, radius * .92, (t - .24) / .76, seed + 1, tilt)
+  }
 }
 
 // An expanding bow of whitewater, then a second ring when the spray falls back.
@@ -141,17 +172,24 @@ function drawDroplets(ctx: CanvasRenderingContext2D, projection: ImpactProjectio
 
 export function drawWaterImpact(
   ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, t: number, seed: number,
-  kind: keyof typeof proportions = 'column', projection?: ImpactProjection,
+  kind: keyof typeof proportions | 'wave' = 'column', projection?: ImpactProjection, chartTilt = .49,
 ): void {
   if (t < 0 || t >= 1 || radius <= 0) return
+  if (kind === 'wave') {
+    ctx.save()
+    ctx.translate(x, y)
+    drawWaveTrough(ctx, radius, t, projection?.tilt ?? chartTilt, seed)
+    ctx.restore()
+    return
+  }
   const { width, height } = proportions[kind]
   const detailed = projection && radius >= 12 && kind !== 'spray' && t < .8
   ctx.save()
   if (projection?.night) ctx.globalAlpha *= .58
   drawSurfaceFoam(ctx, x, y, radius, t, seed, projection?.tilt)
   ctx.translate(x, y)
-  drawRipple(ctx, radius, t, seed, projection?.tilt)
-  if (kind !== 'spray') drawRipple(ctx, radius * .72, (t - .46) / .54, seed + 1, projection?.tilt)
+  drawRipple(ctx, radius, t, seed, projection?.tilt ?? chartTilt)
+  if (kind !== 'spray') drawRipple(ctx, radius * .72, (t - .46) / .54, seed + 1, projection?.tilt ?? chartTilt)
   const water = projection && chaseArt().water
   const sheet = water?.complete && water.naturalWidth ? water : tacticalWater
   if (t < .8 && sheet?.complete && sheet.naturalWidth) {
@@ -184,11 +222,11 @@ export function drawWaterImpact(
       index % 8 * sw, Math.floor(index / 8) * sh, sw, sh, -w / 2, -170 / 192 * h, w, h)
     plume(frame, w, h)
     // An early low fan breaks outwards ahead of the tall central column.
-    if (detailed && t < .4) {
+    if ((detailed || (kind === 'rail' && radius >= 12)) && t < .4) {
       ctx.save()
       ctx.scale(-1, 1)
       ctx.globalAlpha *= .85 * (1 - t / .4)
-      plume(Math.floor(t * 80), w * 1.45, h * .32)
+      plume(Math.floor(t * 80), w * (kind === 'rail' ? 2.25 : 1.45), h * (kind === 'rail' ? .21 : .32))
       ctx.restore()
     }
     if (spray && mist) {
