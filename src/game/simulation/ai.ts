@@ -2,7 +2,7 @@ import type { CombatState, ShipEntity, BuildingEntity, Command, Vec3, MapObstacl
 import { isShip, isBuilding } from './types'
 import type { SeededRandom } from './random'
 import { getWeaponConfig, WEAPON_CONFIGS, WEAPON_AIM_ERRORS } from './weapon-strategies'
-import { isOnLand, movementScale, WORLD_SIZE } from './movement'
+import { HELM_TICKS, findLandObstacle, movementScale, WORLD_SIZE } from './movement'
 import { courseBlocked } from './shore-contact'
 import { coastalWaypoint } from './coastal-route'
 import { TRANSPORT_ID } from './escort-deployment'
@@ -19,6 +19,8 @@ import { chartPoint } from '../data/sea-scale'
 import { TICKS_PER_SECOND as second } from './ticker'
 
 const RANGE_MARGIN = 0.85
+const AVOIDANCE_GAP = 340
+const LATERAL_MARGIN = 45
 
 const ENGAGEMENT_RANGES: Record<string, (enemy: ShipEntity) => number> = {
   'hull.enemy.boat': () => 600,
@@ -31,20 +33,46 @@ const ENGAGEMENT_RANGES: Record<string, (enemy: ShipEntity) => number> = {
   'hull.enemy.boss.dreadnought': () => 1900,
 }
 
+// Avoid building a spatial index for ordinary encounters.
+function nearbyTraffic(traffic: ShipEntity[]) {
+  if (traffic.length < 80) return () => traffic
+  let largest = 0
+  for (const ship of traffic) {
+    const { length, beam } = shipContactDimensions(ship)
+    largest = Math.max(largest, length + beam)
+  }
+  // Include adjacent cells in insertion order to preserve tie-breaking.
+  const cellWidth = AVOIDANCE_GAP + LATERAL_MARGIN + largest * 1.5
+  const stride = Math.ceil(WORLD_SIZE / cellWidth) + 3
+  const cell = (s: ShipEntity) => Math.floor(s.pos.x / cellWidth) + stride * Math.floor(s.pos.y / cellWidth)
+  const nearby = new Map<number, ShipEntity[]>()
+  for (const ship of traffic) {
+    const centre = cell(ship)
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+      const key = centre + x + y * stride
+      const neighbours = nearby.get(key)
+      if (neighbours) neighbours.push(ship)
+      else nearby.set(key, [ship])
+    }
+  }
+  return (ship: ShipEntity) => nearby.get(cell(ship)) ?? traffic
+}
+
 export function generateAiCommands(state: CombatState, rng: SeededRandom): Command[] {
   const commands: Command[] = []
   if (state.entryPath?.length) return commands
   const elapsed = state.tick - (state.engagementTick ?? 0)
-
-  const fleet: ShipEntity[] = [], enemies: ShipEntity[] = []
+  const fleet: ShipEntity[] = [], enemies: ShipEntity[] = [], traffic: ShipEntity[] = []
   for (const entity of state.entities.values()) {
     if (!isShip(entity)) continue
+    if (!entity.destroyed) traffic.push(entity)
     // Keep sunk slots so a sinking cannot reassign the next wave or wing.
     if (entity.team === 'enemy') enemies.push(entity)
     else if (!entity.destroyed && entity.hp > 0) fleet.push(entity)
   }
   const player = fleet.find(ship => ship.id === 'ship.player') ?? fleet[0]
   if (!player) return commands
+  const nearby = nearbyTraffic(traffic)
   const transport = fleet.find(ship => ship.id === TRANSPORT_ID)
   const convoy = state.opening === 'convoy' ? enemies.filter(ship =>
     ship.templateId === 'hull.enemy.transport' && !ship.destroyed && ship.hp > 0) : []
@@ -141,7 +169,7 @@ export function generateAiCommands(state: CombatState, rng: SeededRandom): Comma
       maneuver = planGunRun(enemy, course, course === focus.pos ? range : 0)
       if (course === focus.pos && distant) maneuver.heading += flank ? (index % 3 === 1 ? .65 : -.65) : (number % 2 ? .34 : -.34)
     } else maneuver = planGunRun(enemy, focus.pos, preferredRange)
-    const avoidance = shipCollisionAvoidance(enemy, state)
+    const avoidance = shipCollisionAvoidance(enemy, state, nearby(enemy))
     const coastEscape = elapsed >= 25 * second && enemy.speed < 1
       ? coastalManeuver(enemy, state, maneuver.heading) : undefined
     const shore = coastEscape ? 0 : obstacleSteer(enemy, state.mapObstacles)
@@ -252,7 +280,15 @@ function searchPoint(state: CombatState): Vec3 {
   const elapsed = state.tick - (state.engagementTick ?? 0)
   if (state.flagshipGoal && chart.boss && elapsed < 50 * second) return { ...chart.boss, z: 0 }
   if (elapsed < 45 * second) return campaignChannel
-  const leg = Math.floor((elapsed - 45 * second) / (26 * second))
+  let leg = Math.floor((elapsed - 45 * second) / (26 * second))
+  // A broadside can leave survivors beyond night visibility. After checking
+  // every report, give the fleet a full search cycle to reach the shipping
+  // lane before repeating the short patrol legs.
+  if (state.weather === 'night' && chart.patrols.length) {
+    const sweep = chart.patrols.length * 2
+    leg %= sweep * 2
+    if (leg >= sweep) return campaignChannel
+  }
   // Sweep back through the shipping lane between reports in poor visibility.
   if (state.weather === 'night' && leg % 2 === 1) return campaignChannel
   const index = state.weather === 'night' ? leg / 2 : leg
@@ -310,8 +346,11 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
     return cmds
   }
 
-  if (Math.abs(angleDiff) > 0.05) {
-    cmds.push({ tick, actorId, type: 'rotate', value: Math.sign(angleDiff) * ship.turnRate })
+  // Spread the remaining turn over the rudder response time. Ignore tiny
+  // bearing changes so the helm stays neutral on a steady course.
+  if (Math.abs(angleDiff) > .004) {
+    const turn = Math.min(ship.turnRate, Math.abs(angleDiff) / HELM_TICKS)
+    cmds.push({ tick, actorId, type: 'rotate', value: Math.sign(angleDiff) * turn })
   }
 
   // Slow down while turning hard to keep arc tight; always advance toward target
@@ -394,32 +433,36 @@ function findTarget(state: CombatState, ship: ShipEntity): Vec3 | undefined {
   return port ? { x: port.x, y: port.y, z: 0 } : contact
 }
 
-export function shipCollisionAvoidance(ship: ShipEntity, state: CombatState): { steer: number; speedFactor: number } | null {
+export function shipCollisionAvoidance(ship: ShipEntity, state: CombatState,
+  traffic?: readonly ShipEntity[]): { steer: number; speedFactor: number } | null {
   const own = shipContactDimensions(ship)
   const fx = Math.cos(ship.angle), fy = Math.sin(ship.angle)
   const hasRightOfWay = ship.id === 'ship.player' && screenHeading(state, ship) === undefined
   let nearest = Infinity, side = -1
-  for (const entity of state.entities.values()) {
+  for (const entity of traffic ?? state.entities.values()) {
     if (!isShip(entity) || entity.id === ship.id || entity.destroyed) continue
+    const dx = entity.pos.x - ship.pos.x, dy = entity.pos.y - ship.pos.y
     // Outside close combat escorts yield to their leader. Mutual avoidance can lock a
     // dense screen into a circle. A ship ordered to hold cannot give way.
-    if (hasRightOfWay && entity.id.startsWith('ship.escort.') &&
-      (state.escortOrders?.[entity.id] ?? state.fleetOrder) !== 'hold') continue
+    const yieldingEscort = ship.id === 'ship.player' && entity.id.startsWith('ship.escort.') &&
+      (state.escortOrders?.[entity.id] ?? state.fleetOrder) !== 'hold'
+    if (hasRightOfWay && yieldingEscort) continue
     if (entity.team !== ship.team && (ship.team === 'player'
       ? !state.detectedByPlayer.has(entity.id)
       : !enemyCanDetectPlayer(ship, entity, state.weather))) continue
-    const dx = entity.pos.x - ship.pos.x, dy = entity.pos.y - ship.pos.y
     const ahead = dx * fx + dy * fy
     if (ahead <= 0) continue
     const other = shipContactDimensions(entity)
     const gap = ahead - own.length / 2 - other.length / 2
-    if (gap > 340 || gap >= nearest) continue
+    if (gap > AVOIDANCE_GAP || gap >= nearest) continue
     const relative = entity.angle - ship.angle
-    const clearance = own.beam / 2 + Math.abs(Math.sin(relative)) * other.length / 2 + Math.abs(Math.cos(relative)) * other.beam / 2 + 45
+    const clearance = own.beam / 2 + Math.abs(Math.sin(relative)) * other.length / 2 + Math.abs(Math.cos(relative)) * other.beam / 2 + LATERAL_MARGIN
     const lateral = dx * -fy + dy * fx
     if (Math.abs(lateral) > clearance) continue
     nearest = gap
-    side = lateral >= 0 ? -1 : 1
+    // Once abreast, slow down without swinging the stern into a passing escort.
+    const alongside = gap < 0 && Math.abs(lateral) > (own.beam + other.beam) / 2
+    side = yieldingEscort && alongside ? 0 : lateral >= 0 ? -1 : 1
   }
   return nearest < Infinity ? { steer: side, speedFactor: nearest < 80 ? .25 : .6 } : null
 }
@@ -432,7 +475,7 @@ export function obstacleSteer(ship: ShipEntity, obstacles: readonly MapObstacle[
   for (const fraction of [.4, .7, 1]) for (const offset of [-margin, 0, margin]) {
     const x = ship.pos.x + fx * lookahead * fraction - fy * offset
     const y = ship.pos.y + fy * lookahead * fraction + fx * offset
-    const coast = obstacles.find(obstacle => isOnLand(x, y, [obstacle]))
+    const coast = findLandObstacle(x, y, obstacles)
     if (!coast) continue
     const rel = normalizeAngle(Math.atan2(coast.y - ship.pos.y, coast.x - ship.pos.x) - ship.angle)
     return rel >= 0 ? -1 : 1

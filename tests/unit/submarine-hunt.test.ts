@@ -1,4 +1,5 @@
 import { systemRatings } from '../../src/game/data/system-ratings'
+import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { expect, it, vi } from 'vitest'
 import { sortieStage } from '../../src/game/campaign/career'
 import { initialProgress, outfitFleet, settleMission } from '../../src/game/campaign/progress'
@@ -56,7 +57,8 @@ it('shows the dive cycle and loses then recovers visual contact without sonar', 
 it('lets an unmodified destroyer hunt and extract to unlock stage five', () => {
   const p = campaign
   const rng = createRngStreams(42)
-  let state = outfitFleet(createInitialState('destroyer', sortieStage(p, p.stage)), p)
+  // Use the same firing obstructions and traverse times as an actual sortie.
+  let state = withTurretGeometry(outfitFleet(createInitialState('destroyer', sortieStage(p, p.stage)), p))
   const flagship = state.entities.get('ship.player')
   if (flagship?.kind !== 'ship') throw new Error('missing flagship')
   flagship.systems = systemRatings([{ partId: 'part.aux.radar' }])

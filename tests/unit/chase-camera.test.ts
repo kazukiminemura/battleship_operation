@@ -1,6 +1,7 @@
 import { Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import { createInitialState } from '../../src/game/data/masterdata'
+import { FLAGSHIP_ID } from '../../src/game/simulation/mission'
 import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
 import type { AircraftEntity, ShipEntity } from '../../src/game/simulation/types'
 import { aircraftPose, renderAircraft } from '../../src/game/rendering/aircraft-renderer'
@@ -11,6 +12,20 @@ import { ChaseCamera } from '../../src/game/rendering/chase-camera'
 import { createShipVisual } from '../../src/game/rendering/combat-ship-visual'
 import { setShipWorldPose } from '../../src/game/rendering/ship-projection'
 import { projectShipWaterline } from '../../src/game/rendering/ship-waterline'
+
+it.each([10, 20, 23])('keeps stage %i weather independent of the boss storm, including after sinking', stage => {
+  const state = createInitialState('destroyer', stage)
+  const weather = state.weather
+  const boss = state.entities.get(FLAGSHIP_ID)
+  if (boss?.kind !== 'ship') throw new Error('Missing boss')
+  const ctx = { canvas: { width: 1280, height: 720 } } as CanvasRenderingContext2D
+  const scene = () => visibleScene({ ctx, project: () => [640, 360], iso: { scale: 1, tiltFactor: .5 } }, [], state)
+  expect(scene().ships).not.toContain(boss)
+  expect(scene().roughSea).toBe(true)
+  boss.destroyed = true
+  expect(scene().roughSea).toBe(weather === 'rain')
+  expect(state.weather).toBe(weather)
+})
 
 it.each(['destroyer', 'cruiser', 'battleship'] as const)('frames the %s from astern and projects its waterline through the actual camera', kind => {
   const ship = createInitialState(kind).entities.get('ship.player') as ShipEntity

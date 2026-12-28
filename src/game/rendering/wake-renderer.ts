@@ -41,7 +41,8 @@ export class ShipWakeRenderer {
         const expected = last ? (tick - last.tick) * movementScale(state) * Math.max(Math.abs(ship.speed), Math.abs(last.speed)) : 0
         const gap = !last || last.speed * ship.speed < 0 || distance > expected * 2 + 5 ||
           Math.cos(ship.angle - last.heading) < .9
-        if (gap || tick - last.tick >= TRAIL_RECORD_INTERVAL) {
+        const interval = ships.length >= 80 ? 5 : TRAIL_RECORD_INTERVAL
+        if (gap || tick - last.tick >= interval) {
           trail.push({ x: stern.x, y: stern.y, speed: ship.speed, heading: ship.angle, tick, gap })
         }
       }
@@ -163,6 +164,7 @@ function drawSternTrail(
     const seed = point.tick % 997
     // A translucent aerated core and two diverging, broken shoulders.
     batch.add(seed, alpha * .69, cx, cy, angle, extent * 1.42, beam * (.68 + spread * 2))
+    if (beam < 4) continue
     for (const side of [-1, 1]) {
       const jitter = deterministic01(seed, side, 4) - .5
       const offset = side * beam * (.13 + spread * .48 + age * 1.6 + jitter * (.13 + spread * .45))

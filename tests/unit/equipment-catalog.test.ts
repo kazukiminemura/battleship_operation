@@ -4,7 +4,7 @@ import { calculateHLGStats, defaultHLGDesign, HLG_PARTS } from '../../src/design
 import { equipmentProjects } from '../../src/game/campaign/equipment'
 import { designResearchLocks, neededResearch } from '../../src/designer/equipment-access'
 import { initialProgress, researchTracks } from '../../src/game/campaign/progress'
-import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { HULL_CATALOG, hullById } from '../../src/game/data/hull-catalog'
 import { rocketDepth, starterDepth, starterMine } from '../../src/game/data/weapon-branches'
 
 describe('equipment development catalog', () => {
@@ -88,7 +88,12 @@ describe('equipment development catalog', () => {
     }
   })
 
-  it.each(HULL_CATALOG.filter(h => h.minStage === 1))('keeps $name deployable with no projects', hull => {
+  const factoryHulls = [
+    ...HULL_CATALOG.filter(h => h.minStage === 1),
+    ...['hull.ca.elite', 'hull.bb.fast', 'hull.national.jp.ca.1', 'hull.national.jp.ca.7', 'hull.national.jp.bb.1']
+      .map(id => hullById.get(id)!),
+  ]
+  it.each(factoryHulls)('keeps $name deployable with no projects', hull => {
     const design = defaultHLGDesign(hull)
     expect(calculateHLGStats(hull, design).canDeploy).toBe(true)
     const progress = initialProgress()

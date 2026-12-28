@@ -47,10 +47,22 @@ export function projectileVisualPoint(iso: ProjectionContext, w2s: WorldToScreen
   const p = clamp01(progress)
   const elapsed = proj.initialLifetime - proj.lifetime
   const dt = p * proj.initialLifetime - elapsed
-  const x = proj.pos.x + proj.vel.x * dt, y = proj.pos.y + proj.vel.y * dt
+  let x = proj.pos.x + proj.vel.x * dt, y = proj.pos.y + proj.vel.y * dt
+  let barrelHeight: number | undefined
+  if (proj.bore && proj.launchPos) {
+    // Begin exactly on the elevated bore, then blend into the simulated
+    // spread. Both position corrections vanish at the original impact.
+    const { origin, direction } = proj.bore
+    const speed = Math.hypot(proj.vel.x, proj.vel.y)
+    const fade = 1 - p * p
+    const curve = proj.initialLifetime * p * (1 - p)
+    x += (origin.x - proj.launchPos.x) * fade + (speed * direction.x - proj.vel.x) * curve
+    y += (origin.y - proj.launchPos.y) * fade + (speed * direction.y - proj.vel.y) * curve
+    barrelHeight = origin.z + direction.z * speed * curve + ((proj.targetPos?.z ?? 0) - origin.z) * p * p
+  }
   const [sx, sy] = w2s(x, y)
   const height = proj.weaponType === 'torpedo' && isDepthCharge(proj.weaponId)
-    ? chargeHeight(proj, p) : Math.max(0, altitude(proj, p))
+    ? chargeHeight(proj, p) : Math.max(0, barrelHeight ?? altitude(proj, p))
   if (iso.chase) {
     const [hx, hy] = iso.chase.project(x, y, height)
     return { sx, sy, hx, hy, heightPx: sy - hy }

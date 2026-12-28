@@ -6,8 +6,6 @@ import { isSubmerged } from '../simulation/anti-submarine'
 import { sinkingTicks } from './sinking'
 import { type BattleLayer, surfaceScale } from './battle-layer'
 
-export type WeatherMode = 'clear' | 'storm'
-
 export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[], state: CombatState) {
   const { width, height } = view.ctx.canvas
   const player = state.entities.get('ship.player') as ShipEntity | undefined
@@ -45,11 +43,11 @@ export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[
   const projectiles: ProjectileEntity[] = []
   const buildings: BuildingEntity[] = []
   const aircraft: AircraftEntity[] = []
-  let weather: WeatherMode = 'clear'
+  let roughSea = state.weather === 'rain'
   for (const e of state.entities.values()) {
     if (e.kind === 'ship' && !e.destroyed) {
-      // Boss weather applies outside the camera and before detection.
-      if (e.templateId === 'hull.enemy.boss.dreadnought') weather = 'storm'
+      // The boss stirs up the sea even before detection, without changing the sortie's weather.
+      if (e.templateId === 'hull.enemy.boss.dreadnought') roughSea = true
       if (e.team === 'player' ? inFront(e) : state.detectedByPlayer.has(e.id) && inView(e)) {
         ships.push(e)
       }
@@ -63,7 +61,7 @@ export function visibleScene(view: BattleLayer, effectLog: readonly CombatEvent[
   }
   ships.sort((a, b) => a.pos.y - b.pos.y)
   buildings.sort((a, b) => (a.pos.x + a.pos.y) - (b.pos.x + b.pos.y))
-  return { player, weather, ships, sinking, projectiles, buildings, aircraft, visibleEffects }
+  return { player, roughSea, ships, sinking, projectiles, buildings, aircraft, visibleEffects }
 }
 
 function distanceSq(a: Vec3, b: Vec3): number {

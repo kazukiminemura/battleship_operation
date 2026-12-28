@@ -6,6 +6,7 @@ const STRIDE = 8
 // One textured quad per patch. Depth testing hides spray behind the hulls.
 export class FoamBatch {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  readonly tint = new THREE.Color()
   width = 1
   height = 1
   private buffer = this.allocate(2048)
@@ -18,7 +19,7 @@ export class FoamBatch {
     const material = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { atlas: { value: atlas } },
+      uniforms: { atlas: { value: atlas }, tint: { value: this.tint } },
       vertexShader: `
         attribute vec4 axes;
         attribute vec4 patchInfo;
@@ -32,11 +33,12 @@ export class FoamBatch {
         }`,
       fragmentShader: `
         uniform sampler2D atlas;
+        uniform vec3 tint;
         varying vec2 vUv;
         varying float opacity;
         void main() {
           vec4 foam = texture2D(atlas, vUv);
-          gl_FragColor = vec4(foam.rgb, foam.a * opacity);
+          gl_FragColor = vec4(foam.rgb * tint, foam.a * opacity);
         }`,
     })
     this.mesh = new THREE.Mesh(this.geometry(), material)

@@ -1,4 +1,5 @@
 import { systemRatings } from '../../src/game/data/system-ratings'
+import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { getVeteranLoadout } from './veteran-loadout'
 import { expect, it, vi } from 'vitest'
 import { loadProgress, saveProgress } from '../../src/game/campaign/storage'
@@ -20,7 +21,8 @@ it('unlocks the reef channel after one lap and allows a fleet to clear it', () =
   p.laps = 1
   const sea = sortieStage(p, 1)
   expect(sea.mapObstacles.filter(o => o.id.startsWith('night.reef.'))).toHaveLength(2)
-  let state = outfitFleet(createInitialState('battleship', sea, getVeteranLoadout('battleship')), p)
+  // The night search must succeed with the same firing obstructions as in battle.
+  let state = withTurretGeometry(outfitFleet(createInitialState('battleship', sea, getVeteranLoadout('battleship')), p))
   const flagship = state.entities.get('ship.player')
   if (flagship?.kind !== 'ship') throw new Error('missing flagship')
   flagship.systems = systemRatings([{ partId: 'part.aux.radar' }])

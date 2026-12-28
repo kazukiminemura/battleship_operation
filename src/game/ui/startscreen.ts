@@ -6,6 +6,7 @@ import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 import { roundRect } from '../rendering/canvas-utils'
 import { gameLevels, type GameLevel } from '../campaign/game-level'
 import './start-level.css'
+import { MAX_MAP_SHIPS, MIN_MAP_SHIPS } from '../data/fleet-exercise'
 
 const BATTLE_KEY = 'SPACE'
 const levels: GameLevel[] = ['easy', 'normal', 'threat']
@@ -25,6 +26,8 @@ export class StartScreen {
   private keyboardFocused = false
   private onMoveRef: (e: MouseEvent) => void
   private readonly levelPicker = document.createElement('fieldset')
+  private readonly exercise = document.querySelector<HTMLButtonElement>('#fleet-exercise')!
+  private readonly exerciseDialog = document.querySelector<HTMLDialogElement>('#exercise-dialog')!
   private readonly levelStats = document.createElement('span')
   private readonly choices = levels.map(level => {
     const label = document.createElement('label')
@@ -66,6 +69,29 @@ export class StartScreen {
     this.showLevel(level)
   }
 
+  setExercise(begin: (units: number) => void) {
+    const dialog = this.exerciseDialog
+    const input = dialog.querySelector('input')!
+    input.min = String(MIN_MAP_SHIPS)
+    input.max = input.value = String(MAX_MAP_SHIPS)
+    const hint = dialog.querySelector('output')!
+    const update = () => {
+      hint.value = input.validity.valid
+        ? `自艦1隻 ＋ 敵${input.valueAsNumber - 1}隻（最大${MAX_MAP_SHIPS}隻）`
+        : `${MIN_MAP_SHIPS}〜${MAX_MAP_SHIPS}の整数を入力してください`
+    }
+    update()
+    input.addEventListener('input', update)
+    for (const control of [this.exercise, dialog]) control.addEventListener('keydown', e => e.stopPropagation())
+    this.exercise.addEventListener('click', () => dialog.showModal())
+    dialog.querySelector('button[type=button]')!.addEventListener('click', () => dialog.close())
+    dialog.querySelector('form')!.addEventListener('submit', e => {
+      e.preventDefault()
+      dialog.close()
+      begin(input.valueAsNumber)
+    })
+  }
+
   private showLevel(level: GameLevel) {
     const { hp, attack, speed } = gameLevels[level]
     this.choices[levels.indexOf(level)]!.checked = true
@@ -92,6 +118,7 @@ export class StartScreen {
     document.addEventListener('visibilitychange', this.updatePlayback)
     this.updatePlayback()
     this.resetControl.show()
+    this.exercise.hidden = false
     document.body.append(this.levelPicker)
     this.canvas.addEventListener('mousemove', this.onMoveRef)
     this.keyboardFocused = true
@@ -103,6 +130,8 @@ export class StartScreen {
     document.removeEventListener('visibilitychange', this.updatePlayback)
     this.film.pause()
     this.resetControl.hide()
+    this.exerciseDialog.close()
+    this.exercise.hidden = true
     this.levelPicker.remove()
     this.canvas.removeEventListener('mousemove', this.onMoveRef)
     this.hovered = false

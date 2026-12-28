@@ -25,6 +25,7 @@ import { specifications } from './extended-weapons'
 import type { ShipDesignLayout } from './ship-design-layout'
 import { KNOTS_PER_UNIT, WORLD_SIZE } from '../simulation/movement'
 import { clearShore } from '../simulation/shore-contact'
+import { exercisePatrols, placeExerciseFleet } from './fleet-exercise'
 
 export type PlayerShipType = 'destroyer' | 'cruiser' | 'battleship'
 
@@ -260,7 +261,6 @@ export function createInitialState(
   const stage = typeof stageNumber === 'number' ? getStageDefinition(stageNumber) : stageNumber
   const entities = new Map<string, Entity>()
   const playerShip = makePlayerShip(playerType, stage.deployment, customTemplateId)
-  const armoredShip = armorBonus > 0 ? applyArmorBonus(playerShip, armorBonus) : playerShip
   // Direct sorties also need the fitted positions, especially around flight decks.
   const hull = customTemplateId && !customLoadout ? hullById.get(customTemplateId) : undefined
   if (hull && hull.templateId !== prototypeForHull(hull.shipType, hull.templateId)) {
@@ -269,6 +269,7 @@ export function createInitialState(
     designLayout = designLayoutFromHLG(hull, design)
     towerMount = towerMountFromHLG(hull, design)
   }
+  const armoredShip = armorBonus > 0 ? applyArmorBonus(playerShip, armorBonus) : playerShip
   const finalPlayer = customLoadout
     ? {
       ...armoredShip, weapons: customLoadout.map(makeWeaponState), towerMount,
@@ -314,7 +315,7 @@ export function createInitialState(
   })
 }
 
-export function createDebugState(playerType: PlayerShipType = 'battleship', customTemplateId?: string): CombatState {
+export function createDebugState(playerType: PlayerShipType = 'battleship', customTemplateId?: string, units?: number): CombatState {
   const entities = new Map<string, Entity>()
   const templateId = customTemplateId ?? (playerType === 'battleship' ? TEST_SHIP_ID : undefined)
   const player = makePlayerShip(playerType, { x: 8000, y: 15000, angle: -Math.PI / 2 }, templateId)
@@ -334,29 +335,26 @@ export function createDebugState(playerType: PlayerShipType = 'battleship', cust
     }),
   })
 
-  for (const [index, x, y, angle, templateId] of makeDebugEnemySpawns()) {
+  function makePatrol(templateId: string, index: number, x = 0, y = 0) {
     const className = templateId.includes('cruiser') ? 'cruiser' : 'destroyer'
     const id = `ship.debug.enemy.${className}.${String(index + 1).padStart(2, '0')}`
-    const patrol = hardenDebugEnemy(makeShipFromTemplate({
-      id,
-      templateId,
-      x,
-      y,
-      angle,
-      team: 'enemy',
-    }))
-    const graded = gradePatrol(patrol, DEBUG_STAGE_NUMBER)
-    entities.set(id, graded)
+    const patrol = makeShipFromTemplate({ id, templateId, x, y, angle: Math.PI / 2, team: 'enemy' })
+    return gradePatrol(hardenDebugEnemy(patrol), DEBUG_STAGE_NUMBER)
   }
-
-  entities.set('ship.debug.enemy.boss.dreadnought', hardenDebugEnemy(makeShipFromTemplate({
+  const patrols = units === undefined
+    ? makeDebugEnemySpawns().map(([x, y, id], i) => makePatrol(id, i, x, y))
+    : exercisePatrols(units).map((id, i) => makePatrol(id, i))
+  for (const patrol of patrols) entities.set(patrol.id, patrol)
+  const boss = hardenDebugEnemy(makeShipFromTemplate({
     id: 'ship.debug.enemy.boss.dreadnought',
     templateId: 'hull.enemy.boss.dreadnought',
     x: 8000,
     y: 1450,
     angle: Math.PI / 2,
     team: 'enemy',
-  })))
+  }))
+  entities.set(boss.id, boss)
+  if (units !== undefined) placeExerciseFleet(player, boss, patrols, DEBUG_MAP_OBSTACLES)
 
   return {
     ...initialBattle(entities, DEBUG_MAP_OBSTACLES, makeDebugBuildings()),
@@ -492,8 +490,8 @@ function makeEnemyFormation(stage: StageDefinition, start: number, count: number
   })
 }
 
-function makeDebugEnemySpawns(): [number, number, number, number, string][] {
-  const spawns: [number, number, number, number, string][] = []
+function makeDebugEnemySpawns() {
+  const spawns: [number, number, string][] = []
   const lanes = [
     { x: 1250, y0: 2200, y1: 14050, count: 14 },
     { x: 2350, y0: 2050, y1: 14350, count: 14 },
@@ -510,13 +508,7 @@ function makeDebugEnemySpawns(): [number, number, number, number, string][] {
       const t = lane.count === 1 ? 0.5 : i / (lane.count - 1)
       const wave = Math.sin((i + lane.x) * 0.61) * 120
       const templateId = (spawns.length + i) % 5 === 0 ? 'hull.cruiser.basic' : 'hull.enemy.destroyer.basic'
-      spawns.push([
-        spawns.length,
-        lane.x + wave,
-        lane.y0 + (lane.y1 - lane.y0) * t,
-        Math.PI / 2,
-        templateId,
-      ])
+      spawns.push([lane.x + wave, lane.y0 + (lane.y1 - lane.y0) * t, templateId])
     }
   }
 
@@ -544,9 +536,5 @@ function makeDebugEnemySpawns(): [number, number, number, number, string][] {
     [12300, 13250, 'hull.cruiser.basic'],
   ]
 
-  for (const [x, y, templateId] of ambushes) {
-    spawns.push([spawns.length, x, y, Math.PI / 2, templateId])
-  }
-
-  return spawns
+  return spawns.concat(ambushes)
 }

@@ -1,5 +1,6 @@
 import type { ShipDesignLayout } from '../data/ship-design-layout'
 export type Vec3 = { x: number; y: number; z: number }
+export interface GunBore { origin: Vec3; direction: Vec3 }
 
 export const MAX_MAIN_GUN_BARRELS = 7
 export const MAX_WEAPON_SLOTS = 8
@@ -96,6 +97,7 @@ export interface ProjectileEntity {
   weaponId?: string
   weaponType: WeaponType
   launchPos?: Vec3
+  bore?: GunBore
   targetPos?: Vec3
   damage: number
   lifetime: number
@@ -251,6 +253,7 @@ export interface CombatEvent {
   points?: number
   salvoCount?: number
   muzzlePositions?: Vec3[]
+  bores?: (GunBore | undefined)[]
   hitSection?: string
 }
 

@@ -95,10 +95,19 @@ export function renderMuzzleBursts(view: BattleLayer, events: CombatEvent[], tic
     const scale = surfaceScale(view, ev.position)
     const width = Math.max(rapid ? 8 : 14, Math.min(200, size * scale))
     const target = ev.targetPosition && project(ev.targetPosition.x, ev.targetPosition.y)
-    for (const pos of ev.muzzlePositions?.length ? ev.muzzlePositions : [ev.position]) {
+    const positions = ev.muzzlePositions?.length ? ev.muzzlePositions : [ev.position]
+    for (const [index, launch] of positions.entries()) {
+      const bore = ev.bores?.[index]
+      const pos = bore?.origin ?? launch
       const [x, y] = view.chase ? view.chase.project(pos.x, pos.y, sea ? 0 : pos.z) : project(pos.x, pos.y)
       const height = sea || view.chase ? 0 : pos.z * iso.scale
-      const angle = target ? Math.atan2(target[1] - y, target[0] - x) : 0
+      let angle = target ? Math.atan2(target[1] - y, target[0] - x) : 0
+      if (bore) {
+        const { direction: d } = bore
+        const [fx, fy] = view.chase ? view.chase.project(pos.x + d.x, pos.y + d.y, pos.z + d.z)
+          : project(pos.x + d.x, pos.y + d.y)
+        angle = Math.atan2(fy - y - (view.chase ? 0 : d.z * iso.scale), fx - x)
+      }
       ctx.save()
       ctx.translate(x, y - height)
       ctx.rotate(angle)

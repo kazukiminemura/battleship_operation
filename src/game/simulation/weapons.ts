@@ -1,18 +1,18 @@
 import { weaponLocalOffset, weaponMountDimensions, combatModelScale, MODEL_UNITS_PER_METRE, SHIP_DIMS } from '../data/ship-dimensions'
 import { isDebugBattery } from '../data/debug-batteries'
 import { MAX_TORPEDO_TUBES } from '../data/default-armament'
-import { onTarget, turretPivot, type Turret } from './turret-traverse'
-import { blockedByGun } from './gun-line-of-fire'
+import { bearing, gunPitch, onTarget, turretPivot, type Turret } from './turret-traverse'
+import { blockedByGun, blockedByStructure } from './gun-line-of-fire'
 import { mineKind } from './mines'
 import { commandDelayTicks } from './command-delay'
 import { isDepthCharge } from './depth-charge'
 import { MAX_MAIN_GUN_BARRELS } from './types'
-import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent, Vec3, WeaponMount } from './types'
+import type { CombatState, ShipEntity, ProjectileEntity, WeaponType, CombatEvent, Vec3, WeaponMount, GunBore } from './types'
 import type { SeededRandom } from './random'
 import { getWeaponConfig, projectileFlightTicks } from './weapon-strategies'
 import { ballisticProfile, calcDispersionHalfAngle } from './gun-profiles'
 import { radarSpreadReduction } from '../data/system-ratings'
-import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
+import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc, pointsInboard } from './firing-arcs'
 
 let projectileCounter = 0
 
@@ -78,6 +78,8 @@ export function fireWeaponAtSlot(
 
   const entities = new Map(state.entities)
   const muzzlePositions: Vec3[] = []
+  const bores: NonNullable<CombatEvent['bores']> = []
+  const firing = new Set<Turret>()
   const mountEntries = weapon.mounts?.length
     ? weapon.mounts
     : [weapon]
@@ -94,8 +96,9 @@ export function fireWeaponAtSlot(
     const turret = ship.traverse?.mounts.find(t => t.slot === weaponIdx && t.index === index)
     if (!instant && turret && !onTarget(ship, turret, target)) continue
     if (ammoRemaining <= 0) break
-    const { muzzle, dx, dy, range, distance, obstruction } = mountAim(ship, weaponIdx, index, mountEntry, target, turret)
+    const { muzzle, dx, dy, range, distance, obstruction, bores: tubes } = mountAim(ship, weaponIdx, index, mountEntry, target, turret, true)
     if (obstruction || (!instant && distance > cfg.maxRange)) continue
+    if (turret?.barrel) firing.add(turret)
 
     // Keep the aim direction on distant clicks, including beams that snap to targetPos.
     const baseDirX = dx / range
@@ -145,6 +148,8 @@ export function fireWeaponAtSlot(
 
       firstMuzzle ??= muzzle
       muzzlePositions.push(launchPos)
+      const bore = tubes?.[barrelIndex]
+      bores.push(bore)
       const damage = rng.nextFloat(cfg.damageMin, cfg.damageMax) * (weapon.damageRate ?? 1)
       const projId = `proj.${actorId}.${weaponType}.${projectileCounter++}`
 
@@ -158,6 +163,7 @@ export function fireWeaponAtSlot(
         weaponId: weapon.id,
         weaponType,
         launchPos,
+        ...(bore && { bore }),
         targetPos: { ...landing },
         damage,
         lifetime,
@@ -185,11 +191,14 @@ export function fireWeaponAtSlot(
     targetPosition: { ...firstTarget },
     salvoCount: muzzlePositions.length,
     muzzlePositions,
+    ...(bores.some(Boolean) && { bores }),
   }
 
   const traverse = ship.traverse
   entities.set(actorId, { ...ship, weapons: updatedWeapons,
-    ...(traverse && { traverse: { ...traverse, orders: traverse.orders.filter(order => order.slot !== weaponIdx) } }),
+    ...(traverse && { traverse: { ...traverse,
+      mounts: traverse.mounts.map(t => firing.has(t) ? { ...t, yaw: bearing(ship, t, target), pitch: gunPitch(ship, t, target) } : t),
+      orders: traverse.orders.filter(order => order.slot !== weaponIdx) } }),
   })
 
   return { ...state, entities, eventLog: [...state.eventLog, firedEvent] }
@@ -281,7 +290,7 @@ function legacyMountFromWeaponId(weaponId: string): { x: number; y: number } | u
 type Obstruction = '射角外' | '射線遮断'
 
 // Immediate traverse never overrides the designed sector or a blocked line of fire.
-function mountAim(ship: ShipEntity, slot: number, index: number, entry: WeaponMount, target: Vec3, turret?: Turret) {
+function mountAim(ship: ShipEntity, slot: number, index: number, entry: WeaponMount, target: Vec3, turret: Turret | undefined, firing = false) {
   const weapon = ship.weapons[slot]!
   const mounted = { ...weapon, mount: entry.mount, firingArc: entry.firingArc, muzzle: entry.muzzle ?? weapon.muzzle }
   const pivot = weaponPivot(ship, mounted, slot, turret)
@@ -292,11 +301,34 @@ function mountAim(ship: ShipEntity, slot: number, index: number, entry: WeaponMo
   const barrel = mounted.muzzle ? mounted.muzzle.extensionM * scale
     : weaponMuzzleExtension(weapon.type, weapon.id, SHIP_DIMS[ship.templateId] ?? weaponMountDimensions(ship.templateId))
   const range = Math.hypot(dx, dy)
-  const obstruction: Obstruction | undefined = !isWithinFiringArc(ship, mounted, dx, dy) ? '射角外'
+  let obstruction: Obstruction | undefined = pointsInboard(ship, slot, index, target) || !isWithinFiringArc(ship, mounted, dx, dy) ? '射角外'
     : range <= barrel || (gun && blockedByGun(ship, slot, index, target)) ? '射線遮断' : undefined
   const extension = range > 0 ? barrel / range : 0
   const muzzle = { x: pivot.x + dx * extension, y: pivot.y + dy * extension, z: (mounted.muzzle?.heightM ?? 0) * scale }
-  return { muzzle, dx, dy, range, distance: Math.max(0, range - barrel), obstruction }
+  // Aim previews need the obstruction check, but never use muzzle geometry.
+  const bores: GunBore[] | undefined = firing && turret?.barrel ? [] : undefined
+  if (!obstruction && turret?.barrel && (bores || ship.traverse?.structures?.length)) {
+    const geometry = turret.barrel
+    const units = combatModelScale(ship.templateId)
+    const pitch = gunPitch(ship, turret, target)
+    const direction = { x: dx / range, y: dy / range, z: Math.tan(pitch) }
+    const reach = geometry.length * units * Math.cos(pitch)
+    for (const offset of geometry.offsets) {
+      const root = {
+        x: pivot.x + units * (geometry.forward * direction.x - offset * direction.y),
+        y: pivot.y + units * (geometry.forward * direction.y + offset * direction.x),
+        z: ship.pos.z + geometry.height * units,
+      }
+      if (blockedByStructure(ship, root, { x: root.x + dx, y: root.y + dy, z: root.z + range * direction.z })) {
+        obstruction = '射線遮断'
+        break
+      }
+      bores?.push({ direction, origin: {
+        x: root.x + reach * direction.x, y: root.y + reach * direction.y, z: root.z + reach * direction.z,
+      } })
+    }
+  }
+  return { muzzle, dx, dy, range, distance: Math.max(0, range - barrel), obstruction, bores }
 }
 
 export function slotAim(ship: ShipEntity, slot: number, target: Vec3): { distance: number; obstruction?: Obstruction } {

@@ -1,14 +1,16 @@
 import { combatModelScale } from '../data/ship-dimensions'
 import type { CombatState, Command, ShipEntity, Vec3 } from './types'
-import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc } from './firing-arcs'
+import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc, pointsInboard } from './firing-arcs'
 import { TICKS_PER_SECOND } from './ticker'
-import { safeYaw, type Turret } from './turret-clearance'
+import { safeYaw, type DeckBox, type Turret } from './turret-clearance'
+import { getWeaponConfig } from './weapon-strategies'
+import { traceFor } from '../data/extended-weapons'
 import { resolveTurretOrders, type TurretOrder } from './turret-orders'
 
 export { safeYaw, type DeckBox, type Turret } from './turret-clearance'
 export { fireSlot, turretSlot } from './turret-orders'
 
-export interface TraverseState { mounts: Turret[]; orders: TurretOrder[] }
+export interface TraverseState { mounts: Turret[]; orders: TurretOrder[]; structures?: DeckBox[] }
 
 function delta(from: number, to: number) {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from))
@@ -20,7 +22,22 @@ export function turretPivot(ship: ShipEntity, t: Turret) {
   return { x: ship.pos.x + (c * t.x - s * t.z) * scale, y: ship.pos.y + (s * t.x + c * t.z) * scale }
 }
 
-function bearing(ship: ShipEntity, t: Turret, target: Vec3) {
+// Low-angle fire at short range, rising toward the maximum-range trajectory.
+// The display parabola is derived from this same launch tangent.
+export function gunPitch(ship: ShipEntity, t: Turret, target: Vec3) {
+  const weapon = ship.weapons[t.slot]
+  if (!weapon || !t.barrel) return 0
+  const pivot = turretPivot(ship, t)
+  const scale = combatModelScale(ship.templateId)
+  const range = Math.max(1, Math.hypot(target.x - pivot.x, target.y - pivot.y) - t.barrel.forward * scale)
+  const rise = target.z - t.barrel.height * scale
+  const arc = weapon.type === 'aa' || traceFor(weapon.id) ? 0
+    : (weapon.type === 'secondary' ? .42 : .96) * Math.min(1, range / getWeaponConfig(weapon.id, weapon.type).maxRange)
+  // Avoid depressing the tubes into the deck at point-blank range.
+  return Math.max(0, Math.min(Math.PI * 4 / 9, Math.atan(rise / range + arc)))
+}
+
+export function bearing(ship: ShipEntity, t: Turret, target: Vec3) {
   const pivot = turretPivot(ship, t)
   return ship.angle - Math.atan2(target.y - pivot.y, target.x - pivot.x) - Math.PI / 2
 }
@@ -29,13 +46,10 @@ export function onTarget(ship: ShipEntity, t: Turret, target: Vec3) {
   return Math.abs(delta(t.yaw, bearing(ship, t, target))) < 1e-7
 }
 
-function closest(ship: ShipEntity, state: CombatState) {
-  if (state.entryPath?.length) return
+function closest(ship: ShipEntity, opponents: readonly ShipEntity[]) {
   let target: Vec3 | undefined
   let distance = Infinity
-  for (const e of state.entities.values()) {
-    if (e.kind !== 'ship' || e.team === ship.team || e.destroyed) continue
-    if (ship.team === 'player' && !state.detectedByPlayer.has(e.id)) continue
+  for (const e of opponents) {
     const d = (e.pos.x - ship.pos.x) ** 2 + (e.pos.y - ship.pos.y) ** 2
     if (d < distance) { target = e.pos; distance = d }
   }
@@ -47,11 +61,23 @@ function closest(ship: ShipEntity, state: CombatState) {
 export function trainGuns(state: CombatState, commands: Command[], automatic: Command[], aim?: Command) {
   const entities = new Map(state.entities)
   const fire: Command[] = []
-  const requests = [...commands, ...automatic]
+  const requests = new Map<string, Command[]>()
+  for (const cmd of [...commands, ...automatic]) {
+    if (!cmd.target) continue
+    const group = requests.get(cmd.actorId)
+    if (group) group.push(cmd)
+    else requests.set(cmd.actorId, [cmd])
+  }
+  const allies: ShipEntity[] = [], contacts: ShipEntity[] = []
+  if (!state.entryPath?.length) for (const e of state.entities.values()) {
+    if (e.kind !== 'ship' || e.destroyed) continue
+    if (e.team === 'player') allies.push(e)
+    else if (state.detectedByPlayer.has(e.id)) contacts.push(e)
+  }
   for (const ship of state.entities.values()) {
     if (ship.kind !== 'ship' || ship.destroyed || !ship.traverse) continue
-    const orders = resolveTurretOrders(ship, state.tick, requests, commands)
-    const fallback = closest(ship, state)
+    const orders = resolveTurretOrders(ship, state.tick, requests.get(ship.id) ?? [], commands)
+    const fallback = closest(ship, ship.team === 'enemy' ? allies : contacts)
     const slewing = new Set<number>()
     const mounts = ship.traverse.mounts.slice()
     // Later mounts must see the new yaw of earlier mounts when checking clearance.
@@ -59,7 +85,8 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
       const weapon = ship.weapons[t.slot]
       const order = orders.get(t.slot)
       const pointer = aim?.actorId === ship.id && aim.value === t.slot ? aim.target : undefined
-      const target = order?.target ?? pointer ?? fallback
+      const requested = order?.target ?? pointer ?? fallback
+      const target = requested && weapon && pointsInboard(ship, t.slot, t.index, requested) ? undefined : requested
       const goal = target ? bearing(ship, t, target) : t.home
       let turn = delta(t.yaw, goal)
       if (pointer && !order && weapon) {
@@ -72,14 +99,21 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
           turn = delta(center, allowed ? goal : t.home) - delta(center, t.yaw)
         }
       }
-      if (Math.abs(turn) < 1e-8) continue
+      const pitch = target ? gunPitch(ship, t, target) : 0
+      const previous = t.pitch ?? 0
+      const step = .8 / TICKS_PER_SECOND
+      const elevation = order ? pitch : previous + Math.max(-step, Math.min(step, pitch - previous))
+      if (Math.abs(turn) < 1e-8) {
+        if (previous !== elevation) mounts[i] = { ...t, pitch: elevation }
+        continue
+      }
       const speed = weapon?.type === 'gun' ? 2 : 4
       const limit = speed / TICKS_PER_SECOND
       const snap = weapon && order && firesImmediately(ship.id, weapon.type)
       const end = t.yaw + (snap ? turn : Math.max(-limit, Math.min(limit, turn)))
       const yaw = safeYaw(t, end, mounts)
-      if (yaw === end && Math.abs(turn) > limit) slewing.add(t.slot)
-      mounts[i] = { ...t, yaw }
+      if (target && yaw === end && Math.abs(turn) > limit) slewing.add(t.slot)
+      mounts[i] = { ...t, yaw, pitch: elevation }
     }
     for (const [slot, order] of orders) {
       const weapon = ship.weapons[slot]
@@ -88,7 +122,7 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
         (slewing.has(slot) || !mounts.some(t => t.slot === slot && onTarget(ship, t, order.target)))) continue
       fire.push({ type: 'fire.slot', tick: state.tick, actorId: ship.id, value: slot, target: order.target })
     }
-    entities.set(ship.id, { ...ship, traverse: { mounts, orders: [...orders.values()] } })
+    entities.set(ship.id, { ...ship, traverse: { ...ship.traverse, mounts, orders: [...orders.values()] } })
   }
   return { state: { ...state, entities }, fire }
 }

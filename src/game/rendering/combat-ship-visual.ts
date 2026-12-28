@@ -1,6 +1,8 @@
 import { specialistClasses } from '../data/enemy-classes'
+import type { createSearchlights } from './searchlights'
 import { fitSuperstructure } from './superweapon-model'
 import { tacticalShip } from './tactical-ship'
+import { prepareGunPitch } from './gun-pitch'
 import * as THREE from 'three'
 import type { ShipEntity } from '../simulation/types'
 import { combatModelScale } from '../data/ship-dimensions'
@@ -9,6 +11,7 @@ import { buildShip } from './three-ship-designer-renderer'
 import { combatShipPreviewConfig } from './combat-ship-config'
 
 export interface ShipVisual {
+  searchlights?: ReturnType<typeof createSearchlights>
   rotor?: THREE.Object3D
   model: THREE.Object3D
   group: THREE.Group
@@ -44,7 +47,11 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
       tacticalTemplates.set(key, template)
     }
     designerShip = template.clone()
-  } else designerShip = buildShip(combatShipPreviewConfig(ship))
+  } else {
+    designerShip = buildShip(combatShipPreviewConfig(ship))
+  }
+  const weaponMounts = collectWeaponMounts(designerShip)
+  if (!compact) weaponMounts.forEach(prepareGunPitch)
   if (ship.superweapon) fitSuperstructure(designerShip, ship.superweapon)
   const designerScale = scale * combatModelScale(ship.templateId)
   designerShip.rotation.x = Math.PI / 2
@@ -63,7 +70,7 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
     axis, pitch: axis.getObjectByName('aa-pitch')!, home: axis.rotation.y,
   }))
   const rotor = designerShip.getObjectByName('drill-rotor')
-  return { group, shadow, compact, gallery, rotor, model: designerShip, weaponMounts: collectWeaponMounts(designerShip), templateId: ship.templateId, scale, team: ship.team, designKey }
+  return { group, shadow, compact, gallery, rotor, model: designerShip, weaponMounts, templateId: ship.templateId, scale, team: ship.team, designKey }
 }
 
 const compactSpecialists = new Set(specialistClasses.map(entry => entry.templateId))

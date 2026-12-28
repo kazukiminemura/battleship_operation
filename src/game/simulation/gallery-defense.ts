@@ -5,6 +5,7 @@ import { predictLeadPosition } from './player-auto-commands'
 import type { SeededRandom } from './random'
 import { TICKS_PER_SECOND } from './ticker'
 import { commandDelayTicks } from './command-delay'
+import { blockedByStructure } from './gun-line-of-fire'
 import type { AircraftEntity, CombatState, Vec3 } from './types'
 
 export interface GalleryMount {
@@ -56,10 +57,13 @@ export function stepGalleryDefense(state: CombatState, rng: SeededRandom): Comba
       if (distance >= best || distance > gun.range) continue
       const aim = predictLeadPosition(pivot, plane, gun.speed)
       const dx = aim.x - pivot.x, dy = aim.y - pivot.y
+      // A rotated bridge can leave the opposite broadside inside the mount's own arc.
+      if (g.z * (dy * c - dx * s) < 0) continue
       const delta = Math.atan2(dy, dx) - home
       const yaw = Math.atan2(Math.sin(delta), Math.cos(delta))
       const pitch = Math.atan2(aim.z - pivot.z, Math.hypot(dx, dy) - g.forward * scale)
       if (Math.abs(yaw) > gun.arc * degree || pitch < 0 || pitch > 80 * degree) continue
+      if (blockedByStructure(ship, pivot, aim)) continue
       best = distance
       target = aim
       azimuth = yaw

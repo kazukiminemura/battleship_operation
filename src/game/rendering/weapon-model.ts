@@ -202,6 +202,7 @@ function gunTurret(scale: number, barrels: number, kind: FleetKind | undefined, 
     barrel.position.set(first + i * spacing, 0.23 * scale, -0.66 * scale)
     group.add(barrel)
     const sleeve = mesh(new THREE.CylinderGeometry(0.049 * scale, 0.055 * scale, 0.30 * scale, 12), MATERIALS.hull)
+    sleeve.name = barrel.name
     sleeve.rotation.x = Math.PI / 2
     sleeve.position.set(first + i * spacing, 0.23 * scale, -0.36 * scale)
     group.add(sleeve)
@@ -210,6 +211,7 @@ function gunTurret(scale: number, barrels: number, kind: FleetKind | undefined, 
     blastBag.position.set(first + i * spacing, 0.23 * scale, -0.24 * scale)
     group.add(blastBag)
     const bore = mesh(new THREE.CircleGeometry(0.021 * scale, 12), MATERIALS.dark)
+    bore.name = barrel.name
     bore.rotation.y = Math.PI
     bore.position.set(first + i * spacing, 0.23 * scale, -1.253 * scale)
     group.add(bore)

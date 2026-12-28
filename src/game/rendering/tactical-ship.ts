@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { prepareGunPitch } from './gun-pitch'
 
 // Tactical-scale ships share a reduced copy of their actual ship. Collapse
 // sub-pixel details in local coordinates, keeping each turret on its own pivot.
@@ -62,6 +63,14 @@ export function tacticalShip(source: THREE.Group): THREE.Group {
   for (const child of source.children.slice()) {
     if (!(child instanceof THREE.Group && child.userData.weaponId)) continue
     const mount = child.clone(false)
+    const axis = prepareGunPitch(child)
+    if (axis) {
+      axis.updateWorldMatrix(true, true)
+      const pitch = axis.clone(false)
+      pitch.add(compactMesh(axis, step * .12))
+      mount.add(pitch)
+      axis.removeFromParent()
+    }
     mount.add(compactMesh(child, step * .35))
     result.add(mount)
     source.remove(child)

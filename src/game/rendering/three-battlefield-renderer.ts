@@ -1,4 +1,7 @@
-import { batchRigidMeshes, disposeInstances } from './mount-parts'
+import { disposeInstances } from './mount-parts'
+import { createSearchlights } from './searchlights'
+import { isSubmarine } from '../simulation/anti-submarine'
+import { batchWeaponMount } from './gun-pitch'
 import { ShipWakeRenderer, buildWakeAtlas } from './wake-renderer'
 import { FoamBatch } from './foam-batch'
 import { TICKS_PER_SECOND } from '../simulation/ticker'
@@ -8,13 +11,12 @@ import { projectBow } from './bow-profile'
 import { projectShipWaterline, shipWaterlinePosition } from './ship-waterline'
 import type { BuildingEntity, CombatState, ShipEntity } from '../simulation/types'
 import { WORLD_SIZE } from '../data/sea-scale'
-import { ChaseStage } from './chase-stage'
+import { ChaseStage, setMoonlight } from './chase-stage'
 import type { ChaseCamera } from './chase-camera'
 import { createShipVisual, rescaleShipVisual, useTacticalModel, shipDesignKey, type ShipVisual } from './combat-ship-visual'
 import { setShipScreenPose, setShipWorldPose, sinkShipPose, type WorldToScreen } from './ship-projection'
 import { spinDrill } from './drill-rotation'
 import { updateWeaponTraverse } from './ship-turret-traverse'
-import type { WeatherMode } from './visible-scene'
 import { shipContactDimensions } from '../simulation/ship-contact'
 
 interface ProjectionContext {
@@ -29,6 +31,9 @@ export class ThreeBattlefieldRenderer {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly tactical = new THREE.Group()
+  private readonly daylight = new THREE.Group()
+  private readonly moon = new THREE.DirectionalLight()
+  private readonly nightSky = new THREE.HemisphereLight(0xaccfff, 0x52707f)
   private chaseStage?: ChaseStage
   private chase?: ChaseCamera
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000)
@@ -66,10 +71,11 @@ export class ThreeBattlefieldRenderer {
     this.oceanMaterial = battleOceanMaterial()
     this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1), this.oceanMaterial)
     this.ocean.position.z = -40
-    this.tactical.add(
+    this.daylight.add(
       new THREE.AmbientLight(0xb8d7f5, 0.30), directionalLight,
-      new THREE.HemisphereLight(0xa7cff0, 0x102032, 0.52), rimLight, this.ocean,
+      new THREE.HemisphereLight(0xa7cff0, 0x102032, 0.52), rimLight,
     )
+    this.tactical.add(this.daylight, this.moon, this.nightSky, this.ocean)
     this.scene.add(this.tactical, this.foam.mesh)
   }
 
@@ -94,13 +100,14 @@ export class ThreeBattlefieldRenderer {
   render(
     state: CombatState,
     ships: readonly ShipEntity[],
-    weather: WeatherMode,
+    roughSea: boolean,
     iso: ProjectionContext,
     w2s: WorldToScreen,
     s2w: (x: number, y: number) => [number, number],
     sinking: ReadonlyMap<ShipEntity, number>,
     chase?: ChaseCamera,
     buildings: readonly BuildingEntity[] = [],
+    reducedMotion = false,
   ): void {
     this.resize(this.canvas.clientWidth || window.innerWidth, this.canvas.clientHeight || window.innerHeight, state.stage >= 90)
     if (this.chase !== chase) {
@@ -117,10 +124,17 @@ export class ThreeBattlefieldRenderer {
         this.foam.mesh.position.set(0, 0, -39)
       }
     }
-    if (chase) this.chaseStage!.update(chase.camera, state, weather, buildings)
+    if (chase) this.chaseStage!.update(chase.camera, state, roughSea, buildings)
+    const night = state.weather === 'night'
+    this.daylight.visible = !night
+    this.moon.visible = this.nightSky.visible = night
+    if (night && !chase) setMoonlight(this.moon, this.nightSky, roughSea)
+    this.oceanMaterial.uniforms.uNight!.value = night
+    if (night) this.foam.tint.setRGB(.47, .64, .82)
+    else this.foam.tint.setRGB(1, 1, 1)
     this.oceanMaterial.uniforms.uDebugMap!.value = state.stage >= 90
     this.oceanMaterial.uniforms.uTime!.value = state.tick / TICKS_PER_SECOND
-    this.oceanMaterial.uniforms.uWeather!.value = weather === 'storm' ? 1 : 0
+    this.oceanMaterial.uniforms.uWeather!.value = roughSea ? 1 : 0
     
     const { uOrigin, uScale } = this.oceanMaterial.uniforms
     const [ox, oy] = chase ? [0, 0] : w2s(0, 0)
@@ -147,7 +161,7 @@ export class ThreeBattlefieldRenderer {
       if (!visual || visual.templateId !== ship.templateId || visual.compact !== compact || visual.team !== ship.team || visual.designKey !== key) {
         if (visual) this.removeShip(visual)
         visual = createShipVisual(ship, scale, key, compact)
-        if (!compact) visual.weaponMounts.forEach(batchRigidMeshes)
+        if (!compact) visual.weaponMounts.forEach(batchWeaponMount)
         this.shipVisuals.set(ship.id, visual)
         this.scene.add(visual.group)
       }
@@ -155,6 +169,11 @@ export class ThreeBattlefieldRenderer {
       if (chase) setShipWorldPose(visual.group, ship)
       else setShipScreenPose(visual.group, ship, w2s, scale, this.width, this.height)
       const progress = sinking.get(ship)
+      if (night && progress === undefined && !isSubmarine(ship)) {
+        const rig = visual.searchlights ??= createSearchlights(visual, ship)
+        rig.lights.visible = true
+        rig.aim(scale, reducedMotion ? 0 : state.tick)
+      } else if (visual.searchlights) visual.searchlights.lights.visible = false
       visual.shadow.visible = !chase && progress === undefined
       if (progress !== undefined) {
         sinkShipPose(visual.group, shipContactDimensions(ship).length * scale, chase ? 0 : this.ocean.position.z, progress)

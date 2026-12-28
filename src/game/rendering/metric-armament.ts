@@ -122,6 +122,7 @@ function gunBattery(id: string, count: number) {
   const height = spec.height * kitScale
   const depth = spec.depth * longitudinal
   const model = new THREE.Group()
+  model.userData.trunnion = { y: height * .61 * MODEL_UNITS_PER_METRE, z: -depth * .47 * MODEL_UNITS_PER_METRE }
   const assembly = new THREE.Group()
   assembly.name = 'blender-' + key
   assembly.scale.setScalar(MODEL_UNITS_PER_METRE)

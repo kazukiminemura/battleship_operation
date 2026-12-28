@@ -3,6 +3,7 @@ import { createInitialState } from '../../src/game/data/masterdata'
 import { generateAutoPilotCommands, shipCollisionAvoidance } from '../../src/game/simulation/ai'
 import { coastalWaypoint } from '../../src/game/simulation/coastal-route'
 import { TRANSPORT_ID } from '../../src/game/simulation/escort-deployment'
+import { applyMoveCommand, applyRotateCommand, stepMovement } from '../../src/game/simulation/movement'
 import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
@@ -17,6 +18,30 @@ function openSea() {
   return { state, player }
 }
 
+it.each([-1, 1])('settles onto a fixed course without weaving (direction %i)', direction => {
+  const { state, player } = openSea()
+  player.speed = player.maxSpeed
+  player.turnRate = .043
+  const target = { x: 12000, y: 4000 + direction * 4000 }
+  state.entryPath = [target]
+  let ship = player
+  let reversals = 0
+  for (let tick = 1; tick <= 300; tick++) {
+    state.tick = tick
+    for (const cmd of generateAutoPilotCommands(state)) {
+      ship = applyMoveCommand(applyRotateCommand(ship, cmd), cmd)
+    }
+    state.entities.set(ship.id, ship)
+    const next = stepMovement(state).entities.get(ship.id) as ShipEntity
+    if ((next.angle - ship.angle) * direction < -1e-9) reversals++
+    ship = next
+    state.entities.set(ship.id, ship)
+  }
+  expect(reversals).toBe(0)
+  const bearing = Math.atan2(target.y - ship.pos.y, target.x - ship.pos.x)
+  expect(Math.abs(bearing - ship.angle)).toBeLessThan(.005)
+})
+
 it('lets the flagship keep course through its moving screen but steer around a held escort', () => {
   const { state, player } = openSea()
   const escort = {
@@ -30,9 +55,14 @@ it('lets the flagship keep course through its moving screen but steer around a h
   state.entities.set(enemy.id, enemy)
   state.detectedByPlayer.add(enemy.id)
   expect(shipCollisionAvoidance(player, state)).not.toBeNull()
+  const { length, beam } = shipContactDimensions(player)
+  for (const side of [-1, 1]) {
+    escort.pos = { ...player.pos, x: player.pos.x + length / 2, y: player.pos.y + side * (beam + 10) }
+    expect(shipCollisionAvoidance(player, state)).toEqual({ steer: 0, speedFactor: .25 })
+  }
   state.detectedByPlayer.clear()
   state.escortOrders = { [escort.id]: 'hold' }
-  expect(shipCollisionAvoidance(player, state)).not.toBeNull()
+  expect(shipCollisionAvoidance(player, state)?.steer).toBe(-1)
 })
 
 it('plans a detour during entry even if only the battleship beam clips the island', () => {

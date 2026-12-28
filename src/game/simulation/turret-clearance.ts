@@ -2,6 +2,7 @@
 export interface DeckBox {
   x: number; z: number; halfX: number; halfZ: number; bottom: number; top: number
   housing?: boolean
+  parts?: DeckBox[]
 }
 export interface Turret {
   slot: number
@@ -11,6 +12,8 @@ export interface Turret {
   z: number
   home: number
   yaw: number
+  pitch?: number
+  barrel?: { height: number; forward: number; length: number; offsets: number[] }
   boxes: DeckBox[]
   obstacles: DeckBox[]
   radius: number

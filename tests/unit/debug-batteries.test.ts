@@ -72,7 +72,11 @@ describe('debug battleship batteries', () => {
     const shoot = (distance: number) => fireWeaponAtSlot(state, ship.id, 2,
       { ...ship.pos, y: ship.pos.y + distance }, createRngStreams(12).combat)
     expect(shoot(-1000).eventLog).toHaveLength(0)
-    const result = shoot(1000)
+    // The centreline passes through the stern aviation gear. Swing clear
+    // of it to check all three tubes on the same aft battery.
+    expect(shoot(1000)).toBe(state)
+    const result = fireWeaponAtSlot(state, ship.id, 2,
+      { ...ship.pos, x: ship.pos.x + 300, y: ship.pos.y + 1000 }, createRngStreams(12).combat)
     const rounds = [...result.entities.values()].filter(e => e.kind === 'projectile')
     expect(rounds).toHaveLength(3)
     expect(new Set(rounds.map(p => p.launchPos?.x)).size).toBe(3)

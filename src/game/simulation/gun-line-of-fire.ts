@@ -1,7 +1,50 @@
 import { DESIGN_CELL_METERS } from '../data/gun-mount-geometry'
 import { combatModelScale, MODEL_UNITS_PER_METRE, weaponMountDimensions } from '../data/ship-dimensions'
-import { turretHousing } from './turret-clearance'
+import { turretHousing, type DeckBox } from './turret-clearance'
 import type { ShipEntity, Vec3 } from './types'
+
+// Clip the three-dimensional shot segment against the ship's fixed fittings.
+// Traverse obstacles alone omit the bridge when it is beyond the barrel tip.
+export function blockedByStructure(ship: ShipEntity, origin: Vec3, target: Vec3): boolean {
+  const boxes = ship.traverse?.structures
+  if (!boxes?.length) return false
+  const scale = combatModelScale(ship.templateId)
+  const c = Math.cos(ship.angle) / scale, s = Math.sin(ship.angle) / scale
+  const x = (origin.x - ship.pos.x) * c + (origin.y - ship.pos.y) * s
+  const z = (origin.y - ship.pos.y) * c - (origin.x - ship.pos.x) * s
+  const y = (origin.z - ship.pos.z) / scale
+  const dx = (target.x - origin.x) * c + (target.y - origin.y) * s
+  const dz = (target.y - origin.y) * c - (target.x - origin.x) * s
+  const dy = (target.z - origin.z) / scale
+  return intersects(boxes, x, y, z, dx, dy, dz)
+}
+
+function intersects(boxes: DeckBox[], x: number, y: number, z: number, dx: number, dy: number, dz: number): boolean {
+  for (const b of boxes) {
+    if (dy >= 0 && y > b.top || dy <= 0 && y < b.bottom) continue
+    let start = 0, end = 1
+    if (Math.abs(dx) < 1e-10) {
+      if (Math.abs(x - b.x) > b.halfX) continue
+    } else {
+      const center = (b.x - x) / dx, span = b.halfX / Math.abs(dx)
+      start = Math.max(start, center - span)
+      end = Math.min(end, center + span)
+      if (start > end) continue
+    }
+    if (Math.abs(dz) < 1e-10) {
+      if (Math.abs(z - b.z) > b.halfZ) continue
+    } else {
+      const center = (b.z - z) / dz, span = b.halfZ / Math.abs(dz)
+      start = Math.max(start, center - span)
+      end = Math.min(end, center + span)
+      if (start > end) continue
+    }
+    const a = y + start * dy, h = y + end * dy
+    if (Math.min(a, h) > b.top || Math.max(a, h) < b.bottom) continue
+    if (!b.parts || intersects(b.parts, x, y, z, dx, dy, dz)) return true
+  }
+  return false
+}
 
 /** Test the aim segment before dispersion, independently of the gun's traverse radius. */
 export function blockedByGun(ship: ShipEntity, slot: number, index: number, target: Vec3): boolean {

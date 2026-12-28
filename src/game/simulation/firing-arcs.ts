@@ -1,4 +1,13 @@
-import type { WeaponType } from './types'
+import type { ShipEntity, Vec3, WeaponType } from './types'
+
+export function pointsInboard(ship: ShipEntity, slot: number, index: number, target: Vec3) {
+  const weapon = ship.weapons[slot]!
+  if (weapon.type === 'missile') return false
+  const side = (weapon.mounts?.[index] ?? weapon).mount?.x ?? 0
+  if (Math.abs(side) <= .18) return false
+  const across = (target.y - ship.pos.y) * Math.cos(ship.angle) - (target.x - ship.pos.x) * Math.sin(ship.angle)
+  return side * across < -1e-7
+}
 
 // The flagship's main batteries fire on command, independently of their visual traverse.
 export function firesImmediately(actorId: string, type: WeaponType) {

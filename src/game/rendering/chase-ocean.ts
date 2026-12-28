@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { moonlitWater } from './battle-ocean'
 import windSea from '../../assets/ocean/wind-sea.png'
 import { shipContactDimensions } from '../simulation/ship-contact'
 import type { ShipEntity } from '../simulation/types'
@@ -8,14 +9,18 @@ import type { ShipEntity } from '../simulation/types'
 const atmosphere = `
   uniform sampler2D waves;
   uniform float time, storm;
-  const vec3 sun = normalize(vec3(.45, .76, .47));
-  vec3 haze() {
-    return mix(vec3(182., 203., 212.), vec3(137., 157., 167.), storm) / 255.;
-  }
+  uniform bool night;
+  uniform vec3 sun, haze;
+  uniform vec2 fogRange;
   vec3 skyColor(vec3 ray) {
     float elevation = max(ray.z, 0.);
+    if (night) {
+      vec3 sky = mix(haze, vec3(.012, .032, .09), 1. - exp2(-14. * elevation));
+      float halo = exp2(125. * (dot(ray, sun) - 1.));
+      return sky + vec3(.18, .23, .29) * halo * (1. - storm);
+    }
     vec3 high = mix(vec3(.19, .46, .69), vec3(.18, .25, .32), storm);
-    vec3 sky = mix(haze(), high, 1. - exp2(-7. * elevation));
+    vec3 sky = mix(haze, high, 1. - exp2(-7. * elevation));
     float glare = exp2(11. * (dot(ray, sun) - 1.)) * (1. - storm);
     return sky + vec3(.70, .56, .42) * glare * (1. - exp2(-10. * elevation));
   }
@@ -25,14 +30,20 @@ export class ChaseOcean {
   readonly group = new THREE.Group()
   private readonly time = { value: 0 }
   private readonly storm = { value: 0 }
+  private readonly night = { value: false }
+  private readonly haze = new THREE.Color()
+  private readonly fogRange = new THREE.Vector2()
   private readonly pose = new THREE.Vector4()
   private readonly hull = new THREE.Vector4()
 
-  constructor() {
+  constructor(lightDirection: THREE.Vector3) {
     const waves = new THREE.TextureLoader().load(windSea)
     waves.wrapS = waves.wrapT = THREE.RepeatWrapping
     waves.anisotropy = 4
-    const uniforms = { waves: { value: waves }, time: this.time, storm: this.storm }
+    const uniforms = {
+      waves: { value: waves }, time: this.time, storm: this.storm, night: this.night,
+      sun: { value: lightDirection }, haze: { value: this.haze }, fogRange: { value: this.fogRange },
+    }
     const plane = new THREE.PlaneGeometry(2, 2)
     const sky = new THREE.Mesh(plane, new THREE.ShaderMaterial({
       uniforms, depthWrite: false, toneMapped: false,
@@ -51,9 +62,18 @@ export class ChaseOcean {
           // Distant, wind-stretched cloud banks fade into the horizon.
           vec2 p = ray.xy / max(.04, ray.z) * vec2(.065, .11) - time * vec2(.002, .001);
           float bank = texture2D(waves, p, 3.).r + .62 * texture2D(waves, vec2(p.y, -p.x) * 1.63, 3.).g - .81;
-          vec3 clouds = mix(vec3(.95, .96, .95), vec3(.14, .21, .27), storm);
+          vec3 clouds = night ? vec3(.12, .17, .25) : mix(vec3(.95, .96, .95), vec3(.14, .21, .27), storm);
           float cover = smoothstep(-.015, .055, bank) * smoothstep(.01, .12, ray.z);
-          gl_FragColor = vec4(mix(skyColor(ray), clouds, .27 * cover), 1.);
+          vec3 sky = skyColor(ray);
+          if (night && storm == 0.) {
+            // Anchor the moon and stars to the sky as the ship turns.
+            vec2 cell = ray.xy / (1. + max(ray.z, 0.)) * 82.;
+            float star = fract(sin(dot(floor(cell), vec2(41.7, 97.3))) * 4257.);
+            float point = 1. - smoothstep(.02, .12, length(fract(cell) - .5));
+            sky += smoothstep(.932, .998, star) * point * smoothstep(.025, .16, ray.z) * .68;
+            sky += vec3(.80, .82, .78) * (1. - smoothstep(.012, .014, distance(ray, sun)));
+          }
+          gl_FragColor = vec4(mix(sky, clouds, (.27 + .19 * storm) * cover), 1.);
         }`,
     }))
     sky.frustumCulled = false
@@ -134,18 +154,28 @@ export class ChaseOcean {
           if (hull.x > 0. && abs(local.x) < 1. && abs(local.y) < 4.) {
             water = hullWash(water, fine + chop.rg - 1.);
           }
-          float mist = smoothstep(mix(3000., 1700., storm), mix(30000., 14500., storm), 1. / gl_FragCoord.w);
-          gl_FragColor = vec4(mix(water, haze(), mist), 1.);
+          if (night) {
+            water *= ${moonlitWater};
+            water += vec3(.39, .50, .60) * glint * (1. - storm);
+          }
+          float mist = smoothstep(fogRange.x, fogRange.y, 1. / gl_FragCoord.w);
+          gl_FragColor = vec4(mix(water, haze, mist), 1.);
         }`,
     }))
     this.group.add(sea, sky)
   }
 
-  update(camera: THREE.PerspectiveCamera, timeSeconds: number, storm: boolean, player?: ShipEntity): void {
+  setAtmosphere(fog: THREE.Fog, roughSea: boolean, night: boolean) {
+    this.haze.copyLinearToSRGB(fog.color)
+    this.fogRange.set(fog.near, fog.far)
+    this.storm.value = roughSea ? 1 : 0
+    this.night.value = night
+  }
+
+  update(camera: THREE.PerspectiveCamera, timeSeconds: number, player?: ShipEntity): void {
     this.group.position.set(camera.position.x, camera.position.y, 0)
     this.group.scale.setScalar(camera.far * Math.max(2, camera.aspect))
     this.time.value = timeSeconds
-    this.storm.value = storm ? 1 : 0
     if (!player || player.destroyed) {
       this.hull.set(0, 0, 0, 0)
       return

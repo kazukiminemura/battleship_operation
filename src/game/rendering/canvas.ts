@@ -16,7 +16,7 @@ import { IslandTerrainRenderer } from './island-terrain'
 import { FogOfWarRenderer } from './fog-of-war-renderer'
 import type { BattleLayer } from './battle-layer'
 import { visibleScene } from './visible-scene'
-import { renderSeaBoundary, renderGrid, renderTacticalAtmosphere } from './battle-environment'
+import { renderSeaBoundary, renderGrid, renderRain, renderTacticalAtmosphere } from './battle-environment'
 import { BuildingRenderer } from './building-renderer'
 import { renderShipFires, renderShipStatusOverlays, renderShipSmoke } from './ship-overlays'
 import { renderWaterSplashes, renderMuzzleBursts, renderProjectile } from './weapon-effects'
@@ -172,20 +172,23 @@ export class CanvasRenderer {
 
     const chase = this.chase
     const view: BattleLayer = { ctx, iso: this.iso, project: this.project, chase }
-    const { player, weather, ships, sinking, projectiles, buildings, aircraft, visibleEffects } = visibleScene(view, this.effectLog, state)
+    const { player, roughSea, ships, sinking, projectiles, buildings, aircraft, visibleEffects } = visibleScene(view, this.effectLog, state)
     this.threeRenderer ??= new ThreeBattlefieldRenderer(this.canvas)
-    this.threeRenderer.render(state, ships, weather, this.iso, this.project, this.unproject, sinking, chase, buildings)
+    this.threeRenderer.render(state, ships, roughSea, this.iso, this.project, this.unproject, sinking, chase, buildings, this.reducedMotion.matches)
     if (!chase) {
       if (state.stage >= 90) renderGrid(view, this.zoomLevel)
       this.renderIslands(state.mapObstacles, state.tick)
     }
-    if (state.weather === 'night') {
+    if (state.weather === 'night' && !chase) {
       ctx.save()
+      // Shade only the chart islands. Water, ships and lamps are lit in WebGL.
+      ctx.globalCompositeOperation = 'source-atop'
       ctx.fillStyle = 'rgba(3,15,58,.52)'
       ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
       ctx.restore()
     }
 
+    if (state.weather === 'rain') renderRain(ctx, this.viewport, this.reducedMotion.matches ? 0 : state.tick)
     renderSeaBoundary(view)
 
     if (selectedWeapon && player && !player.destroyed) this.renderRangeEllipse(player, selectedWeapon)
@@ -202,7 +205,7 @@ export class CanvasRenderer {
     for (const p of projectiles) renderProjectile(view, p, state)
     renderShipStatusOverlays(view, ships, this.viewport.compact, this.zoomLevel, this.threeRenderer)
     // Avoid full-screen canvas copies and blend passes on the debug fleet map.
-    if (!chase && state.stage < 90) renderTacticalAtmosphere(view, this.viewport, this.camX, this.camY, weather)
+    if (!chase && state.stage < 90 && state.weather !== 'night') renderTacticalAtmosphere(view, this.viewport, this.camX, this.camY, roughSea)
 
     this.fogRenderer.render(state, {
       ctx: this.ctx,

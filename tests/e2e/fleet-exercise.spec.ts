@@ -1,0 +1,23 @@
+import { expect, test } from '@playwright/test'
+
+test('title exercise accepts up to 300 ships and returns without campaign rewards', async ({ page }, info) => {
+  await page.goto('/')
+  const enter = page.getByRole('button', { name: '艦隊演習' })
+  await enter.click()
+  const count = page.getByRole('spinbutton', { name: /合計艦数/ })
+  await expect(count).toHaveValue('300')
+  await count.fill('301')
+  await page.getByRole('button', { name: '演習開始' }).click()
+  await expect(count).toBeVisible()
+  await count.fill('300')
+  await expect(page.getByRole('dialog')).toContainText('敵299隻')
+  await page.screenshot({ path: info.outputPath('exercise.png') })
+  const save = () => page.evaluate(() => localStorage.getItem('battleship-campaign-v1'))
+  const before = await save()
+  await count.press('Enter')
+  await expect(page.locator('#debug-fps')).toHaveText(/\d+\.\d FPS/, { timeout: 20000 })
+  await expect(enter).toBeHidden()
+  await page.keyboard.press('Control+Shift+KeyD')
+  await expect(enter).toBeVisible()
+  expect(await save()).toEqual(before)
+})

@@ -63,6 +63,8 @@ function main(): void {
   const params = new URLSearchParams(window.location.search)
   const debugMapEnabled = params.get('debug') === 'map'
   const debugHayate = debugMapEnabled && params.get('ship') === 'hayate'
+  const requestedUnits = debugMapEnabled && params.get('units')
+  let exerciseUnits = requestedUnits ? Number(requestedUnits) : undefined
   let debugMode = debugMapEnabled
   const fps = document.getElementById('debug-fps')!
   let sampleStart = 0
@@ -211,7 +213,7 @@ function main(): void {
   let paused           = false
   let pauseRegions: PauseRegion[] = []
   let state: CombatState = debugMode
-    ? withTurretGeometry(debugHayate ? createDebugState('destroyer', HAYATE_ID) : createDebugState('battleship'))
+    ? withTurretGeometry(createDebugState(debugHayate ? 'destroyer' : 'battleship', debugHayate ? HAYATE_ID : undefined, exerciseUnits))
     : createInitialState(selectedShip, currentStage)
 
   // ── Screen manager (owns mode state machine + screen lifecycle) ───────────
@@ -295,7 +297,8 @@ function main(): void {
     enterCombat(BASE_SEED + currentStage * 1009)
   }
 
-  const beginDebugCombat = (): void => {
+  const beginDebugCombat = (units?: number): void => {
+    exerciseUnits = units
     paused = false
     if (!debugMode) {
       normalShip = selectedShip
@@ -306,11 +309,13 @@ function main(): void {
     const hayate = selectedTemplateId === HAYATE_ID
     selectedShip = hayate ? 'destroyer' : 'battleship'
     input.clearWeaponSelection()
-    state = withTurretGeometry(createDebugState(selectedShip, hayate ? HAYATE_ID : undefined))
+    state = withTurretGeometry(createDebugState(selectedShip, hayate ? HAYATE_ID : undefined, exerciseUnits))
 
     currentStage = state.stage
     enterCombat(BASE_SEED + 99099)
   }
+
+  start.setExercise(beginDebugCombat)
 
   const toggleDebugMap = (): void => {
     if (debugMode) {
@@ -335,7 +340,7 @@ function main(): void {
   const applyResultAction = (action: ResultAction | null): void => {
     if (action === 'title' || (debugMode && action === 'retry')) sound.playButton()
     if (debugMode && action === 'retry') {
-      beginDebugCombat()
+      beginDebugCombat(exerciseUnits)
     } else if (action === 'next' || action === 'retry') {
       openDesigner(true)
     } else if (action === 'title') {

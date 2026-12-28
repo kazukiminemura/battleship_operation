@@ -5,6 +5,7 @@ import { reach, type DeckBox, type Turret } from '../simulation/turret-clearance
 import { buildShip } from './three-ship-designer-renderer'
 import { combatShipPreviewConfig } from './combat-ship-config'
 import { shipDesignKey } from './combat-ship-visual'
+import { prepareGunPitch } from './gun-pitch'
 
 function bounds({ min, max }: Box3): DeckBox {
   return { x: (max.x + min.x) / 2, z: (max.z + min.z) / 2,
@@ -35,6 +36,25 @@ function structureBoxes(root: Object3D): DeckBox[] {
   return Array.from(cells.values(), bounds)
 }
 
+// Reject whole sections of superstructure before testing individual details.
+function sectionBoxes(boxes: DeckBox[]) {
+  const sections = new Map<number, DeckBox[]>()
+  for (const b of boxes) {
+    const key = Math.floor(b.x * 3)
+    if (!sections.has(key)) sections.set(key, [])
+    sections.get(key)!.push(b)
+  }
+  const point = new Vector3()
+  return Array.from(sections.values(), parts => {
+    const box = new Box3()
+    for (const b of parts) {
+      box.expandByPoint(point.set(b.x - b.halfX, b.bottom, b.z - b.halfZ))
+      box.expandByPoint(point.set(b.x + b.halfX, b.top, b.z + b.halfZ))
+    }
+    return { ...bounds(box), parts }
+  })
+}
+
 function mountBoxes(root: Object3D): DeckBox[] {
   const boxes: DeckBox[] = []
   function visit(node: Object3D) {
@@ -48,7 +68,7 @@ function mountBoxes(root: Object3D): DeckBox[] {
   return boxes
 }
 
-export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = []): Turret[] {
+export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = [], structures: DeckBox[] = []): Turret[] {
   // Research fittings are cosmetic and must not obstruct existing firing arcs.
   const model = buildShip({ ...combatShipPreviewConfig(ship), refits: undefined })
   model.scale.setScalar(1)
@@ -56,6 +76,8 @@ export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = []): 
   // Read the assembled pivots once, including arbitrary designer rotations.
   model.traverseVisible(node => {
     if (node.name !== 'aa-yaw') return
+    // The fixed boxes below reserve the full swept volume of each AA mount.
+    node.visible = false
     const tubes = node.getObjectByName('aa-pitch')!
     const pivot = node.getWorldPosition(new Vector3())
     const forward = new Vector3(0, 0, -1).transformDirection(node.matrixWorld)
@@ -70,7 +92,6 @@ export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = []): 
       rest: tubes.rotation.x, pitch: tubes.rotation.x, yaw: 0, ready: 0, spent: 0,
     })
   })
-  // Reserve the swept volume even when the AA guns are at rest at launch.
   const fixed: DeckBox[] = gallery.map(g => {
     const radius = Math.hypot(g.forward + g.length, g.spacing / 2) + .015
     return { x: g.x, z: g.z, halfX: radius, halfZ: radius, bottom: g.height - .02, top: g.height + g.length + .015 }
@@ -84,7 +105,11 @@ export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = []): 
     if (!node.visible || node.name === 'blender-hull' || node.name === 'coastal-hull' || node.name === 'yukimura-snowman') continue
     if (!(node instanceof Group && node.userData.weaponId)) {
       if (node.name.startsWith('gun-pedestal-')) fixed.push(bounds(new Box3().setFromObject(node, true)))
-      else fixed.push(...structureBoxes(node))
+      else {
+        const boxes = structureBoxes(node)
+        fixed.push(...boxes)
+        structures.push(...boxes)
+      }
       continue
     }
     const order = visual++
@@ -95,7 +120,20 @@ export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = []): 
     }
     const { x, z } = node.position
     const yaw = node.rotation.y
-    mounts.push({ slot: entry.slot, index: entry.index, visual: order, x, z, home: yaw, yaw, boxes: mountBoxes(node), obstacles: [], radius: 0 })
+    const boxes = mountBoxes(node)
+    const axis = prepareGunPitch(node)
+    let barrel: Turret['barrel']
+    if (axis) {
+      axis.removeFromParent()
+      const tip = new Box3().setFromObject(axis, true)
+      barrel = {
+        height: node.position.y + axis.position.y * node.scale.y,
+        forward: -axis.position.z * node.scale.z,
+        length: (axis.position.z - tip.min.z) * node.scale.z,
+        offsets: [...new Set(axis.children.map(t => t.position.x * node.scale.x))].sort((a, b) => a - b),
+      }
+    }
+    mounts.push({ slot: entry.slot, index: entry.index, visual: order, x, z, home: yaw, yaw, boxes, barrel, obstacles: [], radius: 0 })
   }
   for (const mount of mounts) {
     mount.radius = Math.max(...mount.boxes.map(box => reach(mount, box)))
@@ -109,18 +147,20 @@ export function measureTurrets(ship: ShipEntity, gallery: GalleryMount[] = []): 
 // At launch only. Simulation receives immutable numbers, never Three objects.
 export function withTurretGeometry(state: CombatState): CombatState {
   const entities = new Map(state.entities)
-  const cache = new Map<string, { mounts: Turret[]; gallery: GalleryMount[] }>()
+  const cache = new Map<string, { mounts: Turret[]; gallery: GalleryMount[]; structures: DeckBox[] }>()
   for (const ship of entities.values()) {
     if (ship.kind !== 'ship') continue
     const key = ship.templateId + shipDesignKey(ship)
     let measured = cache.get(key)
     if (!measured) {
       const gallery: GalleryMount[] = []
-      measured = { mounts: measureTurrets(ship, gallery), gallery }
+      const structures: DeckBox[] = []
+      const mounts = measureTurrets(ship, gallery, structures)
+      measured = { mounts, gallery, structures: sectionBoxes(structures) }
       cache.set(key, measured)
     }
-    const { mounts, gallery } = measured
-    entities.set(ship.id, { ...ship, gallery, traverse: { mounts, orders: [] } })
+    const { mounts, gallery, structures } = measured
+    entities.set(ship.id, { ...ship, gallery, traverse: { mounts, orders: [], structures } })
   }
   return { ...state, entities }
 }

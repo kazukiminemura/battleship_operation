@@ -48,7 +48,7 @@ const ACCEL_RATE = 0.11
 
 // Six fixed ticks (0.2 s) from neutral to hard over. Reverse keeps the
 // controls relative to the bow, with the same loss of steerage at low speed.
-const HELM_TICKS = 6
+export const HELM_TICKS = 6
 
 function stepHelm(ship: ShipEntity, islands: readonly MapObstacle[]): ShipEntity {
   if (!ship.helm && !ship.rudder) return ship
@@ -114,7 +114,7 @@ export function isOnLand(x: number, y: number, obstacles: readonly MapObstacle[]
   return findLandObstacle(x, y, obstacles) !== undefined
 }
 
-function findLandObstacle(x: number, y: number, obstacles: readonly MapObstacle[]): MapObstacle | undefined {
+export function findLandObstacle(x: number, y: number, obstacles: readonly MapObstacle[]): MapObstacle | undefined {
   return obstacles.find(obstacle => {
     if (obstacle.points && obstacle.points.length >= 3) return pointInCoast(x, y, obstacle.points)
     const nx = (x - obstacle.x) / obstacle.rx
@@ -218,15 +218,35 @@ export function stepCollisions(state: CombatState): CombatState {
     return a?.kind === 'ship' && b?.kind === 'ship' && !a.destroyed && !b.destroyed &&
       shipContact(a, b, contactEnvelope(a, .5), contactEnvelope(b, .5))
   })
+  // Keep the broad phase contiguous: a distant pair needs no entity lookups.
+  // Positions change within a pass, including when a hull is pushed off shore.
+  const posX = Float64Array.from(ships, ship => ship.pos.x)
+  const posY = Float64Array.from(ships, ship => ship.pos.y)
+  const radius = Float64Array.from(envelopes, hull => hull.diagonal / 2)
+  // A pair that has not moved since the last pass cannot have started
+  // overlapping. Track both passes so a push takes effect immediately.
+  let active = new Uint32Array(Math.ceil(ships.length / 32)).fill(0xffffffff)
+  let moved = new Uint32Array(active.length)
   // Revisit contacts displaced by a third ship in a packed formation.
   for (let pass = 0; pass < 16; pass++) {
     let corrected = false
     for (let i = 0; i < ships.length; i++) for (let j = i + 1; j < ships.length; j++) {
+      if (pass && !(active[i >>> 5]! & (1 << i))) {
+        const mask = active[j >>> 5]! & (-1 << j)
+        if (!mask) { j |= 31; continue }
+        j = (j & ~31) + 31 - Math.clz32(mask & -mask)
+      }
+      const reach = radius[i]! + radius[j]!
+      if (Math.abs(posX[j]! - posX[i]!) > reach || Math.abs(posY[j]! - posY[i]!) > reach) continue
       const a = ships[i]!, b = ships[j]!
       if (a.destroyed || b.destroyed) continue
       const contact = shipContact(a, b, envelopes[i]!, envelopes[j]!)
       if (!contact) continue
       corrected = true
+      active[i >>> 5]! |= 1 << i
+      active[j >>> 5]! |= 1 << j
+      moved[i >>> 5]! |= 1 << i
+      moved[j >>> 5]! |= 1 << j
       const { nx, ny, overlap } = contact
       const massA = Math.max(1, a.maxHp), massB = Math.max(1, b.maxHp)
       const total = massA + massB
@@ -260,6 +280,8 @@ export function stepCollisions(state: CombatState): CombatState {
         updatedB = slow(updatedB, -bn, Math.max(0, -an))
       }
       ships[i] = updatedA; ships[j] = updatedB
+      posX[i] = updatedA.pos.x; posY[i] = updatedA.pos.y
+      posX[j] = updatedB.pos.x; posY[j] = updatedB.pos.y
       entities.set(a.id, updatedA); entities.set(b.id, updatedB)
       if (!damaging) continue
       impactPairs.push([a.id, b.id])
@@ -271,6 +293,9 @@ export function stepCollisions(state: CombatState): CombatState {
       recordDamage(b, updatedB)
     }
     if (!corrected) break
+    const previous = active
+    active = moved
+    moved = previous.fill(0)
   }
 
   return { ...state, entities, impactPairs, eventLog: [...state.eventLog, ...events], metrics }

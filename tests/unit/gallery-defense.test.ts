@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { findNearestValidCell, hlgGridSpec, makeComponent, HLG_PART_BY_ID, calculateHLGStats, defaultHLGDesign, normalizeHLGDesign, designLayoutFromHLG, hlgDesignToLoadout, validateHLGDesign } from '../../src/designer/hlg-system'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
+import { combatModelScale } from '../../src/game/data/ship-dimensions'
 import { systemRatings } from '../../src/game/data/system-ratings'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { buildShip } from '../../src/game/rendering/three-ship-designer-renderer'
@@ -32,6 +33,46 @@ function encounter(range: number, initial = start) {
 }
 
 describe('Yamato gallery air defence', () => {
+  it.each([-1, 1])('keeps forward-facing galleries on their own broadside at side %i', side => {
+    let state = encounter(650)
+    const ship = player(state)
+    ship.angle = Math.PI / 2
+    // Rotate both guns forward so their mechanical arcs overlap across the bow.
+    ship.gallery = ship.gallery!.slice(0, 2).map(g => ({ ...g, bearing: 0 }))
+    ship.traverse = { ...ship.traverse!, structures: [] }
+    const plane = state.entities.get('plane') as AircraftEntity
+    plane.pos.x = ship.pos.x - side * 175
+    const rng = createRngStreams(3)
+    for (let tick = 0; tick < 60; tick++) state = stepGalleryDefense({ ...state, tick }, rng.combat)
+    const guns = player(state).gallery!
+    expect(guns.find(g => g.z * side > 0)?.spent).toBe(2)
+    expect(guns.find(g => g.z * side < 0)).toMatchObject({ spent: 0, ready: 0 })
+  })
+
+  it('holds fire behind a deckhouse and selects the next clear aircraft without wasting a salvo', () => {
+    let state = encounter(650)
+    const ship = player(state)
+    const gun = ship.gallery!.find(g => g.type === 'twin' && g.z > 0)!
+    ship.gallery = [gun]
+    ship.traverse = { ...ship.traverse!, structures: [
+      { x: gun.x, z: gun.z + .6, halfX: .1, halfZ: .1, bottom: 0, top: gun.height + .5 },
+    ] }
+    const plane = state.entities.get('plane') as AircraftEntity
+    plane.pos.x = ship.pos.x + gun.x * combatModelScale(ship.templateId)
+    const rng = createRngStreams(3)
+    for (let tick = 0; tick < 60; tick++) state = stepGalleryDefense({ ...state, tick }, rng.combat)
+    expect(player(state).gallery![0]).toMatchObject({ spent: 0, ready: 0 })
+    expect(state.metrics.playerAmmoSpent).toBe(0)
+
+    const clear = { ...plane, id: 'clear', pos: { ...plane.pos, x: plane.pos.x + 400 }, vel: { x: 0, y: 0, z: 0 } }
+    state.entities.set(clear.id, clear)
+    state.detectedByPlayer.add(clear.id)
+    state.radarLocks.set(clear.id, state.tick)
+    for (let tick = 60; tick < 120; tick++) state = stepGalleryDefense({ ...state, tick }, rng.combat)
+    expect(state.eventLog.filter(e => e.type === 'weapon.fired')).toMatchObject([{ targetPosition: clear.pos, salvoCount: 2 }])
+    expect(state.metrics.playerAmmoSpent).toBe(2)
+  })
+
   it.each([[0, 30], [50, 15], [100, 0]])('waits after gallery reload at command %i', (command, delay) => {
     let state = encounter(2000)
     player(state).systems!.command = command

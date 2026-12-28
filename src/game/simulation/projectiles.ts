@@ -29,15 +29,21 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
   applyOngoingDamage(entities, state.tick, events, metrics)
 
   const ships: ShipEntity[] = []
+  const allies: ShipEntity[] = []
+  const aircraft: string[] = []
   const buildings: string[] = []
   const projectiles: string[] = []
   const antiAir: string[] = []
   const otherShots: string[] = []
   for (const [id, entity] of entities) {
-    if (entity.kind === 'ship' && !entity.destroyed) ships.push(entity)
+    if (entity.kind === 'ship' && !entity.destroyed) {
+      ships.push(entity)
+      if (entity.team === 'player') allies.push(entity)
+    }
+    if (entity.kind === 'aircraft' && !entity.destroyed) aircraft.push(id)
     if (entity.kind === 'building' && !entity.destroyed) buildings.push(entity.id)
     if (entity.kind === 'projectile' && !entity.destroyed) {
-      projectiles.push(entity.id)
+      if (isInterceptableProjectile(entity)) projectiles.push(entity.id)
       if (entity.weaponType === 'aa') antiAir.push(id)
       else otherShots.push(id)
     }
@@ -145,9 +151,11 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     }
 
     if (!hit && proj.weaponType === 'aa') {
-      for (const plane of entities.values()) {
+      for (const planeId of aircraft) {
+        const plane = entities.get(planeId)
+        if (plane?.kind !== 'aircraft') continue
         if (contact && contact.id !== plane.id) continue
-        if (plane.kind !== 'aircraft' || plane.destroyed || plane.team === ownerTeam) continue
+        if (plane.destroyed || plane.team === ownerTeam) continue
         if (proj.aircraftOnly && Math.abs(proj.pos.z - plane.pos.z) > 22) continue
         const impact = contact?.point ?? segmentCircleImpact(prevProj.pos, proj.pos, plane.pos, (config.hitRadius + 22) * aaFactor)
         if (!impact) continue
@@ -185,7 +193,7 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
     let detonation: CombatEvent | undefined
     const candidates = trace === 'rail'
       ? [...ships].sort((a, b) => (a.pos.x - b.pos.x) * proj.vel.x + (a.pos.y - b.pos.y) * proj.vel.y)
-      : ships
+      : ownerTeam === 'enemy' ? allies : ships
     const radius = mine ? mineTriggerRadius(mine) : config.hitRadius
     for (const ship of candidates) {
       if (contact && contact.id !== ship.id) continue

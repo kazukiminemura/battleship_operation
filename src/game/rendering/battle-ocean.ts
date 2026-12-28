@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import windSea from '../../assets/ocean/wind-sea.png'
 
+// Shared display-space exposure for both ocean projections.
+export const moonlitWater = 'vec3(.29, .42, .56)'
+
 /** RG encodes the Blender Ocean slopes, B the compression of breaking crests. */
 export function battleOceanMaterial() {
   const waves = new THREE.TextureLoader().load(windSea)
@@ -11,6 +14,7 @@ export function battleOceanMaterial() {
       uWaves: { value: waves },
       uTime: { value: 0 },
       uWeather: { value: 0 },
+      uNight: { value: false },
       uDebugMap: { value: false },
       uResolution: { value: new THREE.Vector2(1, 1) },
       uOrigin: { value: new THREE.Vector2() },
@@ -36,6 +40,7 @@ export function battleOceanMaterial() {
       uniform sampler2D uWaves;
       uniform float uTime;
       uniform float uWeather;
+      uniform bool uNight;
       uniform bool uDebugMap;
       void main() {
         float wind = uTime * (1.0 + 0.48 * uWeather);
@@ -51,6 +56,10 @@ export function battleOceanMaterial() {
         float reflection = smoothstep(-.17, .36, face);
         vec3 deep = mix(vec3(.043,.172,.254), vec3(.056,.141,.201), uWeather);
         vec3 sky = mix(vec3(.41,.62,.70), vec3(.33,.49,.56), uWeather);
+        if (uNight) {
+          deep = vec3(.017, .13, .19);
+          sky = vec3(.085, .31, .40);
+        }
         vec3 water = mix(deep, sky, .18 + .69 * reflection);
         // Narrow glints on the sun-facing side of individual waves.
         vec2 halfSlope = slope - vec2(.22, .115);
@@ -58,6 +67,7 @@ export function battleOceanMaterial() {
         water += vec3(.40,.46,.48) * sheen * (1.0 - .69 * uWeather) * (.32 + .68 * vUv.y);
         float foam = smoothstep(.13, .63, swell.b * (.52 + ripple.g * .55) + ripple.b * (.44 + face) + .044 * uWeather);
         water = mix(water, vec3(.79,.89,.89), foam * .85);
+        if (uNight) water *= ${moonlitWater};
         gl_FragColor = vec4(water * (1.08 - .32 * distance(vUv, vec2(.5))), 1.0);
       }
     `,

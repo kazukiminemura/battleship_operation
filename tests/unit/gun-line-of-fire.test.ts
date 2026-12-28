@@ -5,6 +5,39 @@ import { SeededRandom } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { generateAutoFireCommands } from '../../src/game/simulation/player-auto-commands'
 import { fireWeaponAtSlot, slotAim } from '../../src/game/simulation/weapons'
+import { blockedByStructure } from '../../src/game/simulation/gun-line-of-fire'
+import { combatModelScale } from '../../src/game/data/ship-dimensions'
+
+it.each([-1, 1])('only fires the outward pair on side %i even with overlapping arcs', side => {
+  const group = battery('gun', -.6)
+  group.mounts = [-1, 1].map(sign => ({
+    mount: { x: sign * .35, y: -.6 }, barrels: 2, instanceId: 'gun.' + sign,
+    firingArc: { center: 0, width: 2 * Math.PI },
+  }))
+  const state = createInitialState('cruiser', 1, [group])
+  const ship = state.entities.get('ship.player') as ShipEntity
+  ship.angle = Math.PI / 2
+  const target = { ...ship.pos, x: ship.pos.x - 900 * side }
+  const fired = fireWeaponAtSlot(state, ship.id, 0, target, new SeededRandom(5))
+  const shots = fired.eventLog.at(-1)!.muzzlePositions!
+  expect(shots).toHaveLength(2)
+  expect(shots.every(p => (ship.pos.x - p.x) * side > 0)).toBe(true)
+  expect((fired.entities.get(ship.id) as ShipEntity).weapons[0]!.ammo).toBe(18)
+})
+
+it('checks a distant structure in ship coordinates, allowing shots above or beside it', () => {
+  const ship = createInitialState('cruiser').entities.get('ship.player') as ShipEntity
+  ship.angle = Math.PI / 2
+  const scale = combatModelScale(ship.templateId)
+  ship.traverse = { mounts: [], orders: [], structures: [
+    { x: 2, z: 0, halfX: .3, halfZ: .25, bottom: .2, top: 1 },
+  ] }
+  const origin = { ...ship.pos, z: .5 * scale }
+  const end = { ...origin, y: origin.y + 10 * scale }
+  expect(blockedByStructure(ship, origin, end)).toBe(true)
+  expect(blockedByStructure(ship, origin, { ...end, z: 6 * scale })).toBe(false)
+  expect(blockedByStructure(ship, origin, { ...end, x: end.x + 5 * scale })).toBe(false)
+})
 
 function battery(type: 'gun' | 'secondary', y: number, mountHeight = 0, x = 0): WeaponTemplate {
   const id = type === 'gun' ? 'weapon.gun.203mm' : 'weapon.secondary.127mm.twin'
@@ -86,7 +119,8 @@ describe('escort forward and aft gun clearance', () => {
 
   it('checks actual hull geometry and spends only the unobstructed barrels in a grouped salvo', () => {
     const group = battery('gun', -.15)
-    group.mounts = [battery('gun', -.15), battery('gun', -.72)].map((w, i) => ({
+    // Keep the raised turret forward of the cruiser bridge, so only the other turret screens it.
+    group.mounts = [battery('gun', -.38), battery('gun', -.72)].map((w, i) => ({
       mount: w.mount, mountHeight: 0, barrels: 2, instanceId: 'gun.' + i,
     }))
     for (const measured of [false, true]) for (const actor of ['ship.player', 'ship.escort.1']) {
