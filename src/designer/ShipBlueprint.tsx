@@ -212,7 +212,7 @@ export function ShipBlueprint({ legalCells, vacantCells, machinery, hull, design
           {internal ? <g transform={`translate(${x - width / 2} ${y}) scale(${width / 100} ${height / 100})`} className="sd-part-elevation" data-category={part.category}>
             <PartElevation part={part} />
           </g> : <PartOutline lines={partDrawing(frame, component, part)} view="side"
-            transform={`translate(${x} ${deck})`} weapon={!!part.type} selected={selected} />}
+            transform={`translate(${x} ${deck})`} category={part.category} selected={selected} />}
           {mountHeight > 0 && <text x={x} y={y - 14} textAnchor="middle" stroke="none" fill="#f4dfa1" fontSize="10">+{mountHeight}m</text>}
         </g>
       })}

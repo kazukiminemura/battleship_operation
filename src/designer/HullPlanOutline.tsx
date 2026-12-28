@@ -63,7 +63,7 @@ export function HullPlanOutline({ hull, design, refitPlan, selectedId, showMachi
         if (designerLayerForPart(part) !== 'internal') {
           const selected = component.instanceId === selectedId
           return <PartOutline key={component.instanceId} lines={partDrawing(frame, component, part)} view="plan"
-            transform={`translate(${x} ${y})`} weapon={!!part.type} selected={selected} />
+            transform={`translate(${x} ${y})`} category={part.category} selected={selected} />
         }
         const rect = componentRect(component, part)
         return <svg aria-hidden="true" className="sd-machinery-underlay" key={component.instanceId} x={x - rect.h * pitch / 2} y={y - rect.w * across / 2} width={rect.h * pitch} height={rect.w * across}>

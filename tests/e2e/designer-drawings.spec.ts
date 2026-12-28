@@ -51,14 +51,19 @@ for (const [name, hull, shipClass] of [
   })
 }
 
-test('automatic AA uses the weapon colour in both battleship drawings', async ({ page }) => {
+test('bridges, funnels and automatic AA use the weapon colour in both drawings', async ({ page }, info) => {
   await openBattleshipWithGallery(page)
+  await page.screenshot({ path: info.outputPath('deck-colours.png') })
   for (const view of ['.sd-blueprint', '.sd-hull-plan-outline']) {
+    for (const category of ['bridge', 'funnel', 'weapon']) {
+      const outlines = page.locator(view + ' [data-outline="' + category + '"] > path:first-child')
+      await expect(outlines.first()).toBeVisible()
+      for (const outline of await outlines.all()) await expect(outline).toHaveCSS('stroke', 'rgb(255, 218, 66)')
+    }
     const batteries = page.locator(view + ' path[data-battery="auto-aa"]')
     await expect(batteries).toHaveCount(2)
     for (const battery of await batteries.all()) {
       await expect(battery).toHaveCSS('stroke', 'rgb(255, 218, 66)')
-      await expect(battery.locator('..').locator('path').first()).toHaveCSS('stroke', 'rgb(175, 211, 215)')
     }
   }
 })
