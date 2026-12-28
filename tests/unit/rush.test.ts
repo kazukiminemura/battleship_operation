@@ -43,7 +43,9 @@ describe('デバッグ速射', () => {
     })
     for (const ship of next.entities.values()) {
       if (ship.kind === 'ship' && ship.team === 'enemy') {
-        for (const w of ship.weapons) expect(w.cooldownTick).toBe(19)
+        // Grade VII adds 12% to patrol reload speed. Only the player gets debug acceleration.
+        const rate = ship.templateId === 'hull.enemy.boss.dreadnought' ? 1 : 1.12
+        for (const w of ship.weapons) expect(w.cooldownTick).toBeCloseTo(20 - rate)
       }
     }
   })

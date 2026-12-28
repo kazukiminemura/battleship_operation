@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { enemyClasses } from '../../src/game/data/enemy-classes'
 import { createInitialState, makeShipFromTemplate, STATIC_DATA } from '../../src/game/data/masterdata'
 import { systemRatings } from '../../src/game/data/system-ratings'
+import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
 import { generateAiCommands } from '../../src/game/simulation/ai'
 import { stepAircraft } from '../../src/game/simulation/aircraft'
 import { combatStep } from '../../src/game/simulation/combat'
@@ -36,6 +37,23 @@ describe('campaign enemy tactics', () => {
     expect(commands.some(c => c.type === 'move' && Number(c.value) > 0)).toBe(true)
     expect(commands.some(c => c.type === 'fire.slot')).toBe(true)
     expect(orders(state)).toEqual(commands)
+  })
+
+  it.each([
+    ['laser-cruiser', 'weapon.secondary.research.laser'],
+    ['torpedo-destroyer', 'weapon.torpedo.610mm.dd'],
+    ['gun-cruiser', 'weapon.gun.406mm.twin.forward'],
+    ['armored-guard', 'weapon.gun.152mm.twin'],
+  ])('%s fires its primary weapon with deck clearance enabled', (role, weaponId) => {
+    const { state, enemy } = duel(role, 950)
+    let current = withTurretGeometry(state)
+    const rng = createRngStreams(42)
+    for (let i = 0; i < 5 * second; i++) {
+      current = combatStep(current, [], rng, STATIC_DATA)
+      const ship = current.entities.get(enemy.id) as ShipEntity
+      if (ship.weapons.some(w => w.id === weaponId && w.ammo < w.maxAmmo)) return
+    }
+    throw new Error('No shot from ' + weaponId)
   })
 
   it.each(['submarine', 'submarine-carrier'])('%s dives for four seconds and resurfaces without sonar', role => {

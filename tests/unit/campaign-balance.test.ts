@@ -35,10 +35,11 @@ it('arms the heavy patrols, preserves escorts and stacks elite firepower', () =>
     for (const e of fleet.entities.values()) {
       if (e.kind !== 'ship' || e.team !== 'enemy') continue
       expect(e.hp).toBe(e.maxHp)
-      for (const w of e.weapons) {
+      for (const [slot, w] of e.weapons.entries()) {
         const heavy = w.id === 'weapon.gun.203mm.patrol'
         const shell = heavy && stage >= 21 ? (stage >= 41 ? 1.7 : stage >= 31 ? 1.5 : 1.2) : 1
-        expect(w.damageRate).toBeCloseTo(1.25 * shell)
+        const equipment = ship(base, e.id).weapons[slot]!.damageRate ?? 1
+        expect(w.damageRate).toBeCloseTo(equipment * 1.25 * shell)
       }
       if (e.templateId === 'hull.cruiser.basic') {
         expect(e.weapons[0]!.id).toBe(stage >= 11 && stage !== 20 ? 'weapon.gun.203mm.patrol' : 'weapon.gun.152mm.twin')
@@ -54,7 +55,8 @@ it('keeps the return voyage patrols stronger without a simultaneous reload and h
     const fleet = outfitFleet(start, { ...initialProgress(), stage, unlocked: stage })
     const enemy = ship(fleet, destroyer)
     expect(enemy.maxHp).toBe(Math.round(ship(start, destroyer).maxHp * hp))
-    expect(enemy.weapons[0]?.reloadRate).toBe(reload)
+    const equipment = ship(start, destroyer).weapons[0]!.reloadRate ?? 1
+    expect(enemy.weapons[0]?.reloadRate).toBeCloseTo(equipment * reload)
   }
 })
 

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createInitialState } from '../../src/game/data/masterdata'
+import { createInitialState, makeShipFromTemplate } from '../../src/game/data/masterdata'
 import { sortie } from '../../src/game/simulation/aircraft-launch'
 import { stepAircraft } from '../../src/game/simulation/aircraft'
 import { stepProjectiles } from '../../src/game/simulation/projectiles'
@@ -60,4 +60,49 @@ it('keeps the bomb hostile to the player after the bomber lands', () => {
   expect(state.eventLog).toContainEqual(expect.objectContaining({
     type: 'weapon.missed', sourceId: plane.id, blastRadius: 9 * Math.sqrt(22),
   }))
+})
+
+it.each([
+  ['light-carrier', 'dive', 'weapon.aircraft.bomb', 1, 36],
+  ['carrier', 'torpedo', 'weapon.torpedo.533mm.basic', 1, 56],
+  ['carrier', 'naval-jet', 'weapon.missile.rocket.12cm', 4, 9],
+  ['aviation-battleship', 'naval-jet', 'weapon.missile.rocket.12cm', 4, 9],
+  ['submarine-carrier', 'torpedo', 'weapon.torpedo.533mm.basic', 1, 56],
+] as const)('%s launches a %s that strikes once and recovers', (role, frame, weaponId, count, damage) => {
+  const state = createInitialState('battleship', 60)
+  const player = state.entities.get('ship.player') as ShipEntity
+  const home = makeShipFromTemplate({ id: 'carrier', templateId: 'hull.enemy.' + role,
+    x: 5000, y: 5000, angle: 0, team: 'enemy' })
+  player.pos = { x: 7000, y: 5000, z: 0 }
+  player.vel = { x: 0, y: 0, z: 0 }
+  state.entities.clear()
+  state.entities.set(player.id, player)
+  state.entities.set(home.id, home)
+  state.mapObstacles = []
+  state.entryPath = []
+  state.engagementTick = 0
+  const rng = createRngStreams(5).combat
+  let current = stepAircraft({ ...state, tick: 150 })
+  const plane = [...current.entities.values()].find(e => e.kind === 'aircraft' && e.airframe === frame)
+  if (!plane || plane.kind !== 'aircraft') throw new Error('Missing ' + frame)
+  expect(plane.payloadRate).toBeCloseTo(1.18)
+  let peak = 0
+  for (let tick = 151; tick < 620; tick++) {
+    current = stepAircraft({ ...current, tick })
+    const active = current.entities.get(plane.id)
+    if (active?.kind === 'aircraft') peak = Math.max(peak, active.pos.z)
+    current = stepProjectiles(current, rng)
+  }
+  expect(current.entities.has(plane.id)).toBe(false)
+  const events = current.eventLog.filter(e => e.sourceId === plane.id)
+  const fired = events.filter(e => e.type === 'weapon.fired')
+  expect(fired.map(e => e.weaponId)).toEqual(Array(count).fill(weaponId))
+  if (frame === 'dive') {
+    expect(peak).toBe(260)
+    expect(fired[0]!.position!.z).toBeLessThanOrEqual(80)
+  }
+  if (frame === 'torpedo') expect(fired[0]!.position!.z).toBe(0)
+  const hits = events.filter(e => e.type === 'weapon.hit' && e.targetId === player.id)
+  expect(hits).toHaveLength(count)
+  expect(hits[0]!.damage).toBeCloseTo(damage * 1.18)
 })

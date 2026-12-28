@@ -16,6 +16,13 @@ test('detected strike aircraft appear over the battlefield and disappear after i
     for (const state of [
       stepAircraft({ ...base, tick: 90 }),
       stepAircraft({ ...base, tick: 630 }),
+      stepAircraft({ ...createInitialState('destroyer', 32), tick: 90 }),
+      stepAircraft({ ...createInitialState('destroyer', 32), tick: 630 }),
+      stepAircraft({ ...createInitialState('destroyer', 40), tick: 90 }),
+      stepAircraft({ ...createInitialState('destroyer', 40), tick: 630 }),
+      stepAircraft({ ...createInitialState('destroyer', 40), tick: 1170 }),
+      stepAircraft({ ...base, tick: 150, engagementTick: 0, entryPath: [] }),
+      stepAircraft({ ...createInitialState('destroyer', 37), tick: 150, engagementTick: 0, entryPath: [] }),
       stepSuperweapon({ ...createInitialState('destroyer', 50), tick: 90 }),
     ]) {
       for (const plane of state.entities.values()) {
@@ -40,6 +47,7 @@ test('detected strike aircraft appear over the battlefield and disappear after i
     }
     return results
   })
-  expect(Object.keys(counts).sort()).toEqual(['attacker', 'bomber', 'fighter', 'heavy'])
+  expect(Object.keys(counts).sort()).toEqual(['attacker', 'bomber', 'dive', 'fighter', 'flying-wing', 'gull', 'heavy',
+    'naval-jet', 'rocket', 'strike-jet', 'torpedo', 'twin'])
   for (const count of Object.values(counts)) expect(count).toBeGreaterThan(80)
 })

@@ -66,9 +66,19 @@ it('projects the nose along the flight path at different tilts and rolls only wh
   }
 })
 
-it('loads four distinct solid meshes with complete normals and paint', () => {
+it('pitches into a dive and discards the payload on return', () => {
+  const plane = { airframe: 'dive', phase: 'attack', angle: 0, pos: { x: 100, y: 200, z: 120 },
+    vel: { x: 4, y: 3, z: -5 } } as AircraftEntity
+  const pose = aircraftPose(plane, .1, (x, y) => [x, y], 25, 1)
+  expect(pose.pitch).toBeCloseTo(-Math.PI / 4)
+  expect(pose.loaded).toBe(true)
+  expect(aircraftPose({ ...plane, phase: 'return' }, .1, (x, y) => [x, y], 26, 1).loaded).toBe(false)
+})
+
+it('loads twelve distinct solid meshes with complete normals and paint', () => {
   const spans = new Set<number>()
-  for (const kind of ['bomber', 'heavy', 'attacker', 'fighter'] as const) {
+  for (const kind of ['bomber', 'heavy', 'attacker', 'fighter', 'torpedo', 'dive', 'rocket',
+    'gull', 'twin', 'naval-jet', 'strike-jet', 'flying-wing'] as const) {
     const geometry = aircraftGeometry(kind)
     geometry.computeBoundingBox()
     const bounds = geometry.boundingBox!
@@ -82,5 +92,5 @@ it('loads four distinct solid meshes with complete normals and paint', () => {
     expect(geometry.getAttribute('color').count).toBe(count)
     expect(Math.max(...geometry.index!.array)).toBeLessThan(count)
   }
-  expect(spans.size).toBe(4)
+  expect(spans.size).toBe(12)
 })

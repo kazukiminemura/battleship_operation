@@ -100,8 +100,26 @@ export function campaignCoast(outline: number[][], origin: ChartOrigin) {
   return indexCoast(coast)
 }
 
+// Each section owns the edges ending at [start, end). Include the previous
+// vertex in its bounds, especially the closing edge of the entire island.
+type Section = { start: number; end: number; left: number; right: number; top: number; bottom: number }
+const sections = new WeakMap<Coast, Section[]>()
+
+export function coastSections(points: Coast): readonly Section[] {
+  return sections.get(points) ?? [{ start: 0, end: points.length, left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity }]
+}
+
 function indexCoast(points: { x: number; y: number }[]) {
   const xs = points.map(p => p.x), ys = points.map(p => p.y)
+  const spans: Section[] = []
+  for (let start = 0; start < points.length; start += 16) {
+    const end = Math.min(start + 16, points.length)
+    const previous = points.at(start - 1)!
+    const x = xs.slice(start, end), y = ys.slice(start, end)
+    spans.push({ start, end, left: Math.min(previous.x, ...x), right: Math.max(previous.x, ...x),
+      top: Math.min(previous.y, ...y), bottom: Math.max(previous.y, ...y) })
+  }
+  sections.set(points, spans)
   coastBounds.set(points, { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) })
   return points
 }
@@ -115,9 +133,12 @@ export function outsideCoastBounds(x: number, y: number, points: Coast, halfWidt
 export function pointInCoast(x: number, y: number, points: Coast): boolean {
   if (outsideCoastBounds(x, y, points)) return false
   let inside = false
-  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-    const a = points[j]!, b = points[i]!
-    if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside
+  for (const span of coastSections(points)) {
+    if (y < span.top || y >= span.bottom || x >= span.right) continue
+    for (let i = span.start, j = (i || points.length) - 1; i < span.end; j = i++) {
+      const a = points[j]!, b = points[i]!
+      if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside
+    }
   }
   return inside
 }

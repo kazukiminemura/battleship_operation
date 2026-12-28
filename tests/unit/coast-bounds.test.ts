@@ -2,6 +2,32 @@ import { expect, it } from 'vitest'
 import { campaignStages } from '../../src/game/data/campaign-stages'
 import { CHART_SCALE } from '../../src/game/data/sea-scale'
 import { COAST_SPAN, campaignCoast, naturalCoastline, pointInCoast } from '../../src/game/data/coastlines'
+import { createInitialState } from '../../src/game/data/masterdata'
+import { courseBlocked, firstShoreImpact } from '../../src/game/simulation/shore-contact'
+
+it('preserves hull and projectile contacts at coast section boundaries', () => {
+  const state = createInitialState('battleship', 60)
+  const ship = state.entities.get('ship.player')!
+  if (ship.kind !== 'ship') throw new Error('Missing battleship')
+  for (const island of state.mapObstacles) {
+    const points = island.points
+    if (!points || points.length < 16) continue
+    const plain = [{ ...island, points: points.slice() }]
+    for (let i = 0; i < points.length; i += 16) {
+      const a = points.at(i - 1)!, b = points[i]!
+      const angle = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2
+      const offset = (d: number) => ({
+        x: (a.x + b.x) / 2 + d * Math.cos(angle),
+        y: (a.y + b.y) / 2 + d * Math.sin(angle), z: 0,
+      })
+      const from = offset(-700), to = offset(700)
+      const hull = { ...ship, pos: from }
+      expect(firstShoreImpact(from, to, [island])).toEqual(firstShoreImpact(from, to, plain))
+      expect(courseBlocked(hull, angle, 1400, [island])).toBe(courseBlocked(hull, angle, 1400, plain))
+      expect(courseBlocked(hull, angle, 100, [island])).toBe(courseBlocked(hull, angle, 100, plain))
+    }
+  }
+})
 
 it('matches uncached polygon contact at coast vertices, bays and bounds', () => {
   const island = { id: 'reef', x: 8500, y: 7850, rx: 660, ry: 1160 }

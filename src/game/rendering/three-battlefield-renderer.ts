@@ -133,6 +133,7 @@ export class ThreeBattlefieldRenderer {
 
     const visibleIds = new Set<string>()
     const scale = chase ? 1 : iso.scale
+    const fleetBattle = state.stage >= 40 && state.stage <= 60
     // The sea depth hides submerged geometry. Only live ships generate wakes.
     this.oceanMaterial.depthWrite = sinking.size > 0
     for (const ship of sinking.size ? [...ships, ...sinking.keys()] : ships) {
@@ -141,7 +142,8 @@ export class ThreeBattlefieldRenderer {
       const key = shipDesignKey(ship)
       const apparentScale = chase?.scaleAt(ship.pos.x, ship.pos.y) ?? scale
       const compact = !(chase && ship.id === 'ship.player') &&
-        useTacticalModel(ship, apparentScale, !!chase || state.stage >= 90)
+        useTacticalModel(ship, apparentScale, !!chase || state.stage >= 90 ||
+          (fleetBattle && ship.id !== 'ship.player'))
       if (!visual || visual.templateId !== ship.templateId || visual.compact !== compact || visual.team !== ship.team || visual.designKey !== key) {
         if (visual) this.removeShip(visual)
         visual = createShipVisual(ship, scale, key, compact)
@@ -199,8 +201,11 @@ export class ThreeBattlefieldRenderer {
   }
 
   bowProfile(id: string, direction: number) {
-    const model = this.shipVisuals.get(id)?.model
-    return model && projectBow(model, direction)
+    const visual = this.shipVisuals.get(id)
+    // The tactical hull already omits subpixel fittings. Keep its stern trail
+    // without sorting the full Blender bow vertices for every distant ship.
+    if (!visual || visual.compact) return
+    return projectBow(visual.model, direction)
   }
 
   shipWaterlinePoint(id: string, longitudinal: number, lateral = 0): [number, number] | undefined {

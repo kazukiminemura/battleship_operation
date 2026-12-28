@@ -1,3 +1,4 @@
+import { specialistClasses } from '../data/enemy-classes'
 import { fitSuperstructure } from './superweapon-model'
 import { tacticalShip } from './tactical-ship'
 import * as THREE from 'three'
@@ -65,11 +66,13 @@ export function createShipVisual(ship: ShipEntity, scale: number, designKey = sh
   return { group, shadow, compact, gallery, rotor, model: designerShip, weaponMounts: collectWeaponMounts(designerShip), templateId: ship.templateId, scale, team: ship.team, designKey }
 }
 
-export function useTacticalModel(ship: ShipEntity, scale: number, debugMap = false) {
-  if (!debugMap || ship.designLayout || ship.towerMount) return false
+const compactSpecialists = new Set(specialistClasses.map(entry => entry.templateId))
+
+export function useTacticalModel(ship: ShipEntity, scale: number, allowCompact = false) {
+  if (!allowCompact || ship.designLayout || ship.towerMount) return false
   const pixels = shipContactDimensions(ship).length * scale
   if (ship.team === 'player') return pixels < 285
-  return (ship.templateId === 'hull.enemy.destroyer.basic' || ship.templateId === 'hull.cruiser.basic') && pixels < 220
+  return (compactSpecialists.has(ship.templateId) || ship.templateId === 'hull.enemy.destroyer.basic' || ship.templateId === 'hull.cruiser.basic') && pixels < 220
 }
 
 export function rescaleShipVisual(visual: ShipVisual, scale: number) {

@@ -1,6 +1,7 @@
+import { gradedFirepower } from '../data/enemy-classes'
 import { airfield, airfieldPoint, airfieldAxes } from '../data/airfield'
 import { FIRST_AIR_STAGE } from '../data/coastal-battery'
-import { enemyTactics, isSubmerged } from './enemy-tactics'
+import { enemyTactics, isSubmerged, type DeckSlot } from './enemy-tactics'
 import { activeFlagship, type AircraftEntity, type CombatState, type ShipEntity } from './types'
 import { TICKS_PER_SECOND } from './ticker'
 
@@ -36,22 +37,35 @@ export function launchCarrierWing(state: CombatState, ship: ShipEntity, capacity
   capacity -= airborneCount(state, ship.id)
   if (capacity <= 0) return state
   const next = { ...state, entities: new Map(state.entities), eventLog: [...state.eventLog] }
-  launchFromDeck(next, ship, capacity, offsets)
+  launchFromDeck(next, ship, capacity, offsets.map(offset => [offset, offset <= 0 ? 'attacker' : 'fighter']))
   return next
 }
 
-function launchFromDeck(state: CombatState, ship: ShipEntity, capacity: number, offsets: readonly number[]): void {
+function launchFromDeck(state: CombatState, ship: ShipEntity, capacity: number, deck: readonly DeckSlot[]): void {
   const c = Math.cos(ship.angle), s = Math.sin(ship.angle)
-  for (const offset of offsets) {
+  for (const [offset, airframe] of deck) {
     if (!capacity) break
     const id = `aircraft:${ship.id}:${state.tick}:${offset}`
     if (state.entities.has(id)) continue
     const x = ship.pos.x - 80 * c - offset * s
     const y = ship.pos.y - 80 * s + offset * c
-    const plane = sortie(id, ship.id, state.tick, x, y, ship.angle, offset <= 0 ? 'attacker' : 'fighter', state.enemyModifiers?.hp)
+    const model = airframe === 'rocket' && state.stage >= 40 ? 'naval-jet' : airframe
+    const plane = sortie(id, ship.id, state.tick, x, y, ship.angle, model, state.enemyModifiers?.hp)
+    plane.payloadRate = gradedFirepower(state.stage, ship.templateId)
     registerLaunch(state, plane)
     capacity--
   }
+}
+
+const bomberRotation = ['bomber', 'heavy', 'bomber', 'gull', 'twin'] as const
+const warbirdRotation = ['twin', 'gull', 'heavy', 'bomber'] as const
+const strikeRotation = ['bomber', 'heavy', 'rocket', 'dive', 'torpedo'] as const
+const jetRotation = ['flying-wing', 'strike-jet', 'naval-jet', 'rocket', 'torpedo'] as const
+
+function runwayRotation(stage: number) {
+  if (stage >= 40 && stage !== 50) return jetRotation
+  if (stage >= 38) return strikeRotation
+  return stage % 2 === 0 ? warbirdRotation : bomberRotation
 }
 
 function launchFromAirfields(state: CombatState, elapsed: number): void {
@@ -64,7 +78,8 @@ function launchFromAirfields(state: CombatState, elapsed: number): void {
     if (state.entities.has(id)) continue
     const [x, y] = airfieldPoint(base, -airfield.threshold, 0)
     const [fx, fy] = airfieldAxes(base, 1, 0)
-    const airframe = Math.floor(elapsed / interval) % 2 === 0 ? 'bomber' : 'heavy'
+    const rotation = runwayRotation(state.stage)
+    const airframe = rotation[Math.floor(elapsed / interval) % rotation.length]!
     const plane = sortie(id, base.id, state.tick, x, y, Math.atan2(fy, fx), airframe, state.enemyModifiers?.hp)
     registerLaunch(state, plane)
   }
@@ -82,7 +97,7 @@ export function launchScheduledAircraft(state: CombatState): CombatState {
       const wing = enemyTactics[ship.templateId]?.wing
       if (wing && sortieTime % wing.interval === 0 && !isSubmerged(ship, state)) {
         const available = wing.capacity - airborneCount(next, ship.id)
-        if (available > 0) launchFromDeck(next, ship, available, wing.offsets)
+        if (available > 0) launchFromDeck(next, ship, available, wing.deck)
       }
     }
   }

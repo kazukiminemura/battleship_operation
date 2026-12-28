@@ -3,8 +3,14 @@ import type { AircraftEntity } from '../simulation/types'
 import type { WorldToScreen } from './ship-projection'
 import type { ChaseCamera } from './chase-camera'
 import parts from './assets/aircraft.json'
+import { jetGeometry } from './jet-geometry'
+import { warbirdGeometry } from './warbird-geometry'
 
-type Airframe = keyof typeof parts.frames
+type Airframe = NonNullable<AircraftEntity['airframe']>
+const baseFrames = {
+  bomber: 'bomber', heavy: 'heavy', attacker: 'attacker', fighter: 'fighter',
+  torpedo: 'attacker', dive: 'bomber', rocket: 'fighter',
+} as const
 const palette: Record<string, number> = {
   ivory: 0xfff6df, sage: 0x9eb69a, azure: 0x86bde6, silver: 0xd5e2eb,
   gold: 0xffaf18, scarlet: 0xdc3525, glass: 0x123348, sky: 0x438aa9,
@@ -13,10 +19,15 @@ const palette: Record<string, number> = {
 
 // One indexed mesh per airframe. Keep the Blender proportions at tactical zoom.
 export function aircraftGeometry(kind: Airframe): THREE.BufferGeometry {
+  if (kind === 'naval-jet' || kind === 'strike-jet' || kind === 'flying-wing') return jetGeometry(kind)
+  if (kind === 'gull' || kind === 'twin') return warbirdGeometry(kind)
   const positions: number[] = [], normals: number[] = [], colors: number[] = [], indices: number[] = []
-  for (const surface of parts.frames[kind]) {
+  for (const surface of parts.frames[baseFrames[kind]]) {
     const offset = positions.length / 3
-    const color = new THREE.Color(palette[surface.material])
+    const paint = kind === 'torpedo' && surface.material === 'azure' ? 0x4bbabc
+      : kind === 'dive' && surface.material === 'ivory' ? 0xe5a15c
+      : kind === 'rocket' && surface.material === 'silver' ? 0xa8a4d4 : palette[surface.material]
+    const color = new THREE.Color(paint)
     for (let i = 0; i < surface.positions.length; i += 3) colors.push(color.r, color.g, color.b)
     for (const index of surface.indices) indices.push(offset + index)
     positions.push(...surface.positions)
@@ -27,7 +38,49 @@ export function aircraftGeometry(kind: Airframe): THREE.BufferGeometry {
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
   geometry.setIndex(indices)
+  // Deform the wing panels and their markings together, leaving the engine and hub aligned.
+  if (kind === 'torpedo' || kind === 'dive' || kind === 'rocket') {
+    const points = geometry.getAttribute('position')
+    for (let i = 0; i < points.count; i++) {
+      const x = points.getX(i), z = points.getZ(i)
+      const span = Math.abs(x) - .7
+      if (span <= 0 || z > 2.5) continue
+      if (kind === 'torpedo') points.setX(i, x + Math.sign(x) * span * .23)
+      if (kind === 'dive') {
+        const gull = -.25 * Math.min(span, 1.5) + .22 * Math.max(0, span - 1.5)
+        points.setXYZ(i, x * 1.06, points.getY(i) + gull, z)
+      }
+      if (kind === 'rocket') points.setXYZ(i, x * 1.12, points.getY(i), z + span * .42)
+    }
+    geometry.computeVertexNormals()
+  }
   return geometry
+}
+
+function externalStores(kind: Airframe) {
+  const rockets = kind === 'rocket' || kind === 'strike-jet' || kind === 'naval-jet'
+  if (kind !== 'torpedo' && kind !== 'dive' && kind !== 'gull' && !rockets) return
+  const rack = new THREE.Group()
+  const body = new THREE.SphereGeometry(1, 12, 10)
+  const rail = new THREE.BoxGeometry(.14, .45, 1.2)
+  const steel = new THREE.MeshPhongMaterial({ color: palette.steel })
+  const tip = new THREE.MeshPhongMaterial({ color: palette.gold })
+  const stations = rockets ? [-3.2, -2.5, 2.5, 3.2] : [0]
+  const radius = rockets ? .2 : .36
+  const length = kind === 'torpedo' ? 5.8 : rockets ? 3.4 : 2.6
+  for (const x of stations) {
+    const y = x ? -.4 : -.98
+    const pylon = new THREE.Mesh(rail, steel)
+    pylon.position.set(x, y + radius, x ? .65 : 0)
+    const casing = new THREE.Mesh(body, steel)
+    casing.scale.set(radius, radius, length / 2)
+    casing.position.set(x, y, 0)
+    const nose = new THREE.Mesh(body, tip)
+    nose.scale.set(radius * .8, radius * .8, length * .12)
+    nose.position.set(x, y, -length * .4)
+    rack.add(pylon, casing, nose)
+  }
+  return rack
 }
 
 export function aircraftPose(plane: AircraftEntity, scale: number, w2s: WorldToScreen, tick: number, tilt: number,
@@ -45,10 +98,13 @@ export function aircraftPose(plane: AircraftEntity, scale: number, w2s: WorldToS
   }
   const falling = plane.phase === 'crashing'
   const age = tick - (plane.crashTick ?? tick)
-  const pitch = falling ? -.72 : plane.phase === 'takeoff' && z > 0 ? .23 : 0
+  const pitch = falling ? -.72 : plane.phase === 'takeoff' && z > 0 ? .23
+    : plane.vel?.z ? Math.atan2(plane.vel.z, Math.hypot(plane.vel.x, plane.vel.y)) : 0
   const roll = falling ? age * .16 : 0
   const spin = (falling ? tick - age : tick) * .73
-  return { spin, x: sx, y: chase ? sy : sy - z * scale, yaw, pitch, roll, pixelsPerUnit: Math.max(plane.airframe === 'fighter' ? 1.6 : 1.35, 1 + scale * 8.4) }
+  const compact = plane.airframe === 'fighter' || plane.airframe === 'rocket'
+  return { spin, loaded: plane.phase === 'takeoff' || plane.phase === 'attack',
+    x: sx, y: chase ? sy : sy - z * scale, yaw, pitch, roll, pixelsPerUnit: Math.max(compact ? 1.6 : 1.35, 1 + scale * 8.4) }
 }
 
 // Terrain and fog are on the 2D overlay above the sea. Composite a small
@@ -77,15 +133,24 @@ class AircraftView {
     let model = this.models.get(kind)
     if (!model) {
       model = new THREE.Mesh(aircraftGeometry(kind), this.material)
-      for (const hub of parts.hubs[kind]) {
+      const stores = externalStores(kind)
+      if (stores) model.add(stores)
+      const hubs = kind === 'gull' ? [[0,0,-4.56]]
+        : kind === 'twin' ? [[-2.48,0,-4.1],[2.48,0,-4.1]]
+        : kind === 'naval-jet' || kind === 'strike-jet' || kind === 'flying-wing' ? [] : parts.hubs[baseFrames[kind]]
+      for (const hub of hubs) {
         const propeller = new THREE.Mesh(this.rotor, this.bladePaint)
         propeller.position.fromArray(hub)
+        propeller.scale.setScalar(kind === 'gull' ? 1.48 : kind === 'twin' ? 1.31 : 1)
         model.add(propeller)
       }
       this.models.set(kind, model)
       this.scene.add(model)
     }
-    for (const propeller of model.children) propeller.rotation.z = pose.spin
+    for (const child of model.children) {
+      if (child instanceof THREE.Group) child.visible = pose.loaded
+      else child.rotation.z = pose.spin
+    }
     model.visible = true
     model.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ')
     this.camera.position.set(0, 25 * tilt, 25 * Math.sqrt(1 - tilt * tilt))

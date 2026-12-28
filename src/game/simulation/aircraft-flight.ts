@@ -5,11 +5,19 @@ import { isOnLand } from './movement'
 type Airframe = NonNullable<AircraftEntity['airframe']>
 
 // World units and radians per tick. Keep similar turning radii within each pair.
-const flightProfiles: Record<Airframe, { speed: number, turnRate: number }> = {
+const flightProfiles: Record<Airframe, { speed: number, turnRate: number, release?: number }> = {
   bomber:   { speed: 8, turnRate: .035 },
   heavy:    { speed: 7, turnRate: .031 },
   attacker: { speed: 12, turnRate: .075 },
   fighter:  { speed: 13, turnRate: .085 },
+  torpedo:  { speed: 10, turnRate: .06, release: 640 },
+  dive:     { speed: 11, turnRate: .085, release: 160 },
+  rocket:   { speed: 15, turnRate: .08, release: 880 },
+  gull:     { speed: 14, turnRate: .094 },
+  twin:     { speed: 10, turnRate: .052 },
+  'naval-jet': { speed: 19, turnRate: .103, release: 880 },
+  'strike-jet': { speed: 16, turnRate: .086, release: 880 },
+  'flying-wing': { speed: 12, turnRate: .064 },
 }
 
 function descend(entity: AircraftEntity, state: CombatState): AircraftEntity {
@@ -52,7 +60,7 @@ export function advanceAircraft(entity: AircraftEntity, state: CombatState, play
     return plane
   }
 
-  // Measure range before movement. The bomb leaves the aircraft after movement.
+  // Measure range before movement and release the payload after movement.
   const target = plane.phase === 'attack' ? player.pos
     : carrier || home?.kind === 'building' ? home.pos
       : { x: plane.pos.x + 2000, y: plane.pos.y }
@@ -66,8 +74,16 @@ export function advanceAircraft(entity: AircraftEntity, state: CombatState, play
   plane.vel = { x: Math.cos(plane.angle) * speed, y: Math.sin(plane.angle) * speed, z: 0 }
   plane.pos.x += plane.vel.x
   plane.pos.y += plane.vel.y
-  plane.pos.z = 150
-  if (plane.phase === 'attack' && distance < 220) plane.phase = 'return'
+  let altitude = 150
+  const attacking = plane.phase === 'attack'
+  if (attacking && plane.airframe === 'torpedo') altitude = 12
+  if (attacking && plane.airframe === 'dive') altitude = Math.max(45, Math.min(260, 45 + (distance - 160) * .5))
+  plane.vel.z = Math.max(-6, Math.min(4, altitude - plane.pos.z))
+  plane.pos.z += plane.vel.z
+  // Complete the approach before releasing, even if the carrier was facing away.
+  const linedUp = !profile.release || Math.abs(turn) < .45
+  const lowEnough = plane.airframe === 'torpedo' ? plane.pos.z <= 12 : plane.airframe !== 'dive' || plane.pos.z <= 80
+  if (attacking && linedUp && lowEnough && distance < (profile.release ?? 220)) plane.phase = 'return'
   else if (plane.phase === 'return' && distance < 180) return undefined
   return plane
 }

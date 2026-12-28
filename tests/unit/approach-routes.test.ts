@@ -39,7 +39,8 @@ it('provides 180 shorter offshore approaches with a safe battleship course and r
     for (const approach of ['standard', 'flank', 'direct'] as const) {
       const p = { ...initialProgress(), stage: chart.stage, unlocked: chart.stage, approach }
       const stage = sortieStage(p, p.stage)
-      const state = outfitFleet(createInitialState('battleship', stage), p)
+      const patrol = createInitialState('battleship', stage)
+      const state = outfitFleet(patrol, p)
       const player = state.entities.get('ship.player') as ShipEntity
       expect(player.pos).toMatchObject({ x: stage.deployment.x, y: stage.deployment.y })
       origins.add(JSON.stringify(player.pos))
@@ -64,7 +65,9 @@ it('provides 180 shorter offshore approaches with a safe battleship course and r
       }
       expect(length, label).toBeLessThan(20_000)
       expect(state.entryPath!.at(-1)).toEqual({ x: chart.deployment.x, y: chart.deployment.y })
-      expect(enemies[0]!.weapons[0]!.damageRate).toBe({ standard: 1, flank: .8, direct: 1.2 }[approach])
+      const graded = patrol.entities.get(enemies[0]!.id) as ShipEntity
+      const routeRate = { standard: 1, flank: .8, direct: 1.2 }[approach]
+      expect(enemies[0]!.weapons[0]!.damageRate).toBeCloseTo((graded.weapons[0]!.damageRate ?? 1) * routeRate)
     }
     expect(origins.size, chart.name).toBe(3)
     expect(positions.size).toBe(1)

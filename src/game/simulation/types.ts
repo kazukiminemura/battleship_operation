@@ -121,7 +121,9 @@ export interface BuildingEntity {
 
 export interface AircraftEntity {
   kind: 'aircraft'
-  airframe?: 'bomber' | 'heavy' | 'attacker' | 'fighter'
+  payloadRate?: number
+  airframe?: 'bomber' | 'heavy' | 'attacker' | 'fighter' | 'torpedo' | 'dive' | 'rocket'
+    | 'gull' | 'twin' | 'naval-jet' | 'strike-jet' | 'flying-wing'
   id: string
   pos: Vec3
   vel: Vec3

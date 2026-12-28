@@ -1,4 +1,4 @@
-import { outsideCoastBounds, pointInCoast } from '../data/coastlines'
+import { coastSections, outsideCoastBounds, pointInCoast } from '../data/coastlines'
 import { shipContactDimensions } from './ship-contact'
 import type { MapObstacle, ShipEntity, Vec3 } from './types'
 
@@ -36,15 +36,18 @@ function touchesCoast(x: number, y: number, angle: number, l: number, w: number,
     if (pointInCoast(x, y, points)) return true
     // Test each coastline segment against the oriented hull. A narrow cape
     // can cross the side without containing any corner or the centre.
-    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-      const a = points[j]!, b = points[i]!
-      if (Math.min(a.x, b.x) > x + halfX || Math.max(a.x, b.x) < x - halfX ||
-          Math.min(a.y, b.y) > y + halfY || Math.max(a.y, b.y) < y - halfY) continue
-      const ax = (a.x - x) * c + (a.y - y) * s, ay = (a.y - y) * c - (a.x - x) * s
-      const bx = (b.x - x) * c + (b.y - y) * s, by = (b.y - y) * c - (b.x - x) * s
-      if (Math.min(ax, bx) > l || Math.max(ax, bx) < -l || Math.min(ay, by) > w || Math.max(ay, by) < -w) continue
-      // The remaining separating axis is perpendicular to the coastline.
-      if (Math.abs(ax * by - ay * bx) <= l * Math.abs(by - ay) + w * Math.abs(bx - ax)) return true
+    for (const span of coastSections(points)) {
+      if (x + halfX < span.left || x - halfX > span.right || y + halfY < span.top || y - halfY > span.bottom) continue
+      for (let i = span.start, j = (i || points.length) - 1; i < span.end; j = i++) {
+        const a = points[j]!, b = points[i]!
+        if (Math.min(a.x, b.x) > x + halfX || Math.max(a.x, b.x) < x - halfX ||
+            Math.min(a.y, b.y) > y + halfY || Math.max(a.y, b.y) < y - halfY) continue
+        const ax = (a.x - x) * c + (a.y - y) * s, ay = (a.y - y) * c - (a.x - x) * s
+        const bx = (b.x - x) * c + (b.y - y) * s, by = (b.y - y) * c - (b.x - x) * s
+        if (Math.min(ax, bx) > l || Math.max(ax, bx) < -l || Math.min(ay, by) > w || Math.max(ay, by) < -w) continue
+        // The remaining separating axis is perpendicular to the coastline.
+        if (Math.abs(ax * by - ay * bx) <= l * Math.abs(by - ay) + w * Math.abs(bx - ax)) return true
+      }
     }
   }
   return false
@@ -113,16 +116,20 @@ export function firstShoreImpact(from: Vec3, to: Vec3, islands: readonly MapObst
     }
     if (outsideCoastBounds(from.x + dx / 2, from.y + dy / 2, points, Math.abs(dx) / 2, Math.abs(dy) / 2)) continue
     if (pointInCoast(from.x, from.y, points)) return { ...from, z: 0 }
-    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-      const a = points[j]!, b = points[i]!
-      const ex = b.x - a.x, ey = b.y - a.y
-      const cross = dx * ey - dy * ex
-      if (cross === 0) continue
-      const x = a.x - from.x, y = a.y - from.y
-      const t = (x * ey - y * ex) / cross
-      if (t < 0 || t > 1 || t >= first) continue
-      const u = (x * dy - y * dx) / cross
-      if (u >= 0 && u <= 1) first = t
+    for (const span of coastSections(points)) {
+      if (Math.max(from.x, to.x) < span.left || Math.min(from.x, to.x) > span.right ||
+          Math.max(from.y, to.y) < span.top || Math.min(from.y, to.y) > span.bottom) continue
+      for (let i = span.start, j = (i || points.length) - 1; i < span.end; j = i++) {
+        const a = points[j]!, b = points[i]!
+        const ex = b.x - a.x, ey = b.y - a.y
+        const cross = dx * ey - dy * ex
+        if (cross === 0) continue
+        const x = a.x - from.x, y = a.y - from.y
+        const t = (x * ey - y * ex) / cross
+        if (t < 0 || t > 1 || t >= first) continue
+        const u = (x * dy - y * dx) / cross
+        if (u >= 0 && u <= 1) first = t
+      }
     }
   }
   if (first === Infinity) return

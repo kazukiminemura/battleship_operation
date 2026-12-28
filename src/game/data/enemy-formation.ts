@@ -61,7 +61,15 @@ export function enemyFormation(stage: StageDefinition) {
   replace(0, rotate(screen), n < 11 ? 1 : n < 31 ? 2 : 3)
   replace(1, line.at(-1))
   if (n >= 17) replace(1, rotate(line.slice(0, -1)))
-  if (n >= 31) replace(1, rotate(air))
+  // Reserve the air slot for a newly upgraded carrier before rotating older hulls.
+  const upgrade = air.find(entry => entry.stages.some(stage => stage === n))
+  if (air.length) replace(1, upgrade ?? rotate(air))
+  const specialists = available('specialist')
+  if (specialists.length) {
+    const first = specialists.at(-1)?.rotationStart === n ? specialists.length - 1 : n % specialists.length
+    replace(0, specialists[first])
+    if (n >= 40) replace(0, specialists[(first + 1) % specialists.length])
+  }
   if (stage.opening === 'submarines') {
     replace(0, enemyClasses.find(e => e.role === 'submarine'), 2)
   }

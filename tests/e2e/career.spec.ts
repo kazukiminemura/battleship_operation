@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('choose night difficulty and equip and retain legacy prototype shells in technology development', async ({ page }, info) => {
   await page.addInitScript(() => {
     if (!localStorage.getItem('battleship-campaign-v1')) localStorage.setItem('battleship-campaign-v1', JSON.stringify({
-      laps: 1, unlocked: 30, owned: ['prototype'], career: { scrap: 12, plans: 2, weapons: ['weapon.gun.127mm.twin'] },
+      laps: 1, unlocked: 60, owned: ['prototype'], career: { scrap: 12, plans: 2, weapons: ['weapon.gun.127mm.twin'] },
     }))
   })
   for (const first of [true, false]) {
@@ -19,7 +19,10 @@ test('choose night difficulty and equip and retain legacy prototype shells in te
     if (first) await mode.selectOption('night')
     await expect(mode).toHaveValue('night')
     if (first) {
-      await page.getByRole('combobox', { name: '出撃海域' }).selectOption('5')
+      const sea = page.getByRole('combobox', { name: '出撃海域' })
+      await sea.selectOption('60')
+      await expect(page.locator('.sd-operation')).toContainText('潜水空母 VII型×1')
+      await sea.selectOption('5')
       await expect(page.locator('.sd-operation')).toContainText('水雷艇 原型×1')
       await expect(page.getByRole('dialog', { name: '作戦海図', exact: true })).toContainText('輸送船を30秒守る')
     }
@@ -41,7 +44,7 @@ test('choose night difficulty and equip and retain legacy prototype shells in te
     await expect(page.getByRole('heading', { name: '回収部品・試作開発' })).toHaveCount(0)
     const enemyIndex = page.getByText('撃沈した敵艦', { exact: false })
     await enemyIndex.click()
-    await expect(page.getByText('潜水空母（第55海域〜）')).toBeVisible()
+    await expect(page.getByText('潜水空母（第54海域〜）')).toBeVisible()
     await enemyIndex.click()
     await page.getByText('実戦に持ち込んだ兵装', { exact: false }).click()
     await page.getByRole('combobox', { name: '兵装の記録' }).selectOption('used')

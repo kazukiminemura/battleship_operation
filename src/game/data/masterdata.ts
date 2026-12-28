@@ -327,14 +327,16 @@ export function createDebugState(playerType: PlayerShipType = 'battleship', cust
   for (const [index, x, y, angle, templateId] of makeDebugEnemySpawns()) {
     const className = templateId.includes('cruiser') ? 'cruiser' : 'destroyer'
     const id = `ship.debug.enemy.${className}.${String(index + 1).padStart(2, '0')}`
-    entities.set(id, hardenDebugEnemy(makeShipFromTemplate({
+    const patrol = hardenDebugEnemy(makeShipFromTemplate({
       id,
       templateId,
       x,
       y,
       angle,
       team: 'enemy',
-    })))
+    }))
+    const graded = gradePatrol(patrol, DEBUG_STAGE_NUMBER)
+    entities.set(id, graded)
   }
 
   entities.set('ship.debug.enemy.boss.dreadnought', hardenDebugEnemy(makeShipFromTemplate({
@@ -463,10 +465,15 @@ function makeEnemyFormation(stage: StageDefinition, start: number, count: number
     const slot = start + i
     const [x, y] = stage.patrols[slot % stage.patrols.length]!
     const rank = Math.floor(slot / stage.patrols.length)
-    const offset = Math.ceil(rank / 2) * (rank % 2 ? -390 : 390) * CHART_SCALE
+    // In the fleet battles, form three staggered columns per patrol station.
+    // Extending a single chevron would put the outer wings on shore.
+    const fleet = stage.stage >= 40 && stage.stage <= 60
+    const column = rank % 3
+    const offset = fleet ? [0, -550, 550][column]!
+      : Math.ceil(rank / 2) * (rank % 2 ? -390 : 390) * CHART_SCALE
     const station = stage.entryPath?.[stage.entryPath.length - 1] ?? stage.deployment
     const heading = Math.atan2(station.y - y, station.x - x)
-    const aft = Math.abs(offset) * .55
+    const aft = fleet ? Math.floor(rank / 3) * 700 + (column ? 1000 : 0) : Math.abs(offset) * .55
     return [i,
       x + offset * Math.sin(heading) - aft * Math.cos(heading),
       y - offset * Math.cos(heading) - aft * Math.sin(heading),
