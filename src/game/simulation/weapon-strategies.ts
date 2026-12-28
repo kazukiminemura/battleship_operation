@@ -140,6 +140,7 @@ const WEAPON_CONFIG_OVERRIDES: Record<string, WeaponConfigOverride> = {
     speed: 19, damageMin: 30, damageMax: 50, cooldown: reloadTicks(5), hitRadius: 30, maxHeight: 520,
   },
   // ── 巡洋艦 追加武器 ──────────────────────────────────────────────────
+  'weapon.secondary.127mm.twin': { cooldown: reloadTicks(3) },
   'weapon.secondary.100mm.cl': {
     damageMin: 18, damageMax: 28, cooldown: reloadTicks(4), hitRadius: 17, maxHeight: 200,
   },

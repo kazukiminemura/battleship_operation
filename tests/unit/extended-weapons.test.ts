@@ -20,7 +20,7 @@ describe('expanded designer arsenal', () => {
     ['100mm.l65', 1000, 4],
     ['127mm.l50', 915, 7.5],
     ['203mm.l50', 840, 15],
-    ['460mm.l45', 780, 40],
+    ['460mm.l45', 780, 22],
   ] as const)('uses unscaled muzzle velocity and reload for %s', (gun, velocity, seconds) => {
     const config = getWeaponConfig('weapon.gun.' + gun, 'gun')
     expect(config.speed * TICKS_PER_SECOND).toBeCloseTo(velocity)

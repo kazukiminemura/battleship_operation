@@ -22,10 +22,11 @@ export function gunReloadSeconds(mm: number) {
   if (mm <= 127) return 7.5
   if (mm <= 155) return 10
   if (mm <= 203) return 15
-  if (mm <= 356) return 25
-  if (mm <= 410) return 32
-  if (mm <= 460) return 40
-  return Math.round(mm * .095)
+  if (mm <= 356) return 18
+  if (mm <= 410) return 20
+  if (mm <= 460) return 22
+  // At standard 2× speed, super-heavy guns take 12–18 seconds between salvos.
+  return Math.round(12 + mm * .024)
 }
 
 export const bores = [

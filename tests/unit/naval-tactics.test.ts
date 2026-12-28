@@ -5,7 +5,6 @@ import { generateAiCommands } from '../../src/game/simulation/ai'
 import { createInitialState } from '../../src/game/data/masterdata'
 import { createRngStreams } from '../../src/game/simulation/random'
 import { fireWeaponAtSlot, stepWeaponCooldowns } from '../../src/game/simulation/weapons'
-import { getWeaponConfig } from '../../src/game/simulation/weapon-strategies'
 import { TICKS_PER_SECOND } from '../../src/game/simulation/ticker'
 import type { ShipEntity } from '../../src/game/simulation/types'
 
@@ -43,9 +42,9 @@ describe('mobile gunnery tactics', () => {
   })
 
   it.each([
-    ['weapon.gun.460mm', 3],
-    ['weapon.gun.406mm.twin', 4],
-  ] as const)('%s respects reload and ammunition over 120 seconds', (id, expectedVolleys) => {
+    ['weapon.gun.460mm', [0, 22, 44, 66, 88, 110]],
+    ['weapon.gun.406mm.twin', [0, 20, 40, 60, 80, 100]],
+  ] as const)('%s respects reload and ammunition over 120 seconds', (id, fireSeconds) => {
     const loadout = id === 'weapon.gun.406mm.twin'
       ? [{ id, type: 'gun' as const, name: '40.6cm', ammo: 180, barrels: 3, mount: { x: 0, y: -.82 } }]
       : getVeteranLoadout('battleship')
@@ -56,20 +55,19 @@ describe('mobile gunnery tactics', () => {
     expect(weapon.id).toBe(id)
     const target = { x: player.pos.x + 800 * Math.cos(player.angle + Math.PI / 2), y: player.pos.y + 800 * Math.sin(player.angle + Math.PI / 2), z: 0 }
     const rng = createRngStreams(42).combat
-    let volleys = 0, shells = 0
+    let shells = 0
     const firedAt: number[] = []
     for (let tick = 0; tick < 120 * TICKS_PER_SECOND; tick++) {
       state = { ...state, tick, eventLog: [] }
       if (tick > 0) state = stepWeaponCooldowns(state)
       state = fireWeaponAtSlot(state, player.id, 0, target, rng)
       for (const event of state.eventLog) if (event.type === 'weapon.fired') {
-        volleys++; shells += event.salvoCount ?? 0; firedAt.push(tick)
+        shells += event.salvoCount ?? 0
+        firedAt.push(tick)
       }
     }
-    expect(volleys).toBe(expectedVolleys)
-    expect(shells).toBe(3 * expectedVolleys)
-    const cooldown = getWeaponConfig(weapon.id, weapon.type).cooldown
-    expect(firedAt).toEqual(Array.from({ length: expectedVolleys }, (_, i) => i * cooldown))
+    expect(firedAt).toEqual(fireSeconds.map(seconds => seconds * TICKS_PER_SECOND))
+    expect(shells).toBe(3 * fireSeconds.length)
     expect((state.entities.get(player.id) as ShipEntity).weapons[0]?.ammo).toBe(weapon.ammo - shells)
   })
 })
