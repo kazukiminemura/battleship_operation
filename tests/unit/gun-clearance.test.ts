@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
+import { HULL_CATALOG, NATIONAL_HULLS } from '../../src/game/data/hull-catalog'
 import { MODEL_UNITS_PER_METRE } from '../../src/game/data/ship-dimensions'
 import { gunMountGeometry, normalizedMountHeight } from '../../src/game/data/gun-mount-geometry'
 import { barrelsInterfere, gunClearance as measureClearance, previewWeapon } from '../../src/designer/gun-clearance'
@@ -72,7 +72,7 @@ describe('weapon size by power per shot', () => {
     })
 
   it.each([
-    ['gun.coil.small', 'gun.gravity'],
+    ['gun.gravity', 'gun.wave'],
     ['secondary.rapid.76mm', 'secondary.gatling.356mm'],
     ['aa.20mm.dd', 'aa.pulse-laser'],
     ['torpedo.533mm.basic', 'torpedo.quantum'],
@@ -87,6 +87,15 @@ describe('weapon size by power per shot', () => {
     const a = size(small), b = size(large)
     expect(b.cells).toBeGreaterThan(a.cells)
     expect(b.area).toBeGreaterThan(a.area)
+  })
+
+  it('fits the enlarged wave cannon on the centreline of a large battleship', () => {
+    const ship = NATIONAL_HULLS.find(h => h.templateId === 'hull.national.jp.bb.8')!
+    const grid = hlgGridSpec(ship)
+    const part = HLG_PART_BY_ID['part.weapon.weapon.gun.wave']!
+    const design = { ...defaultHLGDesign(ship), components: [] }
+    const cell = { c: grid.centerC, r: grid.topR + Math.floor(grid.lengthCells * .4) }
+    expect(canPlaceHLGPart(ship, design, part, cell, 0, 0)).toBe(true)
   })
 
   it('retains a saved battery and reports overlap when a larger housing no longer fits', () => {

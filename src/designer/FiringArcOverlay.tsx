@@ -2,7 +2,7 @@ import { weaponBearing } from '../game/data/gun-mount-geometry'
 import { drawingFrame } from './drawing-frame'
 import { cellToMount } from './gun-clearance'
 import type { HLGComponentInstance, HLGPartDefinition } from './hlg-system'
-import { firingArcForWeapon, firingArcLabel, type FiringArc } from '../game/simulation/firing-arcs'
+import { mountedFiringArc, firingArcLabel, type FiringArc } from '../game/simulation/firing-arcs'
 
 export function FiringArcOverlay({
   component,
@@ -17,8 +17,9 @@ export function FiringArcOverlay({
 }) {
   if (!part.type) return null
   const mount = cellToMount(component.cell.c, component.cell.r, frame.spec)
-  const bearing = weaponBearing(part.partId.replace('part.weapon.', ''), component.rotation)
-  const arc = firingArcForWeapon(part.type, mount, bearing)
+  const id = part.partId.replace('part.weapon.', '')
+  const bearing = weaponBearing(id, component.rotation)
+  const arc = mountedFiringArc(id, part.type, { mount, rotation: component.rotation })
   const { x: cx, y: cy } = frame.origin(component)
   const arcRadius = 65
   const safePath = arcPath(cx, cy, arcRadius, arc)

@@ -52,7 +52,9 @@
 | 旋回中の構造物・隣の砲塔との干渉 | [turret-geometry](../src/game/rendering/turret-geometry.ts) で形状を計測し、[turret-clearance](../src/game/simulation/turret-clearance.ts) の `safeYaw` で停止角を計算 | [干渉とモデルの向き](../tests/unit/turret-traverse.test.ts) |
 | 射線の遮蔽、射角、発射可否 | [gun-line-of-fire](../src/game/simulation/gun-line-of-fire.ts)、[weapons](../src/game/simulation/weapons.ts) | [射線](../tests/unit/gun-line-of-fire.test.ts)、[射角](../tests/unit/firing-arcs.test.ts) |
 
-単体テストは `npm test -- turret gun-line-of-fire firing-arcs hayate` でまとめて確認する。
+前方限定の特殊兵器26種は [weapon-branches](../src/game/data/weapon-branches.ts) の `forwardBattery` で識別する。[mountedFiringArc](../src/game/simulation/firing-arcs.ts) は保存済みの射界より艦首左右15°を優先する。設計時の占有マスは [hlg-parts](../src/designer/hlg-parts.ts)、実寸は [energy-mount](../src/game/rendering/energy-mount.ts) で調整する。25種は80cm砲級、波動砲は台座幅34m・全長90m。設計時の[重なり判定](../src/designer/gun-clearance.ts)には大型化したモデルを使い、戦闘時の砲口と干渉判定には従来の形状を使う。
+
+単体テストは `npm test -- turret gun-line-of-fire firing-arcs hayate energy-mount gun-clearance` でまとめて確認する。
 
 ### 僚艦と輸送船
 

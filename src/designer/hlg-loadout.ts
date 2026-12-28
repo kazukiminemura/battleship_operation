@@ -1,9 +1,9 @@
-import { normalizedMountHeight, weaponBearing } from '../game/data/gun-mount-geometry'
+import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
 import { bridgeShape } from '../game/data/bridge-shape'
 import { cellToMount, previewWeapon } from './gun-clearance'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import type { WeaponTemplate } from '../game/data/masterdata'
-import { firingArcForWeapon } from '../game/simulation/firing-arcs'
+import { mountedFiringArc } from '../game/simulation/firing-arcs'
 import type { DesignedWeapon, ShipDesignLayout } from '../game/data/ship-design-layout'
 import type { HLGDesign } from './hlg-types'
 import { hlgGridSpec, structureFootprint } from './hlg-grid'
@@ -26,7 +26,7 @@ export function hlgDesignToLoadout(hull: HullCatalogEntry, design: HLGDesign): W
         instanceId: component.instanceId,
         mount,
         rotation: component.rotation,
-        firingArc: firingArcForWeapon(type, mount, weaponBearing(id, component.rotation)),
+        firingArc: mountedFiringArc(id, type, { mount, rotation: component.rotation }),
         barrels: component.barrels ?? part.barrels,
         mountHeight: normalizedMountHeight(component.mountHeight),
       }

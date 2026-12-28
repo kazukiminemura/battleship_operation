@@ -4,7 +4,8 @@ import { createInitialState } from '../../src/game/data/masterdata'
 import { generateAutoFireCommands } from '../../src/game/simulation/player-auto-commands'
 import { SeededRandom } from '../../src/game/simulation/random'
 import type { ShipEntity } from '../../src/game/simulation/types'
-import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
+import { weaponFamilies } from '../../src/game/data/weapon-branches'
+import { fireWeaponAtSlot, slotAim } from '../../src/game/simulation/weapons'
 import { HULL_CATALOG } from '../../src/game/data/hull-catalog'
 import { blankDesign, designLayoutFromHLG, HLG_PART_BY_ID, hlgDesignToLoadout, hlgGridSpec, makeComponent } from '../../src/designer/hlg-system'
 import { withTurretGeometry } from '../../src/game/rendering/turret-geometry'
@@ -13,6 +14,41 @@ import { createShipVisual } from '../../src/game/rendering/combat-ship-visual'
 import { Vector3 } from 'three'
 
 describe('firing arcs', () => {
+  it('locks only the seven advanced branches to the bow, even on aft mounts', () => {
+    const hull = HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
+    const spec = hlgGridSpec(hull)
+    for (const group of weaponFamilies.special.groups) for (const column of group.columns) {
+      const fixed = ['LB', 'CP', 'PL', 'BE', 'RG', 'RC', 'GW'].includes(column.key)
+      for (const id of column.ids) {
+        const part = HLG_PART_BY_ID[id]!
+        expect(part.fixedRotation, id).toBe(fixed ? 0 : undefined)
+        if (!fixed) continue
+        const design = blankDesign(hull)
+        design.components = [makeComponent(part, { c: spec.centerC, r: Math.floor(spec.rows * .7) }, 180, 0)]
+        const arc = hlgDesignToLoadout(hull, design)[0]!.mounts![0]!.firingArc!
+        expect(firingArcLabel(arc), id).toBe('前方 30°')
+        for (const side of [-1, 1]) {
+          expect(isDirectionWithinFiringArc(side * Math.PI / 12, arc)).toBe(true)
+          expect(isDirectionWithinFiringArc(side * .27, arc)).toBe(false)
+        }
+      }
+    }
+  })
+
+  it.each(['railgun', 'wave', 'laser.band4', 'beam.plasma'])('rejects side and stern fire with a stale full-circle %s mount', name => {
+    const state = createInitialState('battleship')
+    const ship = state.entities.get('ship.player') as ShipEntity
+    ship.angle = Math.PI / 2
+    const gun = ship.weapons[0]!
+    gun.id = 'weapon.gun.' + name
+    gun.mounts = [{ mount: { x: 0, y: 0 }, firingArc: { center: Math.PI, width: Math.PI * 2 } }]
+    for (const [dx, dy] of [[2000, 0], [0, -2000]] as const) {
+      const target = { x: ship.pos.x + dx, y: ship.pos.y + dy, z: 0 }
+      expect(slotAim(ship, 0, target).obstruction).toBe('射角外')
+      expect(fireWeaponAtSlot(state, ship.id, 0, target, new SeededRandom(1))).toBe(state)
+    }
+  })
+
   it.each([0, 90, 180, 270] as const)('centers the same aft mount on its %i degree barrel', rotation => {
     const hull = HULL_CATALOG.find(h => h.templateId === 'hull.battleship.basic')!
     const spec = hlgGridSpec(hull)

@@ -1,3 +1,4 @@
+import { forwardBattery } from '../data/weapon-branches'
 import { impactFamily } from './attack-style'
 import { addSpecialBarrel } from './special-barrels'
 import { addSuperBarrel } from './super-barrels'
@@ -205,6 +206,18 @@ function buildKit(width: number, kind: string, style?: SpecialVisual) {
   return { base, barrel }
 }
 
+// Fit each kit once in metres. Keep the wave cannon's circular aperture round.
+function fitForwardBattery(template: THREE.Group, width: number, visual: SpecialVisual) {
+  const bounds = new THREE.Box3().setFromObject(template, true).getSize(new THREE.Vector3())
+  if (visual.impact === 'wave') {
+    template.scale.set(34 / width, 34 / width, 90 / bounds.z)
+    return
+  }
+  // The reference 80 cm gun has a 21 m race, 11 m height and 55 m overall length.
+  const ratio = 21 * (.9 + .03 * visual.tier + .005 * visual.index) / width
+  template.scale.set(ratio, Math.min(ratio, 11 / bounds.y), Math.min(ratio * 1.25, 55 / bounds.z))
+}
+
 const templates = new Map<string, THREE.Group>()
 
 export function energyMount(id: string, count: number, clearance = false) {
@@ -214,6 +227,7 @@ export function energyMount(id: string, count: number, clearance = false) {
   const kind = optical ? 'laser' : impact === 'rail' ? 'rail' : 'beam'
   // Clearance and the firing model keep the original neutral kit and channel count.
   const visual = clearance ? undefined : specialVisual(id)
+  const large = visual && forwardBattery(id)
   const twin = visual?.family === 'LB' || (visual?.family === 'LA' && visual.index === 2)
   const n = barrelCount('gun', twin ? Math.max(2, count) : count)
   const heavy = visual?.family === 'LB' || (visual?.family === 'LP' && visual.index > 1)
@@ -233,15 +247,16 @@ export function energyMount(id: string, count: number, clearance = false) {
       unit.position.x = (i - (n - 1) / 2) * pitch
       template.add(unit)
     }
+    if (large) fitForwardBattery(template, width, visual)
     templates.set(key, template)
   }
   const compact = !id.startsWith('weapon.gun.') || id.endsWith('.small') || id.endsWith('.flash')
   const size = visual ? .82 + .09 * visual.tier + .025 * visual.index + (impact === 'wave' ? .16 : 0) : 1
-  const scale = MODEL_UNITS_PER_METRE * (compact ? .54 : 1) * size
+  const scale = MODEL_UNITS_PER_METRE * (large ? 1 : (compact ? .54 : 1) * size)
   const model = new THREE.Group()
   const assembly = template.clone()
-  assembly.scale.setScalar(scale)
+  assembly.scale.multiplyScalar(scale)
   if (visual) model.userData.researchSize = size
   model.add(assembly)
-  return { model, width: width * scale }
+  return { model, width: width * assembly.scale.x }
 }

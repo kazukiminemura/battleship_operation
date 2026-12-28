@@ -61,7 +61,7 @@ function expectOrganized(hull: typeof HULL_CATALOG[number], design: HLGDesign) {
       const metric = isMetricLauncher(partId.replace('part.weapon.', ''))
       if (type === 'secondary' && Math.abs(cell.c - centerC) > hlgGridSpec(hull).beamCells * .24) {
         expect(rotation).toBe(cell.c < centerC ? 270 : 90)
-      } else expect(rotation).toBe((metric ? 90 : 0) + (aft ? 180 : 0))
+      } else expect(rotation).toBe(HLG_PART_BY_ID[partId]!.fixedRotation ?? ((metric ? 90 : 0) + (aft ? 180 : 0)))
     }
     if (cell.c === centerC) continue
     expect(['aa', 'secondary', 'torpedo']).toContain(type)

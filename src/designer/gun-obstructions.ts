@@ -1,6 +1,6 @@
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { normalizedMountHeight } from '../game/data/gun-mount-geometry'
-import { firingArcForWeapon, isDirectionWithinFiringArc } from '../game/simulation/firing-arcs'
+import { mountedFiringArc, isDirectionWithinFiringArc } from '../game/simulation/firing-arcs'
 import { gunBlocksShot } from '../game/simulation/gun-line-of-fire'
 import { cellToMount, gunClearance } from './gun-clearance'
 import { HLG_PART_BY_ID } from './hlg-parts'
@@ -14,7 +14,8 @@ export function gunObstructions(hull: HullCatalogEntry, design: HLGDesign) {
     const part = HLG_PART_BY_ID[component.partId]
     if (part?.type !== 'gun' && part?.type !== 'secondary') return []
     const { c, r } = component.cell
-    const arc = firingArcForWeapon(part.type, cellToMount(c, r, spec), component.rotation)
+    const id = part.partId.replace('part.weapon.', '')
+    const arc = mountedFiringArc(id, part.type, { mount: cellToMount(c, r, spec), rotation: component.rotation })
     const body = gunClearance(component, part, hull, spec).housing
     if (!body) return []
     // Plan rows run aft; the simulation's local X runs forward.

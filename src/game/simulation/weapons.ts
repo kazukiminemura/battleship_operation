@@ -14,7 +14,7 @@ import { weaponBallistics, projectileFlightTicks } from './weapon-strategies'
 import { recordShots } from './weapon-metrics'
 import { ballisticProfile, calcDispersionHalfAngle } from './gun-profiles'
 import { radarSpreadReduction } from '../data/system-ratings'
-import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc, legacyMountFromWeaponId, pointsInboard } from './firing-arcs'
+import { firesImmediately, isDirectionWithinFiringArc, mountedFiringArc, pointsInboard } from './firing-arcs'
 
 let projectileCounter = 0
 
@@ -407,7 +407,7 @@ function defaultBarrelsForWeapon(weaponId: string, weaponType: WeaponType): numb
 
 function isWithinFiringArc(ship: ShipEntity, weapon: WeaponState, entry: WeaponMount, dx: number, dy: number): boolean {
   const relative = Math.atan2(dy, dx) - ship.angle
-  const arc = entry.firingArc ?? firingArcForWeapon(weapon.type, entry.mount ?? legacyMountFromWeaponId(weapon.id))
+  const arc = mountedFiringArc(weapon.id, weapon.type, entry)
   return isDirectionWithinFiringArc(relative, arc)
 }
 

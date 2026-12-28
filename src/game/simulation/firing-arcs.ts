@@ -1,6 +1,8 @@
-import type { ShipEntity, Vec3, WeaponType } from './types'
+import { forwardBattery } from '../data/weapon-branches'
+import { weaponBearing } from '../data/gun-mount-geometry'
+import type { ShipEntity, Vec3, WeaponMount, WeaponType } from './types'
 
-export function legacyMountFromWeaponId(weaponId: string): { x: number; y: number } | undefined {
+function legacyMountFromWeaponId(weaponId: string): { x: number; y: number } | undefined {
   if (weaponId.includes('.port')) return { x: -0.7, y: 0 }
   if (weaponId.includes('.starboard')) return { x: 0.7, y: 0 }
   if (weaponId.includes('.aft')) return { x: 0, y: 0.7 }
@@ -25,6 +27,14 @@ export function firesImmediately(actorId: string, type: WeaponType) {
 export interface FiringArc {
   center: number
   width: number
+}
+
+// A fixed bow sector takes precedence over saved rotations and legacy broad arcs.
+export function mountedFiringArc(id: string, type: WeaponType, entry: WeaponMount): FiringArc {
+  if (forwardBattery(id)) return degreesArc(0, 30)
+  if (entry.firingArc) return entry.firingArc
+  const bearing = entry.rotation === undefined ? undefined : weaponBearing(id, entry.rotation)
+  return firingArcForWeapon(type, entry.mount ?? legacyMountFromWeaponId(id), bearing)
 }
 
 export function firingArcForWeapon(type: WeaponType, mount?: { x: number; y: number }, rotation?: number): FiringArc {

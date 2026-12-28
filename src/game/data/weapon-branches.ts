@@ -112,6 +112,13 @@ export const weaponFamilies = {
   missile: { root: missileRoot, groups: missileGroups },
 }
 
+const forwardBranches = new Set(['LB', 'CP', 'PL', 'BE', 'RG', 'RC', 'GW'])
+const forwardIds = new Set<string>()
+
+export function forwardBattery(id: string) {
+  return forwardIds.has(id)
+}
+
 export function isWeaponFamily(id: string): id is keyof typeof weaponFamilies {
   return Object.hasOwn(weaponFamilies, id)
 }
@@ -126,6 +133,7 @@ for (const { root, groups } of Object.values(weaponFamilies)) {
       const requires = id === starterMine ? null : column.ids[i - 1] ?? (column.parent ? ids.get(column.parent) : root)
       const mark = 'ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ'[i]
       if (!mark || requires === undefined || ids.has(code) || weaponModels.has(id)) throw new Error('Invalid weapon branch ' + code)
+      if (groups === specialGroups && forwardBranches.has(column.key)) forwardIds.add(id.slice('part.weapon.'.length))
       ids.set(code, id)
       weaponModels.set(id, { mark, requires, group: group.name, name: column.name })
     })

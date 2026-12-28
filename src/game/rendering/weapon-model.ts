@@ -1,3 +1,4 @@
+import { forwardBattery } from '../data/weapon-branches'
 import { weaponBearing, isGunMount, normalizedMountHeight, type GunMountGeometry } from '../data/gun-mount-geometry'
 import * as THREE from 'three'
 import type { DesignedWeapon } from '../data/ship-design-layout'
@@ -83,7 +84,7 @@ export function addWeapon(ship: THREE.Group, weapon: DesignedWeapon, { l, w, h, 
     ship.add(barbette)
   }
   mount.position.set(-weapon.mount.y * l * MOUNT_LENGTH_SCALE, seatY + (equipment || weapon.gunGeometry ? 0 : 0.06 * weaponScale) + barbetteHeight, weapon.mount.x * w * MOUNT_BEAM_SCALE)
-  const yaw = weapon.rotation === undefined
+  const yaw = forwardBattery(weapon.id) ? 0 : weapon.rotation === undefined
     ? firingArcForWeapon(weapon.type, weapon.mount).center
     : weaponBearing(weapon.id, weapon.rotation) * Math.PI / 180
   mount.rotation.y = -Math.PI / 2 - yaw

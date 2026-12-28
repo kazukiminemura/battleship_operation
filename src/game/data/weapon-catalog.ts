@@ -2,8 +2,7 @@ import type { PlayerShipType, WeaponTemplate } from './masterdata'
 import { specifications } from './extended-weapons'
 import { WEAPON_SHOP } from './weapon-shop'
 import { DEFAULT_ARMAMENT, destroyerPrototype, PROTOTYPE_HULLS, prototypeForHull, prototypeBatteries, type StarterBattery, type StandardMount } from './default-armament'
-import { weaponBearing } from './gun-mount-geometry'
-import { firingArcForWeapon } from '../simulation/firing-arcs'
+import { mountedFiringArc } from '../simulation/firing-arcs'
 
 export const retiredGunId = 'weapon.gun.127mm.twin'
 export const starterGun = specifications.get('weapon.gun.100mm.l30')!
@@ -58,7 +57,7 @@ export function mountedWeapon(opt: WeaponTemplate, positions: StandardMount[], i
     barrels: position.barrels,
     mountHeight: position.mountHeight,
     rotation: position.rotation,
-    firingArc: firingArcForWeapon(opt.type, position, position.rotation === undefined ? undefined : weaponBearing(opt.id, position.rotation)),
+    firingArc: mountedFiringArc(opt.id, opt.type, { mount: position, rotation: position.rotation }),
   }))
   return { id: opt.id, name: opt.name,
     type: opt.type, ammo: opt.ammo * mounts.length * PLAYER_AMMO_MULTIPLIER, barrels: mounts[0]?.barrels,

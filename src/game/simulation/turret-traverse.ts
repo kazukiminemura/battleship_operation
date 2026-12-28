@@ -1,6 +1,7 @@
+import { forwardBattery } from '../data/weapon-branches'
 import { combatModelScale } from '../data/ship-dimensions'
 import type { CombatState, Command, ShipEntity, Vec3 } from './types'
-import { firesImmediately, firingArcForWeapon, isDirectionWithinFiringArc, pointsInboard } from './firing-arcs'
+import { firesImmediately, isDirectionWithinFiringArc, mountedFiringArc, pointsInboard } from './firing-arcs'
 import { TICKS_PER_SECOND } from './ticker'
 import { safeYaw, type DeckBox, type Turret } from './turret-clearance'
 import { weaponBallistics } from './weapon-strategies'
@@ -94,9 +95,9 @@ export function trainGuns(state: CombatState, commands: Command[], automatic: Co
       const target = requested && weapon && pointsInboard(ship, t.slot, t.index, requested) ? undefined : requested
       const goal = target ? bearing(ship, t, target) : t.home
       let turn = delta(t.yaw, goal)
-      if (pointer && !order && weapon) {
+      if (weapon && ((pointer && !order) || forwardBattery(weapon.id))) {
         const mount = weapon.mounts?.[t.index] ?? weapon
-        const arc = mount.firingArc ?? firingArcForWeapon(weapon.type, mount.mount)
+        const arc = mountedFiringArc(weapon.id, weapon.type, mount)
         if (arc.width < 2 * Math.PI) {
           // Measure both angles from the arc centre to avoid crossing the blind sector.
           const center = -arc.center - Math.PI / 2

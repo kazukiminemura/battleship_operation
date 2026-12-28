@@ -168,7 +168,7 @@ describe('wave cannon', () => {
 
   it('credits a late contact only once and includes facility damage without changing earlier frames', () => {
     const { state, step, finish } = range()
-    const begin = finish(step(state, { ...point(2000), y: 7000 }))
+    const begin = finish(step(state, { ...point(2000), y: 5400 }))
     const original = cannon(begin).waveBeam!.emitters[0]!
     expect(original.hit).toBeUndefined()
     expect(begin.metrics.hitCountByWeapon[WAVE_CANNON_ID]).toBeUndefined()

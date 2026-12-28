@@ -1,7 +1,10 @@
-import { Box3, Mesh } from 'three'
+import { Vector3, Box3, Mesh } from 'three'
 import { expect, it } from 'vitest'
-import { weaponFamilies } from '../../src/game/data/weapon-branches'
+import { forwardBattery, weaponFamilies } from '../../src/game/data/weapon-branches'
+import { WAVE_CANNON_ID } from '../../src/game/data/extended-weapons'
 import { WEAPON_SHOP } from '../../src/game/data/weapon-shop'
+import { HLG_PART_BY_ID } from '../../src/designer/hlg-parts'
+import { metricArmament, MODEL_UNITS_PER_METRE } from '../../src/game/rendering/metric-armament'
 import { energyMount } from '../../src/game/rendering/energy-mount'
 
 it('recognizes the rail and optical families, including research and AA variants', () => {
@@ -57,4 +60,29 @@ it('enlarges successive research mounts while retaining the original firing enve
   const bounds = (id: string, clearance: boolean) => new Box3().setFromObject(energyMount(id, 1, clearance)!.model, true)
   expect(bounds('weapon.gun.laser.band4', true)).toEqual(bounds('weapon.gun.laser', true))
   expect(bounds('weapon.gun.laser.band4', false).min.z).toBeLessThan(bounds('weapon.gun.laser', false).min.z)
+})
+
+const footprint = (id: string) => HLG_PART_BY_ID['part.weapon.' + id]!.footprint
+
+it('sizes 25 forward batteries against the 80 cm gun', () => {
+  const reference = 'weapon.gun.800mm.super'
+  const width = metricArmament(reference, 1)!.width
+  const batteries = WEAPON_SHOP.filter(({ id }) => forwardBattery(id) && id !== WAVE_CANNON_ID)
+  expect(batteries).toHaveLength(25)
+  for (const { id } of batteries) {
+    expect(footprint(id), id).toEqual(footprint(reference))
+    expect(Math.abs(energyMount(id, 1)!.width / width - 1), id).toBeLessThan(.1)
+  }
+})
+
+it('keeps the 34 × 90 m wave cannon larger than the longest 100 cm gun', () => {
+  const size = (id: string) => new Box3().setFromObject(metricArmament(id, 1)!.model, true)
+    .getSize(new Vector3()).divideScalar(MODEL_UNITS_PER_METRE)
+  const wave = size(WAVE_CANNON_ID)
+  expect(metricArmament(WAVE_CANNON_ID, 1)!.width / MODEL_UNITS_PER_METRE).toBeCloseTo(34)
+  expect(wave.z).toBeCloseTo(90)
+  const gun = size('weapon.gun.1000mm.l65')
+  expect(wave.x).toBeGreaterThan(gun.x)
+  expect(wave.z).toBeGreaterThan(gun.z)
+  expect(footprint(WAVE_CANNON_ID).w).toBeGreaterThan(footprint('weapon.gun.1000mm.hyper').w)
 })

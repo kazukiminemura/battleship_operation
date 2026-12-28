@@ -37,7 +37,8 @@ export function depthMount(part: HLGPartDefinition) {
 
 // Use the same longitudinal origin as the mount exported to combat.
 export function placementRotation(spec: HLGGridSpec, part: HLGPartDefinition, cell: HLGCell, fallback: HLGRotation = 0): HLGRotation {
-  if (!part.type) return part.fixedRotation ?? fallback
+  if (part.fixedRotation != null) return part.fixedRotation
+  if (!part.type) return fallback
   const mount = cellToMount(cell.c, cell.r, spec)
   if (depthMount(part)) {
     const bearing = firingArcForWeapon(part.type, mount).center

@@ -5,6 +5,7 @@ import { Box3, Group, Mesh, type Object3D } from 'three'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { hullMetres } from '../game/data/ship-dimensions'
 import type { DesignedWeapon } from '../game/data/ship-design-layout'
+import { forwardBattery } from '../game/data/weapon-branches'
 import { addWeapon, deckRise, MOUNT_BEAM_SCALE, MOUNT_LENGTH_SCALE, shipFrame } from '../game/rendering/weapon-model'
 import { MODEL_UNITS_PER_METRE } from '../game/rendering/metric-armament'
 import { DESIGN_CELL_METERS, gunMountGeometry, isGunMount, normalizedMountHeight } from '../game/data/gun-mount-geometry'
@@ -111,7 +112,7 @@ export function previewWeapon(component: HLGComponentInstance, part: HLGPartDefi
 function measure(weapon: DesignedWeapon, hull: HullCatalogEntry, spec: HLGGridSpec): GunClearance {
   const frame = shipFrame(hull)
   const root = new Group()
-  addWeapon(root, { ...weapon, mount: { x: 0, y: 0 } }, frame, undefined, true)
+  addWeapon(root, { ...weapon, mount: { x: 0, y: 0 } }, frame, undefined, !forwardBattery(weapon.id))
   root.updateMatrixWorld(true)
   const body = new Box3()
   const tubes = new Map<string, Box3>()

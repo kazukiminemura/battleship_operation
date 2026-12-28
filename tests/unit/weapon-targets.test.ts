@@ -15,12 +15,14 @@ function encounter(distances: number[], thirdWeapon?: string) {
   const template = [...state.entities.values()].find(e => e.kind === 'ship' && e.team === 'enemy') as ShipEntity
   state.entities.clear()
   ship.pos = { x: 6000, y: 6000, z: 0 }
-  // A broadside gives all three mounts a clear sector for target allocation.
-  ship.angle = Math.PI / 2
+  // Keep targets ahead so bow-only weapons can participate in allocation.
+  ship.angle = 0
   ship.autoPilot = false
   ship.systems = systemRatings([{ partId: 'part.aux.radar' }])
   ship.weapons = ship.weapons.slice(0, 3).map(w => ({ ...w, autoFire: true }))
-  if (thirdWeapon) ship.weapons[2]!.id = thirdWeapon
+  const third = ship.weapons[2]!
+  if (thirdWeapon) third.id = thirdWeapon
+  third.mounts = [{ mount: { x: .45, y: -.55 }, barrels: 1, mountHeight: 6 }]
   state.entities.set(ship.id, ship)
   const enemies = distances.map((d, i) => {
     const e = { ...template, id: 'enemy.' + i, pos: { ...ship.pos, x: ship.pos.x + d }, vel: { x: 0, y: 0, z: 0 } }
@@ -31,6 +33,12 @@ function encounter(distances: number[], thirdWeapon?: string) {
   state.radarLocks = new Map(enemies.map(e => [e.id, state.tick]))
   return { state, ship, enemies }
 }
+
+it('withholds bow-only weapons from automatic broadside fire', () => {
+  const { state, ship } = encounter([900], 'weapon.gun.laser.band0')
+  ship.angle = Math.PI / 2
+  expect(generateAutoFireCommands(state).map(c => c.value)).toEqual([1])
+})
 
 it('keeps nearby aircraft under fire when a detected missile is beyond the gun range', () => {
   const { state, ship, enemies } = encounter([5000])

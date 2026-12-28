@@ -1,3 +1,4 @@
+import { forwardBattery } from '../game/data/weapon-branches'
 import { gallerySection } from '../game/data/yamato-aa'
 import type { HullCatalogEntry } from '../game/data/hull-catalog'
 import { bridgeShape } from '../game/data/bridge-shape'
@@ -6,7 +7,7 @@ import { engineSeries } from '../game/data/propulsion'
 import { funnelShape } from '../game/data/funnel-shape'
 import { allowsSmallFunnel, exhaustParts } from '../game/data/exhaust'
 import { bridgeModels, equipmentSeries, bridgeMark } from '../game/data/equipment-series'
-import { specifications } from '../game/data/extended-weapons'
+import { specifications, WAVE_CANNON_ID } from '../game/data/extended-weapons'
 import { isDebugBattery } from '../game/data/debug-batteries'
 import { TICKS_PER_SECOND } from '../game/simulation/ticker'
 import { getWeaponConfig } from '../game/simulation/weapon-strategies'
@@ -224,6 +225,7 @@ function toWeaponPart(weapon: (typeof WEAPON_SHOP)[number]): HLGPartDefinition {
   } : WEAPON_META[weapon.id] ?? { weight: Math.max(60, Math.round(weapon.cost * 0.42)), accuracy: 0.75, barrels: defaultBarrelsForType(weapon.type) }
   return {
     partId: `part.weapon.${weapon.id}`,
+    fixedRotation: forwardBattery(weapon.id) ? 0 : undefined,
     name: weapon.name,
     weaponFamily: weapon.family,
     weaponDescription: weapon.desc,
@@ -249,6 +251,7 @@ function weaponFootprintFor(id: string, type: WeaponType, power: number): HLGFoo
   // The narrow bow track anchors a rocket mount on its centre cell. Its full
   // 3D platform must still fit the actual deck and clear neighbouring equipment.
   if (isDepthCharge(id)) return { w: id === 'weapon.torpedo.asw.depth' ? 1 : 3, h: 3 }
+  if (forwardBattery(id)) return id === WAVE_CANNON_ID ? scaledFootprint(12, 10) : scaledFootprint(8, 6)
   const base = physicalFootprint(id, type)
   const tier = powerSizes[type].find(([minimum]) => power >= minimum)
   if (!tier) return base
@@ -261,19 +264,17 @@ function physicalFootprint(id: string, type: WeaponType): HLGFootprint {
     if (isDebugBattery(id)) return scaledFootprint(5, 4)
     const caliber = specifications.get(id)?.profile?.caliber
     if (caliber) return scaledFootprint(Math.max(2, Math.ceil(caliber / 120)), Math.max(2, Math.ceil(caliber / 190)))
-    if (id.includes('wave')) return scaledFootprint(9, 5)
     if (id.includes('1000mm')) return scaledFootprint(8, 5)
     if (id.includes('800mm')) return scaledFootprint(7, 5)
     if (id.includes('610mm')) return scaledFootprint(6, 4)
-    if (id.includes('508mm') || id.includes('particle')) return scaledFootprint(5, 4)
-    if (id.includes('rail')) return scaledFootprint(5, 2)
+    if (id.includes('508mm')) return scaledFootprint(5, 4)
     if (id.includes('460mm')) return scaledFootprint(5, 4)
     if (id.includes('406mm')) return scaledFootprint(4, 3)
     if (id.includes('203mm')) return scaledFootprint(3, 3)
     if (id.includes('152mm')) return scaledFootprint(3, 2)
     return scaledFootprint(2, 2)
   }
-  if (type === 'secondary') return id.includes('203mm') || id.includes('neutrino') ? scaledFootprint(3, 2) : id.includes('152mm') || id.includes('155mm') ? scaledFootprint(3, 2) : id.includes('pulse') ? scaledFootprint(2, 2) : scaledFootprint(2, 1)
+  if (type === 'secondary') return id.includes('203mm') ? scaledFootprint(3, 2) : id.includes('152mm') || id.includes('155mm') ? scaledFootprint(3, 2) : id.includes('pulse') ? scaledFootprint(2, 2) : scaledFootprint(2, 1)
   if (type === 'torpedo') return id.includes('1000mm') || id.includes('quantum') || id.includes('photon') ? scaledFootprint(5, 1) : id.includes('610mm') ? scaledFootprint(4, 1) : scaledFootprint(3, 1)
   if (type === 'missile') return id.includes('large') || id.includes('dimension') ? scaledFootprint(4, 4) : id.includes('multiwarhead') || id.includes('special') || id.includes('longrange') || id.includes('cruise') ? scaledFootprint(3, 3) : id.includes('rocket') ? scaledFootprint(3, 2) : scaledFootprint(2, 2)
   if (type === 'aa') return id.includes('ciws') || id.includes('20mm') || id.includes('allround') ? scaledFootprint(1, 1) : scaledFootprint(2, 2)

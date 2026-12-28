@@ -24,6 +24,9 @@ test('the wave cannon can be selected and fired manually from the first exercise
     CanvasRenderer.prototype.recordEffects = function (state) {
       const player = state.entities.get('ship.player')
       if (player?.kind === 'ship' && player.weapons[0]?.id === 'weapon.gun.wave') {
+        const { x, y } = player.pos
+        document.body.dataset.bowTarget = JSON.stringify(this.w2s(
+          x + 1500 * Math.cos(player.angle), y + 1500 * Math.sin(player.angle)))
         document.body.dataset.waveAmmo = String(player.weapons[0].ammo)
         if (player.weapons[0].waveCharge) {
           document.body.dataset.waveCharging = 'true'
@@ -41,8 +44,9 @@ test('the wave cannon can be selected and fired manually from the first exercise
   const body = page.locator('body')
   await expect(body).toHaveAttribute('data-wave-ammo', '144', { timeout: 20000 })
   await page.keyboard.press('1')
-  await page.mouse.move(890, 350)
-  await page.mouse.click(890, 350)
+  const [x, y] = await body.evaluate(node => JSON.parse(node.dataset.bowTarget!) as [number, number])
+  await page.mouse.move(x, y)
+  await page.mouse.click(x, y)
   await expect(body).toHaveAttribute('data-wave-charging', 'true', { timeout: 10000 })
   await expect(body).toHaveAttribute('data-wave-fired', 'true', { timeout: 10000 })
   await expect(body).toHaveAttribute('data-wave-beam', 'true')
