@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { balanceEnemy } from '../../src/game/campaign/balance'
+import { gradePatrol } from '../../src/game/data/enemy-classes'
 import { HLG_PART_BY_ID } from '../../src/designer/hlg-parts'
 import { traceFor, WAVE_BEAM_TICKS, WAVE_CANNON_ID, WAVE_CHARGE_TICKS, WAVE_PULSE_TICKS } from '../../src/game/data/extended-weapons'
 import { createInitialState, makeShipFromTemplate, STATIC_DATA } from '../../src/game/data/masterdata'
@@ -46,10 +48,25 @@ function range(autoFire = false) {
     for (let i = 0; i < WAVE_CHARGE_TICKS; i++) s = step(s)
     return s
   }
-  return { state, step, finish }
+  return { state, step, finish, rng }
 }
 
 describe('wave cannon', () => {
+  it('sinks a full-health stage 59 battleship on the opening front even at minimum power', () => {
+    const { state, step, finish, rng } = range()
+    const ship = makeShipFromTemplate({
+      id: 'enemy.1800', templateId: 'hull.enemy.battleship', team: 'enemy', ...point(1800), angle: 0,
+    })
+    const target = balanceEnemy(gradePatrol(ship, 59), 59, 0, 1)
+    expect(target).toMatchObject({ hp: 868, maxHp: 868, armor: 64 })
+    state.entities.set(target.id, { ...target, maxSpeed: 0, weapons: [] })
+    rng.combat.nextFloat = min => min
+    const fired = finish(step(state, point(1800)))
+    expect(fired.entities.get(target.id)).toMatchObject({ hp: 0, destroyed: true })
+    expect(fired.metrics.playerAmmoSpent).toBe(1)
+    expect(fired.eventLog.some(e => e.type === 'weapon.hit' && e.targetId === 'enemy.3200')).toBe(true)
+  })
+
   it('locks one click, then pierces both hulls beyond the click for six pulses on a single round', () => {
     const { state, step } = range()
     const target = point(1200)
@@ -70,8 +87,8 @@ describe('wave cannon', () => {
     ])
     expect(s.eventLog).toContainEqual(expect.objectContaining({ type: 'damage.taken', targetId: 'enemy.1800' }))
     expect(events[1]!.position!.x).toBeLessThan(point(1800).x)
-    expect(events[1]!.damage! * 6).toBeGreaterThanOrEqual(1054)
-    expect(events[1]!.damage! * 6).toBeLessThanOrEqual(1426)
+    expect(events[1]!.damage!).toBeGreaterThanOrEqual(1581)
+    expect(events[1]!.damage!).toBeLessThanOrEqual(2139)
     expect(cannon(s).waveCharge).toBeUndefined()
     expect(cannon(s).waveBeam).toMatchObject({ startedAt: 37, endsAt: 73 })
     expect(cannon(s).ammo).toBe(cannon(state).ammo - 1)
@@ -95,7 +112,8 @@ describe('wave cannon', () => {
     expect(s.metrics.hitCountByWeapon[WAVE_CANNON_ID]).toBe(1)
     expect(s.metrics.shotCountByWeapon[WAVE_CANNON_ID]).toBe(1)
     const damage = ['enemy.1800', 'enemy.3200'].map(id => 5000 - (s.entities.get(id) as ShipEntity).hp)
-    expect(damage[0]).toBeGreaterThan(0)
+    const armor = (state.entities.get('enemy.1800') as ShipEntity).armor
+    expect(damage[0]).toBeCloseTo(events[1]!.damage! * 4 / 3 * 100 / (100 + armor))
     expect(damage[1]).toBeCloseTo(damage[0]!)
     expect(s.metrics.damageByWeapon[WAVE_CANNON_ID]).toBeCloseTo(damage[0]! + damage[1]!)
   })

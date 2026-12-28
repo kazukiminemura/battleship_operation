@@ -9,7 +9,7 @@ it('keeps one continuous beam beyond the reticle until the end of the discharge'
   const gun = ship.weapons[0]!
   gun.waveBeam = {
     startedAt: 7, endsAt: 7 + WAVE_BEAM_TICKS, aimDistance: 850,
-    emitters: [{ index: 0, barrel: 0, direction: { x: 0, y: -1, z: 0 }, pulseDamage: 200 }],
+    emitters: [{ index: 0, barrel: 0, direction: { x: 0, y: -1, z: 0 }, initialDamage: 3000, pulseDamage: 200 }],
   }
   const rays = collectWaveBeams([ship], 10)
   expect(rays).toHaveLength(1)

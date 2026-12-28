@@ -270,10 +270,11 @@ function launch(state: CombatState, ship: ShipEntity, weaponIdx: number, target:
       bores.push(bore)
       const damage = rng.nextFloat(cfg.damageMin, cfg.damageMax) * (weapon.damageRate ?? 1)
       if (weapon.id === WAVE_CANNON_ID) {
-        // Holding a target for all six pulses deals twice the rated power.
-        // Roll once for the discharge so new contacts never change its power.
+        // The opening front can pierce a fully armoured VII battleship.
+        // Later contacts share one more rated shot over the remaining pulses.
+        const remainingPulses = Math.ceil(WAVE_BEAM_TICKS / WAVE_PULSE_TICKS) - 1
         emitters.push({ index, barrel: barrelIndex, direction: { x: dirX, y: dirY, z: 0 },
-          pulseDamage: damage * 2 * WAVE_PULSE_TICKS / WAVE_BEAM_TICKS })
+          initialDamage: damage * 3, pulseDamage: damage / remainingPulses })
         ammoRemaining--
         continue
       }

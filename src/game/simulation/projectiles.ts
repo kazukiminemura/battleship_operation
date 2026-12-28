@@ -335,7 +335,8 @@ export function stepProjectiles(state: CombatState, _rng: SeededRandom): CombatS
         for (const { target, point } of hits) {
           const shot: ProjectileEntity = {
             id: 'wave.' + ship.id + '.' + slot, kind: 'projectile', ownerId: ship.id, weaponId: weapon.id, weaponType: 'gun',
-            pos: point, launchPos: start, vel: { x: end.x - start.x, y: end.y - start.y, z: 0 }, damage: emitter.pulseDamage,
+            pos: point, launchPos: start, vel: { x: end.x - start.x, y: end.y - start.y, z: 0 },
+            damage: state.tick === beam.startedAt ? emitter.initialDamage : emitter.pulseDamage,
             initialLifetime: 1, lifetime: 0, maxHeight: 0, destroyed: true,
           }
           if (target.kind === 'ship') hitShip(target, shot, radius, owner.team === 'player', weapon.id)

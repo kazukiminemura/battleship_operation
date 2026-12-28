@@ -45,7 +45,7 @@ export interface WeaponState extends WeaponMount {
     startedAt: number
     endsAt: number
     aimDistance: number
-    emitters: { index: number; barrel: number; direction: Vec3; pulseDamage: number; hit?: boolean }[]
+    emitters: { index: number; barrel: number; direction: Vec3; initialDamage: number; pulseDamage: number; hit?: boolean }[]
   }
   /** Remaining post-reload wait for automatic fire only. */
   autoFireDelayTicks?: number
