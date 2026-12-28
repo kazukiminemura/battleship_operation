@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { openDesigner, openPartShortcuts, selectHull } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('refit a battleship bridge and add the aft bridge without removing the main one', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({

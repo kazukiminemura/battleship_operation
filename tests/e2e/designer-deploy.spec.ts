@@ -1,6 +1,8 @@
 import { accelerateBattle } from './battle-clock'
 import { test, expect } from '@playwright/test'
-import { skipOpening, openPort, returnToPort, openDesigner, openFundedDesigner, openBattleshipWithGallery, openHullPicker, selectHull } from './designer-helpers'
+import { skipOpening, openPort, returnToPort, openDesigner, openFundedDesigner, openBattleshipWithGallery, openHullPicker, selectHull, seedCampaign } from './designer-helpers'
+
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
 
 test('initialise restores only the current hull and supports undo in both design modes', async ({ page }, testInfo) => {
   await openDesigner(page, 'cruiser')
@@ -141,7 +143,6 @@ test('inspect mounted ranges and return to the same design before sortie', async
   const deploy = page.getByRole('button', { name: '出撃', exact: true })
   await deploy.click()
   await skipOpening(page)
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   const canvas = page.locator('#game-canvas')
   await page.keyboard.press('m')
   await expect(canvas).toHaveAttribute('data-chart-range', /km/)
@@ -151,7 +152,6 @@ test('inspect mounted ranges and return to the same design before sortie', async
   await page.keyboard.press('b')
   await expect(page.locator('.sd-ship-picker')).toContainText('駆逐艦 原型')
   await deploy.click()
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.keyboard.press('m')
   await expect(canvas).toHaveAttribute('data-chart-range', first!)
   await page.keyboard.press('Escape')
@@ -176,7 +176,6 @@ test('sortie keeps the torpedoes in slot 2 after removing every gun from slot 1'
   await expect(page.getByRole('button', { name: /^兵装スロット2 53\.3cm/ })).toBeVisible()
   await page.getByRole('button', { name: '出撃', exact: true }).click()
   await skipOpening(page)
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.keyboard.press('Space')
   const canvas = page.locator('#game-canvas')
   await expect(canvas).toHaveAttribute('data-slot-one', '[1] 空')
@@ -205,7 +204,6 @@ test('combat announces the actual mission once after leaving the briefing', asyn
   await openPort(page)
   await page.getByRole('button', { name: '出撃', exact: true }).click()
   await skipOpening(page)
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   expect(clips).toEqual([])
   await page.keyboard.press('Space')
   await expect(page.getByRole('group', { name: '戦場ズーム' })).toBeVisible()
@@ -216,10 +214,9 @@ test('combat announces the actual mission once after leaving the briefing', asyn
 })
 
 test('a cleared ten-stage save unlocks the first coastal mission only', async ({ page }) => {
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
+  await seedCampaign(page, {
     stage: 1, unlocked: 10, laps: 1, owned: ['core'], bestScores: Array(10).fill(100),
-  })))
+  })
   await openPort(page)
   await page.locator('[data-panel="sea"]').click()
   const area = page.getByRole('combobox', { name: '出撃海域' })
@@ -228,7 +225,6 @@ test('a cleared ten-stage save unlocks the first coastal mission only', async ({
   await area.selectOption('11')
   await returnToPort(page)
   await page.getByRole('button', { name: '出撃', exact: true }).click()
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.keyboard.press('Space')
   await expect(page.getByRole('group', { name: '戦場ズーム' })).toBeVisible()
 })
@@ -350,7 +346,6 @@ test('a saved three-ship escort joins the stage 20 battle against the carrier', 
   await openPort(page)
   await expect(page.locator('[data-panel="fleet"]')).toContainText(/3\s*\/\s*3/)
   await page.getByRole('button', { name: '出撃', exact: true }).click()
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.keyboard.press('Space')
   const canvas = page.locator('#game-canvas')
   await expect(canvas).toHaveAttribute('data-fleet', /護衛1.*防空2.*雷撃3/, { timeout: 60000 })
@@ -392,7 +387,6 @@ test('automatic AA has its own ammunition and reload display on both battle layo
   }, (await hudModule).url())
   await page.getByRole('button', { name: '出撃', exact: true }).click()
   await skipOpening(page)
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await expect(page.locator('.sd-root')).toHaveCount(0)
   await page.keyboard.press('Space')
   const body = page.locator('body')

@@ -2,6 +2,8 @@ import type { SavedDesignerState } from '../../src/designer/types'
 import { test, expect } from '@playwright/test'
 import { openDesigner, openFundedDesigner, purchaseAndDeploy, selectHull } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('exclusive auxiliaries block a second slot but allow direct replacement', async ({ page }, info) => {
   await page.addInitScript(() => {
     const equipment = ['part.bridge.dd.front.de', 'part.bridge.dd.rear.de', 'part.aux.radio-jammer.mk1', 'part.aux.drain']

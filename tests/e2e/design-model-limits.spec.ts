@@ -1,6 +1,8 @@
 import { selectHull, openPartShortcuts } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('researched engines replace the entire series in either design mode and undo in one step', async ({ page }, info) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({

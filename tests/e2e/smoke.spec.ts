@@ -1,3 +1,4 @@
+import { openTitle } from './designer-helpers'
 import { test, expect } from '@playwright/test'
 
 test('title screen starts without creating the battlefield WebGL canvas', async ({ page }) => {
@@ -63,12 +64,7 @@ test('wheel, keys and buttons zoom the map while the viewport and HUD stay fixed
 })
 
 test('HUD text is visible', async ({ page }) => {
-  await page.goto('/')
-  // wait for game to render at least one frame
-  await page.waitForTimeout(500)
-  // The HUD is drawn on canvas, so we check for the canvas element and that the page loaded
-  await expect(page.locator('canvas#game-canvas')).toBeVisible()
-  // page title
+  await openTitle(page)
   await expect(page).toHaveTitle('Battleship Operation')
 })
 

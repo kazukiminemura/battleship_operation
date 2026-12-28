@@ -2,6 +2,8 @@ import { skipOpening, openPartShortcuts } from './designer-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { starterGun, starterGunPart } from '../../src/game/data/weapon-catalog'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 const campaignKey = 'battleship-campaign-v1'
 
 function credits(page: Page) {
@@ -15,7 +17,6 @@ async function enterDesigner(page: Page) {
 }
 
 async function saveExtraGun(page: Page, funds: number) {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.addInitScript(({ key, funds }) => {
     if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ credits: funds }))
   }, { key: campaignKey, funds })
@@ -33,7 +34,6 @@ async function saveExtraGun(page: Page, funds: number) {
 }
 
 test('bare hull shows the three-tube price for manual torpedo placement', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await enterDesigner(page)
   await page.getByRole('button', { name: '一括操作' }).click()

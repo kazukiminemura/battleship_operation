@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { openPort } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('inspect ship equipment and independent auxiliary models without buying anything', async ({ page }, info) => {
   test.setTimeout(60000)
   const errors: string[] = []

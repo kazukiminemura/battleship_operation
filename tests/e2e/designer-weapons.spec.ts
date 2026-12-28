@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test'
-import { openPort, returnToPort, enterDesigner, openDesigner, purchaseAndDeploy, selectHull } from './designer-helpers'
+import { openPort, returnToPort, enterDesigner, openDesigner, purchaseAndDeploy, selectHull, seedCampaign } from './designer-helpers'
+
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
 
 test('weapon family search accepts full-width input and reveals matching mounts', async ({ page }) => {
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 5600, shipClass: 'battleship' })))
+  await seedCampaign(page, { credits: 5600, shipClass: 'battleship' })
   await openDesigner(page)
   await selectHull(page, 'hull.battleship.basic')
   await page.getByRole('button', { name: '手動設計' }).click()
@@ -55,10 +56,9 @@ test('weapon family search accepts full-width input and reveals matching mounts'
 test('research unlocks one battery and preserves the selected sea and recovered equipment', async ({ page }) => {
   // This route visits the designer, chart, research and fleet twice across a reload.
   test.setTimeout(60000)
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
+  await seedCampaign(page, {
     stage: 2, unlocked: 2, shipClass: 'battleship', credits: 21405, owned: ['loader'],
-  })))
+  })
   await openDesigner(page)
   await selectHull(page, 'hull.battleship.basic')
   await page.getByRole('button', { name: '手動設計' }).click()
@@ -68,7 +68,6 @@ test('research unlocks one battery and preserves the selected sea and recovered 
   await expect(names).toHaveCount(0)
   await returnToPort(page)
   await page.locator('[data-panel="sea"]').click()
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   const area = page.getByRole('combobox', { name: '出撃海域' })
   await expect(area).toHaveValue('2')
   await expect(area.locator('option')).toHaveCount(2)
@@ -96,11 +95,9 @@ test('research unlocks one battery and preserves the selected sea and recovered 
   await returnToPort(page)
   await page.locator('[data-panel="sea"]').click()
   await expect(area).toHaveValue('1')
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.locator('[data-panel="sea"]')).toBeFocused()
   await page.locator('[data-panel="tech"]').click()
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.getByRole('button', { name: 'レア装備', exact: true }).click()
   await expect(page.locator('[data-relic="loader"]')).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Escape')
@@ -167,10 +164,9 @@ test('manual filters live in one place and controls follow the selected part', a
 
 test('mobile research tree branches independently and retains both upgrades', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
+  await seedCampaign(page, {
     credits: 3900, levels: { hull: 5 },
-  })))
+  })
   const openTree = async () => {
     await openPort(page)
     await page.locator('[data-panel="tech"]').click()
@@ -219,10 +215,9 @@ test('mobile research tree branches independently and retains both upgrades', as
 })
 
 test('missile research compares branches and saves individual launchers', async ({ page }) => {
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
+  await seedCampaign(page, {
     credits: 3000, equipment: ['artillery-1.1@bore', 'artillery-1.2@bore', 'artillery-1.3@bore', 'artillery-2.1@bore'],
-  })))
+  })
   const open = async () => {
     await openPort(page)
     await page.locator('[data-panel="tech"]').click()
@@ -309,7 +304,6 @@ test('初期状態から連装機銃を開発し、三連装を解放して連�
     }
   }, (await hudModule).url())
   await purchaseAndDeploy(page)
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.keyboard.press('Space')
   await expect(page.getByRole('group', { name: '戦場ズーム' })).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-aa-battery', 'weapon.aa.machinegun.20mm.2:2,2,2,2')

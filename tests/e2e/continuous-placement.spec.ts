@@ -1,12 +1,13 @@
 import { expectPlacementColor, openDesigner, selectHull, openPartShortcuts } from './designer-helpers'
 import { expect, test, type Page } from '@playwright/test'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 for (const [area, name, finishWithEscape] of [
   ['兵装設計', '10cm 30口径砲', true],
   ['機関設計', 'ボイラーI', false],
 ] as const) {
   test(`manual placement keeps ${name} active and records each placement separately`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' })
     await openDesigner(page)
     const button = (label: string) => page.getByRole('button', { name: label, exact: true })
     await button('手動設計').click()
@@ -151,7 +152,6 @@ test('Ctrl click on the elevation starts copying the same gun into the plan', as
 })
 
 test('a Ctrl drag starts repeated single copies with the same mount height and slot', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await openDesigner(page)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('手動設計').click()
@@ -186,7 +186,6 @@ test('a Ctrl drag starts repeated single copies with the same mount height and s
 
 test('boiler snaps inward at the edge of the magnetic area without shifting the drawing', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await openDesigner(page)
   for (const name of ['手動設計', '一括操作', '全装備を外す', '機関設計']) {
     await page.getByRole('button', { name, exact: true }).click()
@@ -250,7 +249,6 @@ async function selectBoilerOnEmptyBattleship(page: Page) {
 test('copy button allows an exact opposite boiler and keeps copying until stopped', async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 })
   await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ shipClass: 'battleship' })))
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   const button = await selectBoilerOnEmptyBattleship(page)
   await page.getByLabel('左右対称配置').uncheck()
   const cells = page.locator('.sd-hlg-cell--valid')

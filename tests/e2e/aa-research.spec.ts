@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { enterDesigner, openDesigner, openPartShortcuts, openPort, returnToPort, selectHull } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 const guns = ['part.weapon.weapon.secondary.100mm.cl', 'part.weapon.weapon.secondary.127mm.twin', 'part.weapon.weapon.secondary.127mm.dual']
 const machineGuns = ['part.weapon.weapon.aa.machinegun.25mm.2', 'part.weapon.weapon.aa.machinegun.25mm.3']
 

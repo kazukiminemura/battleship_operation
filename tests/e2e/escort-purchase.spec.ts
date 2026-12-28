@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { openPort } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('buy one battleship, block a second purchase and reuse the reserve after reload', async ({ page }) => {
   const key = 'battleship-campaign-v1'
   await page.addInitScript(k => {

@@ -2,6 +2,8 @@ import type { SavedDesignerState } from '../../src/designer/types'
 import { test, expect } from '@playwright/test'
 import { skipOpening, openDesigner, openFundedDesigner, purchaseAndDeploy, openBattleshipWithGallery, selectHull } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 for (const [name, hull, shipClass] of [
   ['駆逐艦 原型', 'hull.destroyer.basic', undefined],
   ['軽巡洋艦 原型', 'hull.cruiser.light', 'cruiser'],

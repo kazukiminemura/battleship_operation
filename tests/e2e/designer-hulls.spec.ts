@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test'
-import { skipOpening, openPort, returnToPort, enterDesigner, openDesigner, purchaseAndDeploy, openHullPicker, selectHull, openPartShortcuts } from './designer-helpers'
+import { skipOpening, openPort, returnToPort, enterDesigner, openDesigner, purchaseAndDeploy, openHullPicker, selectHull, openPartShortcuts, seedCampaign } from './designer-helpers'
+
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
 
 for (const [shipClass, hull, main, count] of [
   ['battleship', 'hull.national.jp.bbv.1', '46cm 45口径砲', 3],
@@ -29,7 +31,6 @@ for (const [shipClass, hull, main, count] of [
     await page.locator('.sd-btn-deploy').click()
     await skipOpening(page)
     await expect(page.locator('.sd-root--design')).toHaveCount(0)
-    await expect(page.locator('.dock-transition')).toHaveCount(0)
     await page.keyboard.press('Space')
     await expect(page.getByRole('group', { name: '戦場ズーム' })).toBeVisible()
   })
@@ -38,8 +39,7 @@ for (const [shipClass, hull, main, count] of [
 test('ship research persists light cruiser before heavy cruiser and battleship across reloads', async ({ page }) => {
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 4400, unlocked: 7 })))
+  await seedCampaign(page, { credits: 4400, unlocked: 7 })
   await openDesigner(page)
   const picker = await openHullPicker(page)
   await expect(picker.locator('[data-locked-class="cruiser"]')).toBeDisabled()
@@ -93,8 +93,7 @@ test('ship research persists light cruiser before heavy cruiser and battleship a
 // The starter destroyer has 10 weapons (including the stern depth charge) and 4 other parts.
 test('legacy hulls remain selectable and preserve drafts without new hull level purchases', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 1000, hullLevels: { destroyer: 3 } })))
+  await seedCampaign(page, { credits: 1000, hullLevels: { destroyer: 3 } })
   await openDesigner(page)
   // The prototype includes the acoustic sensor and radar before the extra gun.
   await expect(page.locator('.sd-root--design')).toHaveAttribute('data-component-count', '16')
@@ -181,8 +180,7 @@ test('national research lines up destroyer models across four countries below th
 })
 
 test('national research is filtered, gated and saved with the deployed design', async ({ page }, testInfo) => {
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 5000 })))
+  await seedCampaign(page, { credits: 5000 })
   await openPort(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('[data-panel="tech"]').click()

@@ -1,6 +1,8 @@
 import { skipOpening, selectHull, openDesigner } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('a reactor requires a steam turbine but no funnels to deploy', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
     shipClass: 'battleship', credits: 50000, equipment: ['part.nuclear.1'],
@@ -107,7 +109,6 @@ test('the single funnel tab unlocks parts in both design areas', async ({ page }
 })
 
 test('engine research preserves separate boiler, turbine, gas and nuclear upgrades across reload', async ({ page }, info) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({
     credits: 10000, shipClass: 'battleship',

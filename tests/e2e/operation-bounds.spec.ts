@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 test('entry guidance gives way to the defense boundary on the chart, sea and touch HUD', async ({ page }, info) => {
   // Cover the 24 km approach in fixed ticks, independent of Chromium's frame rate.
   test.setTimeout(105000)
-  await accelerateBattle(page, 0.5)
+  await accelerateBattle(page, 1.5)
   await page.addInitScript(() => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 9, unlocked: 9, escorts: ['guard'] }))
     const proto = CanvasRenderingContext2D.prototype

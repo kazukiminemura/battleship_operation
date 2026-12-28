@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { openDesigner, openHullPicker } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('ship selection and design share base values while belt armor adds points', async ({ page }, info) => {
   await openDesigner(page)
   const picker = await openHullPicker(page)

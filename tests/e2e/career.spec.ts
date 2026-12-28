@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('choose night difficulty and equip and retain legacy prototype shells in technology development', async ({ page }, info) => {
   await page.addInitScript(() => {
     if (!localStorage.getItem('battleship-campaign-v1')) localStorage.setItem('battleship-campaign-v1', JSON.stringify({
@@ -14,7 +16,6 @@ test('choose night difficulty and equip and retain legacy prototype shells in te
     const box = (await canvas.boundingBox())!
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * .67)
     await page.locator('[data-panel="sea"]').click()
-    await expect(page.locator('.dock-transition')).toHaveCount(0)
     const mode = page.getByRole('combobox', { name: '作戦難度' })
     if (first) await mode.selectOption('night')
     await expect(mode).toHaveValue('night')
@@ -39,7 +40,6 @@ test('choose night difficulty and equip and retain legacy prototype shells in te
     await expect(page.locator('.sd-relic-slot')).toContainText('所持 1 / 17')
     if (first) await page.screenshot({ path: info.outputPath('boss-loot.png') })
     await facilities.getByRole('button', { name: '艦隊編成' }).click()
-    await expect(page.locator('.dock-transition')).toHaveCount(0)
     await expect(page.getByRole('dialog', { name: '艦隊編成', exact: true })).toContainText('試製二段徹甲弾を搭載中')
     await expect(page.getByRole('heading', { name: '回収部品・試作開発' })).toHaveCount(0)
     const enemyIndex = page.getByText('撃沈した敵艦', { exact: false })
@@ -64,7 +64,6 @@ test('a cleared 30-area save can sail the return route without losing its lap', 
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.locator('[data-panel="sea"]').click()
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   const sea = page.getByRole('combobox', { name: '出撃海域' })
   await expect(sea.locator('option')).toHaveCount(31)
   await sea.selectOption('31')
@@ -79,7 +78,6 @@ test('a cleared 30-area save can sail the return route without losing its lap', 
   await page.getByRole('combobox', { name: '作戦難度' }).selectOption('solo')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '出撃', exact: true }).click()
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await expect(page.locator('[data-panel="sea"]')).toBeHidden()
   await page.screenshot({ path: info.outputPath('return.png') })
   await page.keyboard.press('Space')

@@ -1,8 +1,9 @@
 import { expectPlacementColor, openPartShortcuts } from './designer-helpers'
 import { expect, test } from '@playwright/test'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('the hull grid stays visible when switching from free space to exact mount locations', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.locator('[data-panel=design]').click()
@@ -40,7 +41,6 @@ test('the hull grid stays visible when switching from free space to exact mount 
 })
 
 test('engine and weapon design switch the drawing, parts and mounted equipment together', async ({ page }, info) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.locator('[data-panel=design]').click()
@@ -142,7 +142,6 @@ test('speed previews match added machinery and include the weight of idle boiler
 })
 
 test('starter and added turbine I share the same footprint and elevation', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.locator('[data-panel=design]').click()
@@ -184,7 +183,6 @@ test('starter and added turbine I share the same footprint and elevation', async
 })
 
 test('weapons and engines use identical grid coordinates while their legal positions differ', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.locator('[data-panel=design]').click()
@@ -411,7 +409,6 @@ test('weapon outlines and barrel clearances share placement colours above the de
 
 test('gun, torpedo, turbine and boiler show bright centres over the appropriate background at 4K', async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await page.keyboard.press('Enter')
   await page.locator('[data-panel=design]').click()
@@ -431,7 +428,6 @@ for (const [name, category, from, to] of [
   ['小型艦橋', 'bridge', '機関設計', '兵装設計'],
 ] as const) {
   test(`${name} can be placed and edited across both design areas`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/')
     await page.keyboard.press('Enter')
     await page.locator('[data-panel=design]').click()

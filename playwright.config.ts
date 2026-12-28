@@ -5,6 +5,7 @@ const baseURL = `http://127.0.0.1:${port}`
 
 export default defineConfig({
   testDir: './tests/e2e',
+  workers: 3,
   timeout: 30000,
   use: { baseURL },
   projects: [

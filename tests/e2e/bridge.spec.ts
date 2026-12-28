@@ -10,6 +10,7 @@ async function decodedIcon(button: Locator) {
 }
 
 test('convoy briefing, fleet commands, damage control and smoke work on a saved ship', async ({ page }, info) => {
+  test.setTimeout(60_000)
   await page.addInitScript(() => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({ stage: 5, unlocked: 5, escorts: ['guard'] }))
     const draw = CanvasRenderingContext2D.prototype.fillText
@@ -89,9 +90,9 @@ test('convoy briefing, fleet commands, damage control and smoke work on a saved 
 
 test('night route uses its own chart, reports kills and retains the crew on return', async ({ page }, info) => {
   test.setTimeout(90000)
-  // Render once per five simulated seconds on software WebGL. Keep every simulation
-  // tick, AI decision, collision, award and screen transition intact.
-  await accelerateBattle(page, 5)
+  // The unattended battle only needs the final salvage report. Batch rendering,
+  // keeping all 30 simulation ticks per second and the sortie transitions.
+  await accelerateBattle(page, 10)
   await page.addInitScript(() => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({
       stage: 1, unlocked: 60, laps: 1, shipClass: 'cruiser', approach: 'direct', career: { difficulty: 'night' },

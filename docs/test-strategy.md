@@ -49,7 +49,11 @@ golden 差分が出たら、意図した gameplay change か regression かを�
 
 `npm run test:e2e` は専用の Vite サーバー（127.0.0.1 のポート 4194）を起動する。開発用の 5173 とはキャッシュを分け、操作中にタイトルへ戻るのを防ぐためファイル監視と自動更新を無効にしている。ソースを変更したらテストを起動し直して確認する。
 
-Playwright で検証する。設計画面の起動・船体選択・部品追加には [designer-helpers.ts](../tests/e2e/designer-helpers.ts) を使う。長距離航行が必要なテストでは [battle-clock.ts](../tests/e2e/battle-clock.ts) の `accelerateBattle` でテスト中のフレームごとの経過秒数を指定する。シミュレーションの固定刻みは維持する。
+Chromium での同時描画負荷を抑えるため、標準は3並列。実行時間を比較する際は同じ端末・並列数・タイムアウトで再試行を無効にし、全件の成否と所要時間を記録する。
+
+設計や研究の操作を検証するファイルでは `test.use({ contextOptions: { reducedMotion: 'reduce' } })` で扉の演出待ちを省く。演出自体は [title-film.spec.ts](../tests/e2e/title-film.spec.ts) で通常表示も検証する。初期セーブが必要な場合は最初の遷移前に `seedCampaign` を呼ぶ。再読み込み時にゲームが更新したセーブを上書きしない。
+
+設計画面の起動・船体選択・部品追加には [designer-helpers.ts](../tests/e2e/designer-helpers.ts) を使う。長距離航行が必要なテストでは [battle-clock.ts](../tests/e2e/battle-clock.ts) の `accelerateBattle` でテスト中のフレームごとの経過秒数を指定する。シミュレーションの固定刻みは維持する。
 
 - app が起動する
 - 設計画面で部品を配置できる

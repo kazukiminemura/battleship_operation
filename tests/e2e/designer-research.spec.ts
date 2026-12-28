@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { equipmentSeries } from '../../src/game/data/equipment-series'
-import { openPort, returnToPort, enterDesigner, purchaseAndDeploy } from './designer-helpers'
+import { openPort, returnToPort, enterDesigner, purchaseAndDeploy, seedCampaign } from './designer-helpers'
+
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
 
 const bridgeButton = (page: Page, id: string) => page.locator(`[data-develop="part.bridge.${id}"]`)
 const auxButton = (page: Page, id: string) => page.locator(`[data-develop="part.aux.${id}"]`)
@@ -27,13 +29,11 @@ test('research compares cards to the current loadout and follows slot changes', 
 })
 
 test('research branches open from guns and bridges and retain individual rewards on reload', async ({ page }) => {
-  await page.goto('/')
   // Leave enough credits to distinguish a locked model from an unaffordable one after reload.
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 490 })))
+  await seedCampaign(page, { credits: 490 })
   const open = async () => {
     await openPort(page)
     await page.locator('[data-panel="tech"]').click()
-    await expect(page.locator('.dock-transition')).toHaveCount(0)
   }
   await open()
   const project = (id: number) => page.locator(`[data-project="artillery-${id}"]`)
@@ -150,12 +150,10 @@ test('research branches open from guns and bridges and retain individual rewards
 
 test('rear bridge and auxiliary marks unlock in order and allow refitting before sortie', async ({ page }) => {
   test.setTimeout(60000)
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 2590 })))
+  await seedCampaign(page, { credits: 2590 })
   await openPort(page)
   await page.locator('[data-panel="tech"]').click()
   await page.locator('button[data-family="systems"]').click()
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   const ship = page.getByLabel('艦橋の艦種')
   await expect(ship).toHaveValue('destroyer')
   const countries = ['jp', 'us', 'uk', 'de']
@@ -272,8 +270,7 @@ test('rear bridge and auxiliary marks unlock in order and allow refitting before
 
 test('advanced auxiliary branches unlock only after the last parent model', async ({ page }) => {
   test.setTimeout(60000)
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 12000 })))
+  await seedCampaign(page, { credits: 12000 })
   await openPort(page)
   await page.locator('[data-panel="tech"]').click()
   await page.locator('button[data-family="systems"]').click()
@@ -433,8 +430,7 @@ test('research icons keep labels and costs readable on a narrow screen', async (
 })
 
 test('fleet research unlocks refits and escort selection on a narrow screen', async ({ page }) => {
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('battleship-campaign-v1', JSON.stringify({ credits: 2700 })))
+  await seedCampaign(page, { credits: 2700 })
   await openPort(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('[data-panel="tech"]').click()

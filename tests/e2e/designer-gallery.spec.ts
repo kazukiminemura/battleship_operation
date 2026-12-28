@@ -1,6 +1,8 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { openBattleshipWithGallery } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 async function expectContained(outer: Locator, inner: Locator) {
   const box = (await outer.boundingBox())!
   // Measure projected geometry without the SVG stroke. The drawing rounds vertices to 0.25 units.

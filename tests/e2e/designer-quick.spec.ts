@@ -2,6 +2,8 @@ import type { SavedDesignerState } from '../../src/designer/types'
 import { test, expect } from '@playwright/test'
 import { skipOpening, openDesigner, openFundedDesigner, purchaseAndDeploy, selectHull, openPartShortcuts } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('all prototypes show their class batteries and shared machinery', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('battleship-campaign-v1', JSON.stringify({ shipClass: 'battleship', unlocked: 2 }))
@@ -124,7 +126,6 @@ test('quick design equips a contact mine before the submarine stage and deploys 
   await page.getByRole('button', { name: '触発機雷を1基追加' }).click()
   await expect(page.getByRole('button', { name: '兵装スロット6 触発機雷敷設魚雷' })).toBeVisible()
   await purchaseAndDeploy(page)
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await page.keyboard.press('Space')
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-mine-slot', '6', { timeout: 15000 })
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-depth5', 'ready')
@@ -311,7 +312,6 @@ test('おまかせ restores propulsion on the selected hull in one undoable edit
   // No new armaments to buy when only the machinery changes.
   await page.getByRole('button', { name: '出撃', exact: true }).click()
   await skipOpening(page)
-  await expect(page.locator('.dock-transition')).toHaveCount(0)
   await expect(page.locator('.sd-root')).toHaveCount(0)
   const saved = await page.evaluate(() => (JSON.parse(localStorage.getItem('battleship-freeform-designer-v1')!) as SavedDesignerState).design)
   await page.keyboard.press('Space')

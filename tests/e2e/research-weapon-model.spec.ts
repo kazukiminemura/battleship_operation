@@ -1,6 +1,8 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { openPort } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('inspect and rotate locked weapons without developing them or closing the tree', async ({ page }) => {
   test.setTimeout(60000)
   const errors: string[] = []

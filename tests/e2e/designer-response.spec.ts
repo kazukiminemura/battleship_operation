@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { openBattleshipWithGallery } from './designer-helpers'
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
 test('battleship grid response when selecting, previewing and moving the forward gun', async ({ page }) => {
   test.setTimeout(120000)
   await page.setViewportSize({ width: 1440, height: 960 })

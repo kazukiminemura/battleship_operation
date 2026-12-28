@@ -33,10 +33,15 @@ export async function expectPlacementColor(tiles: Locator, color: keyof typeof m
   }, mapColors[color])).toBeNull()
 }
 
-export async function openPort(page: Page, shipClass?: 'cruiser' | 'battleship'): Promise<void> {
-  if (shipClass) await page.addInitScript(type => {
-    localStorage.setItem('battleship-campaign-v1', JSON.stringify({ shipClass: type }))
-  }, shipClass)
+// Seed before the first navigation. Later visits must load the progress saved by the game.
+export async function seedCampaign(page: Page, campaign: Record<string, unknown>) {
+  await page.addInitScript(initial => {
+    const key = 'battleship-campaign-v1'
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, initial)
+  }, JSON.stringify(campaign))
+}
+
+export async function openTitle(page: Page) {
   await page.addInitScript(() => {
     const draw = CanvasRenderingContext2D.prototype.fillText
     CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
@@ -49,6 +54,12 @@ export async function openPort(page: Page, shipClass?: 'cruiser' | 'battleship')
   await expect(canvas).toBeVisible()
   // The start screen publishes its スタート region on the first rendered frame.
   await expect(canvas).toHaveAttribute('data-start-ready', 'true')
+  return canvas
+}
+
+export async function openPort(page: Page, shipClass?: 'cruiser' | 'battleship'): Promise<void> {
+  if (shipClass) await seedCampaign(page, { shipClass })
+  const canvas = await openTitle(page)
   const box = await canvas.boundingBox()
   if (!box) throw new Error('Start canvas has no bounds')
   await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.67)
@@ -73,9 +84,7 @@ export async function openDesigner(page: Page, shipClass?: 'cruiser' | 'battlesh
 }
 
 export async function openFundedDesigner(page: Page, shipClass = 'destroyer') {
-  await page.addInitScript(shipClass => {
-    localStorage.setItem('battleship-campaign-v1', JSON.stringify({ shipClass, credits: 50000 }))
-  }, shipClass)
+  await seedCampaign(page, { shipClass, credits: 50000 })
   await openDesigner(page)
 }
 
