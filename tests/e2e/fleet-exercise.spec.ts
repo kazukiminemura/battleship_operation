@@ -1,6 +1,16 @@
 import { expect, test } from '@playwright/test'
 
 test('the wave cannon can be selected and fired manually from the first exercise slot', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer?.duration === 7) {
+        const key = (args[1] ?? 0) >= 1.2 ? 'waveReleaseSound' : 'waveChargeSound'
+        document.body.dataset[key] = 'true'
+      }
+      start.apply(this, args)
+    }
+  })
   const renderer = page.waitForResponse(response => new URL(response.url()).pathname === '/src/game/rendering/canvas.ts')
   await page.goto('/')
   await page.getByRole('button', { name: '艦隊演習' }).click()
@@ -36,6 +46,8 @@ test('the wave cannon can be selected and fired manually from the first exercise
   await expect(body).toHaveAttribute('data-wave-charging', 'true', { timeout: 10000 })
   await expect(body).toHaveAttribute('data-wave-fired', 'true', { timeout: 10000 })
   await expect(body).toHaveAttribute('data-wave-beam', 'true')
+  await expect(body).toHaveAttribute('data-wave-charge-sound', 'true')
+  await expect(body).toHaveAttribute('data-wave-release-sound', 'true')
   expect(await body.getAttribute('data-wave-drift')).toBeNull()
   await expect(body).toHaveAttribute('data-wave-ammo', '143')
 })

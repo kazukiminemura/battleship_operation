@@ -90,6 +90,32 @@ async function withSamples(samples: Record<string, { duration: number }>) {
 }
 
 describe('SoundSystem mix and playback lifecycle', () => {
+  it('tracks wave charge speed and cancellation and releases only on the firing event', async () => {
+    const sample = { duration: 7 }
+    const { sound, ctx } = await withSamples({ 'wave-cannon.wav': sample })
+    const sources = vi.spyOn(ctx, 'createBufferSource')
+    const ship = { weapons: [{ waveCharge: { startedAt: 10, fireAt: 46 } }] } as import('../../src/game/simulation/types').ShipEntity
+    sound.syncWaveCharge(ship, 10, 1)
+    sound.syncWaveCharge(ship, 11, 1)
+    expect(sources).toHaveBeenCalledTimes(1)
+    const first = sources.mock.results[0]!.value
+    expect(first.start).toHaveBeenCalledWith(0, 0)
+    expect(first.stop).toHaveBeenCalledWith(1.2)
+    sound.syncWaveCharge(ship, 28, 2)
+    expect(first.stop).toHaveBeenLastCalledWith()
+    const resumed = sources.mock.results[1]!.value
+    expect(resumed.playbackRate.value).toBe(2)
+    expect(resumed.start.mock.calls[0][1]).toBeCloseTo(.6)
+    expect(resumed.stop.mock.calls[0][0]).toBeCloseTo(.3)
+    sound.syncWaveCharge(undefined, 29, 2)
+    expect(resumed.stop).toHaveBeenLastCalledWith()
+    expect(sources).toHaveBeenCalledTimes(2)
+    sound.processEvents([{ ...fired(46), sourceId: 'ship.player', weaponId: 'weapon.gun.wave', salvoCount: 3 }], 46)
+    expect(sources).toHaveBeenCalledTimes(3)
+    expect(sources.mock.results[2]!.value.buffer).toBe(sample)
+    expect(sources.mock.results[2]!.value.start).toHaveBeenCalledWith(0, 1.2)
+  })
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
     Music.all = []
@@ -307,6 +333,24 @@ describe('SoundSystem mix and playback lifecycle', () => {
     }
   })
 
+  it('mixes decoded recoil into cached pulses without filling their silent gaps', async () => {
+    const layer = { duration: 1.5, getChannelData: () => new Float32Array(72000).fill(.45) }
+    const { sound, ctx } = await withSamples({ 'recoil.wav': layer })
+    ctx.sampleRate = 48000
+    const sources = vi.spyOn(ctx, 'createBufferSource')
+    for (const tick of [1, 2]) {
+      sound.processEvents([{ ...fired(tick), weaponId: 'weapon.gun.laser', salvoCount: 1 }], tick)
+    }
+    expect(sources).toHaveBeenCalledTimes(2)
+    const pulse = sources.mock.results[0]!.value.buffer
+    expect(sources.mock.results[1]!.value.buffer).toBe(pulse)
+    const data = pulse.getChannelData(0) as Float32Array
+    for (let start = 0; start < data.length; start += 4800) {
+      expect(data[start]).toBeGreaterThan(.25)
+      expect(data.slice(start + 4080, start + 4800).every(x => x === 0)).toBe(true)
+    }
+  })
+
   it('reuses distinct energy shots, bounds salvos and frees short voices during rapid fire', () => {
     const sound = new SoundSystem()
     const ctx = sound.getAudioContext() as unknown as Context
@@ -318,14 +362,24 @@ describe('SoundSystem mix and playback lifecycle', () => {
     fire(1, 'weapon.gun.railgun', 7)
     expect(sources).toHaveReturnedTimes(3)
     expect(sources.mock.results[1]!.value.start).toHaveBeenCalledWith(.039)
-    fire(2, 'weapon.gun.laser')
+    fire(2, 'weapon.gun.laser.krypton')
+    expect(sources.mock.results[3]!.value.buffer.duration).toBeCloseTo(1.72)
     fire(3, 'weapon.aa.pulse-laser.ii')
-    expect(buffers).toHaveBeenCalledTimes(2)
-    expect(sources.mock.results[4]!.value.playbackRate.value).toBeGreaterThan(1)
+    const pulse = sources.mock.results[4]!.value
+    expect(pulse.start).toHaveBeenCalledWith(0, 0, .2)
+    expect(buffers).toHaveBeenCalledTimes(3)
+    const samples = pulse.buffer.getChannelData(0) as Float32Array
+    for (let offset = 0; offset < samples.length; offset += 4800) {
+      expect(samples.slice(offset, offset + 4080).some(x => Math.abs(x) > .3)).toBe(true)
+      expect(samples.slice(offset + 4080, offset + 4800).every(x => x === 0)).toBe(true)
+    }
     ctx.currentTime = .42
-    fire(4, 'weapon.gun.laser')
+    fire(4, 'weapon.gun.laser', 3)
+    expect(sources.mock.results[5]!.value.buffer).toBe(pulse.buffer)
+    expect(sources.mock.results[5]!.value.start).toHaveBeenCalledWith(.42, 0, .4)
     expect(ctx.panners[0]!.disconnect).not.toHaveBeenCalled()
-    expect(ctx.panners[1]!.disconnect).toHaveBeenCalledOnce()
+    expect(ctx.panners[1]!.disconnect).not.toHaveBeenCalled()
+    expect(ctx.panners[2]!.disconnect).toHaveBeenCalledOnce()
     sound.setPaused(true)
     fire(5, 'weapon.gun.railgun')
     expect(sources).toHaveReturnedTimes(6)

@@ -7,8 +7,12 @@ import { BgmPlayer } from './bgm-player'
 import { CombatSamples, type LaunchSample } from './combat-samples'
 import { filteredNoise, pulseTone, sineDecay, sweepTone } from './sound-synthesis'
 import { clampVolume } from './volume'
-import { traceFor } from '../data/extended-weapons'
-import type { CombatEvent, WeaponType } from '../simulation/types'
+import { WaveCannonAudio } from './wave-cannon'
+import recoilUrl from '../../assets/audio/energy/recoil.wav?url'
+import torrentUrl from '../../assets/audio/energy/torrent.wav?url'
+import waveUrl from '../../assets/audio/energy/wave-cannon.wav?url'
+import { traceFor, WAVE_CANNON_ID } from '../data/extended-weapons'
+import type { CombatEvent, ShipEntity, WeaponType } from '../simulation/types'
 import dockCloseUrl from '../../assets/audio/ui/dock-close.wav?url'
 import dockOpenUrl from '../../assets/audio/ui/dock-open.wav?url'
 import buttonUrl from '../../assets/audio/ui/bridge-switch.wav?url'
@@ -20,6 +24,8 @@ export class SoundSystem {
   private actx: AudioContext | null = null
   private bus: DynamicsCompressorNode | null = null
   private energyBuffers: Partial<Record<EnergyShot, AudioBuffer>> = {}
+  private readonly energyLayers: Partial<Record<EnergyShot, AudioBuffer>> = {}
+  private readonly wave = new WaveCannonAudio()
   private blastBuffer?: AudioBuffer
   private lastProcessedTick = -1
   private readonly music = new BgmPlayer()
@@ -36,6 +42,7 @@ export class SoundSystem {
   private effectsVolume = 0.8
 
   reset(): void {
+    this.wave.stop()
     this.lastProcessedTick = -1
     for (const voice of this.activeEvents) {
       voice.node.disconnect()
@@ -85,6 +92,7 @@ export class SoundSystem {
 
   setPaused(paused: boolean): void {
     if (this.paused === paused) return
+    if (paused) this.wave.stop()
     this.paused = paused
     this.updateEffectsVolume()
     this.music.setPaused(paused)
@@ -110,6 +118,11 @@ export class SoundSystem {
   getEffectsDestination(): AudioNode {
     this.getCtx()
     return this.effectsGain!
+  }
+
+  syncWaveCharge(ship: ShipEntity | undefined, tick: number, speed: number) {
+    if (this.paused || !ship || !this.actx || this.actx.state !== 'running') return this.wave.stop()
+    this.wave.sync(this.actx, this.getEffectsDestination(), ship, tick, speed)
   }
 
   processEvents(events: CombatEvent[], currentTick: number, listener?: { x: number, y: number }): void {
@@ -358,6 +371,10 @@ export class SoundSystem {
     return ctx
   }
 
+  private energyShot(ctx: AudioContext, kind: EnergyShot) {
+    return this.energyBuffers[kind] ??= energyBuffer(ctx, kind, this.energyLayers[kind])
+  }
+
   private getCtx(): AudioContext {
     if (!this.actx) {
       this.actx = new AudioContext()
@@ -373,17 +390,33 @@ export class SoundSystem {
       this.effectsGain.gain.value = this.paused ? 0 : this.effectsVolume
       this.effectsGain.connect(this.bus)
       const context = this.actx
-      // Prepare the longest synthesized shot off the first salvo's frame.
+      // Keep the two synthesis passes on separate idle callbacks.
       globalThis.requestIdleCallback?.(() => {
-        this.energyBuffers.railgun ??= energyBuffer(context, 'railgun')
+        this.energyShot(context, 'railgun')
+        globalThis.requestIdleCallback?.(() => {
+          this.energyShot(context, 'laser')
+        })
       })
-      const loadUi = (url: string) => fetch(url)
+      const loadClip = (url: string) => fetch(url)
         .then(response => response.arrayBuffer())
         .then(data => context.decodeAudioData(data))
         .catch(() => null)
-      this.buttonBuffer = loadUi(buttonUrl)
-      void loadUi(dockCloseUrl).then(buffer => { if (buffer) this.dockBuffers.close = buffer })
-      void loadUi(dockOpenUrl).then(buffer => { if (buffer) this.dockBuffers.open = buffer })
+      const prepareLayer = (url: string, kinds: EnergyShot[]) => {
+        void loadClip(url).then(layer => {
+          if (!layer) return
+          for (const kind of kinds) {
+            this.energyLayers[kind] = layer
+            delete this.energyBuffers[kind]
+            globalThis.requestIdleCallback?.(() => this.energyShot(context, kind))
+          }
+        })
+      }
+      prepareLayer(recoilUrl, ['railgun', 'pulse'])
+      prepareLayer(torrentUrl, ['laser'])
+      void loadClip(waveUrl).then(buffer => { if (buffer) this.wave.buffer = buffer })
+      this.buttonBuffer = loadClip(buttonUrl)
+      void loadClip(dockCloseUrl).then(buffer => { if (buffer) this.dockBuffers.close = buffer })
+      void loadClip(dockOpenUrl).then(buffer => { if (buffer) this.dockBuffers.open = buffer })
       this.samples = new CombatSamples(context)
     }
     return this.actx
@@ -413,9 +446,18 @@ export class SoundSystem {
     const dst = this.dest()
     const now = ctx.currentTime
 
+    if (weaponId === WAVE_CANNON_ID) {
+      const end = this.wave.fire(ctx, dst)
+      if (end !== undefined) return end
+      // A slow or unavailable asset must not turn the shot into a powder gun.
+      sineDecay(ctx, dst, now, 49, .62, .005, 2.6)
+      sweepTone(ctx, dst, now, 1750, 112, 1.5, .2)
+      return now + 2.6
+    }
     if (type === 'railgun' || (type === 'laser' && traceFor(weaponId) !== 'rail')) {
-      const buffer = this.energyBuffers[type] ??= energyBuffer(ctx, type)
-      return playEnergyShot(ctx, dst, buffer, type, weaponId, salvoCount)
+      const kind = weaponId === 'weapon.gun.laser' || weaponId.startsWith('weapon.aa.pulse-laser') ? 'pulse' : type
+      const buffer = this.energyShot(ctx, kind)
+      return playEnergyShot(ctx, dst, buffer, kind, weaponId, salvoCount)
     }
     if (traceFor(weaponId) === 'rail') {
       sweepTone(ctx, dst, now, 2300, 110, .16, .16)

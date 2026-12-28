@@ -622,7 +622,9 @@ function main(): void {
       renderer.recordEffects(state)
       // Consume every tick, including the final mission event, before the next render.
       const listener = state.entities.get('ship.player')
-      sound.processEvents(state.eventLog, state.tick, listener && isShip(listener) ? listener.pos : undefined)
+      const flagship = listener && isShip(listener) ? listener : undefined
+      sound.syncWaveCharge(flagship, state.tick, battleSpeed)
+      sound.processEvents(state.eventLog, state.tick, flagship?.pos)
       navigator.update(state)
       const music = musicDirector.update(state)
       bossAlert.update(state, music === 'bossBattle')
