@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createDebugState, createInitialState, STATIC_DATA } from '../../src/game/data/masterdata'
 import { hullTouchesLand } from '../../src/game/simulation/shore-contact'
+import { generateAutoPilotCommands } from '../../src/game/simulation/ai'
 import { movementScale, stepCollisions, stepMovement } from '../../src/game/simulation/movement'
 import { shipContact, shipContactDimensions } from '../../src/game/simulation/ship-contact'
 import type { CombatState, MapObstacle, ShipEntity } from '../../src/game/simulation/types'
@@ -22,6 +23,27 @@ function scenario(land: MapObstacle, ...ships: ShipEntity[]): CombatState {
 }
 
 describe('shore contact along the hull', () => {
+  it('backs away from a cape only when there is water behind the ship on the chart', () => {
+    for (const x of [0, 1000]) {
+      const ship = vessel(x, 0, 0)
+      ship.autoPilot = true
+      const state = scenario({ id: 'cape', x: x + length / 2 + beam / 2 + 4, y: 5000, rx: 1, ry: 20 }, ship)
+      state.extraction = { target: { x, y: 8000, z: 0 }, startedTick: 0 }
+      const move = generateAutoPilotCommands(state).find(c => c.type === 'move')
+      expect(move?.value).toBe((x === 0 ? .3 : -.3) * ship.maxSpeed)
+    }
+  })
+
+  it('keeps sailing parallel when residual rudder would swing the stern into land', () => {
+    const ship = vessel(5000 - beam / 2 - 3.01, Math.PI / 2, player.maxSpeed)
+    ship.rudder = ship.turnRate
+    expect(hullTouchesLand(ship, ship.pos.x, ship.pos.y, [coast])).toBe(false)
+    const next = stepMovement(scenario(coast, ship)).entities.get(ship.id) as ShipEntity
+    expect(next.angle).toBe(ship.angle)
+    expect(next.pos.y).toBeGreaterThan(ship.pos.y)
+    expect(next.rudder).toBeLessThan(ship.turnRate)
+  })
+
   it('spawns the entire fleet clear of every stage coastline, including the debug map', () => {
     const stages = STATIC_DATA.stages.map(stage => createInitialState('battleship', stage.stage))
     for (const state of [...stages, createDebugState()]) {

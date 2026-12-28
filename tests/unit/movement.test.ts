@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  stepMovement, applySpeedUpCommand, applySpeedDownCommand,
+  stepMovement, stepMovementAndCollisions, applySpeedUpCommand, applySpeedDownCommand,
   applyMoveCommand, applyRotateCommand, isOnLand, WORLD_SIZE,
 } from '../../src/game/simulation/movement'
 import type { CombatState, ShipEntity, Metrics, SpeedLevel } from '../../src/game/simulation/types'
@@ -187,16 +187,44 @@ describe('applyMoveCommand (AI use)', () => {
   })
 })
 
-describe('applyRotateCommand', () => {
-  it('updates angle', () => {
-    const ship = makeShip({ angle: 0, turnRate: 0.04 })
-    const cmd = { tick: 0, actorId: ship.id, type: 'rotate' as const, value: 0.04 }
-    expect(applyRotateCommand(ship, cmd).angle).toBeCloseTo(0.04)
+describe('ship steering', () => {
+  function advance(ship: ShipEntity, value = 0) {
+    const ordered = value ? applyRotateCommand(ship, { tick: 0, actorId: ship.id, type: 'rotate', value }) : ship
+    return stepMovement(makeState([ordered])).entities.get(ship.id) as ShipEntity
+  }
+
+  it('cannot pivot at rest, and loses steering authority as speed drops', () => {
+    function turn(speed: number) {
+      let ship = makeShip({ speed, targetSpeed: speed })
+      for (let i = 0; i < 10; i++) ship = advance(ship, 1)
+      return ship.angle
+    }
+    expect(turn(0)).toBe(0)
+    expect(turn(1)).toBeGreaterThan(0)
+    expect(turn(1)).toBeLessThan(turn(5))
+    expect(turn(-1)).toBeCloseTo(turn(1))
   })
 
-  it('clamps to turnRate', () => {
-    const ship = makeShip({ angle: 0, turnRate: 0.04 })
-    const cmd = { tick: 0, actorId: ship.id, type: 'rotate' as const, value: 999 }
-    expect(applyRotateCommand(ship, cmd).angle).toBeCloseTo(0.04)
+  it('builds up to the design limit, countersteers gradually and settles after release', () => {
+    let ship = makeShip({ speed: 5, targetSpeed: 5 })
+    const first = advance(ship, 999)
+    expect(first.angle).toBeGreaterThan(0)
+    expect(first.angle).toBeLessThan(ship.turnRate)
+    for (let i = 0; i < 8; i++) ship = advance(ship, 999)
+    expect(advance(ship, 999).angle - ship.angle).toBeCloseTo(ship.turnRate)
+    const counter = advance(ship, -1)
+    expect(counter.angle).toBeGreaterThan(ship.angle)
+    expect(counter.angle - ship.angle).toBeLessThan(ship.turnRate)
+    for (let i = 0; i < 15; i++) ship = advance(ship, -1)
+    expect(advance(ship).angle).toBeLessThan(ship.angle)
+    for (let i = 0; i < 8; i++) ship = advance(ship)
+    expect(advance(ship).angle).toBe(ship.angle)
+  })
+
+  it('integrates the helm once across collision substeps', () => {
+    const ship = makeShip({ speed: 5, targetSpeed: 5, helm: .04 })
+    const fast = makeShip({ id: 'fast', speed: 50, maxSpeed: 50, pos: { x: 3000, y: 3000, z: 0 } })
+    const split = stepMovementAndCollisions(makeState([ship, fast])).entities.get(ship.id) as ShipEntity
+    expect(split.angle).toBe(advance(ship).angle)
   })
 })

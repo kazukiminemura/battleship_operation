@@ -68,6 +68,8 @@ export interface ShipEntity {
   speedLevel: SpeedLevel
   maxSpeed: number
   turnRate: number
+  helm?: number        // requested turn this tick (radians)
+  rudder?: number      // actual turn at cruise speed (radians per tick)
   detectionRange: number  // visual detection radius in world units
   weapons: WeaponState[]
   armor: number

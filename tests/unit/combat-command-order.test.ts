@@ -7,10 +7,11 @@ import { shipContactDimensions } from '../../src/game/simulation/ship-contact'
 import type { ShipEntity } from '../../src/game/simulation/types'
 import { fireWeaponAtSlot } from '../../src/game/simulation/weapons'
 
-it('fires at the intermediate heading and preserves the input when steering again', () => {
+it('fires at the actual heading and applies the helm once even with repeated input', () => {
   const state = createInitialState()
   const ship = state.entities.get('ship.player') as ShipEntity
   ship.autoPilot = false
+  ship.speed = ship.maxSpeed
   for (const weapon of ship.weapons) weapon.autoFire = false
   const before = structuredClone(state)
   const target = { x: ship.pos.x, y: ship.pos.y - 1200, z: 0 }
@@ -22,15 +23,14 @@ it('fires at the intermediate heading and preserves the input when steering agai
   ], createRngStreams(12345), STATIC_DATA)
 
   expect(state).toEqual(before)
-  const rotated = structuredClone(state)
-  const intermediate = rotated.entities.get(ship.id) as ShipEntity
-  intermediate.angle += turn.value
-  const shot = fireWeaponAtSlot(rotated, ship.id, 0, target, createRngStreams(12345).combat)
+  const shot = fireWeaponAtSlot(state, ship.id, 0, target, createRngStreams(12345).combat)
   const fired = next.eventLog.find(e => e.type === 'weapon.fired' && e.sourceId === ship.id)
   expect(fired?.position).toBeDefined()
   expect(fired?.position).toEqual(shot.eventLog[0]?.position)
   const after = next.entities.get(ship.id) as ShipEntity
-  expect(after.angle).toBeCloseTo(ship.angle + 2 * turn.value)
+  const once = combatStep(state, [turn], createRngStreams(12345), STATIC_DATA)
+  expect(after.angle).toBeGreaterThan(ship.angle)
+  expect(after.angle).toEqual((once.entities.get(ship.id) as ShipEntity).angle)
   expect(after.weapons[0]!.ammo).toBe(ship.weapons[0]!.ammo - fired!.salvoCount!)
 })
 

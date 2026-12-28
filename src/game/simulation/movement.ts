@@ -1,6 +1,6 @@
 import { drillAttack } from './drill-contact'
 import { addWeaponTotal } from './weapon-metrics'
-import { clearShore, hullTouchesLand } from './shore-contact'
+import { clearShore, courseBlocked, hullTouchesLand } from './shore-contact'
 import { isSubmerged } from './anti-submarine'
 import { availableSpeed } from './damage-control'
 import type { CombatState, ShipEntity, Command, MapObstacle, SpeedLevel, CombatEvent } from './types'
@@ -46,7 +46,24 @@ export const SPEED_LEVEL_LABEL: Record<SpeedLevel, string> = {
 // acceleration toward targetSpeed per tick
 const ACCEL_RATE = 0.11
 
-export function stepMovement(state: CombatState, dt = 1): CombatState {
+// Six fixed ticks (0.2 s) from neutral to hard over. Reverse keeps the
+// controls relative to the bow, with the same loss of steerage at low speed.
+const HELM_TICKS = 6
+
+function stepHelm(ship: ShipEntity, islands: readonly MapObstacle[]): ShipEntity {
+  if (!ship.helm && !ship.rudder) return ship
+  const current = ship.rudder ?? 0
+  const target = ship.helm ?? 0
+  const limit = ship.turnRate / HELM_TICKS
+  const rudder = Math.abs(target - current) <= limit ? target : current + Math.sign(target - current) * limit
+  const cruise = ship.maxSpeed * SPEED_LEVEL_TARGET_RATIO.cruise
+  const authority = cruise > 0 ? Math.min(1, Math.abs(ship.speed) / cruise) : 0
+  const angle = ship.angle + rudder * authority
+  const blocked = angle !== ship.angle && islands.length > 0 && courseBlocked(ship, angle, 0, islands)
+  return { ...ship, helm: 0, rudder, angle: blocked ? ship.angle : angle }
+}
+
+export function stepMovement(state: CombatState, dt = 1, startTick = true): CombatState {
   const entities = new Map(state.entities)
   const scale = movementScale(state)
   const baseAcceleration = isOpeningChart(state) ? .045 : ACCEL_RATE
@@ -54,7 +71,7 @@ export function stepMovement(state: CombatState, dt = 1): CombatState {
   for (const [id, entity] of entities) {
     if (entity.kind !== 'ship' || entity.destroyed) continue
 
-    const ship = entity as ShipEntity
+    const ship = startTick ? stepHelm(entity, state.mapObstacles) : entity
 
     // accelerate speed toward targetSpeed
     const limit = availableSpeed(ship)
@@ -65,10 +82,10 @@ export function stepMovement(state: CombatState, dt = 1): CombatState {
     // Integrate acceleration exactly so another ship's substep count cannot alter this ship's motion.
     const acceleratingFor = Math.min(dt, Math.abs(diff) / acceleration)
     const distance = ship.speed * acceleratingFor + Math.sign(diff) * acceleration * acceleratingFor ** 2 / 2 + newSpeed * (dt - acceleratingFor)
-    let px = ship.pos.x + Math.cos(ship.angle) * distance * scale
-    let py = ship.pos.y + Math.sin(ship.angle) * distance * scale
+    const cos = Math.cos(ship.angle), sin = Math.sin(ship.angle)
+    let px = ship.pos.x + cos * distance * scale
+    let py = ship.pos.y + sin * distance * scale
     let finalSpeed = newSpeed
-    let finalTargetSpeed = ship.targetSpeed
 
     if (px < 0)          { px = 0;          finalSpeed = 0 }
     if (px > WORLD_SIZE) { px = WORLD_SIZE;  finalSpeed = 0 }
@@ -85,8 +102,7 @@ export function stepMovement(state: CombatState, dt = 1): CombatState {
     entities.set(id, {
       ...ship,
       speed: finalSpeed,
-      targetSpeed: finalTargetSpeed,
-      vel: { x: Math.cos(ship.angle) * finalSpeed * scale, y: Math.sin(ship.angle) * finalSpeed * scale, z: 0 },
+      vel: { x: cos * finalSpeed * scale, y: sin * finalSpeed * scale, z: 0 },
       pos: { x: px, y: py, z: 0 },
     })
   }
@@ -124,9 +140,7 @@ export function applySpeedDownCommand(ship: ShipEntity): ShipEntity {
 export function applyRotateCommand(ship: ShipEntity, cmd: Command): ShipEntity {
   if (cmd.type !== 'rotate') return ship
   const delta = cmd.value ?? 0
-  const clamped = Math.max(-ship.turnRate, Math.min(ship.turnRate, delta))
-  const angle = ship.angle + clamped
-  return { ...ship, angle }
+  return { ...ship, helm: Math.max(-ship.turnRate, Math.min(ship.turnRate, delta)) }
 }
 
 export function applyMoveCommand(ship: ShipEntity, cmd: Command): ShipEntity {
@@ -270,7 +284,7 @@ export function stepMovementAndCollisions(state: CombatState): CombatState {
   const beam = Math.min(Infinity, ...ships.map(s => shipContactDimensions(s).beam))
   const steps = Math.max(1, Math.ceil(speed * 2 / Math.max(4, beam * .45)))
   let next = state
-  for (let i = 0; i < steps; i++) next = stepCollisions(stepMovement(next, 1 / steps))
+  for (let i = 0; i < steps; i++) next = stepCollisions(stepMovement(next, 1 / steps, i === 0))
   return next
 }
 

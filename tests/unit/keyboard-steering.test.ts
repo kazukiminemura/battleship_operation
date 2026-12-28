@@ -47,14 +47,15 @@ describe('keyboard helm takeover', () => {
     const { input, key } = setup()
     const state = createInitialState('battleship')
     const player = state.entities.get('ship.player') as ShipEntity
-    state.entities.set(player.id, { ...player, autoPilot: true })
+    state.entities.set(player.id, { ...player, autoPilot: true, speed: player.maxSpeed })
     expect(key('keydown', code).defaultPrevented).toBe(true)
     const rng = createRngStreams(12345)
     const next = combatStep(state, input.pollCommands(1), rng, STATIC_DATA)
     const turned = next.entities.get(player.id) as ShipEntity
     expect(turned.autoPilot).toBe(false)
-    const step = Math.min(0.04, player.turnRate)
-    expect(turned.angle - player.angle).toBeCloseTo(code === 'ArrowLeft' ? -step : step)
+    const step = (turned.angle - player.angle) * (code === 'ArrowLeft' ? -1 : 1)
+    expect(step).toBeGreaterThan(0)
+    expect(step).toBeLessThan(Math.min(0.04, player.turnRate))
     expect(input.pollCommands(2)).toHaveLength(1)
     key('keyup', code)
     expect(input.pollCommands(3)).toEqual([])

@@ -297,30 +297,19 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
   // evasion, including during entry and time-limited raids.
   const course = coastalWaypoint(ship.pos, target, state.mapObstacles, ship)
   const bearing = Math.atan2(course.y - ship.pos.y, course.x - ship.pos.x)
+  const angleDiff = normalizeAngle(bearing - ship.angle)
   const avoidance = shipCollisionAvoidance(ship, state)
   const desired = avoidance ? ship.angle + avoidance.steer * ship.turnRate : bearing
-  // A cape beside the bow can block the normal turning circle. Back away until
-  // the helm can swing, then pivot before accelerating into the new channel.
-  if ((exit || (course !== target && Math.abs(ship.speed) < .5)) && Math.abs(normalizeAngle(bearing - ship.angle)) > .35) {
-    const turn = Math.sign(normalizeAngle(bearing - ship.angle)) * ship.turnRate
-    if (courseBlocked(ship, ship.angle + turn, 0, state.mapObstacles)) {
-      // A reef beside the stern blocks both a pivot and backing away.
-      // Move the bow ahead until the stern has room to swing clear.
-      if (exit && courseBlocked(ship, ship.angle, -1, state.mapObstacles)) {
-        return [{ tick, actorId, type: 'move', value: .3 * ship.maxSpeed }]
-      }
-      return [{ tick, actorId, type: 'move', value: -.3 * ship.maxSpeed }]
-    }
-    return [{ tick, actorId, type: 'rotate', value: turn }, { tick, actorId, type: 'stop' }]
-  }
-  const maneuver = coastalManeuver(ship, state, desired) ?? avoidance
+  const tightTurn = (exit || (course !== target && Math.abs(ship.speed) < .5)) && Math.abs(angleDiff) > .35
+  const maneuver = tightTurn
+    ? turnInChannel(ship, state, Math.sign(angleDiff))
+    : coastalManeuver(ship, state, desired) ?? avoidance
   if (maneuver) {
     if (maneuver.steer) cmds.push({ tick, actorId, type: 'rotate', value: maneuver.steer * ship.turnRate })
     cmds.push({ tick, actorId, type: 'move', value: ship.maxSpeed * maneuver.speedFactor })
     return cmds
   }
 
-  const angleDiff = normalizeAngle(bearing - ship.angle)
   if (Math.abs(angleDiff) > 0.05) {
     cmds.push({ tick, actorId, type: 'rotate', value: Math.sign(angleDiff) * ship.turnRate })
   }
@@ -330,6 +319,21 @@ export function generateAutoPilotCommands(state: CombatState): Command[] {
   cmds.push({ tick, actorId, type: 'move', value: cruiseSpeed * factor })
 
   return cmds
+}
+
+function insideChart(ship: ShipEntity, distance: number) {
+  const x = ship.pos.x + Math.cos(ship.angle) * distance
+  const y = ship.pos.y + Math.sin(ship.angle) * distance
+  return x >= 0 && x <= WORLD_SIZE && y >= 0 && y <= WORLD_SIZE
+}
+
+// Keep steerage through tight turns. Back out only if the stern has room.
+function turnInChannel(ship: ShipEntity, state: CombatState, steer: number) {
+  const { beam } = shipContactDimensions(ship)
+  const blocked = !insideChart(ship, beam) ||
+    courseBlocked(ship, ship.angle + steer * ship.turnRate, beam, state.mapObstacles)
+  const reverse = blocked && insideChart(ship, -1) && !courseBlocked(ship, ship.angle, -1, state.mapObstacles)
+  return { steer, speedFactor: reverse ? -.3 : .3 }
 }
 
 function coastalManeuver(ship: ShipEntity, state: CombatState, desired: number) {
@@ -345,10 +349,7 @@ function coastalManeuver(ship: ShipEntity, state: CombatState, desired: number) 
     return { steer: 0, speedFactor: .7 }
   }
 
-  const sternX = ship.pos.x - Math.cos(ship.angle) * beam
-  const sternY = ship.pos.y - Math.sin(ship.angle) * beam
-  const canReverse = sternX >= 0 && sternX <= WORLD_SIZE && sternY >= 0 && sternY <= WORLD_SIZE &&
-    !courseBlocked(ship, ship.angle, -beam, islands)
+  const canReverse = insideChart(ship, -beam) && !courseBlocked(ship, ship.angle, -beam, islands)
   // Use a wider release threshold so forward/reverse cannot alternate at the bow.
   if (canReverse && ship.speedLevel === 'reverse' && courseBlocked(ship, ship.angle, turnRadius * .6 + beam, islands)) {
     return { steer: 0, speedFactor: -.3 }

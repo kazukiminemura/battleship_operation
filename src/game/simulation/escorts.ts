@@ -52,7 +52,8 @@ export function escortCommands(state: CombatState): Command[] {
     const turn = (shore || avoidance?.steer || 0) * ship.turnRate || Math.atan2(Math.sin(delta), Math.cos(delta))
     const actorId = ship.id, tick = state.tick
     if (Math.abs(turn) > .01) commands.push({ tick, actorId, type: 'rotate', value: turn })
-    const factor = shore ? .3 : avoidance?.speedFactor ?? Math.max(0, Math.cos(delta))
+    // Keep way on while turning back toward a station behind the ship.
+    const factor = shore ? .3 : avoidance?.speedFactor ?? Math.max(.3, Math.cos(delta))
     commands.push({ tick, actorId, type: 'move', value: speed < .25 ? 0 : speed * factor })
     if (ship.weapons.some(w => w.ammo > 0 && w.cooldownTick <= 0)) {
       commands.push(...generateShipFireCommands(state, ship))

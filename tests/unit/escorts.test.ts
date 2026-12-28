@@ -28,6 +28,16 @@ function openWater(radar = false) {
 }
 
 describe('escorts', () => {
+  it('keeps way on when the torpedo escort has to turn back to its station', () => {
+    const fleet = openWater()
+    const escort = escorts(fleet)[2]!
+    escort.pos = { x: 8000, y: 5000, z: 0 }
+    escort.angle = 0
+    const orders = escortCommands(fleet).filter(c => c.actorId === escort.id)
+    expect(orders.some(c => c.type === 'rotate')).toBe(true)
+    expect(orders.find(c => c.type === 'move')?.value).toBeGreaterThan(0)
+  })
+
   it('finds nine separate water berths in every sea and ignores excess requests', () => {
     for (const { stage } of STATIC_DATA.stages) {
       const initial = createInitialState('battleship', stage)
