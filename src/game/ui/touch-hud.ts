@@ -63,19 +63,19 @@ export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, 
 
   const rush = state.rush
   const active = rush && rush.until > state.tick
-  const columns = stacked ? 5 : 9
+  const columns = stacked ? 5 : 10
   const step = (width - 6) / columns
   let index = 0
   function control(id: string, label: string, detail = '', on = false) {
-    const row = stacked && index >= 4 ? 1 : 0
-    const pitch = stacked && !row ? (width - 6) / 4 : step
-    button(id, 5 + (index - row * 4) * pitch, bar + 5 + row * 50, pitch - 4, label, detail, on)
+    const row = Math.floor(index / columns)
+    button(id, 5 + (index % columns) * step, bar + 5 + row * 50, step - 4, label, detail, on)
     index++
   }
   control('command:turn.left', '◀ 左舵')
   control('command:turn.right', '右舵 ▶')
   control('command:speed.down', '− 減速')
   control('command:speed.up', '＋ 増速')
+  control('command:weapon.previous', '‹ 前の兵装')
   control('toggle-autopilot', '操艦', ship.autoPilot ? '自動' : '手動', ship.autoPilot)
   const name = weapon?.id === WAVE_CANNON_ID ? '波動砲' : weaponLabel
   const detail = !weapon ? '未選択' : wave ? wave.label : !weapon.ammo ? '弾切れ'

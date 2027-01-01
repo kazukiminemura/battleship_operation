@@ -180,7 +180,8 @@ function main(): void {
   let restoreAutoSlot: number | undefined
   const input        = new InputAdapter(canvas, renderer, {
     onTouchTurn: () => sound.playButton(),
-    touchTurnAt: (x, y) => hud.touchTurnAt(x, y),
+    touchTurnAt: (x, y) => battleRunning() ? hud.touchTurnAt(x, y) : undefined,
+    onPinch: setCombatZoom,
     canZoomAt: onBattlefield,
     lockedAim: slot => lock.aim(state, slot),
     canFireAt: (x, y) => onBattlefield(x, y) && (!!lock.current(state) || renderer.canAimAt(x, y)),
@@ -630,7 +631,7 @@ function main(): void {
 
   // ── Game loop ─────────────────────────────────────────────────────────────
   const canAdvance = () => screens.mode === 'combat' && !paused && !document.hidden && !screens.transitioning
-  const battleRunning = () => canAdvance() && !sequence.active && state.missionResult === 'none'
+  const battleRunning = (): boolean => canAdvance() && !sequence.active && state.missionResult === 'none'
   const ticker = new FixedTicker({
     getSpeed: () => battleRunning() ? battleSpeed : 1,
     onTick: (tick) => {

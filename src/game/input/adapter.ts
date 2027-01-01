@@ -14,6 +14,7 @@ interface InputFeedback {
   onSpeedChanged?: (direction: 'up' | 'down') => void
   onZoomIn?: () => void
   onZoomOut?: () => void
+  onPinch?: (zoom: number) => void
   canZoomAt?: (x: number, y: number) => boolean
   canFireAt?: (x: number, y: number) => boolean
   onTouchTurn?: () => void
@@ -30,6 +31,9 @@ export class InputAdapter {
   private suspended = false
   private fireHeld = false
   private fireTouch: number | null = null
+  private seaTouches = new Map<number, PointerEvent>()
+  private pinch?: { distance: number; zoom: number }
+  private pendingTouch?: number
   private helmTouch: { id: number; direction: 'left' | 'right'; polled: boolean } | null = null
   private pointer: { x: number; y: number } | null = null
 
@@ -69,6 +73,9 @@ export class InputAdapter {
   }
 
   private resetInput(): void {
+    this.cancelPendingTouch()
+    this.seaTouches.clear()
+    this.pinch = undefined
     this.keys.clear()
     this.commands = []
     this.fireHeld = false
@@ -82,8 +89,52 @@ export class InputAdapter {
     return this.feedback.touchTurnAt?.(e.clientX - rect.left, e.clientY - rect.top)
   }
 
+  private cancelPendingTouch() {
+    if (this.pendingTouch !== undefined) window.clearTimeout(this.pendingTouch)
+    this.pendingTouch = undefined
+  }
+
+  private fingerDistance() {
+    const [a, b] = this.seaTouches.values()
+    return a && b ? Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)) : 1
+  }
+
+  private startSeaTouch(e: PointerEvent) {
+    this.seaTouches.set(e.pointerId, e)
+    if (this.pinch) return
+    if (this.seaTouches.size === 1) {
+      // Give the second finger time to land before firing or taking the helm.
+      this.pendingTouch = window.setTimeout(() => {
+        this.pendingTouch = undefined
+        this.pressPointer(e)
+      }, 80)
+      return
+    }
+    this.cancelPendingTouch()
+    if (this.helmTouch && this.seaTouches.has(this.helmTouch.id)) this.helmTouch = null
+    if (this.fireTouch !== null && this.seaTouches.has(this.fireTouch)) {
+      this.fireTouch = null
+      this.fireHeld = false
+      this.pointer = null
+      this.commands = this.commands.filter(c => c.type !== 'fire.slot')
+    }
+    this.pinch = { distance: this.fingerDistance(), zoom: this.renderer.getZoom() }
+  }
+
   private releasePointer(e: PointerEvent): void {
     if (e.pointerType === 'touch') {
+      const start = this.seaTouches.get(e.pointerId)
+      if (start) {
+        this.seaTouches.delete(e.pointerId)
+        if (this.pinch) {
+          if (!this.seaTouches.size) this.pinch = undefined
+          return
+        }
+        if (this.pendingTouch !== undefined) {
+          this.cancelPendingTouch()
+          if (e.type === 'pointerup') this.pressPointer(start)
+        }
+      }
       const helm = this.helmTouch
       if (helm && helm.id === e.pointerId) {
         if (!helm.polled && e.type === 'pointerup') {
@@ -156,6 +207,15 @@ export class InputAdapter {
 
     this.canvas.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch') {
+        if (this.seaTouches.has(e.pointerId)) {
+          this.seaTouches.set(e.pointerId, e)
+          if (this.pinch) {
+            if (this.seaTouches.size === 2) {
+              this.feedback.onPinch?.(this.pinch.zoom * this.fingerDistance() / this.pinch.distance)
+            }
+            return
+          }
+        }
         if (this.helmTouch && this.helmTouch.id === e.pointerId && this.turnAt(e) !== this.helmTouch.direction) {
           this.helmTouch = null
         }
@@ -172,21 +232,13 @@ export class InputAdapter {
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (this.suspended || e.button !== 0) return
-      // Each finger keeps its original role, regardless of which touched first.
-      if (e.pointerType === 'touch') {
-        const direction = this.turnAt(e)
-        if (direction) {
-          if (!this.helmTouch) this.feedback.onTouchTurn?.()
-          this.helmTouch ??= { id: e.pointerId, direction, polled: false }
-          return
+      if (e.pointerType === 'touch' && this.feedback.onPinch) {
+        const rect = this.canvas.getBoundingClientRect()
+        if (this.feedback.canZoomAt?.(e.clientX - rect.left, e.clientY - rect.top)) {
+          return this.startSeaTouch(e)
         }
-        if (this.fireHeld) return
-      } else if (e.isPrimary === false || this.fireTouch !== null) return
-      this.pointer = { x: e.clientX, y: e.clientY }
-      // Preserve a brief tap between simulation ticks.
-      if (!this.queueAim('fire.slot')) return
-      if (e.pointerType === 'touch') this.fireTouch = e.pointerId
-      this.fireHeld = true
+      }
+      this.pressPointer(e)
     })
     window.addEventListener('pointerup', e => this.releasePointer(e))
     window.addEventListener('pointercancel', e => this.releasePointer(e))
@@ -196,6 +248,22 @@ export class InputAdapter {
       this.pointer = { x: e.clientX, y: e.clientY }
       this.queueAim('fire.slot')
     })
+  }
+
+  private pressPointer(e: PointerEvent) {
+    if (e.pointerType === 'touch') {
+      const direction = this.turnAt(e)
+      if (direction) {
+        if (!this.helmTouch) this.feedback.onTouchTurn?.()
+        this.helmTouch ??= { id: e.pointerId, direction, polled: false }
+        return
+      }
+      if (this.fireHeld) return
+    } else if (e.isPrimary === false || this.fireTouch !== null) return
+    this.pointer = { x: e.clientX, y: e.clientY }
+    if (!this.queueAim('fire.slot')) return
+    if (e.pointerType === 'touch') this.fireTouch = e.pointerId
+    this.fireHeld = true
   }
 
   private weaponIndex(slot: number): number {
@@ -238,8 +306,10 @@ export class InputAdapter {
       this.feedback.onSpeedChanged?.(action === 'speed.up' ? 'up' : 'down')
     } else if (action === 'turn.left' || action === 'turn.right') {
       this.commands.push({ tick: 0, actorId: 'ship.player', type: 'rotate', value: action === 'turn.left' ? -0.12 : 0.12 })
-    } else if (action === 'weapon.next') {
-      for (let slot = this.weaponMode + 1; slot < MAX_WEAPON_SLOTS; slot++) {
+    } else if (action === 'weapon.next' || action === 'weapon.previous') {
+      const step = action === 'weapon.next' ? 1 : -1
+      const start = step < 0 && this.weaponMode < 0 ? MAX_WEAPON_SLOTS : this.weaponMode
+      for (let slot = start + step; slot >= 0 && slot < MAX_WEAPON_SLOTS; slot += step) {
         if (this.weaponIndex(slot) >= 0) return this.selectWeaponMode(slot)
       }
       this.clearWeaponSelection()

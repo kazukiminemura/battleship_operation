@@ -32,6 +32,9 @@ export class HUD {
     const id = this.clickRegions.find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)?.id
     if (id === 'command:turn.left') return 'left' as const
     if (id === 'command:turn.right') return 'right' as const
+    if (this.containsPanel(x, y)) return
+    if (x <= this.canvas.width * .25) return 'left' as const
+    if (x >= this.canvas.width * .75) return 'right' as const
   }
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly project?: Project, private readonly unproject?: Project) {
