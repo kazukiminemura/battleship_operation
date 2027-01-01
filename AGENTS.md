@@ -109,7 +109,7 @@
 
 このリポジトリでユーザーが `git commit and push` などの push を依頼した場合は、対象の変更を検証して作業ブランチに push し、`main` へのマージと `origin/main` への push まで行うのを標準とする。最後にローカルとリモートの `main` の SHA が一致することを確認する。ユーザーが作業ブランチのみへの push や PR 作成など別の反映方法を指定した場合は、その指示を優先する。
 
-`.github/workflows/deploy-pages.yml` は `main` への push で Pages 公開を起動するため、実装やコミットだけの依頼では自動で push しない。
+実装やコミットだけの依頼では自動で push しない。GitHub Pages の公開は手動実行のみとし、公開の依頼がある場合だけ `.github/workflows/deploy-pages.yml` を実行する。
 
 完了時に確認すること:
 

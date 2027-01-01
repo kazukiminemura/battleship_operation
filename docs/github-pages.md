@@ -3,8 +3,9 @@
 公開URL: https://kazukiminemura.github.io/battleship_operation/
 
 GitHubの Settings → Pages → Source は **GitHub Actions** に設定します。
-`main` へのpush時に `.github/workflows/deploy-pages.yml` がテストとビルドを実行し、
-`dist` だけを公開します。Actions画面から手動実行も可能です。
+`main` にプッシュしても自動では公開されません。
+公開するときは GitHub の Actions → Deploy game to GitHub Pages → Run workflow で
+対象ブランチを選び、手動で実行します。テストとビルドが成功すると `dist` だけを公開します。
 ソースの `main / (root)` をそのまま公開する方式ではゲームは動作しません。
 
 公開用ビルド・ローカル確認:
