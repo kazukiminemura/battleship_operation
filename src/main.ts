@@ -1,6 +1,7 @@
 import { CanvasRenderer } from './game/rendering/canvas'
 import { HUD } from './game/ui/hud'
 import { InputAdapter } from './game/input/adapter'
+import { bindTouchControls } from './game/input/touch'
 import { FixedTicker } from './game/simulation/ticker'
 import { combatStep } from './game/simulation/combat'
 import { createRngStreams } from './game/simulation/random'
@@ -359,6 +360,12 @@ function main(): void {
   }, true)
 
   // ── Game loop ─────────────────────────────────────────────────────────────
+  const touchControls = window.navigator.maxTouchPoints > 0
+    ? bindTouchControls(canvas, input, renderer, enabled => {
+        const ship = state.entities.get('ship.player')
+        if (ship && isShip(ship) && !!ship.autoPilot !== enabled) state = toggleAutoPilot(state)
+      })
+    : null
   const ticker = new FixedTicker({
     onTick: (tick) => {
       if (screens.mode !== 'combat') return
@@ -369,6 +376,9 @@ function main(): void {
     },
     onRender: (_alpha) => {
       const mode = screens.mode
+      if (touchControls && (mode !== 'combat' || paused || state.missionResult !== 'none')) {
+        touchControls()
+      }
       if (mode === 'start')   { start.render(accessKeysVisible); return }
       if (mode === 'designer') return
       if (mode === 'stage-intro') {
@@ -393,6 +403,7 @@ function main(): void {
         return
       }
 
+      touchControls?.(playerShip && isShip(playerShip) ? playerShip : undefined)
       navigator.update(state)
       hud.render(state, input.getWeaponMode(), WORLD_SIZE, bgmEnabled, navigator.getSubtitle(), accessKeysVisible, autoPilotOn)
       sound.processEvents(state.eventLog, state.tick)

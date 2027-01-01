@@ -12,6 +12,7 @@ import {
 import { drawAccessKeyHint, isAccessKey } from './accesskeys'
 
 export type WeaponMode = number
+export const TOP_BAR_HEIGHT = 138
 
 export interface ClickRegion {
   id: string          // 'toggle:<slotIndex>' | 'toggle-all'
@@ -21,7 +22,7 @@ export interface ClickRegion {
   h: number
 }
 
-const WEAPON_LABELS: Record<WeaponType, string> = {
+export const WEAPON_LABELS: Record<WeaponType, string> = {
   gun: '主砲',
   secondary: '副砲',
   torpedo: '魚雷',
@@ -46,6 +47,7 @@ export class HUD {
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
   private clickRegions: ClickRegion[] = []
+  private bottomHeight = 40
   private radarContacts = new Map<string, RadarContact>()
 
   constructor(canvas: HTMLCanvasElement) {
@@ -72,6 +74,7 @@ export class HUD {
     if (!player) return
 
     this.clickRegions = []
+    this.bottomHeight = document.getElementById('helm')?.offsetHeight || 40
     this.renderTopBar(state, player, weaponMode, bgmEnabled, showAccessKeys, autoPilot)
     this.renderRadar(state, player, worldSize)
     this.renderGlobalMap(state, player, worldSize)
@@ -82,7 +85,7 @@ export class HUD {
   private renderSubtitle(text: string): void {
     const { ctx, canvas } = this
     const pad = 16
-    const barH = 40
+    const barH = this.bottomHeight
     ctx.font = 'bold 17px sans-serif'
     const textW = ctx.measureText(text).width
     const boxW = textW + pad * 2
@@ -111,7 +114,7 @@ export class HUD {
   private renderTopBar(state: CombatState, player: ShipEntity, weaponMode: WeaponMode, bgmEnabled: boolean, showAccessKeys: boolean, autoPilot = false): void {
     const { ctx, canvas } = this
     const barH = 130
-    const coverH = barH + 8
+    const coverH = TOP_BAR_HEIGHT
     const pad = 12
 
     ctx.fillStyle = '#020812'
@@ -421,7 +424,7 @@ export class HUD {
     const { ctx, canvas } = this
     const rSize = RADAR_SIZE
     const rX = RADAR_PAD + RADAR_SIZE + 6
-    const rY = canvas.height - rSize - 42 - RADAR_PAD  // above bottom bar
+    const rY = canvas.height - rSize - this.bottomHeight - 2 - RADAR_PAD
 
     // background
     ctx.fillStyle = '#020812'
@@ -710,7 +713,7 @@ export class HUD {
     const { ctx, canvas } = this
     const mSize = RADAR_SIZE
     const mX = RADAR_PAD
-    const mY = canvas.height - mSize - 42 - RADAR_PAD
+    const mY = canvas.height - mSize - this.bottomHeight - 2 - RADAR_PAD
 
     ctx.fillStyle = '#020812'
     ctx.strokeStyle = '#1e4a6a'

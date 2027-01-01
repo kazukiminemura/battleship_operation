@@ -12,6 +12,7 @@ export interface InputFeedback {
 export class InputAdapter {
   private commands: Command[] = []
   private keys = new Set<string>()
+  private rudder = 0
   private weaponMode: WeaponMode = 0
   private aimPoint: Vec3 | null = null
   private canvas: HTMLCanvasElement
@@ -38,10 +39,33 @@ export class InputAdapter {
     this.keys.delete(code)
   }
 
+  setTouchRudder(direction: number): void {
+    this.rudder = direction
+  }
+
+  tapRudder(direction: number): void {
+    if (!this.suspended) {
+      this.commands.push({ tick: 0, actorId: 'ship.player', type: 'rotate', value: direction * 0.04 })
+    }
+  }
+
+  changeSpeed(direction: 'up' | 'down'): void {
+    if (this.suspended) return
+    this.commands.push({ tick: 0, actorId: 'ship.player', type: `speed.${direction}` })
+    this.feedback.onSpeedChanged?.(direction)
+  }
+
+  cycleWeapon(direction: 1 | -1, count: number): void {
+    if (this.suspended || !count) return
+    const slot = this.weaponMode < count ? this.weaponMode : direction === 1 ? -1 : 0
+    this.selectWeaponMode((slot + direction + count) % count)
+  }
+
   setSuspended(suspended: boolean): void {
     this.suspended = suspended
     if (suspended) {
       this.keys.clear()
+      this.rudder = 0
       this.commands = []
     }
   }
@@ -59,11 +83,9 @@ export class InputAdapter {
 
       if (!e.repeat) {
         if (e.code === 'ArrowUp' || e.code === 'KeyW') {
-          this.commands.push({ tick: 0, actorId: 'ship.player', type: 'speed.up' })
-          this.feedback.onSpeedChanged?.('up')
+          this.changeSpeed('up')
         } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
-          this.commands.push({ tick: 0, actorId: 'ship.player', type: 'speed.down' })
-          this.feedback.onSpeedChanged?.('down')
+          this.changeSpeed('down')
         } else if (e.code === 'Equal' || e.code === 'NumpadAdd') {
           // Zoom in: + key or numpad +
           this.feedback.onZoomIn?.()
@@ -109,10 +131,10 @@ export class InputAdapter {
   pollCommands(tick: number): Command[] {
     const cmds: Command[] = []
 
-    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) {
+    if (this.rudder < 0 || this.keys.has('ArrowLeft') || this.keys.has('KeyA')) {
       cmds.push({ tick, actorId: 'ship.player', type: 'rotate', value: -0.04 })
     }
-    if (this.keys.has('ArrowRight') || this.keys.has('KeyE')) {
+    if (this.rudder > 0 || this.keys.has('ArrowRight') || this.keys.has('KeyE')) {
       cmds.push({ tick, actorId: 'ship.player', type: 'rotate', value: 0.04 })
     }
 

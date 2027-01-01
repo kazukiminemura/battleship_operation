@@ -7,11 +7,55 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
-    canvas#game-canvas { display: block; }
+    canvas#game-canvas { display: block; touch-action: none; }
+    #helm {
+      position: fixed; z-index: 2; inset: auto 0 0; padding: 4px 8px;
+      background: #010409; touch-action: none; user-select: none;
+      -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    #helm:not([hidden]) {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px;
+      color: #bceaff; font: bold 13px sans-serif; text-align: center;
+    }
+    #helm > div { display: flex; gap: 4px; align-items: center; justify-content: center; }
+    #helm .steering { grid-column: 1 / -1; }
+    #helm output { flex: 1; white-space: nowrap; }
+    #helm .adjust button { flex: 0 0 44px; font-size: 14px; }
+    @media (min-width: 640px) {
+      #helm:not([hidden]) { grid-template-columns: 1fr 1fr 1.8fr; }
+      #helm .steering { grid-column: auto; }
+    }
+    #helm button {
+      flex: 1; height: 44px; min-width: 0; max-width: 100px; border-radius: 6px;
+      border: 1px solid #45627c; background: #102235; color: #eefaff;
+      font: bold 18px monospace; touch-action: none;
+    }
+    #helm button:active, #helm button.turning, #helm button[aria-pressed=true] {
+      background: #14534f; border-color: #5eead4;
+    }
   </style>
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
+  <div id="helm" hidden role="group" aria-label="戦闘操作">
+    <div class="adjust">
+      <button id="slower">減速</button>
+      <output id="speed-level" aria-label="速力"></output>
+      <button id="faster">加速</button>
+    </div>
+    <div class="adjust">
+      <button id="previous-weapon" aria-label="前の武器">前</button>
+      <output id="weapon-slot" aria-label="選択中の武器"></output>
+      <button id="next-weapon" aria-label="次の武器">次</button>
+    </div>
+    <div class="steering">
+      <button id="left" aria-label="左旋回">◀</button>
+      <button id="right" aria-label="右旋回">▶</button>
+      <button id="auto" aria-label="自動操舵">AUTO</button>
+      <button id="out" aria-label="縮小">−</button>
+      <button id="in" aria-label="拡大">＋</button>
+    </div>
+  </div>
   <div id="designer-root" style="display:none;position:fixed;inset:0;z-index:100;background:#060d08;"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
