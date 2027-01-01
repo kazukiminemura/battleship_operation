@@ -53,19 +53,22 @@
       #combat-zoom #zoom-reset { width: 54px; }
       #combat-controls #debug-fps { position: absolute; left: 2px; top: 46px; }
     }
-    @media (max-width: 619px) {
+    @media (max-width: 519px), (max-width: 619px) and (min-height: 500px) {
       /* Below the chart and its sensor key on a narrow display. */
       #combat-controls #sights { position: fixed; right: 6px; top: 205px; flex-direction: column; }
     }
-    @media (max-width: 619px) and (max-height: 499px) {
-      #combat-controls #sights { top: 187px; flex-direction: row; }
+    @media (max-width: 519px) and (max-height: 499px) {
+      #combat-controls #sights { top: 106px; right: 106px; flex-direction: row; }
+    }
+    @media (min-width: 520px) and (max-width: 619px) and (max-height: 499px) {
+      #combat-controls #sights button { width: clamp(44px, calc((100vw - 388px) / 3), 66px); }
+      #sights button::before, #sights #camera-toggle::before { display: none; }
     }
     @media (max-width: 389px) {
       #combat-controls { left: 4px; gap: 4px; }
       #combat-zoom:not([hidden]) { gap: 2px; }
-      #combat-zoom button { min-width: 36px; }
-      #combat-zoom #zoom-reset { width: 48px; }
-      #combat-controls #combat-speed { width: 46px; font-size: 11px; }
+      #combat-zoom #zoom-reset { width: 44px; font-size: 12px; }
+      #combat-controls #combat-speed { width: 44px; font-size: 11px; }
     }
     #debug-fps {
       pointer-events: none; white-space: nowrap;

@@ -736,7 +736,7 @@ function main(): void {
         return
       }
 
-      hud.render(state, input.getWeaponMode(), WORLD_SIZE, bgmEnabled, navigator.getSubtitle(), accessKeysVisible, autoPilotOn, !sequence.active)
+      hud.render(state, input.getWeaponMode(), WORLD_SIZE, bgmEnabled, navigator.getSubtitle(), accessKeysVisible, autoPilotOn, !sequence.active, input.getTouchTurn())
       sequence.draw(canvas, state)
     },
   })

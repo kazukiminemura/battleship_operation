@@ -91,17 +91,20 @@ test.describe('touch controls', () => {
   test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
   test('camera stays clear of bridge commands, speed and the chart after rotation', async ({ page }, info) => {
     const camera = page.locator('#camera-toggle')
-    for (const [width, height, chase] of [[390, 844, true], [844, 390, false], [320, 568, true]] as const) {
+    for (const [width, height, chase] of [[390, 844, true], [844, 390, false], [320, 568, true], [568, 320, false]] as const) {
       await page.setViewportSize({ width, height })
       await expect(camera).toBeInViewport({ ratio: 1 })
       await camera.tap()
       await expect(camera).toHaveAttribute('aria-pressed', String(chase))
       const bounds = await camera.boundingBox()
-      const { radar, top } = await page.evaluate(async () => {
+      const { radar, top, bottom } = await page.evaluate(async () => {
         const { battleViewport } = await import('/src/game/rendering/battle-viewport.ts')
         return battleViewport(innerWidth, innerHeight)
       })
       expect(bounds!.x + bounds!.width <= width - radar - 6 || bounds!.y >= top + 5 + radar + 30).toBe(true)
+      const lock = await page.locator('#target-lock').boundingBox()
+      expect(lock!.y + lock!.height).toBeLessThanOrEqual(height - bottom)
+      expect(lock!.x + lock!.width <= width - radar - 6 || lock!.y >= top + 5 + radar + 30).toBe(true)
       const menu = page.locator('.bridge-controls > button')
       await menu.tap()
       await expect(menu).toHaveAttribute('aria-expanded', 'true')

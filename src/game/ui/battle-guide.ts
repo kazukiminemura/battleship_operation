@@ -19,7 +19,7 @@ function battleHint(state: CombatState, player: ShipEntity, compact: boolean, vi
   const entering = !!state.entryPath?.length
   const { ships, sunk } = missionProgress(state)
   const title = entering ? '進入｜敵艦' + ships + '隻を撃沈' : '交戦｜残り' + (ships - sunk) + '隻'
-  const helm = compact ? '左舵・右舵で旋回' : '← → で旋回　W / S で増減速'
+  const helm = compact ? '海面の左右を長押しで旋回' : '← → で旋回　W / S で増減速'
   if (!player.autoPilot) {
     return { title, detail: helm, action: compact ? '「操艦」で自動に戻す' : '「MAN NAV」で自動に戻す', focus: 'toggle-autopilot' }
   }
@@ -39,20 +39,24 @@ function battleHint(state: CombatState, player: ShipEntity, compact: boolean, vi
 
 export class BattleGuide {
   private open = false
+  private autoOpen = false
 
   start(stage: number) {
     if (stage !== 1) return
-    try { this.open = !localStorage.getItem(battleGuideKey) }
-    catch { this.open = true }
+    this.open = false
+    try { this.autoOpen = !localStorage.getItem(battleGuideKey) }
+    catch { this.autoOpen = true }
   }
 
   finish() {
+    this.autoOpen = false
     this.open = false
     try { localStorage.setItem(battleGuideKey, 'done') }
     catch { /* Gameplay continues without persistent preferences. */ }
   }
 
   toggle() {
+    this.autoOpen = false
     if (this.open) this.finish()
     else this.open = true
   }
@@ -64,12 +68,30 @@ export class BattleGuide {
     const { compact, bottom } = battleViewport(width, height)
     const orders = regions.filter(r => r.id === 'orders').at(-1)
     if (!orders) return
+    const shortScreen = compact && height < 500 && width >= 520
+    if (this.autoOpen) this.open = !shortScreen
+    if (shortScreen && !this.open) {
+      const x = width - 150
+      ctx.save()
+      ctx.fillStyle = '#112b3c'
+      ctx.beginPath()
+      ctx.roundRect(x, 4, 86, 44, 7)
+      ctx.fill()
+      ctx.fillStyle = '#ffe19a'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = 'bold 13px sans-serif'
+      ctx.fillText('戦闘ガイド', x + 43, 26)
+      ctx.restore()
+      regions.push({ id: 'battle-guide', x, y: 4, w: 86, h: 44 })
+      return
+    }
     const { w } = orders
     const h = this.open ? 78 : 30
     const below = orders.y + orders.h + 5
     const beside = below + h > height - bottom - (compact ? 0 : 42)
     const x = beside ? orders.x + w + 8 : orders.x
-    const y = beside ? (compact ? 57 : 148) : below
+    const y = beside ? (compact ? 107 : 148) : below
     if (x + w > width) return
     const accent = '#ffe19a'
     ctx.save()
@@ -93,7 +115,7 @@ export class BattleGuide {
     const hint = battleHint(state, player, compact, !!enemy, slot)
     ctx.fillText(hint.title, x + 10, y + 15, w - 76)
     ctx.fillText(compact ? '閉じる' : 'H 閉じる', x + w - 60, y + 15, 54)
-    regions.push({ id: 'battle-guide', x: x + w - 68, y, w: 68, h: 32 })
+    regions.push({ id: 'battle-guide', x: x + w - 68, y, w: 68, h: compact ? 44 : 32 })
     regions.push({ id: 'orders', x, y, w, h })
     ctx.fillStyle = '#e1f5ff'
     ctx.fillText(hint.detail, x + 10, y + 39, w - 20)

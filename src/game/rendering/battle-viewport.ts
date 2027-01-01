@@ -24,12 +24,13 @@ export function screenRegion<T extends { x: number; y: number; w: number; h: num
 export function battleViewport(width: number, height: number) {
   const { scale } = hudLayout({ width, height })
   const compact = width < 1000 || height < 500
-  const stacked = width < 620
+  // Ten 44px controls plus gutters fit on small landscape phones.
+  const stacked = width < 520 || (width < 620 && height >= 500)
   return {
     compact, stacked,
     top: compact ? 52 : 134 * scale,
     bottom: compact ? (stacked ? 106 : 56) : 32 * scale,
     // Leave room for zoom, the bridge menu with smoke status, and both gutters.
-    radar: Math.min(height < 360 ? 76 : height < 500 ? 94 : 114, Math.max(76, width - 234)),
+    radar: Math.min(height < 360 ? 76 : height < 500 ? 94 : 114, Math.max(76, width - 244)),
   }
 }

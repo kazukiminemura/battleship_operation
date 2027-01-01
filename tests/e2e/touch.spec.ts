@@ -13,9 +13,9 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
         if (this.canvas.id === 'game-canvas') {
           if (label === 'スタート' || label === '出撃' || label === '一時停止' || label === '再開') this.canvas.dataset.action = label
           if (label === '未選択' || label === '手動中') this.canvas.dataset.selection = label
-          if (label === '自動' || label === '手動') {
-            if (x < innerWidth * (innerWidth < 620 ? .2 : .55)) this.canvas.dataset.helm = label
-          }
+          if (label === '自動' || label === '手動') this.canvas.dataset.helm = label
+          if (label === '◀ 左舵' || label === '◀ 旋回中') this.canvas.dataset.left = label
+          if (label === '戦闘ガイド' || label === '閉じる') this.canvas.dataset.guide = label
           if (label.startsWith('◎ 進入終点')) this.canvas.dataset.entry = label
           if (label.startsWith('最寄りの敵艦')) this.canvas.dataset.enemy = label
           if (label === '索敵へ ›' || label === '全図へ ›' || label === 'MAP') this.canvas.dataset.map = label
@@ -47,7 +47,8 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     const pitch = (width - 6) / (width < 620 ? 5 : 10)
     const selectX = 5 + (width < 620 ? 1.5 : 6.5) * pitch
     const helmY = height - (width < 620 ? 78 : 28)
-    await tap(5 + 4.5 * pitch, helmY)
+    const autoX = 5 + 4.5 * pitch
+    await tap(selectX - pitch, height - 28)
     await expect(canvas).toHaveAttribute('data-selection', '手動中')
     await tap(selectX + pitch, height - 28)
     await expect(canvas).toHaveAttribute('data-selection', '未選択')
@@ -68,9 +69,21 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     for (const x of [width * .1, width * .9]) {
       await tap(x, seaY)
       await expect(canvas).toHaveAttribute('data-helm', '手動')
-      await tap(selectX - pitch, height - 28)
+      await tap(autoX, helmY)
       await expect(canvas).toHaveAttribute('data-helm', '自動')
     }
+    if (height < 500) {
+      await tap(width - 107, 26)
+      await expect(canvas).toHaveAttribute('data-guide', '閉じる')
+      await tap(196, 184)
+      await expect(canvas).toHaveAttribute('data-guide', '戦闘ガイド')
+    }
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 40, y: seaY }] })
+    await expect(canvas).toHaveAttribute('data-left', '◀ 旋回中')
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect(canvas).toHaveAttribute('data-left', '◀ 左舵')
+    await tap(autoX, helmY)
+    await expect(canvas).toHaveAttribute('data-helm', '自動')
     await tap(40, helmY)
     await expect(canvas).toHaveAttribute('data-helm', '手動')
     await expect(canvas).toHaveAttribute('data-entry', /[→↘↓↙←↖↑↗].*m$/)

@@ -9,7 +9,7 @@ import type { ClickRegion } from './hud'
 import { drawGalleryStatus } from './gallery-status'
 
 export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, ship: ShipEntity,
-  slot: number, subtitle: string, weaponLabel: string): ClickRegion[] {
+  slot: number, subtitle: string, weaponLabel: string, turn?: 'left' | 'right'): ClickRegion[] {
   const { width, height } = ctx.canvas
   const { top, bottom, stacked, radar } = battleViewport(width, height)
   const bar = height - bottom
@@ -53,8 +53,9 @@ export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, 
   ctx.fillRect(9, 30, hpW, 7)
   ctx.fillStyle = hp > .3 ? '#64e6bb' : '#ff9477'
   ctx.fillRect(9, 30, hpW * hp, 7)
-  const middle = (hpW + 12 + width - 62) / 2
-  const span = width - hpW - 79
+  const guideSpace = state.stage === 1 && !stacked && height < 500 ? 92 : 0
+  const middle = (hpW + 12 + width - 62 - guideSpace) / 2
+  const span = width - hpW - 79 - guideSpace
   text(state.stage === 99 ? '演習' : '第' + state.stage + '海域', middle, 15, span, '#91dcff')
   if (ship.weapons.some(w => w.waveCharge)) text(waveStopLabel, middle, 35, span, '#ffd48c')
   else text(SPEED_LEVEL_LABEL[ship.speedLevel] + ' ' + Math.round(Math.abs(ship.speed * KNOTS_PER_UNIT)) + 'kt', middle, 35, span, '#eaf8ff')
@@ -71,21 +72,39 @@ export function drawTouchHud(ctx: CanvasRenderingContext2D, state: CombatState, 
     button(id, 5 + (index % columns) * step, bar + 5 + row * 50, step - 4, label, detail, on)
     index++
   }
-  control('command:turn.left', '◀ 左舵')
-  control('command:turn.right', '右舵 ▶')
+  control('command:turn.left', turn === 'left' ? '◀ 旋回中' : '◀ 左舵', '', turn === 'left')
+  control('command:turn.right', turn === 'right' ? '旋回中 ▶' : '右舵 ▶', '', turn === 'right')
   control('command:speed.down', '− 減速')
   control('command:speed.up', '＋ 増速')
-  control('command:weapon.previous', '‹ 前の兵装')
   control('toggle-autopilot', '操艦', ship.autoPilot ? '自動' : '手動', ship.autoPilot)
+  control('command:weapon.previous', step < 70 ? '‹ 前へ' : '‹ 前の兵装')
   const name = weapon?.id === WAVE_CANNON_ID ? '波動砲' : weaponLabel
   const detail = !weapon ? '未選択' : wave ? wave.label : !weapon.ammo ? '弾切れ'
     : fault || (weapon.cooldownTick > 0 ? '装填中' : '残 ' + weapon.ammo)
-  control('command:weapon.next', weapon ? (slot + 1) + ' ' + name + ' ›' : '兵装選択', detail, !!weapon)
+  control('command:weapon.next', weapon ? (slot + 1) + ' ' + name + ' ›' : '兵装選択 ›', detail, !!weapon)
   control('clear-weapon', '選択解除', weapon ? '手動中' : '—', !!weapon)
   const all = ship.weapons.length > 0 && ship.weapons.every(w => w.autoFire)
   control('toggle-all', '全砲自動', all ? 'ON' : 'OFF', all)
   control('command:rush', '一斉射撃', active ? '発動中' : rush?.armed ? '取消' : rush?.charge === 100 ? '発動' : (rush?.charge ?? 0) + '%', active || rush?.armed || rush?.charge === 100)
   const aaHeight = ship.gallery?.length ? (width < 560 ? 40 : 26) : 0
+  // Mark the two steering zones above the thumb controls without blocking taps.
+  const cueY = bar - aaHeight - (stacked ? 66 : 48)
+  for (const side of ['left', 'right'] as const) {
+    const left = side === 'left'
+    const active = side === turn
+    const x = left ? 0 : width - 28
+    ctx.fillStyle = active ? '#085752ed' : '#03182999'
+    ctx.beginPath()
+    ctx.roundRect(x, cueY - 22, 28, 44, left ? [0, 9, 9, 0] : [9, 0, 0, 9])
+    ctx.fill()
+    ctx.strokeStyle = active ? '#72ffda' : '#ceeaffcc'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.moveTo(x + (left ? 18 : 10), cueY - 8)
+    ctx.lineTo(x + (left ? 10 : 18), cueY)
+    ctx.lineTo(x + (left ? 18 : 10), cueY + 8)
+    ctx.stroke()
+  }
   if (ship.gallery?.length) {
     drawGalleryStatus(ctx, ship.gallery, state.tick, 0, bar - aaHeight, width, aaHeight)
     regions.push({ id: 'gallery-status', x: 0, y: bar - aaHeight, w: width, h: aaHeight })

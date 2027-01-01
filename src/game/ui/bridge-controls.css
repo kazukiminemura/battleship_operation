@@ -78,7 +78,7 @@
   .bridge-controls > button[aria-expanded=false] + div { display: none; }
 }
 @media (max-width: 389px) {
-  .bridge-controls { left: 182px; }
+  .bridge-controls { left: 190px; }
   .bridge-controls > button { min-width: 44px; }
 }
 .bridge-controls button:hover:enabled,

@@ -69,7 +69,7 @@ export class HUD {
     return null
   }
 
-  render(state: CombatState, weaponMode: WeaponMode, worldSize: number, bgmEnabled: boolean, subtitle = '', showAccessKeys = false, autoPilot = false, showOrders = true): void {
+  render(state: CombatState, weaponMode: WeaponMode, worldSize: number, bgmEnabled: boolean, subtitle = '', showAccessKeys = false, autoPilot = false, showOrders = true, turn?: 'left' | 'right'): void {
     const player = state.entities.get('ship.player') as ShipEntity | undefined
     if (!player) return
 
@@ -116,7 +116,7 @@ export class HUD {
       this.guide.draw(this.ctx, state, player, this.clickRegions, project, nav.nearest, weaponMode)
     }
     if (v.compact) {
-      this.clickRegions = drawTouchHud(this.ctx, state, player, weaponMode, subtitle, weaponLabel(selected))
+      this.clickRegions = drawTouchHud(this.ctx, state, player, weaponMode, subtitle, weaponLabel(selected), turn)
       renderOrders()
       const map = this.clickRegions.find(r => r.id === 'switch-map')!
       if (!display) map.id = 'chart'

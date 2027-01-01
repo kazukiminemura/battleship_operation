@@ -48,6 +48,10 @@ export class InputAdapter {
     return this.weaponMode
   }
 
+  getTouchTurn() {
+    return this.helmTouch?.direction
+  }
+
   aimCursor() {
     if (!this.pointer || this.weaponMode < 0 || this.suspended) return
     const rect = this.canvas.getBoundingClientRect()
@@ -106,7 +110,8 @@ export class InputAdapter {
       // Give the second finger time to land before firing or taking the helm.
       this.pendingTouch = window.setTimeout(() => {
         this.pendingTouch = undefined
-        this.pressPointer(e)
+        const current = this.seaTouches.get(e.pointerId)
+        if (current) this.pressPointer(current)
       }, 80)
       return
     }
@@ -132,7 +137,7 @@ export class InputAdapter {
         }
         if (this.pendingTouch !== undefined) {
           this.cancelPendingTouch()
-          if (e.type === 'pointerup') this.pressPointer(start)
+          if (e.type === 'pointerup' && this.turnAt(start) === this.turnAt(e)) this.pressPointer(e)
         }
       }
       const helm = this.helmTouch
@@ -207,7 +212,12 @@ export class InputAdapter {
 
     this.canvas.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch') {
-        if (this.seaTouches.has(e.pointerId)) {
+        const previous = this.seaTouches.get(e.pointerId)
+        if (previous) {
+          // A slip between the helm and the firing area must not change the gesture.
+          if (this.pendingTouch !== undefined && this.turnAt(previous) !== this.turnAt(e)) {
+            this.cancelPendingTouch()
+          }
           this.seaTouches.set(e.pointerId, e)
           if (this.pinch) {
             if (this.seaTouches.size === 2) {

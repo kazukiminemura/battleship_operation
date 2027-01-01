@@ -47,7 +47,8 @@ it('supports reversible zoom steps all the way from full-chart to close-up', () 
   expect(nextCombatZoom(zoom, 1)).toBe(zoom)
 })
 
-it.each([[390, 844], [844, 390], [568, 320]])('keeps touch aim aligned at %i x %i', (width, height) => {
+// The 568px landscape layout now fits one row, leaving 50px more sea for aiming.
+it.each([[390, 844, 106], [844, 390, 56], [568, 320, 56], [520, 320, 56], [568, 720, 106]])('keeps touch aim aligned at %i x %i', (width, height, bottom) => {
   const view: CanvasRenderer = Object.assign(Object.create(CanvasRenderer.prototype), {
     canvas: { width, height },
   })
@@ -56,11 +57,11 @@ it.each([[390, 844], [844, 390], [568, 320]])('keeps touch aim aligned at %i x %
   for (const zoom of [minCombatZoom, .25, 1, maxCombatZoom]) {
     view.setZoom(zoom)
     const [cx, cy] = view.w2s(8000, 8000)
-    const previous = Math.min(width / 6900, (height - 52 - (width < 620 ? 106 : 56)) / 4400)
+    const previous = Math.min(width / 6900, (height - 52 - bottom) / 4400)
     expect(view.w2s(9000, 8000)[0] - cx).toBeCloseTo(1000 * previous * 1.5 * zoom)
     expect(cx).toBeCloseTo(width / 2)
     expect(cy).toBeGreaterThan(100)
-    expect(cy).toBeLessThan(height - 106)
+    expect(cy).toBeCloseTo(52 + (height - 52 - bottom) * .54)
     const point = [width * .68, height * .43] as const
     const [x, y] = view.w2s(...view.s2w(...point))
     expect(x).toBeCloseTo(point[0])
